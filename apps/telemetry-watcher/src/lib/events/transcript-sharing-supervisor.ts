@@ -36,6 +36,7 @@ export class TranscriptSharingSupervisor {
   private process: SharerProcess | undefined;
   private failures = 0;
   private nextStartAt = 0;
+  private startedAt = 0;
 
   constructor(private readonly deps: TranscriptSharingSupervisorDeps) {}
 
@@ -58,12 +59,18 @@ export class TranscriptSharingSupervisor {
       return;
     }
     this.process = started;
+    this.startedAt = this.deps.now();
     metrics.transcriptSharing = 'running';
-    started.onLine((line) => this.line(line));
+    started.onLine((line) => {
+      if (this.process === started) this.line(line);
+    });
     started.onExit(() => {
       if (this.process !== started) return;
       this.process = undefined;
       metrics.transcriptSharingSessions = { following: 0, retrying: 0 };
+      // One that ran for a while had recovered: its delay starts over.
+      if (this.deps.now() - this.startedAt >= SHARE_RETRY_MAX_MS)
+        this.failures = 0;
       if (this.deps.consentStands()) this.failed('exited');
       else metrics.transcriptSharing = 'off';
     });
@@ -103,8 +110,6 @@ export class TranscriptSharingSupervisor {
       const retrying = entry['retrying'];
       if (typeof following === 'number' && typeof retrying === 'number') {
         this.deps.metrics.transcriptSharingSessions = { following, retrying };
-        // It works again: the next failure starts the delay over.
-        this.failures = 0;
       }
       return;
     }

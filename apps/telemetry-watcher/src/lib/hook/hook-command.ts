@@ -64,9 +64,11 @@ import {
   hookSessionLockPath,
   type HookSessionState,
   isHookFenced,
+  markSessionLeftScope,
   readHookSessionState,
   shouldShipEvent,
   shouldShipSubagentLiveness,
+  withObservedRepo,
   writeHookSessionState,
 } from './hook-state';
 import {
@@ -695,6 +697,10 @@ async function handleRuntimeHook(
         matchesWorkspaceAllowlist(payload.cwd, config.workspaces) &&
         !deps.isInsideGitCheckout(payload.cwd);
     if (!admitted) {
+      // Its transcript now holds work the allowlist does not cover, so
+      // standing consent never shares this session again.
+      if (!payload.isSubagent)
+        markSessionLeftScope(stateDirectoryFor(deps), payload.sessionId);
       log(
         'skipped-unlisted',
         `session=${sessionTag} event=${payload.hookEventName}`,
@@ -823,6 +829,7 @@ async function handleRuntimeHook(
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
         ...(state?.transcriptPath && { transcriptPath: state.transcriptPath }),
+        ...(state?.repos && { repos: state.repos }),
         updatedAt: now,
       });
       log('throttled', `session=${sessionTag}`);
@@ -836,6 +843,11 @@ async function handleRuntimeHook(
       !payload.isSubagent && !parentLiveness && transcriptPath
         ? path.resolve(transcriptPath)
         : state?.transcriptPath;
+    // A child's checkout says nothing about where its parent works.
+    const observedRepos = withObservedRepo(
+      state?.repos,
+      payload.isSubagent || parentLiveness ? undefined : repo,
+    );
     const reduced = livenessOnly
       ? undefined
       : payload.isSubagent
@@ -1011,8 +1023,10 @@ async function handleRuntimeHook(
       }),
       ...herdrPane,
       ...(ownTranscriptPath && { transcriptPath: ownTranscriptPath }),
+      ...(observedRepos && { repos: observedRepos }),
       updatedAt: now,
     });
+    if (!observedRepos) markSessionLeftScope(stateDirectory, payload.sessionId);
     log(
       'spooled',
       `session=${sessionTag} kind=${kind} seq=${seq}${livenessOnly ? ' liveness-only' : ''}`,

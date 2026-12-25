@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   SHARE_RETRY_INITIAL_MS,
+  SHARE_RETRY_MAX_MS,
   SHARER_SNAPSHOT_MSG,
   SHARER_STATUS_MSG,
 } from '../transcript-sharer';
@@ -113,6 +114,48 @@ describe('TranscriptSharingSupervisor', () => {
     t.supervisor.tick();
     expect(t.started).toHaveLength(2);
     expect(t.metrics.transcriptSharing).toBe('running');
+  });
+
+  it('doubles the delay for a sharer that keeps exiting, and starts over after a healthy run', () => {
+    const t = harness();
+    t.supervisor.tick();
+    // It prints its first status, then dies: that is not a recovery.
+    t.started[0].line(
+      JSON.stringify({ msg: SHARER_STATUS_MSG, following: 0, retrying: 0 }),
+    );
+    t.started[0].exit();
+    t.advance(SHARE_RETRY_INITIAL_MS);
+    t.supervisor.tick();
+    t.started[1].line(
+      JSON.stringify({ msg: SHARER_STATUS_MSG, following: 0, retrying: 0 }),
+    );
+    t.started[1].exit();
+    t.advance(SHARE_RETRY_INITIAL_MS);
+    t.supervisor.tick();
+    expect(t.started).toHaveLength(2);
+    t.advance(SHARE_RETRY_INITIAL_MS);
+    t.supervisor.tick();
+    expect(t.started).toHaveLength(3);
+    // Ten minutes up, then an exit: back to the first delay.
+    t.advance(SHARE_RETRY_MAX_MS);
+    t.started[2].exit();
+    t.advance(SHARE_RETRY_INITIAL_MS);
+    t.supervisor.tick();
+    expect(t.started).toHaveLength(4);
+  });
+
+  it('ignores a line from a sharer that has already been replaced', () => {
+    const t = harness();
+    t.supervisor.tick();
+    const old = t.started[0];
+    old.exit();
+    old.line(
+      JSON.stringify({ msg: SHARER_STATUS_MSG, following: 9, retrying: 9 }),
+    );
+    expect(t.metrics.transcriptSharingSessions).toEqual({
+      following: 0,
+      retrying: 0,
+    });
   });
 
   it('stops the sharer when consent is withdrawn, and is off once it has exited', () => {

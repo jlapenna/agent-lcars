@@ -14,7 +14,7 @@ import {
   type HookCommandDependencies,
   opencodeSnapshotDirectory,
 } from './hook-command';
-import { readHookSessionState } from './hook-state';
+import { readHookSessionState, sessionLeftScope } from './hook-state';
 import { spoolPath } from './spool';
 
 const FIXTURE = path.join(
@@ -245,6 +245,28 @@ describe('lcars hook claude', () => {
     expect(resolveGitRepo).toHaveBeenCalledWith('/home/dev/project', [
       'jlapenna/*',
     ]);
+  });
+
+  it('records where a session worked, and marks one later seen in an unlisted checkout', async () => {
+    const home = tempHome();
+    const stateDir = path.join(home, STATE_DIR);
+    const listed = deps(home, payload('PostToolUse'));
+    expect((await executeHookCommand(['claude'], listed)).action).toBe(
+      'spooled',
+    );
+    expect(readHookSessionState(stateDir, SESSION_ID)?.repos).toEqual([
+      'jlapenna/agent-lcars',
+    ]);
+    expect(sessionLeftScope(stateDir, SESSION_ID)).toBe(false);
+    const unlisted = deps(home, payload('PostToolUse'), {
+      resolveGitRepo: async () => ({ owner: 'someone', name: 'private' }),
+    });
+    expect((await executeHookCommand(['claude'], unlisted)).action).toBe(
+      'skipped-unlisted',
+    );
+    // Standing transcript consent never shares this session again.
+    expect(sessionLeftScope(stateDir, SESSION_ID)).toBe(true);
+    expect(spooledEvents(home)).toHaveLength(1);
   });
 
   it('skips sessions whose repository is not allowlisted, without touching state', async () => {

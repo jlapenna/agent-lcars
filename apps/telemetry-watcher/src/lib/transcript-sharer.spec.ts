@@ -1,4 +1,7 @@
-import { claudeSubagentSessionId } from '@agent-lcars/telemetry';
+import {
+  claudeSubagentSessionId,
+  type LiveTranscriptWindow,
+} from '@agent-lcars/telemetry';
 import { describe, expect, it } from 'vitest';
 
 import type {
@@ -7,6 +10,7 @@ import type {
 } from './cli-archive-types';
 import type { HookSessionState } from './hook/hook-state';
 import {
+  SESSION_SILENCE_MS,
   SHARE_RETRY_INITIAL_MS,
   SHARER_SNAPSHOT_MSG,
   SHARER_STATUS_MSG,
@@ -16,6 +20,15 @@ import {
 import type { TranscriptSharingConsent } from './transcript-sharing-consent';
 
 const T0 = Date.parse('2026-12-25T12:00:00Z');
+const LIVE: LiveTranscriptWindow = {
+  publisher: 'p',
+  revision: 'r',
+  expiresAt: '2026-12-25T12:02:00.000Z',
+  host: 'pike',
+  agent: 'claude-code',
+  repo: 'acme/widget',
+  truncated: false,
+};
 const ALL: TranscriptSharingConsent = {
   repos: ['*'],
   grantedAt: '2026-12-25T11:00:00.000Z',
@@ -54,33 +67,55 @@ function doc(
 function harness() {
   let now = T0;
   let consent: TranscriptSharingConsent | undefined = ALL;
+  let allowlist: readonly string[] = ['acme/*'];
   let sessions: HookSessionState[] = [];
+  const unlisted = new Set<string>();
+  const leftScope = new Set<string>();
   const docs = new Map<string, ArchiveSession>();
   const failing = new Set<string>();
   const runs: { sessionId: string; args: readonly string[] }[] = [];
+  const published: string[] = [];
   const logs: SharerLogEntry[] = [];
+  let beforePublish: (() => void) | undefined;
   const archive = {
     getSession: (id: string) => Promise.resolve(docs.get(id)),
-  } as CliArchiveDependencies;
+    updateLive: () => Promise.resolve(true),
+    claim: () => Promise.resolve(),
+    publish: (session: ArchiveSession) => {
+      published.push(session.sessionId);
+      return Promise.resolve(true);
+    },
+  } as unknown as CliArchiveDependencies;
   const sharer = new TranscriptSharer({
     readConsent: () => consent,
-    listSessions: () => sessions,
+    allowlist: () => allowlist,
+    listSessions: () =>
+      sessions.filter((session) => !unlisted.has(session.sessionId)),
+    readSession: (id) => sessions.find((session) => session.sessionId === id),
+    leftScope: (id) => leftScope.has(id),
     archive,
     // The real command, reduced to what the sharer relies on: it reads the
-    // session through the given dependencies, follows until told to stop,
-    // and reports whether it worked.
+    // session through the given dependencies, follows until told to stop or
+    // claims and publishes a snapshot, and reports whether it worked.
     run: async (args, deps) => {
       const sessionId = deps.env['LCARS_SESSION_ID'] ?? '';
       runs.push({ sessionId, args });
-      if (!(await deps.getSession(sessionId)))
-        return { ok: false, message: 'excluded' };
+      const session = await deps.getSession(sessionId);
+      if (!session) return { ok: false, message: 'excluded' };
       if (failing.has(sessionId)) return { ok: false, message: 'failed' };
       if (args.includes('--follow') && deps.changes) {
         for await (const _ of deps.changes(args[1])) {
+          if (!(await deps.updateLive?.(session, undefined, LIVE)))
+            return { ok: false, message: 'consent changed' };
           deps.onLiveStart?.();
         }
+        return { ok: true, message: 'stopped' };
       }
-      return { ok: true, message: 'done' };
+      await deps.claim(session, 'capture');
+      beforePublish?.();
+      return (await deps.publish(session, 'capture', 'gs://b/o', 'later'))
+        ? { ok: true, message: 'archived' }
+        : { ok: false, message: 'consent changed' };
     },
     changes: async function* (_file, signal) {
       yield;
@@ -99,12 +134,21 @@ function harness() {
     logs,
     docs,
     failing,
+    unlisted,
+    leftScope,
+    published,
     settle,
     setConsent: (next: TranscriptSharingConsent | undefined) => {
       consent = next;
     },
+    setAllowlist: (next: readonly string[]) => {
+      allowlist = next;
+    },
     setSessions: (next: HookSessionState[]) => {
       sessions = next;
+    },
+    setBeforePublish: (next: () => void) => {
+      beforePublish = next;
     },
     advance: (ms: number) => {
       now += ms;
@@ -168,16 +212,130 @@ describe('TranscriptSharer', () => {
     expect(t.runs).toHaveLength(2);
   });
 
-  it('archives a snapshot when a session falls silent out of the recent list', async () => {
+  it('keeps following a session the capped recent list no longer names', async () => {
     const t = harness();
     t.docs.set('s1', doc('s1'));
     t.setSessions([hookState('s1')]);
     await t.sharer.tick();
     await t.settle();
-    t.setSessions([]);
+    t.unlisted.add('s1');
+    await t.sharer.tick();
+    await t.settle();
+    expect(t.status()).toMatchObject({ following: 1 });
+    expect(t.snapshots()).toEqual([]);
+    await t.sharer.stop();
+  });
+
+  it('archives a snapshot once a followed session has been silent for a day', async () => {
+    const t = harness();
+    t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    t.unlisted.add('s1');
+    t.advance(SESSION_SILENCE_MS + 1);
     await t.sharer.tick();
     await t.sharer.stop();
     expect(t.snapshots()).toHaveLength(1);
+  });
+
+  it('stops without a snapshot when the allowlist no longer lists the repository', async () => {
+    const t = harness();
+    t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    t.setAllowlist(['acme/other']);
+    await t.sharer.tick();
+    await t.settle();
+    await t.sharer.tick();
+    await t.settle();
+    expect(t.status()).toMatchObject({ following: 0, retrying: 0 });
+    expect(t.snapshots()).toEqual([]);
+    await t.sharer.stop();
+  });
+
+  it('never shares a session seen outside the allowlist, even when it ends', async () => {
+    const t = harness();
+    t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    t.leftScope.add('s1');
+    await t.sharer.tick();
+    await t.settle();
+    t.setSessions([hookState('s1', { lastKind: 'end' })]);
+    await t.sharer.tick();
+    await t.sharer.stop();
+    expect(t.snapshots()).toEqual([]);
+    expect(t.runs).toHaveLength(1);
+  });
+
+  it('requires consent to cover every repository the session was seen in', async () => {
+    const t = harness();
+    t.setConsent({ ...ALL, repos: ['acme/widget'] });
+    t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1', { repos: ['acme/other', 'acme/widget'] })]);
+    await t.sharer.tick();
+    await t.settle();
+    expect(t.runs).toEqual([]);
+    t.setSessions([hookState('s1', { repos: ['acme/widget'] })]);
+    await t.sharer.tick();
+    await t.settle();
+    expect(t.runs).toHaveLength(1);
+    await t.sharer.stop();
+  });
+
+  it("leaves the operator's own foreground follow alone", async () => {
+    const t = harness();
+    t.docs.set(
+      's1',
+      doc('s1', { cliTranscriptArchive: { status: 'pending', live: LIVE } }),
+    );
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    await t.sharer.tick();
+    expect(t.status()).toMatchObject({ following: 0, retrying: 0 });
+    // Once that window has lapsed the session is shared again.
+    t.advance(SHARE_RETRY_INITIAL_MS + 120_000);
+    await t.sharer.tick();
+    await t.settle();
+    await t.sharer.tick();
+    expect(t.status()).toMatchObject({ following: 1 });
+    await t.sharer.stop();
+  });
+
+  it('picks up a session at once when consent widens to cover it', async () => {
+    const t = harness();
+    t.setConsent({ ...ALL, repos: ['acme/other'] });
+    t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    t.setConsent({
+      repos: ['acme/widget'],
+      grantedAt: '2026-12-25T12:00:01.000Z',
+    });
+    await t.sharer.tick();
+    await t.settle();
+    await t.sharer.tick();
+    expect(t.status()).toMatchObject({ following: 1 });
+    await t.sharer.stop();
+  });
+
+  it('publishes no snapshot when consent is withdrawn while it uploads', async () => {
+    const t = harness();
+    t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    t.setBeforePublish(() => t.setConsent(undefined));
+    t.setSessions([hookState('s1', { lastKind: 'end' })]);
+    await t.sharer.tick();
+    await t.sharer.stop();
+    expect(t.published).toEqual([]);
+    expect(t.snapshots()).toEqual([]);
   });
 
   it('stops every follower and archives nothing when consent is withdrawn', async () => {

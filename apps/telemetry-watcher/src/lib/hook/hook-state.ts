@@ -49,7 +49,69 @@ export interface HookSessionState {
    * this local file only, never sent: the transcript sharer follows it when
    * the operator's standing consent covers the session. */
   readonly transcriptPath?: string;
+  /** The repositories this session's own events were seen in, as lower-case
+   * `owner/name`, at most {@link MAX_OBSERVED_REPOS}. Local only: standing
+   * transcript consent must cover every one of them. */
+  readonly repos?: readonly string[];
   readonly updatedAt: string;
+}
+
+/** A session seen in more repositories than this is marked as having left
+ * scope instead of growing its state without bound. */
+export const MAX_OBSERVED_REPOS = 8;
+const OBSERVED_REPO = /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/;
+const LEFT_SCOPE_SUFFIX = '.left-scope';
+
+/** The session's repositories with one more seen, or undefined when that
+ * would exceed {@link MAX_OBSERVED_REPOS}. */
+export function withObservedRepo(
+  repos: readonly string[] | undefined,
+  repo: { owner: string; name: string } | undefined,
+): readonly string[] | undefined {
+  const known = repos ?? [];
+  if (!repo) return known;
+  const slug = `${repo.owner}/${repo.name}`.toLowerCase();
+  if (known.includes(slug)) return known;
+  if (!OBSERVED_REPO.test(slug) || known.length >= MAX_OBSERVED_REPOS)
+    return undefined;
+  return [...known, slug];
+}
+
+function leftScopePath(stateDirectory: string, sessionId: string): string {
+  return path.join(
+    hookSessionStateDirectory(stateDirectory),
+    `${sessionId}${LEFT_SCOPE_SUFFIX}`,
+  );
+}
+
+/**
+ * Remember, for good, that a session this host already tracks was seen
+ * where its transcript may hold what no standing consent covers: a checkout
+ * the allowlist does not list, or more repositories than are recorded. It is
+ * an empty marker file beside the state, so it needs no lock and survives
+ * every later state write. Never throws.
+ */
+export function markSessionLeftScope(
+  stateDirectory: string,
+  sessionId: string,
+): void {
+  try {
+    const directory = hookSessionStateDirectory(stateDirectory);
+    if (!fs.existsSync(path.join(directory, `${sessionId}.json`))) return;
+    fs.writeFileSync(leftScopePath(stateDirectory, sessionId), '', {
+      flag: 'wx',
+      mode: 0o600,
+    });
+  } catch {
+    // Already marked, or the state directory is not writable.
+  }
+}
+
+export function sessionLeftScope(
+  stateDirectory: string,
+  sessionId: string,
+): boolean {
+  return fs.existsSync(leftScopePath(stateDirectory, sessionId));
 }
 
 /** `PostToolUse` fires per tool call; a session summary rarely changes in
@@ -106,6 +168,7 @@ export function readHookSessionState(
     const herdrPaneResolved = record['herdrPaneResolved'] === true;
     const herdrPaneCheckedAt = record['herdrPaneCheckedAt'];
     const transcriptPath = record['transcriptPath'];
+    const repos = record['repos'];
     return {
       version: 1,
       sessionId,
@@ -128,6 +191,12 @@ export function readHookSessionState(
       ...(typeof herdrPaneCheckedAt === 'string' && { herdrPaneCheckedAt }),
       ...(typeof transcriptPath === 'string' &&
         path.isAbsolute(transcriptPath) && { transcriptPath }),
+      ...(Array.isArray(repos) &&
+        repos.length <= MAX_OBSERVED_REPOS &&
+        repos.every(
+          (repo): repo is string =>
+            typeof repo === 'string' && OBSERVED_REPO.test(repo),
+        ) && { repos }),
     };
   } catch {
     return undefined;

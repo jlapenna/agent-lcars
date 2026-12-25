@@ -6,8 +6,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   markHookSessionDelivered,
+  markSessionLeftScope,
+  MAX_OBSERVED_REPOS,
   readHookSessionState,
+  sessionLeftScope,
   shouldShipEvent,
+  withObservedRepo,
   writeHookSessionState,
 } from './hook-state';
 
@@ -112,6 +116,48 @@ describe('hook session state transcript path', () => {
       updatedAt: '2026-10-10T12:00:00.000Z',
     });
     expect(readHookSessionState(dir, 's2')?.transcriptPath).toBeUndefined();
+  });
+});
+
+describe('where a session was seen', () => {
+  it('collects repositories up to the cap, then gives up', () => {
+    let repos: readonly string[] | undefined;
+    repos = withObservedRepo(repos, { owner: 'Acme', name: 'Widget' });
+    repos = withObservedRepo(repos, { owner: 'acme', name: 'widget' });
+    repos = withObservedRepo(repos, undefined);
+    expect(repos).toEqual(['acme/widget']);
+    for (let i = 1; i < MAX_OBSERVED_REPOS; i += 1)
+      repos = withObservedRepo(repos, { owner: 'acme', name: `r${i}` });
+    expect(repos).toHaveLength(MAX_OBSERVED_REPOS);
+    expect(
+      withObservedRepo(repos, { owner: 'acme', name: 'more' }),
+    ).toBeUndefined();
+    expect(withObservedRepo(repos, { owner: 'acme', name: 'r1' })).toBe(repos);
+  });
+
+  it('marks only a session the host already tracks, and keeps the mark', () => {
+    const dir = tempState();
+    markSessionLeftScope(dir, 'unknown');
+    expect(sessionLeftScope(dir, 'unknown')).toBe(false);
+    writeHookSessionState(dir, {
+      version: 1,
+      sessionId: 's1',
+      seq: 1,
+      repos: ['acme/widget'],
+      updatedAt: '2026-10-10T12:00:00.000Z',
+    });
+    expect(sessionLeftScope(dir, 's1')).toBe(false);
+    markSessionLeftScope(dir, 's1');
+    markSessionLeftScope(dir, 's1');
+    writeHookSessionState(dir, {
+      version: 1,
+      sessionId: 's1',
+      seq: 2,
+      updatedAt: '2026-10-10T12:01:00.000Z',
+    });
+    expect(sessionLeftScope(dir, 's1')).toBe(true);
+    // The marker is not a session.
+    expect(readHookSessionState(dir, 's1')?.seq).toBe(2);
   });
 });
 

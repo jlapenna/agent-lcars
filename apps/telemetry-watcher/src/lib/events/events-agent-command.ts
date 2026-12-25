@@ -389,7 +389,8 @@ export function spawnTranscriptSharer(): SharerProcess {
   return {
     onLine: (listener) => lines.on('line', listener),
     onExit: (listener) => {
-      child.once('exit', listener);
+      // `close`, not `exit`: every line it printed has been read by then.
+      child.once('close', listener);
       child.once('error', listener);
     },
     stop: () => child.kill('SIGTERM'),

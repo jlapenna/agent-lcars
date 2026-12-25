@@ -9,6 +9,8 @@ import {
 import { transcriptChanges } from './lib/cli-transcript-follow';
 import { listRecentHookSessions } from './lib/events/session-reporter';
 import { defaultFlushDependencies, runFlush } from './lib/hook/flush-command';
+import { loadHookClientConfig } from './lib/hook/hook-config';
+import { readHookSessionState, sessionLeftScope } from './lib/hook/hook-state';
 import { SESSION_STATE_DIRECTORY } from './lib/session-title-paths';
 import {
   runTranscriptSharer,
@@ -34,7 +36,10 @@ async function share(): Promise<void> {
   process.on('SIGTERM', stop);
   const sharer = new TranscriptSharer({
     readConsent: () => readTranscriptSharingConsent(consentFile),
+    allowlist: () => loadHookClientConfig({ homeDirectory: home }).repos,
     listSessions: () => listRecentHookSessions(stateDirectory, Date.now()),
+    readSession: (id) => readHookSessionState(stateDirectory, id),
+    leftScope: (id) => sessionLeftScope(stateDirectory, id),
     archive: defaultCliArchiveDependencies(),
     run: executeCliArchiveCommand,
     changes: (file, signal) =>

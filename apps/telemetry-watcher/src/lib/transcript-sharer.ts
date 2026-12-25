@@ -5,6 +5,7 @@ import type {
   CliArchiveDependencies,
 } from './cli-archive-types';
 import type { HookSessionState } from './hook/hook-state';
+import { matchesRepoAllowlist } from './hook/repo-allowlist';
 import {
   consentCovers,
   type TranscriptSharingConsent,
@@ -15,6 +16,9 @@ export const SHARER_TICK_MS = 10_000;
 /** The least time between two uploads of one session's live window. Nobody
  * may be watching, so it is slower than the foreground command. */
 export const STANDING_UPLOAD_COOLDOWN_MS = 30_000;
+/** A followed session whose hook state has not changed for this long is
+ * done for now: its window is removed and a snapshot archived. */
+export const SESSION_SILENCE_MS = 24 * 60 * 60_000;
 export const SHARE_RETRY_INITIAL_MS = 30_000;
 export const SHARE_RETRY_MAX_MS = 10 * 60_000;
 
@@ -37,8 +41,14 @@ type ArchiveCommand = (
 
 export interface TranscriptSharerDeps {
   readonly readConsent: () => TranscriptSharingConsent | undefined;
+  /** The telemetry allowlist as it stands now. */
+  readonly allowlist: () => readonly string[];
   /** Sessions whose hooks reported recently. */
   readonly listSessions: () => readonly HookSessionState[];
+  /** One session's hook state, whether or not it is in the recent list. */
+  readonly readSession: (sessionId: string) => HookSessionState | undefined;
+  /** Whether the hook saw the session outside the allowlist. */
+  readonly leftScope: (sessionId: string) => boolean;
   /** The per-session archive command's own dependencies. */
   readonly archive: CliArchiveDependencies;
   readonly run: ArchiveCommand;
@@ -49,31 +59,29 @@ export interface TranscriptSharerDeps {
 
 interface Follower {
   readonly file: string;
-  readonly consent: string;
+  readonly scope: string;
   readonly abort: AbortController;
   /** Its live window is published. */
   live: boolean;
-  /** Why the sharer stopped it; unset when it stopped by itself. */
-  stopped?: 'ended' | 'withdrawn';
+  /** Why the sharer stopped it: `ended` archives a snapshot, `stopped` does
+   * not. Unset when it stopped by itself. */
+  stopped?: 'ended' | 'stopped';
   done: Promise<void>;
 }
 
 interface Retry {
   attempts: number;
   nextAt: number;
-  /** The consent, the allowlist or the operator's revoke keeps it unshared;
-   * that is not a failure. */
+  /** Not a failure: the consent, the allowlist, the operator's revoke or
+   * the operator's own foreground follow keeps it unshared for now. */
   readonly excluded: boolean;
 }
 
+type FollowableState = HookSessionState & { transcriptPath: string };
+
 const FOLLOWED_RUNTIMES = new Set(['claude', 'codex', 'agy']);
 
-const consentKey = (consent: TranscriptSharingConsent) =>
-  JSON.stringify([consent.repos, consent.grantedAt]);
-
-function followable(
-  state: HookSessionState,
-): state is HookSessionState & { transcriptPath: string } {
+function followable(state: HookSessionState): state is FollowableState {
   return (
     state.runtime !== undefined &&
     FOLLOWED_RUNTIMES.has(state.runtime) &&
@@ -88,62 +96,114 @@ function followable(
  * each eligible session's transcript as a live window and archives one
  * snapshot when it ends. Every upload goes through the per-session archive
  * command, so validation, pinning, leases, fencing and retention are that
- * command's.
+ * command's. Consent, the allowlist and what the hook saw are read again
+ * before every upload and publication, never remembered.
  */
 export class TranscriptSharer {
   private readonly followers = new Map<string, Follower>();
   private readonly retries = new Map<string, Retry>();
   private readonly snapshots = new Set<Promise<void>>();
+  private lastScope = '';
   private lastStatus = '';
 
   constructor(private readonly deps: TranscriptSharerDeps) {}
 
+  /** The consent and the allowlist together: a change to either stops every
+   * follower, and those still covered start again. */
+  private scope(): string | undefined {
+    const consent = this.deps.readConsent();
+    return (
+      consent &&
+      JSON.stringify([consent.repos, consent.grantedAt, this.deps.allowlist()])
+    );
+  }
+
+  private covers(repo: { owner: string; name: string }): boolean {
+    const consent = this.deps.readConsent();
+    return (
+      consent !== undefined &&
+      consentCovers(consent, repo) &&
+      matchesRepoAllowlist(repo, this.deps.allowlist())
+    );
+  }
+
+  /** What this host itself knows about where the session worked. */
+  private seenInScope(state: HookSessionState | undefined): boolean {
+    return (
+      state !== undefined &&
+      !this.deps.leftScope(state.sessionId) &&
+      (state.repos ?? []).every((slug) => {
+        const [owner, name] = slug.split('/');
+        return this.covers({ owner, name });
+      })
+    );
+  }
+
+  private admits(session: ArchiveSession): boolean {
+    return (
+      session.repo !== undefined &&
+      this.covers(session.repo) &&
+      // `lcars session archive --revoke` keeps a session unshared until the
+      // operator consents for it again.
+      session.cliTranscriptArchive?.status !== 'expired' &&
+      this.seenInScope(this.deps.readSession(session.sessionId))
+    );
+  }
+
   /** One look at the consent and the sessions. Resolves false once consent
    * is gone and every follower has stopped. */
   async tick(): Promise<boolean> {
-    const consent = this.deps.readConsent();
-    if (!consent) {
+    const scope = this.scope();
+    if (scope === undefined) {
       await this.stop();
       return false;
     }
-    const key = consentKey(consent);
-    const eligible = new Map<
-      string,
-      HookSessionState & { transcriptPath: string }
-    >();
-    for (const state of this.deps.listSessions()) {
-      if (followable(state)) eligible.set(state.sessionId, state);
+    if (scope !== this.lastScope) {
+      // What was excluded or failing under the old scope is looked at afresh.
+      this.retries.clear();
+      this.lastScope = scope;
     }
+    const now = this.deps.now();
     for (const [sessionId, follower] of this.followers) {
-      const state = eligible.get(sessionId);
       if (follower.stopped) continue;
-      if (follower.consent !== key) {
-        // The scope changed: stop, and start again if it is still covered.
-        follower.stopped = 'withdrawn';
-        follower.abort.abort();
-      } else if (!state || state.transcriptPath !== follower.file) {
-        follower.stopped = 'ended';
-        follower.abort.abort();
-      }
+      // Its own state, not the recent list: that list is capped, and a
+      // session missing from it has not ended.
+      const state = this.deps.readSession(sessionId);
+      const silent =
+        state !== undefined &&
+        now - Date.parse(state.updatedAt) > SESSION_SILENCE_MS;
+      if (
+        follower.scope !== scope ||
+        !state ||
+        !this.seenInScope(state) ||
+        (state.lastKind !== 'end' && state.transcriptPath !== follower.file)
+      )
+        follower.stopped = 'stopped';
+      else if (state.lastKind === 'end' || silent) follower.stopped = 'ended';
+      if (follower.stopped) follower.abort.abort();
+    }
+    const eligible = new Map<string, FollowableState>();
+    for (const state of this.deps.listSessions()) {
+      if (followable(state) && this.seenInScope(state))
+        eligible.set(state.sessionId, state);
     }
     for (const sessionId of this.retries.keys()) {
       if (!eligible.has(sessionId)) this.retries.delete(sessionId);
     }
-    const now = this.deps.now();
     for (const [sessionId, state] of eligible) {
       if (this.followers.has(sessionId)) continue;
       const retry = this.retries.get(sessionId);
       if (retry && retry.nextAt > now) continue;
-      this.follow(sessionId, state.transcriptPath, key);
+      this.follow(sessionId, state.transcriptPath, scope);
     }
     this.reportStatus();
     return true;
   }
 
-  /** Stop every follower, removing its live window, and archive nothing. */
+  /** Stop every follower, removing its live window. */
   async stop(): Promise<void> {
     for (const follower of this.followers.values()) {
-      follower.stopped ??= 'withdrawn';
+      follower.stopped ??= 'stopped';
       follower.abort.abort();
     }
     await Promise.all(
@@ -168,8 +228,8 @@ export class TranscriptSharer {
     this.deps.log({ level: 'info', msg: SHARER_STATUS_MSG, ...status });
   }
 
-  /** The archive command's dependencies, narrowed to one session the
-   * standing consent still covers. */
+  /** The archive command's dependencies, narrowed to one session and
+   * checked against the standing consent at every step that publishes. */
   private sessionDeps(
     sessionId: string,
     signal: AbortSignal,
@@ -177,38 +237,53 @@ export class TranscriptSharer {
     onLive?: () => void,
   ): CliArchiveDependencies {
     const { archive } = this.deps;
+    const { updateLive } = archive;
+    let first = true;
     return {
       ...archive,
       env: { LCARS_SESSION_ID: sessionId },
+      repos: this.deps.allowlist(),
       onLiveStart: onLive,
       changes: (file) => this.deps.changes(file, signal),
       getSession: async (id) => {
         const session = await archive.getSession(id);
-        if (session && this.admits(session)) return session;
+        const live = session?.cliTranscriptArchive?.live;
+        // The operator's own foreground follow keeps its window.
+        const foreign =
+          first &&
+          live !== undefined &&
+          Date.parse(live.expiresAt) > this.deps.now();
+        if (session && this.admits(session) && !foreign) {
+          first = false;
+          return session;
+        }
         onExcluded();
         return undefined;
       },
+      ...(updateLive && {
+        // Removing the window is always allowed; keeping it is not.
+        updateLive: (session, previous, next) =>
+          next && !this.admits(session)
+            ? Promise.resolve(false)
+            : updateLive(session, previous, next),
+      }),
+      claim: async (session, captureId) => {
+        if (!this.admits(session)) throw new Error('consent-changed');
+        await archive.claim(session, captureId);
+      },
+      publish: async (session, captureId, uri, expiresAt) =>
+        this.admits(session)
+          ? archive.publish(session, captureId, uri, expiresAt)
+          : false,
     };
   }
 
-  private admits(session: ArchiveSession): boolean {
-    const consent = this.deps.readConsent();
-    return (
-      consent !== undefined &&
-      session.repo !== undefined &&
-      consentCovers(consent, session.repo) &&
-      // `lcars session archive --revoke` keeps a session unshared until the
-      // operator consents for it again.
-      session.cliTranscriptArchive?.status !== 'expired'
-    );
-  }
-
-  private follow(sessionId: string, file: string, consent: string): void {
+  private follow(sessionId: string, file: string, scope: string): void {
     const abort = new AbortController();
     let excluded = false;
     const follower: Follower = {
       file,
-      consent,
+      scope,
       abort,
       live: false,
       done: Promise.resolve(),
@@ -243,12 +318,13 @@ export class TranscriptSharer {
         SHARE_RETRY_INITIAL_MS * 2 ** (attempts - 1),
         SHARE_RETRY_MAX_MS,
       );
+      const quiet = excluded || ok || follower.stopped !== undefined;
       this.retries.set(sessionId, {
         attempts,
         nextAt: this.deps.now() + delay,
-        excluded: excluded || ok,
+        excluded: quiet,
       });
-      if (!excluded && !ok)
+      if (!quiet)
         this.deps.log({
           level: 'warn',
           msg: 'transcript follow failed; retrying',
@@ -261,16 +337,20 @@ export class TranscriptSharer {
 
   private snapshot(sessionId: string, file: string): void {
     const never = new AbortController();
-    const deps = this.sessionDeps(sessionId, never.signal, () => undefined);
+    let excluded = false;
+    const deps = this.sessionDeps(sessionId, never.signal, () => {
+      excluded = true;
+    });
     const task = (async () => {
-      const outcome: SnapshotOutcome = await this.deps
-        .run(['--consent', file], deps)
-        .then(
-          (result) => (result.ok ? 'archived' : 'failed'),
-          () => 'failed',
-        );
+      const archived = await this.deps.run(['--consent', file], deps).then(
+        (result) => result.ok,
+        () => false,
+      );
+      // Consent that no longer covers it archives nothing; not a failure.
+      if (!archived && (excluded || !this.admitsLocally(sessionId))) return;
+      const outcome: SnapshotOutcome = archived ? 'archived' : 'failed';
       this.deps.log({
-        level: outcome === 'archived' ? 'info' : 'warn',
+        level: archived ? 'info' : 'warn',
         msg: SHARER_SNAPSHOT_MSG,
         sessionId,
         outcome,
@@ -278,6 +358,13 @@ export class TranscriptSharer {
     })();
     this.snapshots.add(task);
     void task.finally(() => this.snapshots.delete(task));
+  }
+
+  private admitsLocally(sessionId: string): boolean {
+    return (
+      this.scope() !== undefined &&
+      this.seenInScope(this.deps.readSession(sessionId))
+    );
   }
 }
 
