@@ -1037,8 +1037,9 @@ runner-variable ownership.
 
 ## Provider drive
 
-Status: the Console side of the [control stream](#control-stream) exists for
-events; reply steering and the drivers are not yet implemented. Until a harness
+Status: the Console side of the [control stream](#control-stream) exists; the
+Console's own reply control for a live run and the drivers are not yet
+implemented. Until a harness
 is armed (see [Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
@@ -1142,12 +1143,23 @@ takes them.
 | Cancel, supersede or loss of the task         | `interrupt`                                               | Not applicable                                             |
 
 - A reply that asks for a different provider, or for a fresh session, is not a
-  steer; the existing busy handling applies.
+  steer; the existing busy handling applies. Neither is one over 16 KiB, because
+  a waiting reply is stored on the task.
+- A reply is offered only to a run on the provider it was authorized for. If
+  another provider takes over, the reply waits for that run to settle.
+- The answer to a steering reply names the live run and says `steered`. A
+  repeat, by its request ID, comment URL, or the same text from the same person
+  to the same run, returns that answer and changes nothing.
+- Each reply that is still waiting when the run settles starts a run of its own,
+  oldest first and ahead of waiting events, and the rest may steer that run.
+  Its session is chosen then. Canceling the run drops the replies waiting on
+  it, so nothing restarts what an operator stopped.
 - Review runs and repository-job occurrences accept `interrupt` only. A review
   judges a fixed commit, and an occurrence runs a pinned definition.
 - A steer can change what the agent works on. It cannot change the
   deliverable, attempt, deadline or authority of the run.
-- At most eight messages wait for a run. A further reply is refused as busy.
+- At most eight messages, replies and events together, wait for a run when a
+  reply arrives; one more is refused as busy.
 - A run accepts at most eight messages. Later ones wait for it to settle.
 - A run on the one-shot CLI is not steerable, and replies to it are refused as
   busy exactly as today.
