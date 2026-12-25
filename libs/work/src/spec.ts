@@ -94,6 +94,12 @@ export const workOriginSchema = z.strictObject({
    *  with the rest of `work`, so `requestRun`'s write-once rule is
    *  unaffected. */
   thread: z.string().max(512).optional(),
+  /** Present when LCARS admitted this item for its own operation: a summary,
+   *  issue triage, or a follow-up it started by itself (README, "Work
+   *  origin"). Only LCARS's own admitters write it; no API input carries an
+   *  origin. Absent, never `false`, for everything a developer defined or
+   *  started. */
+  internal: z.literal(true).optional(),
 });
 export type WorkOrigin = z.infer<typeof workOriginSchema>;
 
@@ -204,16 +210,39 @@ export function readStoredWorkSpec(
     : { title, pipeline };
 }
 
-/** Work LCARS admits for its own operation rather than for a person: the
- * summaries it writes and its issue triage. Lists leave it out by default
- * (docs/console-information-architecture.md, "Internal work"). */
-export function isInternalWork(work: {
-  origin: { principal: string };
-  spec: { pipeline: string };
+/** Work LCARS admitted for its own operation rather than for a person, as
+ * its admitter recorded in `origin.internal`. Lists leave it out by default
+ * (docs/console-information-architecture.md, "Internal work"). Items stored
+ * before the marker existed are recognised by `isLegacyInternalWork` until
+ * the backfill has marked them. */
+export function isInternalWork(
+  work: Parameters<typeof isLegacyInternalWork>[0] & {
+    origin: { internal?: true };
+  },
+): boolean {
+  return work.origin.internal === true || isLegacyInternalWork(work);
+}
+
+/** Transitional: the internal work admitted before `origin.internal`
+ * existed, by the rule the lists used then. The backfill
+ * (libs/orchestrator/README.md, "Backfill the internal-work marker") marks
+ * exactly these items; this function and its caller above go once a scan
+ * finds none. Nothing new may depend on it. */
+export function isLegacyInternalWork(work: {
+  origin: { principal: string; channel: string };
+  spec: { title: string; pipeline: string };
 }): boolean {
   return (
     (SUMMARY_PIPELINES as readonly string[]).includes(work.spec.pipeline) ||
-    work.origin.principal === 'svc:fleet-triage'
+    work.origin.principal === 'svc:fleet-triage' ||
+    (work.origin.channel === 'cron' &&
+      work.origin.principal.startsWith('svc:') &&
+      [
+        'Verify PR #',
+        'Correct verified defect in PR #',
+        'Investigate scheduled failure ',
+        'Capture regression case for PR #',
+      ].some((title) => work.spec.title.startsWith(title)))
   );
 }
 

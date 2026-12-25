@@ -982,12 +982,14 @@ run_timed_provider() {
 }
 
 # One round through the harness's own protocol. Arguments: harness, seconds
-# left, prompt, final-message file, then the harness command.
+# left, prompt, final-message file, then the harness command. The caller may set
+# DRIVEN_ROUND_ENV to `env` options for the driver and everything it starts.
 # Bash runs a trap only between foreground commands, so the round runs in the
 # background for SIGTERM to reach the driver at once. The trap stays after the
 # round: the executor may retire a canceled run while it is being finalized.
 # A SIGTERM before the provider is done is remembered, so no later round starts.
 DRIVEN_ROUND_PID=''
+DRIVEN_ROUND_ENV=()
 PROVIDER_TERMINATED=''
 terminate_driven_round() {
   PROVIDER_TERMINATED=1
@@ -1001,8 +1003,8 @@ run_driven_round() {
   printf '%s' "$3" > "$prompt_file"
   shift 4
   trap terminate_driven_round TERM INT
-  PROVIDER_FAILURE_FILE="$PROVIDER_FAILURE_FILE" \
-    timeout --signal=TERM --kill-after=30s "${remaining}s" \
+  PROVIDER_FAILURE_FILE="${PROVIDER_FAILURE_FILE:-}" \
+    env "${DRIVEN_ROUND_ENV[@]}" timeout --signal=TERM --kill-after=30s "${remaining}s" \
     "$PROVIDER_PROCESS_NODE" "$PROVIDER_DRIVE_HELPER" "$harness" "$prompt_file" "$@" \
     > "$message_file" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) &
   DRIVEN_ROUND_PID=$!
@@ -1441,12 +1443,16 @@ elif [ "$PIPELINE" = "pi" ]; then
     local remaining
     remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
     [ "$remaining" -gt 0 ] || return 124
+    local -r command=("${RUNNER_PI_BIN:-/usr/local/bin/pi}"
+      --offline --no-approve --provider homelab --model default
+      --skill "$HOME/.claude/plugins/marketplaces/egm/skills"
+      --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}")
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      run_timed_provider run_driven_round pi "$remaining" "$1" "$LAST_MESSAGE_FILE" "${command[@]}"
+      return
+    fi
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${RUNNER_PI_BIN:-/usr/local/bin/pi}" \
-      --offline --no-approve --provider homelab --model default \
-      --skill "$HOME/.claude/plugins/marketplaces/egm/skills" \
-      --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}" \
-      --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
+      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${command[@]}" --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
     return "${PIPESTATUS[0]}"
   }
   set +e
@@ -1462,6 +1468,7 @@ elif [ "$PIPELINE" = "pi" ]; then
     AGENT_EXIT=$?
     set -e
   fi
+  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
 elif [ "$PIPELINE" = "agy" ]; then
   AGY_TOKEN_FILE="${AGY_TOKEN_FILE:-/run/secrets/antigravity-oauth-token}"
   if [ ! -r "$AGY_TOKEN_FILE" ]; then
@@ -1505,15 +1512,34 @@ elif [ "$PIPELINE" = "agy" ]; then
     remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
     [ "$remaining" -gt 0 ] || return 124
     # Provider stop records are read from this round's stderr only.
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      run_driven_agy_round "$remaining" "$prompt" "$@"
+      return
+    fi
     AGY_ROUND_STDERR_OFFSET="$(stat -c %s "$PROVIDER_OUTPUT_FILE" 2>/dev/null || echo 0)"
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "$AGY_BIN" --dangerously-skip-permissions \
       "${AGY_REVIEW_ARGS[@]}" "$@" -p "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
     return "${PIPESTATUS[0]}"
   }
+  # Arguments: seconds left, prompt, then `--conversation <id>` for a resumed
+  # one. The driver writes provider stops as the lines the one-shot path below
+  # extracts from stderr.
+  AGY_SESSION_FILE="$RUNNER_TEMP/agy-session"
+  run_driven_agy_round() {
+    PROVIDER_FAILURE_FILE="$RUNNER_TEMP/provider-failures.txt"
+    : > "$PROVIDER_FAILURE_FILE"
+    PROVIDER_EFFORT="${AGY_REVIEW_ARGS[1]:-}" PROVIDER_RESUME_SESSION="${4:-}" \
+      PROVIDER_SESSION_FILE="$AGY_SESSION_FILE" \
+      run_timed_provider run_driven_round agy "$1" "$2" "$LAST_MESSAGE_FILE" "$AGY_BIN"
+  }
   agy_round_session() {
     if [ -n "$RESUME_SESSION_ID" ]; then
       printf '%s\n' "$RESUME_SESSION_ID"
+      return
+    fi
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      cat "$AGY_SESSION_FILE" 2>/dev/null
       return
     fi
     if [ -d "$HOME/.gemini/antigravity-cli/brain" ]; then
@@ -1551,6 +1577,7 @@ elif [ "$PIPELINE" = "agy" ]; then
     AGENT_EXIT=$?
     set -e
   fi
+  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
 else
   # OpenCode's LiteLLM virtual key follows the same file-mounted credential
   # boundary as Claude. The baked global OpenCode config reads it with
@@ -1644,12 +1671,30 @@ never end a turn waiting on one."
     if [ "$round_remaining" -lt 1 ]; then
       return 124
     fi
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      run_driven_opencode_round "$round_remaining" "$round_prompt" "$@"
+      return
+    fi
     run_timed_provider env -u OPENCODE_LLM_API_KEY -u GITHUB_TOKEN -u GH_TOKEN \
       timeout --signal=TERM --kill-after=30s "${round_remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "$OPENCODE_BIN" run --standalone --model "$OPENCODE_MODEL" \
         "$@" \
         --auto "$round_prompt" \
         > >(tee -a "$PROVIDER_OUTPUT_FILE") 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2)
+  }
+
+  # Arguments: seconds left, prompt, then `--session <id>` for a resumed one.
+  # The driver's errors are only logged: the proxy's record, never OpenCode's
+  # own text, classifies a provider stop.
+  OPENCODE_ROUND_MESSAGE_FILE="$RUNNER_TEMP/opencode-round-message.txt"
+  OPENCODE_SESSION_FILE="$RUNNER_TEMP/opencode-session"
+  run_driven_opencode_round() {
+    # As the one-shot command does. Bash passes an exported variable on to
+    # child processes even where a `local` one hides it.
+    local DRIVEN_ROUND_ENV=(-u OPENCODE_LLM_API_KEY -u GITHUB_TOKEN -u GH_TOKEN)
+    PROVIDER_MODEL="$OPENCODE_MODEL" PROVIDER_RESUME_SESSION="${4:-}" \
+      PROVIDER_SESSION_FILE="$OPENCODE_SESSION_FILE" \
+      run_timed_provider run_driven_round opencode "$1" "$2" "$OPENCODE_ROUND_MESSAGE_FILE" "$OPENCODE_BIN"
   }
 
   set +e
@@ -1666,6 +1711,10 @@ never end a turn waiting on one."
   opencode_round_session() {
     if [ -n "$RESUME_SESSION_ID" ]; then
       printf '%s\n' "$RESUME_SESSION_ID"
+      return
+    fi
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      cat "$OPENCODE_SESSION_FILE" 2>/dev/null
       return
     fi
     opencode_after_json="$RUNNER_TEMP/opencode-after-first-round.json"
@@ -1699,7 +1748,9 @@ never end a turn waiting on one."
   OPENCODE_ROUND_SESSION=''
   OPENCODE_ROUND_SESSION_LOOKED_UP=''
   OPENCODE_REPORT_MESSAGE_FILE=''
-  if [ "${REPORT_DELIVERABLE:-}" = 1 ] && [ "$AGENT_EXIT" -eq 0 ]; then
+  if [ "$PROVIDER_DRIVE" = driver ]; then
+    OPENCODE_REPORT_MESSAGE_FILE="$OPENCODE_ROUND_MESSAGE_FILE"
+  elif [ "${REPORT_DELIVERABLE:-}" = 1 ] && [ "$AGENT_EXIT" -eq 0 ]; then
     OPENCODE_ROUND_SESSION="$(opencode_round_session)"
     OPENCODE_ROUND_SESSION_LOOKED_UP=1
     opencode_report_export="$RUNNER_TEMP/opencode-report-export.json"
@@ -1744,6 +1795,7 @@ never end a turn waiting on one."
     AGENT_EXIT=$?
     set -e
   fi
+  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
   # Same shared completion payload build plan 1 added for Claude
   # (`$LAST_MESSAGE_FILE`, read near the end of this script). Populated by
   # `"$SIDECAR_LIFECYCLE" finalize` below, not by this branch.

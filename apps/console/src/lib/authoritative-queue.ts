@@ -25,6 +25,9 @@ const OPEN_ANCHOR_PAGE_SIZE = 200;
  * only GitHub-derived values are durable webhook snapshots already accepted
  * by the control plane; this function never constructs an Octokit client.
  */
+const QUESTIONS_UNREAD =
+  'Some GitHub questions could not be read; those items are listed without them.';
+
 export async function getAuthoritativeQueueItems(): Promise<ActionItemsResult> {
   const { store } = createOrchestratorRuntime();
   const anchors = [];
@@ -64,6 +67,7 @@ export async function getAuthoritativeQueueItems(): Promise<ActionItemsResult> {
     needsHuman.length === 0
       ? new Map<string, Run[]>()
       : await store.listRunsForTasks(needsHuman).catch(() => undefined);
+  const warnings = new Set<string>();
   const items = await Promise.all(
     selected.map(async (item) => {
       if (!item.actionTypes.includes('needs-human')) return item;
@@ -113,11 +117,13 @@ export async function getAuthoritativeQueueItems(): Promise<ActionItemsResult> {
       } catch {
         // Optional reading aids must not hide an otherwise readable decision.
         logger.warn('agent-lcars: human-needed summary read unavailable');
+        warnings.add(QUESTIONS_UNREAD);
         return item;
       }
     }),
   );
   return {
     items: sortActionItems(items),
+    ...(warnings.size > 0 && { warnings: [...warnings] }),
   };
 }

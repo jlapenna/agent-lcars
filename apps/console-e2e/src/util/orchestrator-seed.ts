@@ -242,7 +242,11 @@ export async function seedInternalWork() {
     pipeline: 'inbox-summary',
     priority: 'background',
     work: {
-      origin: { principal: 'svc:inbox-summary', channel: 'console' },
+      origin: {
+        principal: 'svc:inbox-summary',
+        channel: 'console',
+        internal: true,
+      },
       spec: {
         title: INTERNAL_WORK_TITLE,
         description: 'Internal work fixture',
@@ -256,23 +260,28 @@ export async function seedInternalWork() {
 }
 
 /** Two items the scheduler admitted: a follow-up LCARS started by itself,
- * which is internal, and a developer's scheduled job, which is not. */
-export const FOLLOW_UP_WORK_TITLE = 'Verify PR #1';
+ * which its admitter marked internal, and a developer's scheduled job, which
+ * carries no marker. Only the marker tells them apart. */
+export const FOLLOW_UP_WORK_TITLE = 'Follow-up fixture';
 export const SCHEDULED_JOB_TITLE = `nightly-fixture · ${E2E_FIXTURE_REPOSITORY}`;
 export async function seedScheduledWork() {
   const orchestrator = new Orchestrator(firestoreStore(), {
     now: () => new Date(Date.UTC(2000, 0, 3)).toISOString(),
   });
-  for (const [workId, title] of [
-    ['00000000000000000000000FWP', FOLLOW_UP_WORK_TITLE],
-    ['00000000000000000000000SCH', SCHEDULED_JOB_TITLE],
+  for (const [workId, title, internal] of [
+    ['00000000000000000000000FWP', FOLLOW_UP_WORK_TITLE, true],
+    ['00000000000000000000000SCH', SCHEDULED_JOB_TITLE, false],
   ] as const) {
     const result = await orchestrator.request({
       taskId: { workId },
       requestId: workId,
       pipeline: 'codex',
       work: {
-        origin: { principal: 'svc:job-scheduler', channel: 'cron' },
+        origin: {
+          principal: 'svc:job-scheduler',
+          channel: 'cron',
+          ...(internal ? { internal } : {}),
+        },
         spec: {
           title,
           description: 'Scheduled work fixture',

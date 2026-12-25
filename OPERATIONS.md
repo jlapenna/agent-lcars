@@ -19,11 +19,11 @@ verified identity by [work-auth.ts](apps/console/src/lib/work-auth.ts).
 service, workflow, executor, scheduler and adapter principals. The rows below
 are examples of the grants operators most often meet, not the full list.
 
-| Identity                                                    | Work principal            | Scopes                                              |
-| ----------------------------------------------------------- | ------------------------- | --------------------------------------------------- |
-| `jlapenna`                                                  | `user:jlapenna`           | `work.operator`, `secrets.admin`, `work.claw.admit` |
-| `agent-lcars-production-verifier`                           | `svc:production-verifier` | `work.operator`                                     |
-| Google SA `work-reader@agent-lcars.iam.gserviceaccount.com` | `svc:work-reader`         | `work.reader`, `costs.reader`, `work.operator`      |
+| Identity                                                    | Work principal            | Scopes                                                          |
+| ----------------------------------------------------------- | ------------------------- | --------------------------------------------------------------- |
+| `jlapenna`                                                  | `user:jlapenna`           | `work.operator`, `secrets.admin`, `work.claw.admit`             |
+| `agent-lcars-production-verifier`                           | `svc:production-verifier` | `work.operator`                                                 |
+| Google SA `work-reader@agent-lcars.iam.gserviceaccount.com` | `svc:work-reader`         | `work.reader`, `costs.reader`, `work.operator`, `console.admin` |
 
 The production-verifier grant applies to sessions with that login, including
 existing unexpired sessions. It is an identity grant, not a grant limited to
@@ -39,6 +39,8 @@ authorizes the read-only spend readout `GET /costs/budget`, which requires
 an explicit `days` selection (for example `?days=1h`; a bare request returns
 400; see [cost ledger](docs/cost-ledger.md)). Interactive Claude and Codex
 sessions use `LCARS_SERVICE_ACCOUNT=work-reader@agent-lcars.iam.gserviceaccount.com`.
+`console.admin` lets a bearer caller read every Console view and, with
+`work.operator`, manage the Inbox ([Console API](docs/console-api.md)).
 Despite its historical name, that identity also holds `work.operator` for
 `claude`, `codex`, `opencode`, `agy`, `pi` and `goose`, enabling issue inspection,
 dispatch, item reads, Work management and repository jobs on the built-in

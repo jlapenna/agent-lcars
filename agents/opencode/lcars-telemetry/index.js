@@ -10,7 +10,7 @@
  * removed the session, so its SessionEnd is lifecycle-only (no snapshot, no
  * summary). A permission request or a question, and its answer, are
  * lifecycle-only too, and are reported for the root session, whose terminal
- * shows them; only the event's name leaves this process.
+ * shows them; the client reads what is asked from the request's own fields.
  *
  * Work happens off the session's critical path: every report is
  * fire-and-forget, writes are asynchronous, and any failure is swallowed.
@@ -23,7 +23,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=6
+ * LCARS_INTEGRATION_VERSION=8
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -73,8 +73,9 @@ function lcarsBinary() {
 
 /** Hands the payload to a detached client that outlives this process and
  *  owns (deletes) the snapshot. Resolves once stdin is written; false when
- *  the client could not be started. */
-function runHook(payload) {
+ *  the client could not be started. `onExit` runs once a started client has
+ *  finished. */
+function runHook(payload, onExit = () => undefined) {
   return new Promise((resolve) => {
     let child;
     try {
@@ -86,7 +87,11 @@ function runHook(payload) {
       resolve(false);
       return;
     }
-    child.on('error', () => resolve(false));
+    child.on('error', () => {
+      onExit();
+      resolve(false);
+    });
+    child.on('exit', () => onExit());
     child.stdin.on('error', () => undefined);
     child.stdin.end(payload, () => {
       child.unref();
@@ -126,8 +131,17 @@ function createTelemetryReporter({
   // session.deleted fires after OpenCode removed the session and its
   // messages, so its end report is lifecycle-only, built from the event.
   const deletedInfo = new Map();
+  // Settles, per session, once the client has recorded its first report. The
+  // client drops a wait for a session it has no state for.
+  const firstReports = new Map();
 
-  async function snapshotAndReport(hookEventName, sessionID, occurredAt) {
+  /** Whether a client took the report; `onExit` runs once it is done. */
+  async function snapshotAndReport(
+    hookEventName,
+    sessionID,
+    occurredAt,
+    onExit,
+  ) {
     if (hookEventName === 'SessionEnd' && deletedInfo.has(sessionID)) {
       const info = deletedInfo.get(sessionID);
       deletedInfo.delete(sessionID);
@@ -140,21 +154,22 @@ function createTelemetryReporter({
           session_id: sessionID,
           cwd,
         }),
+        onExit,
       ).catch(() => undefined);
-      return;
+      return true;
     }
     let scratch;
     try {
       const loaded = await loadSession(sessionID);
-      if (!loaded) return;
+      if (!loaded) return false;
       const { info, messages } = loaded;
-      if (!info) return;
+      if (!info) return false;
       if (info.parentID) {
         // The client skips subagents; do not pay for their history.
         childSessions.add(sessionID);
-        return;
+        return false;
       }
-      if (!Array.isArray(messages)) return;
+      if (!Array.isArray(messages)) return false;
       scratch = await mkdtemp(join(tmpdir(), SNAPSHOT_PREFIX));
       const snapshot = join(scratch, 'export.json');
       await writeFile(snapshot, JSON.stringify({ info, messages }), {
@@ -170,10 +185,13 @@ function createTelemetryReporter({
           transcript_path: snapshot,
           occurred_at: occurredAt,
         }),
+        onExit,
       );
       if (started) scratch = undefined;
+      return started;
     } catch {
       // Telemetry must never disturb the session.
+      return false;
     } finally {
       if (scratch) {
         await rm(scratch, { recursive: true, force: true }).catch(
@@ -205,15 +223,36 @@ function createTelemetryReporter({
       return;
     }
     inFlight.add(sessionID);
+    let recorded = () => undefined;
+    let taken = firstReports.has(sessionID);
+    if (!taken) {
+      firstReports.set(
+        sessionID,
+        new Promise((resolve) => {
+          recorded = resolve;
+        }),
+      );
+    }
     try {
       let next = { name: hookEventName, occurredAt };
       while (next) {
         queued.delete(sessionID);
-        await snapshotAndReport(next.name, sessionID, next.occurredAt);
+        const started = await snapshotAndReport(
+          next.name,
+          sessionID,
+          next.occurredAt,
+          recorded,
+        );
+        taken ||= started;
         next = queued.get(sessionID);
       }
     } finally {
       inFlight.delete(sessionID);
+      if (!taken) {
+        // No client took it: the next report is the first.
+        firstReports.delete(sessionID);
+        recorded();
+      }
     }
   }
 
@@ -227,9 +266,10 @@ function createTelemetryReporter({
     hold(report(hookEventName, sessionID));
   }
 
-  function reportWait(hookEventName, sessionID) {
+  function reportWait(hookEventName, sessionID, asked = {}) {
     const occurredAt = new Date().toISOString();
     const send = async () => {
+      await firstReports.get(sessionID);
       // The client places a session by its directory, so one whose own
       // directory is unknown is not reported.
       const cwd = await loadDirectory(sessionID);
@@ -240,6 +280,7 @@ function createTelemetryReporter({
           session_id: sessionID,
           cwd,
           occurred_at: occurredAt,
+          ...asked,
         }),
       );
     };
@@ -300,8 +341,8 @@ export default {
     }
 
     const parents = new Map();
-    // Requests waiting on a person, by root session. The session works again
-    // only once none is left.
+    // Requests waiting on a person, by root session, oldest first. The session
+    // works again only once none is left.
     const waiting = new Map();
 
     function rootOf(sessionID) {
@@ -311,20 +352,28 @@ export default {
       return root;
     }
 
-    function openWait(hookEventName, sessionID, requestID) {
+    function openWait(hookEventName, sessionID, requestID, asked) {
       if (typeof sessionID !== 'string' || !requestID) return;
       const root = rootOf(sessionID);
-      const open = waiting.get(root) ?? new Set();
-      open.add(requestID);
+      const open = waiting.get(root) ?? new Map();
+      open.set(requestID, { hookEventName, asked });
       waiting.set(root, open);
-      reportWait(hookEventName, root);
+      reportWait(hookEventName, root, asked);
     }
 
     function closeWait(sessionID, requestID) {
       if (typeof sessionID !== 'string') return;
       const root = rootOf(sessionID);
       const open = waiting.get(root);
-      if (!open?.delete(requestID) || open.size > 0) return;
+      const shown = [...(open?.keys() ?? [])].at(-1);
+      if (!open?.delete(requestID)) return;
+      const next = [...open.values()].at(-1);
+      if (next) {
+        // The request reported last was answered; show one that still waits.
+        if (shown === requestID)
+          reportWait(next.hookEventName, root, next.asked);
+        return;
+      }
       waiting.delete(root);
       reportWait('ElicitationResult', root);
     }
@@ -479,14 +528,20 @@ export default {
           return;
         }
         case 'permission.asked':
-          openWait('PermissionRequest', data.sessionID, data.id);
+          openWait('PermissionRequest', data.sessionID, data.id, {
+            tool_name: data.action,
+            tool_input: { resources: data.resources },
+            message: data.message,
+          });
           return;
         case 'permission.replied':
           closeWait(data.sessionID, data.requestID);
           return;
         // The question tool asks through a form.
         case 'form.created':
-          openWait('Elicitation', data.form?.sessionID, data.form?.id);
+          openWait('Elicitation', data.form?.sessionID, data.form?.id, {
+            form: { title: data.form?.title, fields: data.form?.fields },
+          });
           return;
         case 'form.replied':
         case 'form.cancelled':

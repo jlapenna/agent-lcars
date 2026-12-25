@@ -69,6 +69,7 @@ import {
   isCurrentEvent,
   isHookFenced,
   markSessionOutside,
+  markSubagentOutside,
   readHookSessionState,
   recordSessionScope,
   SESSION_ITSELF,
@@ -86,7 +87,7 @@ import {
 import { appendToSpool, spoolPath } from './spool';
 
 /** Bumped when the event the client emits changes shape or semantics. */
-export const HOOK_CLIENT_VERSION = '0.6.0';
+export const HOOK_CLIENT_VERSION = '0.7.0';
 
 export const HOOK_CLI_USAGE =
   'usage: lcars hook claude [--inline]   (reads one Claude Code hook payload on stdin)\n' +
@@ -627,6 +628,15 @@ async function handleRuntimeHook(
     !config.runner && payload.cwd
       ? await deps.resolveGitRepo(payload.cwd, config.repos)
       : undefined;
+  // A session outside every checkout (one started in `~/p`, say) has no
+  // repository to allowlist; a configured workspace root admits it.
+  const { cwd } = payload;
+  const directoryAdmitted = () =>
+    seenRepo
+      ? matchesRepoAllowlist(seenRepo, config.repos)
+      : cwd !== undefined &&
+        matchesWorkspaceAllowlist(cwd, config.workspaces) &&
+        !deps.isInsideGitCheckout(cwd);
   if (!config.runner && isSafeIdentifier(payload.sessionId)) {
     const seen: SessionSeen[] = [];
     for (const directory of payload.directories) {
@@ -651,6 +661,15 @@ async function handleRuntimeHook(
           transcriptIsEmpty(payload.transcriptPath)));
     if (!recordSessionScope(stateDirectory, payload.sessionId, seen, begins))
       log('scope-unrecorded', `session=${payload.sessionId.slice(0, 8)}`);
+    if (
+      payload.isSubagent &&
+      !directoryAdmitted() &&
+      !markSubagentOutside(stateDirectory, payload.sessionId)
+    )
+      log(
+        'subagent-outside-unrecorded',
+        `session=${payload.sessionId.slice(0, 8)}`,
+      );
   }
   const kind: SessionEventKind | undefined =
     payload.hookEventName === children?.event
@@ -758,17 +777,13 @@ async function handleRuntimeHook(
   } else if (parentLiveness) {
     // A liveness-only event carries no repository or branch, and the
     // subagent may work in a checkout its parent never named. The parent's
-    // own hook state, checked under the lock, is the admission.
+    // own hook state, checked under the lock, is the admission. What the
+    // subagent asks is text from where it works, so that must be admitted too.
+    if (payload.blockAsk && !directoryAdmitted())
+      payload = { ...payload, blockAsk: undefined };
   } else {
     repo = seenRepo;
-    // A session outside every checkout (one started in `~/p`, say) has no
-    // repository to allowlist; a configured workspace root admits it.
-    const admitted = repo
-      ? matchesRepoAllowlist(repo, config.repos)
-      : payload.cwd !== undefined &&
-        matchesWorkspaceAllowlist(payload.cwd, config.workspaces) &&
-        !deps.isInsideGitCheckout(payload.cwd);
-    if (!admitted) {
+    if (!directoryAdmitted()) {
       if (!payload.isSubagent)
         await markSessionOutside(stateDirectory, payload.sessionId, now);
       log(
@@ -1099,7 +1114,10 @@ async function handleRuntimeHook(
       },
       ...(summary && { summary }),
       ...(kind === 'blocked' && {
-        blocked: { reason: payload.blockReason ?? 'unknown' },
+        blocked: {
+          reason: payload.blockReason ?? 'unknown',
+          ...(payload.blockAsk && { ask: payload.blockAsk }),
+        },
       }),
       ...(kind === 'stop-failed' && {
         stopFailure: { reason: payload.stopFailureReason ?? 'unknown' },

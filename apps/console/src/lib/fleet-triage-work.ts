@@ -136,6 +136,7 @@ export async function admitFleetTriage(
     origin: {
       principal: 'svc:fleet-triage',
       channel: 'source' in anchor ? 'linear' : 'github',
+      internal: true,
     },
     spec: {
       title: `Triage ${source.issue?.identifier ?? ('issue' in anchor ? `${anchor.repo}#${anchor.issue}` : anchor.source.issueId)}`,

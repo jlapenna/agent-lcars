@@ -211,6 +211,27 @@ accepting either from CLI input. Invalid input, busy work, and denied grants
 exit nonzero. Authentication uses the bearer transport described above;
 a failed bearer never falls back to a console cookie.
 
+## Work origin
+
+Every Work item stores an `origin` beside its spec, written once at
+admission:
+
+- `principal`: who asked, as LCARS verified it.
+- `channel`: the ingress it arrived through.
+- `thread`: the caller's own delivery address, when it gave one.
+- `internal`: `true` when LCARS admitted the item for its own operation
+  (inbox and handoff summaries, issue triage, and the follow-ups it starts by
+  itself). Absent for everything a developer defined or started.
+
+Only LCARS's own admitters set `internal`. No API input carries an origin, so
+a caller cannot mark or unmark an item. `isInternalWork` reads the marker,
+and item responses return it in `origin`. Items stored before the marker
+existed are covered by a temporary rule until the
+[backfill](../orchestrator/README.md#backfill-the-internal-work-marker) has
+marked them. The Console's lists use it to leave
+internal work out by default
+([Console information architecture](../../docs/console-information-architecture.md)).
+
 ## Report deliverable
 
 Read-only work whose result is findings, not a change, opts in at creation

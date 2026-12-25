@@ -89,9 +89,14 @@ title is `<repository> session on <host>`, or `Session on <host>` when its
 repository is unknown: a title its harness inferred or generated comes from
 the conversation (Codex uses the first user message), and a branch name can
 carry a private topic, so both stay in the Inbox and never reach a
-notification. Its body names the reason and host
-(`Waiting on an approval or question on pike`).
-Neither field carries message text. For multiple coalesced decisions,
+notification. Its body is what the session asks, after the reason and host:
+`Question on pike: Which database?` with its `Options:` on the next line, or
+`Approval on pike: Bash: git push`. A command awaiting approval therefore
+appears on the lock screen, by the operator's choice
+([hooks-telemetry-design.md](hooks-telemetry-design.md#48-blocked-sessions-and-failed-stops)).
+When its harness reported no text, the body is
+`Waiting on an approval or question on pike`.
+No other text from the session appears. For multiple coalesced decisions,
 the notification shows the decision count and up to three lines. Each line
 leads with the decision's title, so it says which item or session it is,
 followed by its summary: `<title> — <summary>`, or whichever of the two

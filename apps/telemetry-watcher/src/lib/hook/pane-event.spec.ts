@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   type HookSessionState,
+  markSubagentOutside,
   readHookSessionState,
+  SESSION_ITSELF,
   writeHookSessionState,
 } from './hook-state';
 import { type PaneChange, recordPaneChange } from './pane-event';
@@ -51,6 +53,16 @@ const spooled = () =>
   JSON.parse(fs.readFileSync(spoolPath(stateDirectory), 'utf8').trim());
 
 describe('recordPaneChange', () => {
+  it('withholds terminal text when an outside subagent precedes the first parent event', async () => {
+    await markSubagentOutside(stateDirectory, 's1');
+    store('tool');
+    await record(
+      { kind: 'blocked', reason: 'question', ask: 'Which color?' },
+      at(1),
+    );
+    expect(spooled().blocked).toEqual({ reason: 'question' });
+  });
+
   it('spools a block after the last event', async () => {
     store('tool');
     expect(await record({ kind: 'blocked', reason: 'question' }, at(1))).toBe(
@@ -83,11 +95,52 @@ describe('recordPaneChange', () => {
     ['stop', { kind: 'failed' }, -11],
     ['end', { kind: 'failed' }, 1],
     ['tool', { kind: 'stopped' }, 1],
-    ['blocked', { kind: 'blocked', reason: 'permission' }, 1],
+    ['blocked', { kind: 'blocked', reason: 'permission' }, 0],
   ] as const)('after %s, ignores %o at %i s', async (last, change, seconds) => {
     store(last);
     expect(await record(change, at(seconds))).toBe(false);
     expect(fs.existsSync(spoolPath(stateDirectory))).toBe(false);
+  });
+
+  const hooked = { blocked: { at: T0, by: SESSION_ITSELF } };
+  it.each([
+    ['a later dialog after its own', {}, 'permission', 1, true],
+    ['the dialog a hook announced', hooked, 'permission', 5, false],
+    ['a question after a hook’s approval', hooked, 'question', 1, true],
+    ['a much later approval', hooked, 'permission', 11, true],
+  ] as const)(
+    'replaces what is asked only for a new dialog: %s',
+    async (_name, more, reason, seconds, replaces) => {
+      store('blocked', more);
+      const change = { kind: 'blocked', reason, ask: 'git push' } as const;
+      expect(await record(change, at(seconds))).toBe(replaces);
+      if (!replaces) return;
+      expect(spooled().blocked).toEqual({ reason, ask: 'git push' });
+      expect(readHookSessionState(stateDirectory, 's1')?.blocked).toEqual({
+        at: at(seconds),
+      });
+    },
+  );
+
+  it('leaves out the text once a subagent worked outside the allowlist', async () => {
+    store('tool');
+    expect(markSubagentOutside(stateDirectory, 's1')).toBe(true);
+    const ask = 'git push';
+    await record({ kind: 'blocked', reason: 'permission', ask }, at(1));
+    expect(spooled().blocked).toEqual({ reason: 'permission' });
+  });
+
+  it('adds only its address to the dialog a hook announced', async () => {
+    store('blocked', hooked);
+    const change = {
+      kind: 'blocked',
+      reason: 'permission',
+      ask: 'Allow?',
+      paneId: 't1',
+    } as const;
+    expect(await record(change, at(1))).toBe(true);
+    expect(spooled()).toMatchObject({ herdrPane: { paneId: 't1' } });
+    expect(spooled().blocked).toEqual({ reason: 'permission', standing: true });
   });
 
   it('ends a block and forgets it', async () => {

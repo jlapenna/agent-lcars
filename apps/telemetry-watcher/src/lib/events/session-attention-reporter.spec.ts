@@ -204,6 +204,18 @@ describe('SessionAttentionReporter', () => {
     ]);
   });
 
+  it('hands on the end of a blocked terminal until it is recorded', async () => {
+    const h = harness({ sessions: [state({ lastKind: 'blocked' })] });
+    h.setCheck({ kind: 'gone', reason: 'terminal-gone' });
+    // Its record failed: the hook state still says blocked.
+    await h.reporter.tick();
+    await h.reporter.tick();
+    expect(h.looks).toEqual([{ kind: 'gone' }, { kind: 'gone' }]);
+    h.setSessions([state({ lastKind: 'end' })]);
+    await h.reporter.tick();
+    expect(h.looks).toHaveLength(2);
+  });
+
   it('reports a wait once it has held for the settle time, with when it began', async () => {
     const t = harness({});
     t.setTerminal(terminal('done', { status_ms: T0 - 4_000 }));
@@ -300,6 +312,35 @@ describe('SessionAttentionReporter', () => {
     });
     await t.reporter.tick();
     expect(t.reports).toHaveLength(2);
+  });
+
+  it('clears and reports no wait while the session is outside the allowlist', async () => {
+    const t = harness({
+      sessions: [state({ outsideAt: '2026-12-25T11:59:30.000Z' })],
+      stored: {
+        [SESSION]: {
+          attention: 'blocked',
+          since: '2026-12-25T11:59:00.000Z',
+          reportedAt: REPORTED,
+        },
+      },
+    });
+    t.setTerminal(terminal('blocked'));
+    await t.reporter.tick();
+    expect(t.reports.map(([, attention]) => attention)).toEqual(['none']);
+    expect(t.store.entries.has(SESSION)).toBe(false);
+    t.advance(ATTENTION_SETTLE_MS);
+    await t.reporter.tick();
+    expect(t.reports).toHaveLength(1);
+    // Its own admitted event shows it came back: the dialog counts again.
+    t.setSessions([state()]);
+    await t.reporter.tick();
+    t.advance(ATTENTION_SETTLE_MS);
+    await t.reporter.tick();
+    expect(t.reports.map(([, attention]) => attention)).toEqual([
+      'none',
+      'blocked',
+    ]);
   });
 
   it('names the terminal it found the session in, and reports a move at once', async () => {

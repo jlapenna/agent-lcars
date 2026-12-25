@@ -80,7 +80,8 @@ class Factory {
         id,
         spec,
         grantsPrincipal: this.grant,
-        origin: { principal, channel: 'cron' },
+        // Every follow-up the factory starts is LCARS's own maintenance.
+        origin: { principal, channel: 'cron', internal: true },
       },
     );
     if (outcome.kind === 'conflict' || outcome.kind === 'forbidden') {

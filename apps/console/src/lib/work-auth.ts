@@ -15,7 +15,8 @@ export type WorkScope =
   | 'work.claw.admit'
   | 'work.reaper'
   | 'events.deliver'
-  | 'slack.interact';
+  | 'slack.interact'
+  | 'console.admin';
 
 export interface WorkPrincipal {
   principal: string;

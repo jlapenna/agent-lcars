@@ -639,8 +639,46 @@ FAKE
 
   # Antigravity: FAKE_AGY_STDERR is written to the CLI's own stderr, exactly
   # where the real CLI prints its `AGY_ERROR: {json}` provider stop record.
+  # `agy acp`, over the fake `agy -p` below in the same way as the fake Codex
+  # app-server. The real one reports a provider stop as text, not on stderr.
+  cat > "$bindir/agy-acp.mjs" <<'FAKE'
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+const send = (record) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...record })}\n`);
+const fresh = '33333333-3333-4333-8333-333333333333';
+let effort = [];
+let held;
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'session/cancel') return send({ id: held, result: { stopReason: 'cancelled' } });
+  if (method === 'session/set_model') effort = ['--effort', params.modelId.split('-').at(-1)];
+  if (method !== 'session/prompt') return send({ id, result: { sessionId: fresh, models: { currentModelId: 'gemini-test-high' } } });
+  if (process.env.FAKE_AGY_HOLD) {
+    held = id;
+    return console.error('fake agy is holding its turn');
+  }
+  const { sessionId } = params;
+  const update = (data) => send({ method: 'session/update', params: { sessionId, update: data } });
+  const say = (text) => update({ sessionUpdate: 'agent_message_chunk', messageId: 'step-1', content: { type: 'text', text } });
+  const child = spawn(process.argv[2], [...effort, '--conversation', sessionId, '-p', params.prompt[0].text], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let text = '';
+  child.stdout.on('data', (data) => (text += data));
+  child.on('close', () => {
+    if (text) {
+      say(text);
+      update({ sessionUpdate: 'usage_update', _meta: { antigravity: { turnUsage: {} } } });
+    }
+    if (process.env.FAKE_AGY_REFUSED) say(`\n⚠ ${process.env.FAKE_AGY_REFUSED}\n`);
+    send({ id, result: { stopReason: 'end_turn' } });
+  });
+}).on('close', () => process.exit(0));
+FAKE
   cat > "$bindir/agy" <<'FAKE'
 #!/usr/bin/env bash
+if [ "${1:-}" = acp ]; then
+  echo "$@" >> "$AGY_ARGS_LOG"
+  exec "$REAL_NODE" "${BASH_SOURCE[0]%/*}/agy-acp.mjs" "$0"
+fi
 echo "$@" >> "$AGY_ARGS_LOG"
 run_count=1
 if [ -f "$WORKER_RUN_COUNT_FILE" ]; then run_count=$(( $(cat "$WORKER_RUN_COUNT_FILE") + 1 )); fi
@@ -678,9 +716,34 @@ fi
 exit "${FAKE_WORKER_EXIT:-0}"
 FAKE
   chmod +x "$bindir/agy"
+  # `pi --mode rpc`, over the fake `pi --print` below.
+  cat > "$bindir/pi-rpc.mjs" <<'FAKE'
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+const send = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
+const [pi, ...args] = process.argv.slice(2);
+const settle = (stopReason, text = '') => {
+  send({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], stopReason, errorMessage: 'fake pi failed' } });
+  send({ type: 'agent_settled' });
+};
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { type, message } = JSON.parse(line);
+  if (type === 'abort') settle('aborted');
+  if (type !== 'prompt') return;
+  if (process.env.FAKE_PI_HOLD) return console.error('fake pi is holding its turn');
+  const child = spawn(pi, [...args.slice(0, args.indexOf('--mode')), '--print', '--', message], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let text = '';
+  child.stdout.on('data', (data) => (text += data));
+  child.on('close', (code) => settle(code === 0 ? 'stop' : 'error', text));
+}).on('close', () => process.exit(0));
+FAKE
   cat > "$bindir/pi" <<'FAKE'
 #!/usr/bin/env bash
 set -eu
+if [[ "$*" == *" --mode rpc" ]]; then
+  echo driven > "$HOME/pi-driven"
+  exec "$REAL_NODE" "${BASH_SOURCE[0]%/*}/pi-rpc.mjs" "$0" "$@"
+fi
 test -s "$PI_CODING_AGENT_DIR/models.json"
 test -d "$PI_CODING_AGENT_SESSION_DIR"
 [[ "$*" == *"--no-approve --provider homelab --model default"* ]]
@@ -869,8 +932,51 @@ exit "${FAKE_WORKER_EXIT:-0}"
 FAKE
   chmod +x "$bindir/codex"
 
+# `opencode serve --stdio`, over the fake `opencode run` below in the same way
+# as the fake Codex app-server.
+cat > "$bindir/opencode-serve.mjs" <<'FAKE'
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+const sessionID = 'ses_new_1';
+let events;
+let model;
+const send = (type, data) => events.write(`data: ${JSON.stringify({ type, data })}\n\n`);
+const run = (session, text) => {
+  send('session.execution.started', { sessionID: session });
+  if (process.env.FAKE_OPENCODE_HOLD) return console.error('fake opencode is holding its turn');
+  const child = spawn(process.argv[2], ['run', '--standalone', '--model', `${model.providerID}/${model.id}`, '--session', session, '--auto', text], { stdio: ['ignore', 'ignore', 'inherit'] });
+  child.on('close', (code) => {
+    if (process.env.FAKE_OPENCODE_LAST_MESSAGE) send('session.text.ended', { sessionID: session, text: process.env.FAKE_OPENCODE_LAST_MESSAGE });
+    if (code === 0) send('session.execution.succeeded', { sessionID: session });
+    else send('session.execution.failed', { sessionID: session, error: { type: 'provider', message: `fake opencode exited ${code}` } });
+  });
+};
+const server = createServer((req, res) => {
+  let body = '';
+  req.on('data', (chunk) => (body += chunk)).on('end', () => {
+    const { OPENCODE_SERVER_PASSWORD: password } = process.env;
+    if (!password || req.headers.authorization !== `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`) return res.writeHead(401).end();
+    if (req.url === '/api/event') {
+      events = res;
+      return res.writeHead(200).write(': open\n\n');
+    }
+    const input = body ? JSON.parse(body) : {};
+    const [, session, action] = /^\/api\/session(?:\/([^/]+)\/(\w+))?$/.exec(req.url) ?? [];
+    if (input.model) model = input.model;
+    res.end(JSON.stringify({ data: { id: session ? 'msg_1' : sessionID } }));
+    if (action === 'prompt') run(session, input.text);
+    if (action === 'interrupt') send('session.execution.interrupted', { sessionID: session });
+  });
+});
+server.listen(0, '127.0.0.1', () => console.log(JSON.stringify({ url: `http://127.0.0.1:${server.address().port}` })));
+process.stdin.resume().on('end', () => process.exit(0));
+FAKE
 cat > "$bindir/opencode" <<'FAKE'
 #!/usr/bin/env bash
+if [ "${1:-}" = serve ]; then
+  echo serve >> "$OPENCODE_SEQUENCE_LOG"
+  exec "$REAL_NODE" "${BASH_SOURCE[0]%/*}/opencode-serve.mjs" "$0"
+fi
 if [ "${1:-}" = --version ]; then
   echo "opencode v${FAKE_OPENCODE_VERSION:-2.4.4}"
   exit 0
@@ -1007,7 +1113,7 @@ esac
 command="${args[$command_offset]:-}"
 round=0
 case "${command##*/}:${args[$((command_offset + 1))]:-}" in
-  claude:*|codex:exec|codex:app-server|codex:--enable|codex:-c|opencode:run|agy:*|pi:*) round=1 ;;
+  claude:*|codex:exec|codex:app-server|codex:--enable|codex:-c|opencode:run|opencode:|agy:*|pi:*) round=1 ;;
 esac
 if [ "$round" -eq 0 ]; then exec /usr/bin/timeout "$@"; fi
 [[ "$seconds" =~ ^[0-9]+s$ ]] || exit 2
@@ -3197,8 +3303,79 @@ unset FAKE_CODEX_BURNED
 assert_driven_termination
 jq -e '.authFailure == "refresh-token-reused"' "$CODEX_AUTH_PERSIST_LOG" >/dev/null ||
   fail "codex-driven-cancel-burned: the refresh failure was lost ($(cat "$CODEX_AUTH_PERSIST_LOG"))"
-unset FAKE_CODEX_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH
+unset FAKE_CODEX_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH
 echo "scenario codex-driven: OK"
+
+# OpenCode through `opencode serve`: the session comes from the protocol, and
+# only the proxy's record can report an unreachable backend.
+export OPENCODE_LLM_API_KEY='ambient-opencode-key-must-not-reach-agent'
+run_scenario opencode-driven opencode
+unset OPENCODE_LLM_API_KEY
+[ "$rc" -eq 0 ] || fail "opencode-driven: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
+grep -Fxq serve "$OPENCODE_SEQUENCE_LOG" || fail 'opencode-driven: not driven'
+grep -q -- '--model homelab/default --session sess_1 --auto' "$OPENCODE_ARGS_LOG" ||
+  fail "opencode-driven: did not resume its session ($(cat "$OPENCODE_ARGS_LOG"))"
+[ "$(cut -d'|' -f1-3 "$OPENCODE_ENV_LOG")" = '||' ] || fail 'opencode-driven: the harness inherited a credential'
+export FAKE_BRIEF_NO_RESUME=1 FAKE_GH_NO_MATCH=1 FAKE_GH_MATCH_AFTER_OPENCODE_RUNS=2
+run_scenario opencode-driven-correction opencode
+unset FAKE_BRIEF_NO_RESUME FAKE_GH_MATCH_AFTER_OPENCODE_RUNS
+[ "$rc" -eq 0 ] || fail "opencode-driven-correction: expected exit 0, got $rc"
+[ "$(grep -Fxc serve "$OPENCODE_SEQUENCE_LOG")" = 2 ] && [ "$(grep -c -- '--session ses_new_1 --auto' "$OPENCODE_ARGS_LOG")" = 2 ] ||
+  fail "opencode-driven-correction: no second round on the same session ($(cat "$OPENCODE_ARGS_LOG"))"
+export FAKE_OPENCODE_EXIT_CODE=1
+run_scenario opencode-driven-failed opencode
+jq -e '.outcome == "agent-failed" and (.message | contains("fake opencode exited 1"))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode-driven-failed: wrong outcome or lost diagnosis ($(cat "$COMPLETE_LOG"))"
+export FAKE_OPENCODE_BACKEND_FAILURES="LiteLLM model backend unreachable: HTTP 500: Connection error."
+run_scenario opencode-driven-unreachable opencode
+unset FAKE_OPENCODE_EXIT_CODE FAKE_OPENCODE_BACKEND_FAILURES
+jq -e '.outcome == "provider-capacity"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode-driven-unreachable: expected provider-capacity ($(cat "$COMPLETE_LOG"))"
+export FAKE_OPENCODE_HOLD=1 FAKE_CANCEL_AT='fake opencode is holding its turn'
+run_scenario opencode-driven-cancel opencode
+assert_driven_termination
+unset FAKE_OPENCODE_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH
+echo "scenario opencode-driven: OK"
+
+# agy through `agy acp`: the session and the quota stop come from the protocol.
+export FAKE_AGY_STDOUT='Driven agy message.'
+run_scenario agy-driven agy
+[ "$rc" -eq 0 ] || fail "agy-driven: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
+grep -Fxq 'acp --dangerously-skip-permissions' "$AGY_ARGS_LOG" || fail "agy-driven: not driven ($(cat "$AGY_ARGS_LOG"))"
+grep -q '^--conversation sess_1 -p' "$AGY_ARGS_LOG" || fail "agy-driven: did not resume its session ($(cat "$AGY_ARGS_LOG"))"
+jq -e '.message == "Driven agy message."' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "agy-driven: final message was not reported ($(cat "$COMPLETE_LOG"))"
+export FAKE_BRIEF_NO_RESUME=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2
+run_scenario agy-driven-correction agy
+unset FAKE_BRIEF_NO_RESUME FAKE_GH_MATCH_AFTER_WORKER_RUNS
+[ "$rc" -eq 0 ] || fail "agy-driven-correction: expected exit 0, got $rc"
+[ "$(grep -c -- '^--conversation 33333333-3333-4333-8333-333333333333 -p' "$AGY_ARGS_LOG")" = 2 ] ||
+  fail "agy-driven-correction: no second round in the same session ($(cat "$AGY_ARGS_LOG"))"
+export FAKE_GH_NO_MATCH=1 FAKE_AGY_REFUSED='RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 115h52m50s.'
+run_scenario agy-driven-limit agy
+unset FAKE_AGY_REFUSED FAKE_AGY_STDOUT
+jq -e '.outcome == "provider-limit" and (.message | endswith("provider failure events: RESOURCE_EXHAUSTED: RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 115h52m50s."))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "agy-driven-limit: lost the quota stop or its reset ($(cat "$COMPLETE_LOG"))"
+export FAKE_AGY_HOLD=1 FAKE_CANCEL_AT='fake agy is holding its turn'
+run_scenario agy-driven-cancel agy
+assert_driven_termination
+unset FAKE_AGY_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH
+echo "scenario agy-driven: OK"
+
+# Pi through `pi --mode rpc`, with its session arguments unchanged.
+export FAKE_BRIEF_NO_RESUME=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2
+run_scenario pi-driven-correction pi
+unset FAKE_GH_MATCH_AFTER_WORKER_RUNS
+[ "$rc" -eq 0 ] || fail "pi-driven-correction: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
+[ -f "$dir/home/pi-driven" ] || fail "pi-driven-correction: not driven"
+[ "$(cat "$WORKER_RUN_COUNT_FILE")" = 2 ] || fail "pi-driven-correction: no second round in the same session"
+jq -e '.message == "pi final message"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "pi-driven-correction: final message was not reported ($(cat "$COMPLETE_LOG"))"
+export FAKE_GH_NO_MATCH=1 FAKE_PI_HOLD=1 FAKE_CANCEL_AT='fake pi is holding its turn'
+run_scenario pi-driven-cancel pi
+assert_driven_termination
+unset FAKE_PI_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH FAKE_BRIEF_NO_RESUME
+echo "scenario pi-driven: OK"
 
 # Without a resumable session the event round is a fresh briefing: it names
 # both protocol files, and the wait instructions point at the implementation
@@ -3830,6 +4007,9 @@ PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-process.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-drive.test.mjs"
+"$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/agy.test.mjs"
+"$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/pi.test.mjs"
+"$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/opencode.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/cap-output-lines.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-executor.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/codex-job-auth.test.mjs"

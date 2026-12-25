@@ -67,6 +67,8 @@ import {
   taskIdSchema,
   taskKey,
   wakeOutboxEntry,
+  type WorkPayload,
+  workPayloadSchema,
   type WorkRevision,
   workRevisionSchema,
 } from './model';
@@ -1595,6 +1597,71 @@ export class FirestoreStore implements OrchestratorStore {
       tx.create(ref, { workId: candidateWorkId });
       return candidateWorkId;
     });
+  }
+
+  /**
+   * Operator backfill of stored Work payloads, one bounded page per call.
+   * The orchestrator never interprets a payload, so the caller owns the
+   * change: `rewrite` returns the replacement, or undefined to leave a task
+   * as it is. A dry run only counts. An apply re-reads each candidate in
+   * its own transaction and replaces `task.work` alone, so a task that
+   * changed or was already rewritten is decided again on what is stored.
+   * It advances the task's revision, so a decision computed from the
+   * earlier payload conflicts and is retried instead of restoring it.
+   * The document-ID cursor can be persisted after each successful page.
+   */
+  async rewriteWork(input: {
+    apply: boolean;
+    cursor?: string;
+    rewrite: (work: WorkPayload) => WorkPayload | undefined;
+  }): Promise<{
+    scanned: number;
+    candidates: number;
+    rewritten: number;
+    nextCursor?: string;
+  }> {
+    const stored = (value: unknown) =>
+      value === undefined ? undefined : workPayloadSchema.parse(value);
+    const replacement = (value: unknown) => {
+      const work = stored(value);
+      return work === undefined ? undefined : input.rewrite(work);
+    };
+    const pageSize = Math.min(this.#readPageSize, 200);
+    const query = this.#tasks
+      .orderBy(FieldPath.documentId())
+      .select('task.work');
+    const page = await (
+      input.cursor === undefined ? query : query.startAfter(input.cursor)
+    )
+      .limit(pageSize)
+      .get();
+    const candidates = page.docs.filter(
+      (doc) => replacement(doc.get('task.work')) !== undefined,
+    );
+    let rewritten = 0;
+    if (input.apply) {
+      for (const candidate of candidates) {
+        const changed = await this.#firestore.runTransaction(async (tx) => {
+          const current = await tx.get(candidate.ref);
+          const next = replacement(current.get('task.work'));
+          if (next === undefined) return false;
+          tx.update(candidate.ref, {
+            'task.work': workPayloadSchema.parse(next),
+            revision: taskDocSchema.parse(current.data()).revision + 1,
+          });
+          return true;
+        });
+        if (changed) rewritten += 1;
+      }
+    }
+    const nextCursor =
+      page.size === pageSize ? page.docs.at(-1)?.id : undefined;
+    return {
+      scanned: page.size,
+      candidates: candidates.length,
+      rewritten,
+      ...(nextCursor === undefined ? {} : { nextCursor }),
+    };
   }
 
   async listNativeTasks(
