@@ -142,6 +142,20 @@ The agent never starts the daemon, never resumes a thread and never answers a
 request that Codex addresses to its clients. With no daemon, a thread the daemon
 does not hold, or a refusal, the notice goes through the `PostToolUse` hook.
 
+### When an update reaches running sessions
+
+A workstation CLI release replaces the adapters on disk. No release restarts a
+harness:
+
+- **OpenCode** watches its plugin directory and reloads the plugin in the
+  running server. The new copy attaches the sessions that the old one had
+  attached, so an idle session keeps its channel.
+- **Codex** reads its hook entries and their trust records again for each new
+  thread, in the app-server daemon too. An open thread keeps the entries it
+  started with. They call a script that runs the installed CLI.
+- **Claude Code and Pi** load the adapter into each session's own process. An
+  open session keeps its copy until it restarts, or until Pi's `/reload`.
+
 ## Codex queue retries
 
 A queued Codex notice can disappear from the native queue before its turn is
