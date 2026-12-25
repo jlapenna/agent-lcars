@@ -261,6 +261,7 @@ function context(
     attention: new MemorySessionAttentionStore(),
     readRun: async () => undefined,
     getSessionDoc: async (id) => sessions.get(id),
+    readSessionDoc: async (id) => sessions.get(id),
     now: () => NOW,
     ...overrides,
   } as AgentEventsContext & { store: MemoryAgentEventSubscriptionStore };
@@ -1614,6 +1615,63 @@ describe('POST /events/session/attention', () => {
     expect(stored(ctx).size).toBe(0);
   });
 
+  it('fails as retryable, and keeps the wait, when telemetry cannot be read', async () => {
+    const ctx = context();
+    await report(ctx, {
+      sessionId: 'session-a',
+      attention: 'waiting',
+      occurredAt: at,
+      terminal: 't1',
+    });
+    const held = stored(ctx).get('session-a');
+    expect(held).toMatchObject({ terminal: 't1' });
+    // The lookup the other routes use reads a failure as "no session";
+    // a refusal here would have the host clear a wait that still stands.
+    ctx.getSessionDoc = async () => undefined;
+    ctx.readSessionDoc = async () => {
+      throw new Error('firestore unavailable');
+    };
+    for (const attention of ['waiting', 'blocked'] as const) {
+      const failed = await report(ctx, {
+        sessionId: 'session-a',
+        attention,
+        occurredAt: at,
+        terminal: 't1',
+      });
+      expect(failed.status).toBe(500);
+    }
+    expect(stored(ctx).get('session-a')).toEqual(held);
+    // Telemetry is back: the same confirmation is taken, where it is now.
+    ctx.readSessionDoc = async (id) =>
+      id === 'session-a' ? cliSession('session-a') : undefined;
+    expect(
+      await report(ctx, {
+        sessionId: 'session-a',
+        attention: 'waiting',
+        occurredAt: at,
+        terminal: 't2',
+      }),
+    ).toEqual({ status: 200, json: { recorded: true } });
+    expect(stored(ctx).get('session-a')).toMatchObject({
+      since: at,
+      terminal: 't2',
+    });
+  });
+
+  it('refuses a terminal that is not one of the host’s own', async () => {
+    const ctx = context();
+    for (const terminal of ['laptop/t7', '', 'a'.repeat(65)]) {
+      const { status } = await report(ctx, {
+        sessionId: 'session-a',
+        attention: 'waiting',
+        occurredAt: at,
+        terminal,
+      });
+      expect(status).toBe(400);
+    }
+    expect(stored(ctx).size).toBe(0);
+  });
+
   it('lets a host clear its own wait without telemetry, and no other host', async () => {
     const ctx = context();
     await report(ctx, {
@@ -1623,6 +1681,7 @@ describe('POST /events/session/attention', () => {
     });
     // The session's telemetry document has since expired.
     ctx.getSessionDoc = async () => undefined;
+    ctx.readSessionDoc = async () => undefined;
     const other = { ...ctx, principal: deliveryPrincipal('laforge') };
     expect(
       await report(other, {

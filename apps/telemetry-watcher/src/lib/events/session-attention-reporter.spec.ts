@@ -69,9 +69,18 @@ function harness(options: {
     value: { recorded: true },
   };
   const reports: Report[] = [];
+  /** The terminal each report named, in step with `reports`. */
+  const terminals: (string | undefined)[] = [];
   let saves = 0;
   const store: SessionAttentionStore = {
-    entries: new Map(Object.entries(options.stored ?? {})),
+    // Reported from the terminal the session is still found in, unless
+    // the test says otherwise.
+    entries: new Map(
+      Object.entries(options.stored ?? {}).map(([id, entry]) => [
+        id,
+        { terminal: 't1', ...entry },
+      ]),
+    ),
     save: () => {
       saves += 1;
     },
@@ -82,8 +91,9 @@ function harness(options: {
     readSession: (id) => sessions.find((s) => s.sessionId === id),
     checkTarget: async () => check,
     getTerminal: async () => answer,
-    report: async (sessionId, attention, occurredAt) => {
+    report: async (sessionId, attention, occurredAt, terminal) => {
       reports.push([sessionId, attention, occurredAt]);
+      terminals.push(terminal);
       return result;
     },
     store,
@@ -94,6 +104,7 @@ function harness(options: {
   return {
     reporter,
     reports,
+    terminals,
     store,
     metrics,
     saves: () => saves,
@@ -178,6 +189,7 @@ describe('SessionAttentionReporter', () => {
       attention: 'waiting',
       since: new Date(T0 - 4_000).toISOString(),
       reportedAt: new Date(T0 + ATTENTION_SETTLE_MS).toISOString(),
+      terminal: 't1',
     });
     // It stands: nothing more is sent until it is due a confirmation.
     t.advance(60_000);
@@ -209,6 +221,84 @@ describe('SessionAttentionReporter', () => {
     );
     await t.reporter.tick();
     expect(t.reports).toHaveLength(1);
+  });
+
+  it('keeps a wait whose confirmation failed, and confirms it once LCARS answers', async () => {
+    const since = '2026-12-25T11:00:00.000Z';
+    const t = harness({
+      stored: {
+        [SESSION]: {
+          attention: 'waiting',
+          since,
+          reportedAt: new Date(T0).toISOString(),
+          terminal: 't1',
+        },
+      },
+    });
+    t.setTerminal(terminal('done'));
+    // LCARS could not read its telemetry: a 5xx, not a refusal.
+    t.setResult({
+      ok: false,
+      error: 'unavailable',
+      message: 'HTTP 500',
+      retryable: true,
+    });
+    t.advance(ATTENTION_CONFIRM_MS);
+    await t.reporter.tick();
+    expect(t.reports).toEqual([[SESSION, 'waiting', since]]);
+    expect(t.store.entries.get(SESSION)).toMatchObject({
+      attention: 'waiting',
+      since,
+    });
+    expect(await t.metrics.render()).toContain(
+      'lcars_events_agent_session_attention_reports_total{attention="waiting",outcome="retried"} 1',
+    );
+    t.setResult({ ok: true, value: { recorded: true } });
+    t.advance(ATTENTION_RETRY_INITIAL_MS);
+    await t.reporter.tick();
+    // The same wait again, never a clear.
+    expect(t.reports).toEqual([
+      [SESSION, 'waiting', since],
+      [SESSION, 'waiting', since],
+    ]);
+    expect(t.store.entries.get(SESSION)).toEqual({
+      attention: 'waiting',
+      since,
+      reportedAt: new Date(
+        T0 + ATTENTION_CONFIRM_MS + ATTENTION_RETRY_INITIAL_MS,
+      ).toISOString(),
+      terminal: 't1',
+    });
+    await t.reporter.tick();
+    expect(t.reports).toHaveLength(2);
+  });
+
+  it('names the terminal it found the session in, and reports a move at once', async () => {
+    const t = harness({});
+    t.setTerminal(terminal('done'));
+    await t.reporter.tick();
+    t.advance(ATTENTION_SETTLE_MS);
+    await t.reporter.tick();
+    expect(t.terminals).toEqual(['t1']);
+    expect(t.store.entries.get(SESSION)?.terminal).toBe('t1');
+    // Nothing more while it stays where it is.
+    t.advance(60_000);
+    await t.reporter.tick();
+    expect(t.reports).toHaveLength(1);
+    // The session's thread is now shown in another terminal.
+    t.setCheck({ kind: 'ready', address: 't7', turn: 1 });
+    await t.reporter.tick();
+    expect(t.terminals).toEqual(['t1', 't7']);
+    // The same wait, with the time it began.
+    expect(t.reports[1]).toEqual(t.reports[0]);
+    expect(t.store.entries.get(SESSION)?.terminal).toBe('t7');
+    await t.reporter.tick();
+    expect(t.reports).toHaveLength(2);
+    // Clearing it names no terminal.
+    t.setTerminal(terminal('working'));
+    await t.reporter.tick();
+    expect(t.reports[2]?.[1]).toBe('none');
+    expect(t.terminals[2]).toBeUndefined();
   });
 
   it('clears a wait LCARS refuses to keep, then leaves it alone', async () => {

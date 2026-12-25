@@ -47,6 +47,8 @@ export interface ReportedAttention {
   readonly since: string;
   /** When LCARS last took the report or its confirmation. */
   readonly reportedAt: string;
+  /** The terminal the report named. */
+  readonly terminal?: string;
   /** A report of it, or the clearing of it, got no answer: LCARS may or may
    * not hold it, so the session's state is sent again whatever it is. */
   readonly uncertain?: true;
@@ -66,6 +68,8 @@ function isReportedAttention(value: unknown): value is ReportedAttention {
     Number.isFinite(Date.parse(record['since'])) &&
     typeof record['reportedAt'] === 'string' &&
     Number.isFinite(Date.parse(record['reportedAt'])) &&
+    (record['terminal'] === undefined ||
+      typeof record['terminal'] === 'string') &&
     (record['uncertain'] === undefined || record['uncertain'] === true)
   );
 }
@@ -136,6 +140,7 @@ export interface SessionAttentionReporterDeps {
     sessionId: string,
     attention: SessionAttention,
     occurredAt: string,
+    terminal?: string,
   ) => Promise<ForwardResult<{ readonly recorded: boolean }>>;
   readonly store: SessionAttentionStore;
   readonly metrics: Pick<
@@ -161,6 +166,8 @@ interface Candidate {
 interface Report {
   readonly attention: SessionAttention;
   readonly occurredAt: string;
+  /** The terminal the session was just found in, for a wait. */
+  readonly terminal?: string;
 }
 
 interface Wanted extends Report {
@@ -220,7 +227,10 @@ export class SessionAttentionReporter {
 
   private async observed(
     state: HookSessionState | undefined,
-  ): Promise<{ attention: SessionAttention; sinceMs?: number } | undefined> {
+  ): Promise<
+    | { attention: SessionAttention; sinceMs?: number; terminal?: string }
+    | undefined
+  > {
     if (!state || state.lastKind === 'end') return { attention: 'none' };
     // A subagent shares its parent's terminal: the dialog is the parent's.
     if (isClaudeSubagentSessionId(state.sessionId))
@@ -246,7 +256,8 @@ export class SessionAttentionReporter {
       return answer.error === 'not_found' || answer.error === 'finished'
         ? { attention: 'none' }
         : undefined;
-    return attentionFromTerminal(answer.result);
+    const read = attentionFromTerminal(answer.result);
+    return read && { ...read, terminal: check.address };
   }
 
   /** What to tell LCARS about a session now, if anything. */
@@ -254,6 +265,7 @@ export class SessionAttentionReporter {
     sessionId: string,
     candidate: Candidate,
     now: number,
+    terminal: string | undefined,
   ): Report | undefined {
     const held = this.deps.store.entries.get(sessionId);
     if (candidate.attention === 'none') {
@@ -276,6 +288,7 @@ export class SessionAttentionReporter {
       // A wait LCARS holds keeps the time it was reported with: that time
       // is what a snooze and a sent notification are bound to.
       occurredAt: sameAsHeld ? held.since : iso(candidate.sinceMs),
+      ...(terminal !== undefined && { terminal }),
     };
     if (this.refused.get(sessionId) === candidate)
       // LCARS will not take this wait; an older one it holds is now wrong.
@@ -283,6 +296,9 @@ export class SessionAttentionReporter {
     if (
       sameAsHeld &&
       !held.uncertain &&
+      // LCARS opens the terminal it was told: a session that moved is
+      // confirmed at once, with where it is now.
+      held.terminal === terminal &&
       now - Date.parse(held.reportedAt) < ATTENTION_CONFIRM_MS
     )
       return undefined;
@@ -320,13 +336,15 @@ export class SessionAttentionReporter {
               sinceMs: herdrSinceMs ?? now,
             };
       this.candidates.set(sessionId, candidate);
-      const report = this.plan(sessionId, candidate, now);
+      const report = this.plan(sessionId, candidate, now, seen.terminal);
       const want = this.wanted.get(sessionId);
       if (!report) this.wanted.delete(sessionId);
       else if (
         want?.attention !== report.attention ||
         // A clear keeps the time it was first wanted with.
-        (report.attention !== 'none' && want.occurredAt !== report.occurredAt)
+        (report.attention !== 'none' &&
+          (want.occurredAt !== report.occurredAt ||
+            want.terminal !== report.terminal))
       )
         this.wanted.set(sessionId, {
           ...report,
@@ -352,6 +370,7 @@ export class SessionAttentionReporter {
           attention: want.attention,
           since: want.occurredAt,
           reportedAt: before?.reportedAt ?? iso(this.deps.now()),
+          ...(want.terminal !== undefined && { terminal: want.terminal }),
           uncertain: true,
         });
         this.deps.store.save();
@@ -360,6 +379,7 @@ export class SessionAttentionReporter {
         sessionId,
         want.attention,
         want.occurredAt,
+        want.terminal,
       );
       if (result.ok) {
         this.wanted.delete(sessionId);
@@ -369,6 +389,7 @@ export class SessionAttentionReporter {
             attention: want.attention,
             since: want.occurredAt,
             reportedAt: iso(this.deps.now()),
+            ...(want.terminal !== undefined && { terminal: want.terminal }),
           });
         this.deps.store.save();
         this.deps.metrics.countSessionAttention(want.attention, 'reported');

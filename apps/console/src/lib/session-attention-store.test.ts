@@ -75,6 +75,23 @@ describe('applySessionAttentionReport', () => {
     ).toEqual({ ...current, reportedAt: later.toISOString() });
   });
 
+  it('keeps the terminal of the latest report only', () => {
+    const current = applySessionAttentionReport(
+      undefined,
+      report({ terminal: 't1' }),
+    );
+    if (!current || current === 'ignored') throw new Error('expected a need');
+    expect(current.terminal).toBe('t1');
+    // The session moved: the confirmation names where it is now.
+    expect(
+      applySessionAttentionReport(current, report({ terminal: 't2' })),
+    ).toMatchObject({ terminal: 't2', since: current.since });
+    // A report that names none leaves none: the old one may be wrong.
+    expect(applySessionAttentionReport(current, report())).not.toHaveProperty(
+      'terminal',
+    );
+  });
+
   it('lets a host clear only the wait it reported', () => {
     const current = applySessionAttentionReport(undefined, report());
     if (!current || current === 'ignored') throw new Error('expected a need');

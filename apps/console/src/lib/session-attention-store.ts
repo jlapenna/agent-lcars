@@ -24,6 +24,8 @@ export interface StoredSessionAttention {
   since: string;
   /** When its host last reported or confirmed it, by the Console's clock. */
   reportedAt: string;
+  /** The herdr-core terminal its host last found the session in. */
+  terminal?: string;
 }
 
 export interface SessionAttentionReport {
@@ -31,6 +33,7 @@ export interface SessionAttentionReport {
   host: string;
   attention: SessionAttention;
   occurredAt: string;
+  terminal?: string;
   now: Date;
 }
 
@@ -53,7 +56,8 @@ function isStored(value: unknown): value is StoredSessionAttention {
     (record['attention'] === 'blocked' || record['attention'] === 'waiting') &&
     typeof record['since'] === 'string' &&
     Number.isFinite(Date.parse(record['since'])) &&
-    typeof record['reportedAt'] === 'string'
+    typeof record['reportedAt'] === 'string' &&
+    (record['terminal'] === undefined || typeof record['terminal'] === 'string')
   );
 }
 
@@ -74,6 +78,8 @@ export function applySessionAttentionReport(
     attention: input.attention,
     since: input.occurredAt,
     reportedAt: input.now.toISOString(),
+    // The latest report's terminal, or none: an older one may be wrong.
+    ...(input.terminal !== undefined && { terminal: input.terminal }),
   };
 }
 

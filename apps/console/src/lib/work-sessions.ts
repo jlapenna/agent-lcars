@@ -83,6 +83,15 @@ export async function sessionForResume(
   }
 }
 
+/** One session doc by id, or `undefined` when there is none. Unlike
+ * {@link sessionForResume} a failed read throws: for a caller that must
+ * tell "no such session" from "telemetry is down". */
+export async function readSessionDoc(
+  sessionId: string,
+): Promise<SessionDoc | undefined> {
+  return getSessionDoc(await getAgentTelemetryReaderFirestore(), sessionId);
+}
+
 /**
  * Raw session docs for a set of runs, for `requestReply`'s resume selection
  * (`work-reply.ts`). Same query shape as `sessionsForRuns`, but returns the

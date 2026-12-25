@@ -67,6 +67,10 @@ export interface AgentEventsContext {
   attention: SessionAttentionStore;
   /** One telemetry session document, or `undefined` when it cannot be read. */
   getSessionDoc: (sessionId: string) => Promise<SessionDoc | undefined>;
+  /** One telemetry session document, or `undefined` when there is none.
+   * Throws when telemetry cannot be read, so the caller's request fails as
+   * retryable instead of reading as "no such session". */
+  readSessionDoc: (sessionId: string) => Promise<SessionDoc | undefined>;
   now: () => Date;
   /** Routes one event to its subscriptions (`routeAgentEvent`). */
   routeEvent: (
@@ -741,7 +745,9 @@ export const agentEventsRouter = os.router({
       // `none` needs no telemetry: the store clears only a wait this host
       // reported, and a session whose document expired must stay clearable.
       if (input.attention !== 'none') {
-        const doc = await context.getSessionDoc(input.sessionId);
+        // A failed read throws (a 5xx the host retries): refusing here
+        // would have the host clear a wait that still stands.
+        const doc = await context.readSessionDoc(input.sessionId);
         // A wait can outlast the hour telemetry keeps showing a quiet
         // session as idle, so only its recorded end rules it out. One
         // answer for every refusal, as with subscribe.
@@ -760,6 +766,8 @@ export const agentEventsRouter = os.router({
           host,
           attention: input.attention,
           occurredAt: input.occurredAt,
+          ...(input.attention !== 'none' &&
+            input.terminal !== undefined && { terminal: input.terminal }),
           now,
         }),
       };

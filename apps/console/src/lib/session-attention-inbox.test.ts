@@ -41,7 +41,12 @@ function cliSession(
 
 async function read(
   docs: SessionDoc[],
-  reports: { sessionId: string; host?: string; confirmedAt?: Date }[],
+  reports: {
+    sessionId: string;
+    host?: string;
+    confirmedAt?: Date;
+    terminal?: string;
+  }[],
 ) {
   const store = new MemorySessionAttentionStore();
   for (const entry of reports)
@@ -50,6 +55,7 @@ async function read(
       host: entry.host ?? 'pike',
       attention: 'waiting',
       occurredAt: '2026-11-25T09:00:10.000Z',
+      ...(entry.terminal !== undefined && { terminal: entry.terminal }),
       now: entry.confirmedAt ?? NOW,
     });
   const getSessionDocs = vi.fn(async (ids: readonly string[]) =>
@@ -69,7 +75,10 @@ describe('readSessionAttentionCards', () => {
   it('lists a waiting session and keeps its live view offered past the idle hour', async () => {
     // Three hours since its last hook event: telemetry alone would show it
     // as ended, but its host still reports the wait.
-    const { result } = await read([cliSession('s1')], [{ sessionId: 's1' }]);
+    const { result } = await read(
+      [cliSession('s1')],
+      [{ sessionId: 's1', terminal: 't1mb' }],
+    );
     expect(result.available).toBe(true);
     expect(result.cards).toHaveLength(1);
     expect(result.cards[0]).toMatchObject({
@@ -83,6 +92,22 @@ describe('readSessionAttentionCards', () => {
         herdrPaneId: 't1mb',
       },
     });
+  });
+
+  it('opens the terminal the host reported, never the one telemetry recorded', async () => {
+    // The session moved to another terminal after its last hook event; the
+    // one telemetry names may show a different session by now.
+    const moved = await read(
+      [cliSession('s1', { herdrPaneId: 't1mb' })],
+      [{ sessionId: 's1', terminal: 't7' }],
+    );
+    expect(moved.result.cards[0]?.session.herdrPaneId).toBe('t7');
+    const unnamed = await read(
+      [cliSession('s1', { herdrPaneId: 't1mb' })],
+      [{ sessionId: 's1' }],
+    );
+    expect(unnamed.result.cards).toHaveLength(1);
+    expect(unnamed.result.cards[0]?.session).not.toHaveProperty('herdrPaneId');
   });
 
   it('lists a session whose host telemetry spells with capitals', async () => {

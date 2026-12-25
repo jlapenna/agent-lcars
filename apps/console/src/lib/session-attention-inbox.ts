@@ -73,7 +73,12 @@ export async function readSessionAttentionCards(
       cards: stored.flatMap((entry) => {
         const doc = docs.get(entry.sessionId);
         if (!listed(doc, entry)) return [];
-        const session = toCliSession(doc, nowIso);
+        // The terminal the host found the session in, not the one
+        // telemetry last recorded: another session may hold that by now.
+        const { herdrPaneId: _recorded, ...session } = toCliSession(
+          doc,
+          nowIso,
+        );
         return [
           {
             // Its host vouches for the terminal by reporting the wait, so
@@ -81,7 +86,9 @@ export async function readSessionAttentionCards(
             session: {
               ...session,
               liveness: session.liveness === 'live' ? 'live' : 'idle',
-              herdrPaneId: doc.herdrPaneId,
+              ...(entry.terminal !== undefined && {
+                herdrPaneId: entry.terminal,
+              }),
             },
             host: entry.host,
             attention: entry.attention,

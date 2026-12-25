@@ -53,7 +53,10 @@ import {
 } from './job-secrets';
 import { outlineSourceReportSchema } from './outline-events';
 import { repositoryAgentObservationSchema } from './repository-agents';
-import { sessionAttentionSchema } from './session-attention';
+import {
+  sessionAttentionSchema,
+  sessionAttentionTerminalSchema,
+} from './session-attention';
 import {
   clawWorkSpecSchema,
   fallbackPipelinesSchema,
@@ -2556,7 +2559,9 @@ export const agentEventsContract = {
           'Requires events.deliver. blocked and waiting are accepted for a ' +
           'CLI session the telemetry attributes to the calling host and has ' +
           'not recorded as ended; sending the same report again confirms ' +
-          'the wait. none clears only a wait the calling host reported. ' +
+          'the wait, and terminal names the herdr-core terminal the session ' +
+          'was found in. Telemetry that cannot be read answers 5xx, to be ' +
+          'retried. none clears only a wait the calling host reported. ' +
           'This is a state the Inbox lists, not an event: nothing is routed ' +
           'to subscribers. A report older than the stored one is ignored.',
       }),
@@ -2571,6 +2576,8 @@ export const agentEventsContract = {
         attention: sessionAttentionSchema,
         /** When the session entered this state. */
         occurredAt: z.iso.datetime(),
+        /** The herdr-core terminal the host just found the session in. */
+        terminal: sessionAttentionTerminalSchema.optional(),
       }),
     )
     .output(

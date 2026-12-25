@@ -79,6 +79,8 @@ export interface SubscriptionForwarder {
     sessionId: string,
     attention: SessionAttention,
     occurredAt: string,
+    /** The herdr-core terminal the session was found in. */
+    terminal?: string,
   ): Promise<ForwardResult<{ readonly recorded: boolean }>>;
   artifactUpsert?(
     sessionId: string,
@@ -312,10 +314,15 @@ export function workApiSubscriptionForwarder(
       call((signal) =>
         client.reportSession({ sessionId, kind, occurredAt }, { signal }),
       ),
-    reportSessionAttention: (sessionId, attention, occurredAt) =>
+    reportSessionAttention: (sessionId, attention, occurredAt, terminal) =>
       call((signal) =>
         client.reportSessionAttention(
-          { sessionId, attention, occurredAt },
+          {
+            sessionId,
+            attention,
+            occurredAt,
+            ...(terminal !== undefined && { terminal }),
+          },
           { signal },
         ),
       ),

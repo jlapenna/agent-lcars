@@ -59,6 +59,7 @@ import {
 } from '@/lib/work-interactions-router';
 import { createWorkHandler } from '@/lib/work-router';
 import {
+  readSessionDoc,
   sessionDocsForRuns,
   sessionForResume,
   sessionsForRuns,
@@ -192,6 +193,7 @@ async function handle(request: Request): Promise<Response> {
         store: agentEventSubscriptionStore,
         attention: sessionAttentionStore,
         getSessionDoc: sessionForResume,
+        readSessionDoc,
         now: () => new Date(),
         routeGithubEvent: async (event, host) =>
           routeAgentEventToSubscriptions(
