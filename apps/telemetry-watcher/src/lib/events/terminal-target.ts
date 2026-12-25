@@ -1,7 +1,28 @@
-import { asRecord, isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
+import {
+  asRecord,
+  HARNESS_TERMINAL,
+  HARNESS_TRANSCRIPT,
+  isClaudeSubagentSessionId,
+} from '@agent-lcars/telemetry';
 
 import type { HerdrCoreAnswer } from '../hook/herdr-pane';
+import { HOOK_RUNTIMES, type HookRuntime } from '../hook/hook-payload';
 import type { HookSessionState } from '../hook/hook-state';
+
+/** herdr-core names a terminal's program as session documents do. */
+const QUEUING_APPS: ReadonlySet<unknown> = new Set(
+  HOOK_RUNTIMES.filter(
+    (runtime) => HARNESS_TERMINAL[runtime].acceptsInputWhileWorking,
+  ).map((runtime) => HARNESS_TRANSCRIPT[runtime].agent),
+);
+
+/** Addressed by its thread rather than by a recorded terminal. */
+export function isCodexThread(runtime: HookRuntime | undefined): boolean {
+  return (
+    runtime !== undefined &&
+    HARNESS_TERMINAL[runtime].addressedBy === 'codex-thread'
+  );
+}
 
 /**
  * Whether a notice can be typed into a session's herdr-core terminal now.
@@ -113,7 +134,7 @@ async function lookupTarget(
   deps: TerminalTargetDependencies,
   session: HookSessionState,
 ): Promise<TargetCheck> {
-  if (session.runtime === 'codex') {
+  if (isCodexThread(session.runtime)) {
     if (!deps.findCodex)
       return { kind: 'unavailable', reason: 'codex-identity-unknown' };
     const found = await deps.findCodex(session.sessionId);
@@ -182,8 +203,7 @@ async function lookupTarget(
   const rawTurn = terminal['turn'];
   const turn =
     typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) ? rawTurn : 0;
-  const acceptsRunning =
-    status === 'working' && (app === 'claude-code' || app === 'antigravity');
+  const acceptsRunning = status === 'working' && QUEUING_APPS.has(app);
   // herdr-core detects Antigravity and OpenCode lifecycle from screen scraping
   // (no Stop hook), which can freeze on `working` (e.g. when a background task
   // footer stays on screen). herdr-core's `status_ms` is an epoch-millisecond
@@ -197,7 +217,8 @@ async function lookupTarget(
       ? Date.parse(session.lastShippedAt ?? session.updatedAt)
       : Number.NaN;
   const hookStoppedAfterStatus =
-    (session.runtime === 'agy' || session.runtime === 'opencode') &&
+    session.runtime !== undefined &&
+    HARNESS_TERMINAL[session.runtime].stopOverridesScreenStatus &&
     status === 'working' &&
     typeof statusMs === 'number' &&
     Number.isFinite(statusMs) &&

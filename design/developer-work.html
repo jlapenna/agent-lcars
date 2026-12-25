@@ -454,6 +454,9 @@ const samples = [
   {id:279,repo:1,issue:724,kind:'running',age:'1h',title:'Cache dependencies across runner restarts',stage:'Checks running',
     request:'Preserve the package cache when a runner restarts, and test a clean install.',
     message:'The cache survived a restart. I’m checking that a new lockfile invalidates the right entries.'},
+  {id:272,repo:1,kind:'running',age:'2h',title:'Switch the runner image to the new package cache',stage:'Blocked',
+    request:'Move the runner image to the shared package cache once the cache service is deployed.',
+    message:'The change is approved and its checks pass. I’m holding the merge until the cache service deployment finishes; nothing is needed from you.'},
   {id:278,repo:2,kind:'done',age:'2h',title:'Fix branch detection in linked worktrees',pr:418,
     request:'Use the checkout’s actual branch when the git directory is a file.',
     message:'Branch detection now uses Git’s symbolic reference. I tested a linked checkout and a detached HEAD.',
@@ -487,7 +490,7 @@ const deliveries={
     evidence:{revision:'a70c349',at:'2026-12-22T18:42:00Z',date:'22 Dec 2026 · 18:42 UTC',
       observation:'The running sync-padd uploader reported the merge revision. A partial download stayed out of the upload queue until it was renamed.'}}
 };
-const storageKey = 'lcars.developer-work.v2';
+const storageKey = 'lcars.developer-work.v3';
 let local = true;
 function read(){
   try {

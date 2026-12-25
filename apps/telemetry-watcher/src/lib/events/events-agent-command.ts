@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
 
+import { HARNESS_TRANSCRIPT } from '@agent-lcars/telemetry';
 import { Duration, PubSub } from '@google-cloud/pubsub';
 
 import {
@@ -14,7 +15,6 @@ import {
 import {
   flusherBundlePath,
   HOOK_CLIENT_VERSION,
-  hookRuntimeAgent,
   spawnFlusher,
 } from '../hook/hook-command';
 import {
@@ -774,7 +774,7 @@ export async function executeEventsAgentCommand(
                 clientVersion: HOOK_CLIENT_VERSION,
                 randomId: () => crypto.randomUUID(),
               },
-              { sessionId, agent: hookRuntimeAgent(runtime) },
+              { sessionId, agent: HARNESS_TRANSCRIPT[runtime].agent },
               change,
               occurredAt,
             );

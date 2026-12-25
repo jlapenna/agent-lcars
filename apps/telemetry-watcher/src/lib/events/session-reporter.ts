@@ -17,7 +17,7 @@ import type {
   SessionReportKind,
   SessionReportResult,
 } from './subscribe-forwarder';
-import type { TargetCheck } from './terminal-target';
+import { isCodexThread, type TargetCheck } from './terminal-target';
 
 /**
  * Reports this host's sessions going idle or ending to LCARS, which routes
@@ -162,7 +162,7 @@ export class SessionReporter {
       }
       if (isClaudeSubagentSessionId(sessionId)) continue;
       if (
-        state.runtime !== 'codex' &&
+        !isCodexThread(state.runtime) &&
         (!state.herdrPaneId || !state.herdrForeground)
       )
         continue;
