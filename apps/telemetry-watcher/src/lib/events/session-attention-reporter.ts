@@ -37,6 +37,12 @@ export const ATTENTION_SETTLE_MS = 10_000;
 export const ATTENTION_CONFIRM_MS = 15 * 60_000;
 export const ATTENTION_RETRY_INITIAL_MS = 5_000;
 export const ATTENTION_RETRY_MAX_MS = 5 * 60_000;
+/** How long after it was sent an unanswered report can still reach LCARS:
+ * the five minutes its platform allows a request, and a margin. */
+export const ATTENTION_LATE_REPORT_MS = 5.5 * 60_000;
+/** A clear that follows an unanswered report is first sent again this long
+ * after it. */
+export const ATTENTION_RECLEAR_MS = 60_000;
 export const SESSION_ATTENTION_FILE = 'session-attention.json';
 
 /** A wait LCARS holds for a session, as far as this host knows. A session
@@ -191,8 +197,22 @@ export class SessionAttentionReporter {
   private readonly wanted = new Map<string, Wanted>();
   /** The wait LCARS refused for a session, as the look that found it; not
    * sent again until the session waits on something else. A restart forgets
-   * it and asks once more. */
-  private readonly refused = new Map<string, Candidate>();
+   * it and asks once more, and so does the first telemetry delivery of a
+   * session whose wait was sent before any (`undelivered`): LCARS refuses
+   * a session it has no telemetry for. */
+  private readonly refused = new Map<
+    string,
+    { readonly candidate: Candidate; readonly undelivered: boolean }
+  >();
+  /** When a wait report for a session last failed without a refusal. LCARS
+   * may still take it, for as long as {@link ATTENTION_LATE_REPORT_MS}. */
+  private readonly unanswered = new Map<string, number>();
+  /** Clears to send again, because a report that got no answer may reach
+   * LCARS after them. Kept in memory only. */
+  private readonly reclears = new Map<
+    string,
+    { readonly occurredAt: string; readonly due: number[] }
+  >();
   /** Sessions whose terminal was found gone, by the hook state that was
    * current then. Most of a day's sessions are long over, and a terminal
    * cannot come back to one without a new hook event. */
@@ -290,7 +310,7 @@ export class SessionAttentionReporter {
       occurredAt: sameAsHeld ? held.since : iso(candidate.sinceMs),
       ...(terminal !== undefined && { terminal }),
     };
-    if (this.refused.get(sessionId) === candidate)
+    if (this.refused.get(sessionId)?.candidate === candidate)
       // LCARS will not take this wait; an older one it holds is now wrong.
       return held && { attention: 'none', occurredAt: iso(now) };
     if (
@@ -333,9 +353,21 @@ export class SessionAttentionReporter {
               attention: seen.attention,
               seenAt: now,
               ...(herdrSinceMs !== undefined && { herdrSinceMs }),
-              sinceMs: herdrSinceMs ?? now,
+              // A wait seen after the session needed nobody begins after
+              // that, whatever time herdr-core gives its status: a clear
+              // sent for that moment must never read as newer than it.
+              sinceMs:
+                previous?.attention === 'none' && seen.attention !== 'none'
+                  ? Math.max(herdrSinceMs ?? now, previous.sinceMs + 1)
+                  : (herdrSinceMs ?? now),
             };
       this.candidates.set(sessionId, candidate);
+      // Its telemetry has arrived since LCARS refused it for having none.
+      if (
+        this.refused.get(sessionId)?.undelivered &&
+        state?.lastDeliveredAt !== undefined
+      )
+        this.refused.delete(sessionId);
       const report = this.plan(sessionId, candidate, now, seen.terminal);
       const want = this.wanted.get(sessionId);
       if (!report) this.wanted.delete(sessionId);
@@ -359,11 +391,51 @@ export class SessionAttentionReporter {
     }
   }
 
+  /** Sends again the clears that are due. Nothing is retried or recorded:
+   * LCARS holds what it held, and a later repeat or the wait going
+   * unconfirmed removes what this one did not. */
+  private async reclear(): Promise<void> {
+    const now = this.deps.now();
+    for (const [sessionId, reclear] of [...this.reclears]) {
+      if ((reclear.due[0] ?? Infinity) > now) continue;
+      reclear.due.shift();
+      if (reclear.due.length === 0) this.reclears.delete(sessionId);
+      // LCARS ignores a clear older than the wait it holds. One this host
+      // holds that is no newer would be removed, so the clear is dropped.
+      const held = this.deps.store.entries.get(sessionId);
+      if (held && Date.parse(held.since) <= Date.parse(reclear.occurredAt)) {
+        this.reclears.delete(sessionId);
+        continue;
+      }
+      const result = await this.deps.report(
+        sessionId,
+        'none',
+        reclear.occurredAt,
+      );
+      this.deps.log({
+        level: result.ok ? 'info' : 'warn',
+        msg: 'session attention cleared again',
+        sessionId,
+        ...(!result.ok && { error: result.error }),
+      });
+    }
+    for (const [sessionId, at] of this.unanswered) {
+      if (now - at >= ATTENTION_LATE_REPORT_MS)
+        this.unanswered.delete(sessionId);
+    }
+  }
+
   private async send(): Promise<void> {
+    await this.reclear();
     const { entries } = this.deps.store;
     for (const [sessionId, want] of [...this.wanted]) {
       if (want.nextAttemptAt > this.deps.now()) continue;
       const before = entries.get(sessionId);
+      const sentAt = this.deps.now();
+      // Read before the request: a first delivery made while LCARS answers
+      // must not make a refusal for having no telemetry look final.
+      const undelivered =
+        this.deps.readSession(sessionId)?.lastDeliveredAt === undefined;
       if (want.attention !== 'none') {
         // LCARS may hold it from the moment it is sent, answer or not.
         entries.set(sessionId, {
@@ -383,8 +455,26 @@ export class SessionAttentionReporter {
       );
       if (result.ok) {
         this.wanted.delete(sessionId);
-        if (want.attention === 'none') entries.delete(sessionId);
-        else
+        if (want.attention === 'none') {
+          entries.delete(sessionId);
+          // A report that got no answer may still land, after this clear.
+          const unansweredAt = this.unanswered.get(sessionId);
+          this.unanswered.delete(sessionId);
+          const now = this.deps.now();
+          if (unansweredAt !== undefined) {
+            const due = [
+              now + ATTENTION_RECLEAR_MS,
+              unansweredAt + ATTENTION_LATE_REPORT_MS,
+            ]
+              .filter((at) => at > now)
+              .sort((a, b) => a - b);
+            if (due.length > 0)
+              this.reclears.set(sessionId, {
+                occurredAt: want.occurredAt,
+                due,
+              });
+          }
+        } else
           entries.set(sessionId, {
             attention: want.attention,
             since: want.occurredAt,
@@ -406,7 +496,8 @@ export class SessionAttentionReporter {
         // that. LCARS took nothing, so it holds what it held before.
         this.wanted.delete(sessionId);
         const refused = this.candidates.get(sessionId);
-        if (refused) this.refused.set(sessionId, refused);
+        if (refused)
+          this.refused.set(sessionId, { candidate: refused, undelivered });
         if (before) entries.set(sessionId, before);
         else entries.delete(sessionId);
         this.deps.store.save();
@@ -425,6 +516,9 @@ export class SessionAttentionReporter {
         entries.set(sessionId, { ...before, uncertain: true });
         this.deps.store.save();
       }
+      // LCARS may yet take, or have taken, a wait it did not accept or
+      // refuse in its answer.
+      if (want.attention !== 'none') this.unanswered.set(sessionId, sentAt);
       want.attempts += 1;
       const delay = Math.min(
         ATTENTION_RETRY_INITIAL_MS * 2 ** (want.attempts - 1),
