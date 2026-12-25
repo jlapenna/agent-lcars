@@ -639,8 +639,46 @@ FAKE
 
   # Antigravity: FAKE_AGY_STDERR is written to the CLI's own stderr, exactly
   # where the real CLI prints its `AGY_ERROR: {json}` provider stop record.
+  # `agy acp`, over the fake `agy -p` below in the same way as the fake Codex
+  # app-server. The real one reports a provider stop as text, not on stderr.
+  cat > "$bindir/agy-acp.mjs" <<'FAKE'
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+const send = (record) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...record })}\n`);
+const fresh = '33333333-3333-4333-8333-333333333333';
+let effort = [];
+let held;
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'session/cancel') return send({ id: held, result: { stopReason: 'cancelled' } });
+  if (method === 'session/set_model') effort = ['--effort', params.modelId.split('-').at(-1)];
+  if (method !== 'session/prompt') return send({ id, result: { sessionId: fresh, models: { currentModelId: 'gemini-test-high' } } });
+  if (process.env.FAKE_AGY_HOLD) {
+    held = id;
+    return console.error('fake agy is holding its turn');
+  }
+  const { sessionId } = params;
+  const update = (data) => send({ method: 'session/update', params: { sessionId, update: data } });
+  const say = (text) => update({ sessionUpdate: 'agent_message_chunk', messageId: 'step-1', content: { type: 'text', text } });
+  const child = spawn(process.argv[2], [...effort, '--conversation', sessionId, '-p', params.prompt[0].text], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let text = '';
+  child.stdout.on('data', (data) => (text += data));
+  child.on('close', () => {
+    if (text) {
+      say(text);
+      update({ sessionUpdate: 'usage_update', _meta: { antigravity: { turnUsage: {} } } });
+    }
+    if (process.env.FAKE_AGY_REFUSED) say(`\n⚠ ${process.env.FAKE_AGY_REFUSED}\n`);
+    send({ id, result: { stopReason: 'end_turn' } });
+  });
+}).on('close', () => process.exit(0));
+FAKE
   cat > "$bindir/agy" <<'FAKE'
 #!/usr/bin/env bash
+if [ "${1:-}" = acp ]; then
+  echo "$@" >> "$AGY_ARGS_LOG"
+  exec "$REAL_NODE" "${BASH_SOURCE[0]%/*}/agy-acp.mjs" "$0"
+fi
 echo "$@" >> "$AGY_ARGS_LOG"
 run_count=1
 if [ -f "$WORKER_RUN_COUNT_FILE" ]; then run_count=$(( $(cat "$WORKER_RUN_COUNT_FILE") + 1 )); fi
@@ -3269,8 +3307,33 @@ jq -e '.outcome == "provider-capacity"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null
 export FAKE_OPENCODE_HOLD=1 FAKE_CANCEL_AT='fake opencode is holding its turn'
 run_scenario opencode-driven-cancel opencode
 assert_driven_termination
-unset FAKE_OPENCODE_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH
+unset FAKE_OPENCODE_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH
 echo "scenario opencode-driven: OK"
+
+# agy through `agy acp`: the session and the quota stop come from the protocol.
+export FAKE_AGY_STDOUT='Driven agy message.'
+run_scenario agy-driven agy
+[ "$rc" -eq 0 ] || fail "agy-driven: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
+grep -Fxq 'acp --dangerously-skip-permissions' "$AGY_ARGS_LOG" || fail "agy-driven: not driven ($(cat "$AGY_ARGS_LOG"))"
+grep -q '^--conversation sess_1 -p' "$AGY_ARGS_LOG" || fail "agy-driven: did not resume its session ($(cat "$AGY_ARGS_LOG"))"
+jq -e '.message == "Driven agy message."' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "agy-driven: final message was not reported ($(cat "$COMPLETE_LOG"))"
+export FAKE_BRIEF_NO_RESUME=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2
+run_scenario agy-driven-correction agy
+unset FAKE_BRIEF_NO_RESUME FAKE_GH_MATCH_AFTER_WORKER_RUNS
+[ "$rc" -eq 0 ] || fail "agy-driven-correction: expected exit 0, got $rc"
+[ "$(grep -c -- '^--conversation 33333333-3333-4333-8333-333333333333 -p' "$AGY_ARGS_LOG")" = 2 ] ||
+  fail "agy-driven-correction: no second round in the same session ($(cat "$AGY_ARGS_LOG"))"
+export FAKE_GH_NO_MATCH=1 FAKE_AGY_REFUSED='RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 115h52m50s.'
+run_scenario agy-driven-limit agy
+unset FAKE_AGY_REFUSED FAKE_AGY_STDOUT
+jq -e '.outcome == "provider-limit" and (.message | endswith("provider failure events: RESOURCE_EXHAUSTED: RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 115h52m50s."))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "agy-driven-limit: lost the quota stop or its reset ($(cat "$COMPLETE_LOG"))"
+export FAKE_AGY_HOLD=1 FAKE_CANCEL_AT='fake agy is holding its turn'
+run_scenario agy-driven-cancel agy
+assert_driven_termination
+unset FAKE_AGY_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH
+echo "scenario agy-driven: OK"
 
 # Without a resumable session the event round is a fresh briefing: it names
 # both protocol files, and the wait instructions point at the implementation
@@ -3902,6 +3965,7 @@ PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-process.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-drive.test.mjs"
+"$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/agy.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/opencode.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/cap-output-lines.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-executor.test.mjs"
