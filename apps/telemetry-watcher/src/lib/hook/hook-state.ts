@@ -82,6 +82,7 @@ export const MAX_OBSERVED_REPOS = 8;
 const OBSERVED_REPO = /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/;
 const SCOPE_SUFFIX = '.scope';
 const LEFT_SCOPE_SUFFIX = '.left-scope';
+const SUBAGENT_OUTSIDE_SUFFIX = '.subagent-outside';
 const SPOILED = '!';
 
 /**
@@ -380,6 +381,38 @@ export async function markSessionOutside(
   } finally {
     releaseFileLock(lockPath);
   }
+}
+
+const subagentOutsideMarker = (stateDirectory: string, sessionId: string) =>
+  path.join(
+    hookSessionStateDirectory(stateDirectory),
+    `${sessionId}${SUBAGENT_OUTSIDE_SUFFIX}`,
+  );
+
+/** Notes, for the rest of the session, that a subagent of it worked outside
+ * the allowlist: the terminal cannot show whose dialog it holds, so its text
+ * is left out from then on. An empty file beside the state, never sent, so it
+ * needs no lock and survives every state write. False when it could not be
+ * written. */
+export function markSubagentOutside(
+  stateDirectory: string,
+  sessionId: string,
+): boolean {
+  try {
+    const marker = subagentOutsideMarker(stateDirectory, sessionId);
+    fs.mkdirSync(path.dirname(marker), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(marker, '', { flag: 'a', mode: 0o600 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function hadSubagentOutside(
+  stateDirectory: string,
+  sessionId: string,
+): boolean {
+  return fs.existsSync(subagentOutsideMarker(stateDirectory, sessionId));
 }
 
 /** The state's `outsideAt` once this admitted event is recorded. Only the

@@ -25,11 +25,12 @@ vi.mock('./session-attention-inbox', () => ({
   getSessionAttentionCards: mocks.attention,
 }));
 vi.mock('../app/work/context', () => ({ context: mocks.context }));
-import type { InboxCard } from '../app/inbox-card';
+import type { InboxCard, SessionAttentionCard } from '../app/inbox-card';
 import { inboxCardSignature } from '../app/inbox-card';
 import {
   advanceNotificationState,
   emptyNotificationState,
+  NOTIFICATION_DECISION_MAX,
   NOTIFICATION_FRESH_MS,
 } from './inbox-notifications';
 import {
@@ -142,6 +143,41 @@ describe('notification authorization and privacy', () => {
     ]);
     expect(JSON.stringify(snapshot)).not.toContain('SESSION_STATUS_TEXT');
   });
+  it.each([
+    [
+      'question' as const,
+      'Which database?\nOptions: A · B',
+      'Question on pike: Which database?\nOptions: A · B',
+    ],
+    [
+      'permission' as const,
+      'Bash: git push',
+      'Approval on pike: Bash: git push',
+    ],
+  ])('puts a %s itself in the notification', (reason, ask, decision) => {
+    const withAsk = (attention: 'blocked' | 'waiting') => {
+      const card = waitingSession(attention) as SessionAttentionCard;
+      card.session.blocked = { reason, since: card.since, ask };
+      return card;
+    };
+    expect(notificationDecisions([withAsk('blocked')])[0]?.decision).toBe(
+      decision,
+    );
+    expect(notificationDecisions([withAsk('waiting')])).toEqual([]);
+  });
+
+  it('bounds a long question to what a notification accepts', () => {
+    const card = waitingSession('blocked') as SessionAttentionCard;
+    card.session.blocked = {
+      reason: 'question',
+      since: card.since,
+      ask: 'x'.repeat(1000),
+    };
+    expect(notificationDecisions([card])[0]?.decision).toHaveLength(
+      NOTIFICATION_DECISION_MAX,
+    );
+  });
+
   it('never puts a title taken from the conversation in a notification', async () => {
     mocks.native.mockResolvedValue([]);
     // Codex titles a session with its first user message.

@@ -190,6 +190,11 @@ describe('event-driven triage effects', () => {
     const f = await fixture();
     await admitFleetTriage(f.runtime, f.anchor, f.load);
     expect(await f.store.listRuns({ workId: f.workId })).toHaveLength(1);
+    expect(
+      (await f.store.readTask({ workId: f.workId }))?.task.work,
+    ).toMatchObject({
+      origin: { principal: 'svc:fleet-triage', internal: true },
+    });
     f.source.body = 'Additional reproduction evidence.';
     await admitFleetTriage(f.runtime, f.anchor, f.load);
     const runs = await f.store.listRuns({ workId: f.workId });

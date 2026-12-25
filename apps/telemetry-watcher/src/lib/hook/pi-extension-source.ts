@@ -1,6 +1,6 @@
 import { OPENCODE_NOTICES_MODULE } from './opencode-plugin-source';
 
-const EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=4
+const EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=5
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -12,7 +12,7 @@ export default function (pi) {
   let pending = Promise.resolve();
   let lastTool = 0;
   let failed = false;
-  let openPrompts = 0;
+  let openPrompts = [];
   function submit(event, ctx, extra = {}) {
     const body = JSON.stringify({
       hook_event_name: event,
@@ -51,25 +51,35 @@ export default function (pi) {
   });
   pi.on('agent_start', (_, ctx) => {
     failed = false;
-    openPrompts = 0;
+    openPrompts = [];
     attach(ctx, 'working');
     submit('UserPromptSubmit', ctx);
   });
   pi.on('tool_execution_end', (_, ctx) => {
     // Another tool finishing beside an open prompt does not answer it.
-    if (openPrompts > 0 || Date.now() - lastTool < 15000) return;
+    if (openPrompts.length > 0 || Date.now() - lastTool < 15000) return;
     lastTool = Date.now();
     submit('PostToolUse', ctx);
   });
-  // Only the prompt's kind is read; its title and options stay here.
-  pi.on('ui_prompt_start', (event, ctx) => {
-    openPrompts++;
-    if (event.kind === 'confirm') submit('PermissionRequest', ctx);
-    else submit('Elicitation', ctx);
+  // The title is all Pi says about what is asked.
+  function submitPrompt({ kind, title }, ctx) {
+    const asked = {message: title};
+    if (kind === 'confirm') submit('PermissionRequest', ctx, asked);
+    else submit('Elicitation', ctx, asked);
+  }
+  pi.on('ui_prompt_start', ({ kind, title }, ctx) => {
+    openPrompts.push({ kind, title });
+    submitPrompt({ kind, title }, ctx);
   });
-  pi.on('ui_prompt_end', (_, ctx) => {
-    openPrompts = Math.max(0, openPrompts - 1);
-    if (openPrompts === 0) submit('ElicitationResult', ctx);
+  pi.on('ui_prompt_end', ({ kind, title }, ctx) => {
+    const newest = openPrompts.length - 1;
+    const closed = openPrompts.findLastIndex(
+      (open) => open.kind === kind && open.title === title,
+    );
+    openPrompts.splice(closed === -1 ? newest : closed, 1);
+    if (openPrompts.length === 0) submit('ElicitationResult', ctx);
+    // The prompt reported last was answered; show one that still waits.
+    else if (closed === -1 || closed === newest) submitPrompt(openPrompts.at(-1), ctx);
   });
   pi.on('agent_before_settle', (event) => { failed = event.outcome === 'error'; });
   pi.on('agent_settled', (_, ctx) => {

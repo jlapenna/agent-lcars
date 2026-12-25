@@ -2,6 +2,7 @@ import {
   asRecord,
   HARNESS_ATTENTION,
   isHarnessGap,
+  sessionAsk,
   sessionBlockReason,
 } from '@agent-lcars/telemetry';
 
@@ -37,7 +38,8 @@ export interface TerminalStatusDependencies {
 /**
  * Records what a session's terminal shows and its hooks did not report
  * (docs/hooks-telemetry-design.md §4.8, "The terminal join"). The status
- * message is a tool's input or a question, so nothing here reads it.
+ * message is a tool's input or a question: it goes only into the block's `ask`,
+ * never into a log line.
  */
 export function terminalStatusRecorder(deps: TerminalStatusDependencies) {
   /** The block or failure already recorded per session. The same status is
@@ -109,9 +111,11 @@ function changeFor(
     case 'blocked': {
       if (!isHarnessGap(permission) && !isHarnessGap(question))
         return undefined;
+      const ask = sessionAsk(status['msg']);
       return {
         kind: 'blocked',
         reason: sessionBlockReason(status['kind']),
+        ...(ask && { ask }),
         ...(!session.herdrPaneId && { paneId: look.address }),
       };
     }

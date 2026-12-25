@@ -1,13 +1,9 @@
 import type { TaskListCursor } from '@agent-lcars/orchestrator';
-import { workRepository } from '@agent-lcars/work';
+import { isInternalWork, workRepository } from '@agent-lcars/work';
 import type { WorkSummary } from '@agent-lcars/work/derive';
 
 import { matchesFind } from './run-view-filters';
-import {
-  isInternalItem,
-  workListHref,
-  type WorkListParams,
-} from './work/work-list-query';
+import { workListHref, type WorkListParams } from './work/work-list-query';
 
 /** The store cursor is a timestamp plus a tie-breaking task key. */
 export function parseStoppedWorkCursor(
@@ -39,7 +35,7 @@ export function matchesStoppedWork(
   view: { agent?: string; q?: string; activity?: string },
 ): boolean {
   return (
-    (view.activity === 'all' || !isInternalItem(item)) &&
+    (view.activity === 'all' || !isInternalWork(item)) &&
     (!view.agent || item.spec.pipeline === view.agent) &&
     matchesFind([item.spec.title, item.id, workRepository(item.spec)], view.q)
   );

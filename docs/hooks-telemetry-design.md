@@ -120,11 +120,12 @@ fields in section 4.8.
 
 Non-goals:
 
-- Shipping message bodies. The reducer's summary-only boundary stays
+- Shipping message bodies. One exception: a session that waits on a person
+  ships what it asks (section 4.8). Otherwise the reducer's summary-only boundary stays
   (counters, deliverables, timeline digests, and bounded structured plan
   metadata per [session-plans.md](session-plans.md)—never raw prose or message
-  text). Hook payloads contain `prompt` and `tool_input`; they are read and
-  discarded locally.
+  text). Hook payloads contain `prompt` and `tool_input`; apart from that
+  exception they are read and discarded locally.
 - Replacing `runner finalize` (GCS transcript upload + authoritative final
   doc, `src/lib/finalize.ts`). That is a one-shot command, not a daemon, and
   it needs the whole transcript file after provider exit.
@@ -289,7 +290,10 @@ interface SessionEventV1 {
     | 'blocked' // waiting on a person inside the turn
     | 'end'
     | 'heartbeat'; // alive; also how a block that was answered is cleared
-  blocked?: { reason: 'permission' | 'question' | 'auth' | 'unknown' }; // kind 'blocked' only
+  blocked?: {
+    reason: 'permission' | 'question' | 'auth' | 'unknown';
+    ask?: string;
+  }; // kind 'blocked' only
   stopFailure?: { reason: SessionStopFailureReason }; // kind 'stop-failed', or an 'end' recorded before it
   runtime: SessionEventRuntime;
   summary?: SessionSummary; // reducer output, summary-only (existing type)
@@ -407,10 +411,14 @@ doc and privacy rules above are unchanged.
 
 ### 4.6 Workstation distribution (homegit)
 
-- `dot_claude/modify_settings.json` MANAGED gains the hook entries in
-  section 5.1. Existing tmux/herdr hooks are untouched; entries merge.
-- `dot_codex/modify_hooks.json` gains section 5.2; it appends per-event
-  groups and preserves user groups (verified in its `main()`). Trust: Codex
+- The hook entries in sections 5.1 and 5.2 are written by
+  `lcars integration install`, which homegit's
+  `run_onchange_after_36-homegit-lcars-integration` runs again whenever the
+  installed CLI's `REVISION` changes, so a new entry needs no homegit change.
+  homegit does not manage these entries: `dot_claude/modify_settings.json` and
+  `dot_codex/modify_hooks.json` keep the installer's groups, drop repeated
+  ones, and merge homegit's own tmux and herdr hooks beside them.
+- Trust: Codex
   persists `[hooks.state."<hooks.json path>:<event_snake_case>:<group>:<hook>"]
 trusted_hash = "..."` in `~/.codex/config.toml`, and homegit's
   `homegit-codex-config` helper already overlays `config.desired.toml`
@@ -460,14 +468,10 @@ them:
   and registers the [LCARS MCP server](mcp-server.md#3-registration).
   For Claude, Codex and Antigravity it writes the launcher script, idempotently, with `# LCARS_INTEGRATION_ID` /
   `# LCARS_INTEGRATION_VERSION` headers so `lcars integration status` can
-  report an outdated or hand-edited install, and appends the hook entries on
-  hosts nobody else manages. On homegit-managed hosts the entries live in
-  homegit's managed hook JSON instead, because `modify_settings.json`
-  replaces the whole `hooks` key on every apply and would erase anything the
-  installer added; the entries are constant strings, so both owners agree
-  byte for byte. homegit's `run_onchange_after_35-homegit-lcars-telemetry`
-  runs the installer for the stub, writes `writer-key.json` from the
-  `AGENT_TELEMETRY_WRITER_KEY_JSON_B64` secret, and seeds `config.json`.
+  report an outdated or hand-edited install, and appends the hook entries,
+  on homegit-managed hosts too (section 4.6). homegit's
+  `run_onchange_after_35-homegit-lcars-telemetry` writes `writer-key.json` from the
+  `AGENT_TELEMETRY_WRITER_KEY_JSON_B64` secret, seeds `config.json` and runs the installer.
   `uninstall` removes exactly what `install` added and nothing else.
 - **Constant hook entry, versioned script.** The settings entry invokes the
   versioned stub with the runtime (and event or `notice`):
@@ -576,24 +580,51 @@ idle: it is stopped inside a turn until a person acts. It is stored and shown
 as its own state.
 
 **Stored fields.** `liveness: 'blocked'` comes with
-`blocked: { reason, since }`. A failed turn stores `liveness: 'idle'` with
+`blocked: { reason, since, ask? }`. A failed turn stores `liveness: 'idle'` with
 `stopFailure: { reason, at }`. Both are absent otherwise.
 
 - `blocked.reason` is `permission`, `question`, `auth` or `unknown`.
 - `blocked.since` is when the current block began. A second block reported
   before the first one clears keeps it.
+- `blocked.ask` is what the session asks, as plain text of at most 1,000
+  characters. Absent when the harness gave none. It always belongs to the
+  latest block: a new block replaces it, and clearing the block deletes it.
 - `stopFailure.reason` is one of `rate_limit`, `authentication_failed`,
   `oauth_org_not_allowed`, `account_on_hold`, `billing_error`,
   `invalid_request`, `model_not_found`, `server_error`, `max_output_tokens`,
   `cloud_credential_error` or `unknown` (Claude Code's own list). Any other
   word is stored as `unknown`.
 
-These enum words are all that leaves the host. The client may read the tool's
-name to tell a question from a permission; it never ships the tool name, the
-tool input, the prompt, the question, the dialog title, the error text or
-herdr-core's status message. A `blocked` event, and the `heartbeat` that clears
+**What is asked.** A person can only decide from the question itself, so
+`ask` leaves the host, for sessions the allowlist admits. A subagent's block
+is its parent's, but its `ask` is left out when the subagent itself works
+outside the allowlist:
+
+| Source                                            | `ask`                                                                                                 |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Claude Code `AskUserQuestion`                     | Each question, then its choices as `Options: A · B`                                                   |
+| Claude Code and Codex, any other tool             | The tool's name and its command, path, URL or pattern (`Bash: git push`); otherwise its input as JSON |
+| Claude Code `Elicitation`                         | Its `message`                                                                                         |
+| OpenCode `permission.asked`                       | Its `message` when it has one, else its action and resources                                          |
+| OpenCode `form.created`                           | Each field's description (or title) and choices; the form's title when no field has either            |
+| Pi `ui_prompt_start`                              | Its `title`. Pi's event carries no choices                                                            |
+| The terminal (Codex questions, every Antigravity) | herdr-core's status message                                                                           |
+
+A permission's text is a tool's input and can hold a secret. It is not
+redacted: the operator chose to see it (2026-12-25). It is stored in the local
+spool until flushed, in the session document while the session is blocked, and
+in the Console's saved copy of the session archive until that is next saved.
+It is never logged, counted in a metric, kept in hook state or put in
+a push payload, and only admins can read it in the Console. A session that
+dies while blocked keeps its last `ask` until another event arrives. A Codex
+dialog taken for the previous thread's (below) shows its text on that thread
+until the block is withdrawn.
+
+Nothing else is shipped: not the user's prompt, a tool's result, the answer or
+the error text of a failed turn. A `blocked` event, and the `heartbeat` that clears
 one, carry no summary: the flusher applies them on top of the stored doc, and a
-session with nothing recorded yet is skipped. A `stop-failed` event from a hook
+session with nothing recorded yet is skipped. When the terminal only adds its
+address to a block a hook already reported, the hook's `ask` stands. A `stop-failed` event from a hook
 carries the same summary a `stop` does.
 
 **Where each harness reports it.** Verified on 2026-12-25 against the
@@ -639,8 +670,18 @@ terminal only ends a block, so a status that lags the hook cannot raise a
 second one.
 
 The event goes to the same spool under the same per-session lock and `seq`, so
-hooks and the terminal can report the same block in either order.
+hooks and the terminal can report the same block in either order. A dialog
+opened after the recorded one was answered replaces it, and what it asks, even
+when no look saw the session work in between: a later status than a block the
+terminal reported, and for a block a hook reported, a question or a status more
+than ten seconds later. Otherwise the dialog is that same block. The
+terminal cannot show whose dialog it holds, so once a subagent worked outside
+the allowlist, a mark beside the hook state notes it and the terminal's text is
+left out for the rest of the session.
 `lcars_events_agent_terminal_observations_total{kind}` counts these events.
+A change that could not be recorded (a lock timeout, a full disk) is tried
+again on the next look. That includes a blocked session's terminal that is
+gone, which is looked at until its `end` is recorded.
 
 A Codex dialog hides the status line that names its thread. The agent therefore
 remembers the terminal it last saw a thread in, and keeps using it while that
@@ -990,6 +1031,11 @@ same hook names and hands each to a detached `lcars hook opencode`:
 | `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`                                     |
 
 A permission or form in a subagent session is reported for its root session.
+When the prompt reported last is answered while another is open, the plugin
+reports the open one again, so the stored `ask` is one still waiting.
+The client drops a block for a session it has no state for, so the plugin holds
+a session's prompts and answers until the client that took its first report has
+exited. Each keeps the time it happened.
 
 After each tool the plugin also runs `lcars hook notice` and hands the context it
 prints to the running turn with `ctx.session.synthetic` (`delivery: 'steer'`),
@@ -1048,7 +1094,8 @@ Antigravity's permission and question prompts fire no hook (section 4.8).
 `Stop` and `SessionEnd`; `ui_prompt_start` to `PermissionRequest` or
 `Elicitation` and `ui_prompt_end` to `ElicitationResult`; and an
 `agent_settled` whose `agent_before_settle` had `outcome: 'error'` to
-`StopFailure`. The prompt's title is never read.
+`StopFailure`. The prompt's title is sent as what is asked, and when the newest
+of several open prompts is answered the extension reports one that still waits.
 
 ## 6. Operations
 
