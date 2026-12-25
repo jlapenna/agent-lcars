@@ -45,7 +45,7 @@ login sees Work alone. Settings stays in the menu and uses Developer navigation.
 | Destination | Owns                                                                                                                                     | Route         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | Bridge      | The overview: a summary of every other destination and LCARS system, and runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
-| Inbox       | Decisions waiting on a person, and finished reports                                                                                      | `/inbox`      |
+| Inbox       | Decisions waiting on a person, local sessions waiting on their operator, and finished reports                                            | `/inbox`      |
 | Shuttlebay  | Runner lanes, hosts, admission and capacity                                                                                              | `/shuttlebay` |
 | Agents      | Each coding agent's state now (see "Agents" below)                                                                                       | `/agents`     |
 | Work        | Work items in every state, and what creates them                                                                                         | `/work`       |
@@ -325,19 +325,20 @@ admission read and the day read, concurrently; it refreshes live.
 
 ## One home per list
 
-| List                        | Home                   |
-| --------------------------- | ---------------------- |
-| Live runs                   | Bridge                 |
-| Active CLI sessions         | Bridge                 |
-| Deploy waits, blocked items | Bridge                 |
-| Decisions                   | Inbox                  |
-| Runner fleet                | Shuttlebay             |
-| Admitted work items         | Work                   |
-| Stopped work                | Work                   |
-| Claimed, idle work          | Work                   |
-| Recurring work              | Work › Schedules, Jobs |
-| Finished runs and outcomes  | Sessions               |
-| Spend                       | Costs                  |
+| List                         | Home                   |
+| ---------------------------- | ---------------------- |
+| Live runs                    | Bridge                 |
+| Active CLI sessions          | Bridge                 |
+| Deploy waits, blocked items  | Bridge                 |
+| Decisions                    | Inbox                  |
+| Local sessions that need you | Inbox                  |
+| Runner fleet                 | Shuttlebay             |
+| Admitted work items          | Work                   |
+| Stopped work                 | Work                   |
+| Claimed, idle work           | Work                   |
+| Recurring work               | Work › Schedules, Jobs |
+| Finished runs and outcomes   | Sessions               |
+| Spend                        | Costs                  |
 
 A destination that does not own a list may show its count as a link to the
 home, never its rows. Bridge does this through its destination summaries.
@@ -774,7 +775,7 @@ needs no `card` form there.
 | Session      | `SessionRow` (`session-row.tsx`)                   | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge and Agents CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                                            |
 | Work item    | `ItemRow` (`item-row.tsx`)                         | `table`, `card`                         | Work admitted and recent (`item`: `table`, `card` on a phone); Work stopped (`stopped`: `card`); Work claimed-idle (`claimed`: `card`); Bridge post-deploy and blocked (`waiting`: `card`) |
 | Item run     | `RunRow` (`task/runs-section.tsx`)                 | `table`, `card`                         | Item page Runs (`itemRun`: `table`); a GitHub anchor's run timeline and its Runs without native history (`run`: `card`)                                                                    |
-| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard` or a native `NativeDecisionCard`)                                                                                                                       |
+| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard`, a native `NativeDecisionCard` or a local session's `SessionAttentionCard`)                                                                             |
 | Runner       | `RunnerRow` (`runner-rows.tsx`)                    | `card`                                  | Shuttlebay Runners                                                                                                                                                                         |
 | Schedule     | `ScheduleRow` (`work/schedules/schedule-list.tsx`) | `table`, `card`                         | Work › Schedules (`table`, `card` on a phone)                                                                                                                                              |
 | Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)   | `card`                                  | Work › Jobs                                                                                                                                                                                |
@@ -1117,6 +1118,46 @@ list, detail route, figure or Bridge summary is specified in this document
 (and drawn in the design prototype, `design/README.md`) first, then built to
 match. State the thing it owns and check the tables above: if the thing
 already has a home, extend that home instead.
+
+## Local sessions that need you
+
+A workstation (CLI) session that waits on its operator is an Inbox decision.
+It is listed with the GitHub and native decisions, drawn by `DecisionRow`, and
+counted in the Inbox pill, the Bridge's decisions waiting and Inbox
+notifications. Bridge keeps the list of active CLI sessions; the Inbox shows
+only the ones that need a person.
+
+The session's own host reports the state
+([session attention](lifecycle-systems.md#session-attention)); the Console
+never infers it from telemetry liveness, which cannot tell a finished turn
+from one nobody has read. Two reasons exist:
+
+| Reason          | Meaning                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Session blocked | Its terminal shows an approval or question dialog. Listed for a worker's terminal too.                                                                 |
+| Session waiting | It finished or failed a turn, sits at its prompt, and nobody has looked at it. A worker's terminal is not listed: its parent session reads the result. |
+
+A session leaves the Inbox when its operator looks at its terminal, it starts
+working again, it ends or its terminal closes. Nothing is dismissed from the
+Console except by Snooze, which binds to that one wait: a later wait on the
+same session is listed again. A wait reported more than seven days ago is
+not listed.
+
+- **Row.** The reason, the session's title, its status line when it set one,
+  then the repository (the host for a session outside every repository), the
+  harness, the host and how long it has waited. Blocked sorts with human
+  decisions; waiting sorts after them.
+- **Preview** (`?item=session:<id>`). The session through `SessionRow`'s
+  `preview` form, the same component the lists use, with **Open live ↗**
+  when the host's viewer can show its terminal and **Open session** for the
+  timeline. It carries no reply control.
+- **Filters.** Reason offers both reasons. Agent matches the session's
+  harness. A selected repository hides sessions of other repositories and
+  sessions outside every repository. Find matches title, status, repository,
+  host and branch.
+- **Unavailable.** When the attention read fails the Inbox says so in its
+  data warnings and notification accounting pauses; a failed read is never
+  shown as no sessions waiting.
 
 ## Shared Work questions
 

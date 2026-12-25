@@ -594,6 +594,52 @@ expected:
   parent's terminal. A remaining `rejected` report is a session the console
   does not attribute to this host or no longer shows live; it is not retried.
 
+## Session attention
+
+The host events agent also reports which of its host's sessions need their
+operator, so the Console can list them as
+[Inbox decisions](console-information-architecture.md#local-sessions-that-need-you).
+This is a state, not an event: nothing is routed to subscribers, and
+`lcars:session` keeps its `idle` and `ended` kinds.
+
+Each tick the agent reads herdr-core's own status for the terminal a session
+runs in, after the same identity check a delivery makes (the terminal's
+foreground is still the session's recorded process; a Codex thread is the one
+its status line names):
+
+| herdr-core status                     | Attention | Reported for              |
+| ------------------------------------- | --------- | ------------------------- |
+| `blocked` (approval or question UI)   | `blocked` | every terminal            |
+| `done` or `error` (unseen, at prompt) | `waiting` | a terminal with no parent |
+| anything else, ended, terminal gone   | `none`    | a session reported before |
+
+herdr-core decides what "seen" means: looking at the terminal in Herdr or
+Ovis turns `done` into `idle`, which clears the wait. A session outside a
+herdr-core terminal has no status to read and is never reported, and neither
+is a Claude Code subagent, which shares its parent's terminal.
+
+A new `blocked` or `waiting` must hold for ten seconds before it is reported,
+with the time it began; `none` is reported at once. The agent keeps what it
+last reported in `session-attention.json` in its state directory, so a
+restart neither repeats a report nor strands a wait it can no longer see: a
+remembered session is looked at on every tick, however old its hook state,
+until it reports `none`.
+
+`POST /events/session/attention` (`reportSessionAttention`, `events.deliver`)
+takes `{ sessionId, attention, occurredAt }`. The host comes from the
+caller's verified identity. `blocked` and `waiting` are accepted for a CLI
+session the telemetry attributes to that host and has not recorded as ended;
+`none` for any CLI session of that host. The Console keeps one
+`sessionAttention/<sessionId>` document per waiting session in the dispatch
+database and deletes it on `none`; a report older than the stored one is
+ignored. A refusal is not retried until the session's attention changes.
+`lcars_events_agent_session_attention_reports_total{attention,outcome}`
+counts the reports.
+
+The Inbox reads the waiting documents with each session's own telemetry
+document and lists a session only while that document is a CLI session of
+the reporting host that has not recorded its end.
+
 ## Workflow dependencies
 
 [Work workflows](workflows.md) joins multiple native items. The parent advances on child state changes and maintenance, separately from event-resume and single-investigator waits.

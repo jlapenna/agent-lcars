@@ -40,12 +40,16 @@ replies. Aborting or timing out cannot cancel an underlying read-store call,
 which has no side effects. The
 server rechecks admin identity and current Work grants and uses the same queue
 classification as the rendered Inbox. Only explicit GitHub `needs-human`
-handoffs and grant-eligible native parks notify. Metadata edits and failed
+handoffs, grant-eligible native parks and
+[local sessions that need their operator](console-information-architecture.md#local-sessions-that-need-you)
+notify. Metadata edits and failed
 checks alone do not. An observed disappearance followed by reappearance is a
-new decision; a new native parked run is a new generation. A disappearance that
+new decision; a new native parked run is a new generation, and so is each
+new wait of a local session (its reason and the time it began). A disappearance that
 was never observed cannot be reconstructed from a current snapshot.
 
-Snapshots retain separate queue/activity fetch times and the native read start.
+Snapshots retain separate queue/activity fetch times and the native read start,
+which also covers the session attention read made with it.
 A snapshot cannot replace history if any source regresses, or if all source
 watermarks are equal. The oldest source time bounds freshness; it is not a
 combined revision. Current authorized id/generation eligibility independently
@@ -76,7 +80,10 @@ cookie identity, current grants and snoozes. For a single decision, the
 notification title is the item title (falling back to `Agent LCARS`) and the
 body is the structured `Human ask:` (with any `Approve:` or `Options:` choices),
 falling back to a bounded excerpt of a parked native handoff or a generic
-prompt when no decision text is available. For multiple coalesced decisions,
+prompt when no decision text is available. A local session's title is its
+session title and its body names the reason and host (`Finished a turn on
+pike`, `Waiting on an approval or question on pike`); it carries no
+message text. For multiple coalesced decisions,
 the notification shows the decision count and up to three decision summaries.
 Credentials, transcripts and principal names never enter previews, and browser
 `localStorage`, Firestore ledgers and third-party Web Push payloads remain

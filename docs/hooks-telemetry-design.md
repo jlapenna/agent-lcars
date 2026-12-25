@@ -521,8 +521,9 @@ them:
   its link until it stops displaying as idle. A terminal outlives its
   sessions, so in a session list a pane's link goes only to the session most
   recently active in it (`getCliSessions`); a session page reads one session
-  and cannot tell. A later phase can join herdr's
-  `blocked` recognition, which sees approval UIs no hook reports.
+  and cannot tell. The host events agent reports
+  herdr's `blocked` and unseen `done` recognition, which sees approval UIs no
+  hook reports, as [session attention](lifecycle-systems.md#session-attention).
 
 ## 5. Hook configuration
 
