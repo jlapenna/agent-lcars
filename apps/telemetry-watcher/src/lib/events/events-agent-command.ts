@@ -55,6 +55,12 @@ import {
   type UnsubscribeHook,
 } from './local-socket-server';
 import { DeliveryMetrics } from './metrics';
+import { NativeChannels } from './native-channels';
+import {
+  type NoticesServer,
+  noticesSocketPath,
+  serveNotices,
+} from './notices-server';
 import {
   isOperatorMessageEntry,
   OPERATOR_MESSAGES_FILE,
@@ -92,9 +98,10 @@ import {
 export const EVENTS_AGENT_USAGE = `Usage: lcars events agent
 
 Runs this host's event delivery agent (#3538): pulls the host's Pub/Sub
-subscription agent-events-<host>, waits until the subscribing session's
-herdr-core terminal still runs that session and can receive a notice.
-At a prompt it submits the notice and confirms a turn started. During a
+subscription agent-events-<host>. A Claude Code, OpenCode or Pi session
+attached over notices.sock gets a notice through its harness's own input API.
+For any other session it waits until the session's herdr-core terminal still
+runs that session and can receive a notice. At a prompt it submits the notice and confirms a turn started. During a
 running Claude Code or Codex turn it offers notices to a PostToolUse hook
 and acknowledges after that hook writes its context response. It serves
 \`lcars watch|watches|unwatch\` on a Unix socket only
@@ -563,6 +570,7 @@ export async function executeEventsAgentCommand(
   }
 
   let stop: (() => Promise<void>) | undefined;
+  let notices: NoticesServer | undefined;
   let stopReporting: (() => void) | undefined;
   let stopOutline: (() => Promise<void>) | undefined;
   if (config.credentialsFile && forwarder) {
@@ -644,10 +652,44 @@ export async function executeEventsAgentCommand(
         });
       }
     }
+    const native = new NativeChannels({
+      now: Date.now,
+      setTimeout: (fn, ms) => {
+        const handle = setTimeout(fn, ms);
+        return () => clearTimeout(handle);
+      },
+    });
+    metrics.attachedSessions = () => native.counts();
+    if (config.socketPath) {
+      try {
+        notices = await serveNotices(
+          noticesSocketPath(config.socketPath),
+          native,
+          log,
+        );
+      } catch (error) {
+        // Every session then gets its notices as an unattached one does.
+        log({
+          level: 'error',
+          msg: 'could not open the notices socket',
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     const agent = new DeliveryAgent({
       host: config.host,
       checkTarget,
       hooks,
+      native: {
+        submit: native.submit.bind(native),
+        target: (sessionId) => {
+          const session = readSession(sessionId);
+          // The target check refuses an ended session.
+          return session?.lastKind === 'end'
+            ? undefined
+            : native.target(sessionId, session?.runtime);
+        },
+      },
       sendCodex: (id, ids, since, render) =>
         sendCodexNotice(codex, id, ids, since, render),
       send: (address, text, condition) =>
@@ -821,6 +863,7 @@ export async function executeEventsAgentCommand(
   await githubStreams?.stop();
   await stop?.();
   await stopOutline?.();
+  await notices?.close();
   await socket?.close();
   server.close();
   return 0;

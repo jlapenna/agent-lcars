@@ -17,6 +17,7 @@ import {
   uninstallIntegration,
 } from './integration';
 import {
+  OPENCODE_NOTICES_MODULE,
   OPENCODE_TELEMETRY_PLUGIN,
   OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
 } from './opencode-plugin-source';
@@ -803,8 +804,8 @@ describe('lcars integration', () => {
     expect(stdout).toHaveBeenCalledWith(
       expect.stringContaining('codex: installed'),
     );
-    expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v3)');
-    expect(stdout).toHaveBeenLastCalledWith('pi: installed (plugin v1)');
+    expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v4)');
+    expect(stdout).toHaveBeenLastCalledWith('pi: installed (plugin v2)');
     expect(stdout).toHaveBeenCalledWith(
       `agy: installed (stub v${INTEGRATION_VERSION}, 4/4 hook entries)`,
     );
@@ -838,7 +839,7 @@ describe('lcars integration', () => {
     expect(installIntegration('opencode', home, env)).toMatchObject({
       runtime: 'opencode',
       stubInstalled: true,
-      stubVersion: 3,
+      stubVersion: 4,
       installed: true,
     });
     expect(fs.readFileSync(pluginPath, 'utf8')).toBe(OPENCODE_TELEMETRY_PLUGIN);
@@ -917,6 +918,32 @@ describe('lcars integration', () => {
     );
   });
 
+  it('installs the Claude Code notices mod beside the hooks', () => {
+    const home = tempHome();
+    const mod = path.join(home, '.claude/skills/lcars-notices');
+    expect(installIntegration('claude', home, {}).installed).toBe(true);
+    const repository = path.resolve(
+      __dirname,
+      '../../../../../agents/claude/lcars-notices',
+    );
+    for (const file of [
+      '.claude-plugin/plugin.json',
+      'hooks/hooks.json',
+      'hooks/register.ts',
+    ])
+      expect(fs.readFileSync(path.join(mod, file), 'utf8')).toBe(
+        fs.readFileSync(path.join(repository, file), 'utf8'),
+      );
+    fs.writeFileSync(path.join(mod, 'hooks/register.ts'), '// old');
+    expect(integrationStatus('claude', home, {})).toMatchObject({
+      stubCurrent: true,
+      noticesCurrent: false,
+      installed: false,
+    });
+    uninstallIntegration('claude', home, {});
+    expect(fs.existsSync(mod)).toBe(false);
+  });
+
   it('embeds the repository OpenCode plugin folder byte for byte', () => {
     const dir = path.resolve(
       __dirname,
@@ -924,6 +951,9 @@ describe('lcars integration', () => {
     );
     expect(OPENCODE_TELEMETRY_PLUGIN).toBe(
       fs.readFileSync(path.join(dir, 'index.js'), 'utf8'),
+    );
+    expect(OPENCODE_NOTICES_MODULE).toBe(
+      fs.readFileSync(path.join(dir, 'notices.js'), 'utf8'),
     );
     expect(OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON).toBe(
       fs.readFileSync(path.join(dir, 'package.json'), 'utf8'),

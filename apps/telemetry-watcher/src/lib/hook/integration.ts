@@ -3,8 +3,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { writeFileAtomic } from '../atomic-file';
+import { CLAUDE_NOTICES_MOD } from './claude-notices-source';
 import { HOOK_RUNTIMES, type HookRuntime, isHookRuntime } from './hook-payload';
 import {
+  OPENCODE_NOTICES_MODULE,
   OPENCODE_TELEMETRY_PLUGIN,
   OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
 } from './opencode-plugin-source';
@@ -252,6 +254,8 @@ export interface IntegrationStatus {
   /** Managed entries beyond one per event; any makes the integration not
    *  current, since each copy runs the hook again. */
   readonly duplicateEntries: number;
+  /** Claude Code only: the event notice mod is the one this CLI installs. */
+  readonly noticesCurrent?: boolean;
   readonly installed: boolean;
 }
 
@@ -435,6 +439,23 @@ function agyManagedHooksForEvent(
   return entries.filter(hookIsOurs);
 }
 
+/** The mod that attaches Claude Code sessions for event notices. Claude Code
+ *  loads every mod in its `skills` directory. */
+function claudeNoticesDir(resolved: ResolvedTarget): string {
+  return path.join(
+    path.dirname(resolved.settingsPath),
+    'skills',
+    'lcars-notices',
+  );
+}
+
+function claudeNoticesCurrent(resolved: ResolvedTarget): boolean {
+  return Object.entries(CLAUDE_NOTICES_MOD).every(
+    ([file, body]) =>
+      readOptionalUtf8(path.join(claudeNoticesDir(resolved), file)) === body,
+  );
+}
+
 function settingsIntegrationStatus(
   runtime: SettingsRuntime,
   homeDirectory: string,
@@ -501,6 +522,8 @@ function settingsIntegrationStatus(
     entriesCurrent = 0;
     duplicateEntries = 0;
   }
+  const noticesCurrent =
+    runtime === 'claude' ? claudeNoticesCurrent(resolved) : undefined;
   return {
     runtime,
     stubInstalled: script !== undefined,
@@ -509,7 +532,11 @@ function settingsIntegrationStatus(
     entriesPresent,
     entriesExpected: target.entries.length,
     duplicateEntries,
-    installed: stubCurrent && entriesCurrent === target.entries.length,
+    ...(noticesCurrent !== undefined && { noticesCurrent }),
+    installed:
+      stubCurrent &&
+      entriesCurrent === target.entries.length &&
+      noticesCurrent !== false,
   };
 }
 
@@ -521,6 +548,10 @@ function settingsInstallIntegration(
   const target = INTEGRATION_TARGETS[runtime];
   const resolved = resolveTarget(runtime, homeDirectory, env);
   writeAtomically(resolved.stubPath, stubScript(runtime), 0o700);
+  if (runtime === 'claude') {
+    for (const [file, body] of Object.entries(CLAUDE_NOTICES_MOD))
+      writeAtomically(path.join(claudeNoticesDir(resolved), file), body, 0o600);
+  }
   const settingsPath = resolved.settingsPath;
   const settings = readSettings(settingsPath);
   if (runtime === 'agy') {
@@ -598,6 +629,8 @@ function settingsUninstallIntegration(
       );
     }
   }
+  if (runtime === 'claude')
+    fs.rmSync(claudeNoticesDir(resolved), { recursive: true, force: true });
   try {
     fs.unlinkSync(resolved.stubPath);
   } catch {
@@ -653,11 +686,13 @@ function opencodeStatus(
 ): IntegrationStatus {
   const dir = opencodePluginDir(homeDirectory, env);
   const plugin = readOptionalUtf8(path.join(dir, 'index.js'));
+  const notices = readOptionalUtf8(path.join(dir, 'notices.js'));
   const pkg = readOptionalUtf8(path.join(dir, 'package.json'));
   const match = plugin?.match(/LCARS_INTEGRATION_VERSION=(\d+)/u);
   const stubInstalled = plugin !== undefined || pkg !== undefined;
   const current =
     plugin === OPENCODE_TELEMETRY_PLUGIN &&
+    notices === OPENCODE_NOTICES_MODULE &&
     pkg === OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON;
   return {
     runtime: 'opencode',
@@ -732,6 +767,7 @@ export function installIntegration(
     OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
     0o600,
   );
+  writeAtomically(path.join(dir, 'notices.js'), OPENCODE_NOTICES_MODULE, 0o600);
   writeAtomically(path.join(dir, 'index.js'), OPENCODE_TELEMETRY_PLUGIN, 0o600);
   removeRetiredOpencodeFiles(dir);
   return opencodeStatus(homeDirectory, env);
@@ -749,7 +785,7 @@ export function uninstallIntegration(
   const dir = opencodePluginDir(homeDirectory, env);
   // Disable the active plugin first; a retired file that cannot be removed
   // (for example a read-only directory) must not keep telemetry running.
-  for (const file of ['index.js', 'package.json']) {
+  for (const file of ['index.js', 'notices.js', 'package.json']) {
     try {
       fs.unlinkSync(path.join(dir, file));
     } catch {
@@ -787,7 +823,7 @@ function formatStatus(status: IntegrationStatus): string {
     status.duplicateEntries > 0
       ? `, ${status.duplicateEntries} duplicate${status.duplicateEntries === 1 ? '' : 's'}`
       : '';
-  return `${status.runtime}: ${status.installed ? 'installed' : 'not installed'} (${stub}, ${status.entriesPresent}/${status.entriesExpected} hook entries${duplicates})`;
+  return `${status.runtime}: ${status.installed ? 'installed' : 'not installed'} (${stub}, ${status.entriesPresent}/${status.entriesExpected} hook entries${duplicates}${status.noticesCurrent === false ? ', notices mod missing or outdated' : ''})`;
 }
 
 /** Returns the process exit code. Unlike `lcars hook`, this is an operator

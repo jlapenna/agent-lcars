@@ -21,13 +21,20 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=3
+ * LCARS_INTEGRATION_VERSION=4
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+import {
+  attachNotices,
+  detachNotices,
+  noticesAttached,
+  settleNotices,
+} from './notices.js';
 
 const TOOL_REPORT_INTERVAL_MS = 15000;
 const SNAPSHOT_PREFIX = 'lcars-opencode-';
@@ -250,6 +257,39 @@ export default {
       track('SessionStart', sessionID);
     }
 
+    // Notices OpenCode holds in a session's inbox, by inbox item.
+    const queuedNotices = new Map();
+    const attachedSessions = new Set();
+
+    async function submitNotice(sessionID, { ids, text }) {
+      const item = await ctx.session.synthetic({
+        sessionID,
+        text,
+        description: 'LCARS notice',
+        delivery: 'steer',
+      });
+      // The delivered event can come before this call returns.
+      if (reportedPrompts.has(item.id)) settleNotices(sessionID, ids, true);
+      else queuedNotices.set(item.id, ids);
+    }
+
+    /** Attaches a top-level session for event notices, or updates its state. */
+    async function reportState(sessionID, state) {
+      if (process.env.LCARS_RUN_ID) return;
+      if (typeof sessionID !== 'string' || childSessions.has(sessionID)) return;
+      if (!noticesAttached(sessionID)) {
+        const info = await ctx.session.get({ sessionID });
+        if (!info || info.parentID) return;
+        attachedSessions.add(sessionID);
+      }
+      attachNotices('opencode', sessionID, state, (frame) =>
+        submitNotice(sessionID, frame),
+      );
+    }
+    function trackState(sessionID, state) {
+      reportState(sessionID, state).catch(() => undefined);
+    }
+
     // The success event names neither the tool nor its input.
     const toolCalls = new Map();
 
@@ -309,12 +349,19 @@ export default {
             return;
           }
           ensureStarted(sessionID);
+          trackState(sessionID, 'idle');
           return;
         }
         case 'session.execution.started':
           ensureStarted(sessionID);
+          trackState(sessionID, 'working');
           return;
         case 'session.inbox.delivered': {
+          const notices = queuedNotices.get(data.inboxID);
+          if (notices) {
+            queuedNotices.delete(data.inboxID);
+            settleNotices(sessionID, notices, true);
+          }
           const promptKey = data.inboxID ?? `${sessionID}:prompt`;
           if (!reportedPrompts.has(promptKey)) {
             reportedPrompts.add(promptKey);
@@ -352,6 +399,7 @@ export default {
         case 'session.execution.interrupted':
           ensureStarted(sessionID);
           track('Stop', sessionID);
+          trackState(sessionID, 'idle');
           return;
         case 'session.deleted': {
           const parentID = data.parentID ?? data.info?.parentID;
@@ -362,6 +410,7 @@ export default {
           if (typeof sessionID === 'string') {
             deletedInfo.set(sessionID, data.info ?? data);
           }
+          detachNotices(sessionID);
           track('SessionEnd', sessionID);
           return;
         }
@@ -391,6 +440,7 @@ export default {
       await Promise.resolve();
       await Promise.resolve();
       ac.abort();
+      for (const sessionID of attachedSessions) detachNotices(sessionID);
       if (eventLoop) await eventLoop.catch(() => undefined);
       await drain();
     };

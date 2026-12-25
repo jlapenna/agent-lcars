@@ -160,6 +160,51 @@ describe('DeliveryAgent', () => {
     expect(next.sent).toHaveLength(0);
   });
 
+  it('submits to an attached session without looking at its terminal', async () => {
+    const submit = vi.fn(async (_id, ids: readonly string[], render) => {
+      expect(render(ids)).toContain('[lcars-event]');
+      return 'delivered' as const;
+    });
+    const h = harness([READY], undefined, {
+      native: { target: () => 'working', submit },
+    });
+    const message = inbound();
+    expect(await h.agent.handle(message)).toBe('delivered');
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect(h.deps.checkTarget).not.toHaveBeenCalled();
+    expect(h.sent).toEqual([]);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ outcome: 'delivered', channel: 'native' }),
+    );
+    expect(await h.agent.handle(inbound())).toBe('duplicate');
+  });
+
+  it('releases a notice an attached session holds but has not taken in', async () => {
+    const h = harness([READY], undefined, {
+      native: { target: () => 'working', submit: async () => 'pending' },
+    });
+    const message = inbound();
+    expect(await h.agent.handle(message)).toBe('retried');
+    expect(message.nack).toHaveBeenCalledOnce();
+    expect(h.sent).toEqual([]);
+  });
+
+  it('uses the terminal once a session that dropped does not come back', async () => {
+    const targets = ['settling', 'settling', undefined] as const;
+    let look = 0;
+    const h = harness([READY], undefined, {
+      native: {
+        target: () => targets[Math.min(look++, 2)],
+        submit: async () => 'waiting',
+      },
+    });
+    expect(await h.agent.handle(inbound())).toBe('delivered');
+    expect(h.sent).toHaveLength(1);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ outcome: 'delivered', channel: 'terminal' }),
+    );
+  });
+
   it('types the locally rendered notice into an idle session, then acks', async () => {
     const h = harness([READY]);
     const message = inbound();

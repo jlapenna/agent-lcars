@@ -12,7 +12,12 @@ import {
 } from './delivery-message';
 import type { HerdrSendResult } from './herdr-core-send';
 import type { HookNotices } from './hook-notices';
-import type { DeliveryMetrics, DeliveryOutcome } from './metrics';
+import type {
+  DeliveryChannel,
+  DeliveryMetrics,
+  DeliveryOutcome,
+} from './metrics';
+import type { NativeChannels, NativeState } from './native-channels';
 import {
   memorySubscriptionLedger,
   registrationKey,
@@ -87,6 +92,11 @@ export interface DeliveryAgentDependencies {
     render: (ids: readonly string[]) => Promise<string | undefined>,
   ) => Promise<boolean>;
   readonly hooks?: Pick<HookNotices, 'offer'>;
+  /** Sessions that take notices through their harness's own input API. They
+   * are preferred: no terminal is read or typed into for them. */
+  readonly native?: Pick<NativeChannels, 'submit'> & {
+    target(sessionId: string): NativeState | 'settling' | undefined;
+  };
   /** Once submitted to Codex's native queue, reconcile this delivery there
    * across restarts, even if the next attempt finds a working turn. */
   readonly codexSubmissions?: TimedDeliveryStore;
@@ -111,6 +121,7 @@ type Attempt =
   | {
       readonly kind: 'delivered';
       readonly attempt: number;
+      readonly channel: DeliveryChannel;
       /** Notices typed with this one in a single digest. */
       readonly companions: readonly PendingItem[];
     }
@@ -743,6 +754,7 @@ export class DeliveryAgent {
       level: 'info',
       msg: 'delivered',
       outcome: 'delivered',
+      channel: result.channel,
       attempt: result.attempt,
       latencySeconds,
       ...(item.supersededCount > 0
@@ -755,7 +767,7 @@ export class DeliveryAgent {
           : {}),
       ...fields(delivery),
     });
-    return this.finish(message, 'delivered');
+    return this.finish(message, 'delivered', result.channel);
   }
 
   private async finishUndeliverable(
@@ -1066,6 +1078,56 @@ export class DeliveryAgent {
     );
   }
 
+  /** The text for those of `group` whose receipt is still missing. */
+  private renderGroup(group: readonly PendingItem[], ids: readonly string[]) {
+    const [first, ...rest] = group.filter((entry) =>
+      ids.includes(entry.delivery.receiptId),
+    );
+    if (!first) throw new Error('Empty delivery group');
+    return rest.length ? this.digestFor(first, rest) : this.noticeFor(first);
+  }
+
+  /** Submits to an attached session. A string says why to look again. */
+  private async attemptNative(
+    item: PendingItem,
+    state: SessionQueueState,
+    target: NativeState | 'settling',
+  ): Promise<Attempt | string> {
+    if (target === 'settling' || !this.deps.native) return 'native-settling';
+    const working = target === 'working';
+    const eligible = !working || this.canDeliverWhileWorking(item);
+    const first = working
+      ? state.pending.find((entry) => this.canDeliverWhileWorking(entry))
+      : state.pending[0];
+    if (first && (!eligible || comparePendingItems(first, item) < 0)) {
+      state.next = first;
+      return { kind: 'yield' };
+    }
+    if (!eligible) return 'busy-working';
+    this.takeCompanions(item, state, working);
+    const companions = item.companions ?? [];
+    const group = [item, ...companions];
+    const result = await this.deps.native.submit(
+      item.delivery.sessionId,
+      group.map((entry) => entry.delivery.receiptId),
+      (ids) => this.renderGroup(group, ids),
+      Math.max(0, item.holdUntil - this.deps.now()),
+    );
+    switch (result) {
+      case 'delivered':
+        return { kind: 'delivered', attempt: 1, channel: 'native', companions };
+      // The session holds it; a later attempt waits for the same receipt.
+      case 'pending':
+        return { kind: 'retry', why: 'native-receipt-pending' };
+      case 'refused':
+        this.restoreCompanions(item, state);
+        return 'native-refused';
+      case 'waiting':
+        this.restoreCompanions(item, state);
+        return 'native-settling';
+    }
+  }
+
   private async attemptLoop(
     item: PendingItem,
     state: SessionQueueState,
@@ -1078,6 +1140,18 @@ export class DeliveryAgent {
     for (;;) {
       const canceled = this.checkCanceled(item);
       if (canceled) return canceled;
+
+      const attached =
+        typed === 0 ? deps.native?.target(delivery.sessionId) : undefined;
+      if (attached) {
+        const result = await this.attemptNative(item, state, attached);
+        if (typeof result !== 'string') return result;
+        if (deps.now() + backoff > deadline)
+          return { kind: 'retry', why: result };
+        await deps.sleep(backoff);
+        backoff = Math.min(backoff * 2, options.maxBackoffMs);
+        continue;
+      }
 
       const check = await deps.checkTarget(delivery.sessionId);
       const canceledAfterCheck = this.checkCanceled(item);
@@ -1133,6 +1207,7 @@ export class DeliveryAgent {
           return {
             kind: 'delivered',
             attempt: 1,
+            channel: 'hook',
             companions: item.companions ?? [],
           };
         if (result === 'unconfirmed')
@@ -1180,17 +1255,16 @@ export class DeliveryAgent {
               }
               for (const id of ids)
                 deps.codexSubmissions?.record(id, deps.now());
-              const [first, ...rest] = group.filter((e) =>
-                ids.includes(e.delivery.receiptId),
-              );
-              if (!first) throw new Error('Empty Codex delivery group');
-              return rest.length
-                ? this.digestFor(first, rest)
-                : this.noticeFor(first);
+              return this.renderGroup(group, ids);
             },
           );
           return confirmed
-            ? { kind: 'delivered', attempt: 1, companions }
+            ? {
+                kind: 'delivered',
+                attempt: 1,
+                channel: 'codex-queue',
+                companions,
+              }
             : { kind: 'retry', why: retryReason };
         }
         const text = companions.length
@@ -1211,7 +1285,12 @@ export class DeliveryAgent {
             sent,
           );
           if (confirmation === 'started') {
-            return { kind: 'delivered', attempt: typed, companions };
+            return {
+              kind: 'delivered',
+              attempt: typed,
+              channel: 'terminal',
+              companions,
+            };
           }
           if (confirmation === 'unavailable') {
             return { kind: 'retry', why: 'confirmation-unavailable' };
@@ -1278,8 +1357,9 @@ export class DeliveryAgent {
   private async finish(
     message: InboundDelivery,
     outcome: Exclude<DeliveryOutcome, 'retried'>,
+    channel?: DeliveryChannel,
   ): Promise<DeliveryOutcome> {
-    this.deps.metrics.count(outcome);
+    this.deps.metrics.count(outcome, channel);
     await settle(message.ack, this.deps.log, 'ack');
     return outcome;
   }
