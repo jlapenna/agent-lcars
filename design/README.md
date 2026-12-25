@@ -148,7 +148,11 @@ Decisions the prototype already carries:
   sub-navigation row above Recent completions, whose head counts the listed
   runs; "N merged · 24h" appears there only for a selected repository.
 - Inbox speaker links open the corresponding archived turn in context, with
-  a visible focus indicator. Session detail keeps the loaded-event controls
+  a visible focus indicator. Show a small window first, **Show more context**
+  when available, and **Show full timeline** to resume ordinary paging.
+  Distinguish prompts and closing replies. Summarize adjacent completed
+  tools in expandable rows and leave failures and pending calls visible.
+  Session detail keeps the loaded-event controls
   and offers **Search full archive** and **Export full ATIF** while pages
   remain. Show progress and **Cancel** in place during a full read.
 - Sessions renders its newest ~200 sessions (whole issue groups, each

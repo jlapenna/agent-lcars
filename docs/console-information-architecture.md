@@ -451,6 +451,9 @@ the full step list to `/sessions/<id>`.
 
 On `/sessions/<id>`, the timeline pairs actions with their outputs and shows
 nested work under the initiating call when the association is unambiguous.
+Distinguish human prompts and the closing agent reply of each turn. Fold
+consecutive successful tools into a disclosure with a count and tool names.
+Keep failures, pending calls and nested work visible outside these groups.
 Original events remain available for exact inputs, outputs and ordering.
 Keep archive paging, expiry, redaction, warnings and terminal results visible.
 A partial page cannot establish whether a call or session finished.
@@ -469,7 +472,13 @@ State the window or paging limit where it applies. Download the unfiltered
 loaded events as ATIF v2 JSONL in the browser. Include explicit results, mark
 partial windows and retain unmatched events without guessing associations.
 For paginated archives, offer explicit whole-archive search and ATIF export.
-An Inbox message link also requests the complete archive to locate the turn.
+For Inbox links, resolve the selected text and its neighbors from the same
+bounded tail as the preview (or the bounded OpenCode export). A paged
+session uses one authorized context request bound to the snapshot. Verify
+the original message before focusing it. Never scan intervening pages or
+substitute a different match. Label this limited view and let the reader
+request additional context or return to normal paging. Reserve full reads
+for explicit actions.
 Read remaining pages in order through the same authorized snapshot cursors,
 with progress and cancellation. Keep manual paging and partial export.
 A cancelled, expired, changed or failed read must not download a file as

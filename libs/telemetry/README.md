@@ -66,6 +66,11 @@ outputs and ambiguous subagent activity readable. Session outcomes come
 from the source, never from elapsed time. Keep native transcripts and the
 summary reducers independent of the display format. A replacement converter
 must preserve the existing fixtures, including restricted OpenCode exports.
+The required test suite exercises sanitized recordings from each renderable
+harness through the session projection and trajectory renderer on dependency
+updates. Check message order, paired calls and outputs, execution timestamps
+where recorded, errors and terminal states. Keep native fallbacks until
+the released converter preserves those behaviors.
 
 The published Antigravity converter pairs native model tools with their
 ordered runs. The timeline preserves raw output and legacy records, excludes
