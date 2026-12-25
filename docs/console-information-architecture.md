@@ -1176,7 +1176,9 @@ sessions and sessions on other sources offer neither.
 The dialog is the shared reply dialog: one text field and **Send**. It
 names the session and says that its host types the message into the
 session's terminal as its next turn. It keeps the draft when sending fails
-or the dialog is closed, and a draft sent again is stored once.
+or the dialog is closed. A draft sent again unchanged is stored once, and
+after a send the Console could not publish, sending it again publishes it.
+An edited draft is a new message.
 
 The session page lists the last five messages sent to the session under
 **Message session**, newest first, each with its sender, time, text and

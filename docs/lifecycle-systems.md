@@ -693,6 +693,10 @@ text, created and expiry times, outcome) and publishes
 agent events topic with attributes `host`, `source: operator-message` and
 `delivery_id: <messageId>`. A message expires five minutes after it was
 written. That document is also the record of who sent what to which session.
+A message the Console could not publish is recorded `unsent`. The same
+message sent again replaces that record and is published under the same id,
+so its host still types it at most once; the same id with other text is
+refused.
 
 **Typing.** The host validates the message again (schema, its own host name,
 64 KiB, expiry) and reads the session's terminal with the same identity
@@ -705,7 +709,10 @@ check a notice delivery makes. It types only at the session's prompt:
 
 The first line keeps a leading `/` or `!` in the text from being read as a
 harness command. A session that is working or on a dialog is looked at again
-until the message expires. A message is typed at most once: the host records
+until the message expires. The host reads the expiry and its own opt-in
+again after every look at the terminal, immediately before it submits text,
+so a host that slept past the expiry, or whose operator turned messages off
+during the look, types nothing. A message is typed at most once: the host records
 it and acknowledges it before typing, so a redelivery or a restart never
 types it again (a message a restart cut off is `failed`, reason
 `interrupted`), and a message that started no turn is not retyped. The host
@@ -719,15 +726,15 @@ caller's verified identity and must be the message's host. The first outcome
 stands. The agent keeps an unreported outcome and sends it again with backoff
 for up to a day.
 
-| Outcome         | Meaning                                                                          |
-| --------------- | -------------------------------------------------------------------------------- |
-| `delivered`     | Typed, and the session started a turn.                                           |
-| `unconfirmed`   | Typed, but no turn was seen to start within fifteen seconds.                     |
-| `busy`          | The session was working or on a dialog until the message expired. Not typed.     |
-| `expired`       | The message reached the host after its expiry. Not typed.                        |
-| `undeliverable` | The session cannot be typed into; `reason` is a delivery's undeliverable reason. |
-| `refused`       | The host has operator messages turned off. Not typed.                            |
-| `failed`        | The host could not type it, or cannot tell whether it did; `reason` says which.  |
+| Outcome         | Meaning                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------ |
+| `delivered`     | Typed, and the session started a turn.                                                           |
+| `unconfirmed`   | Typed, but no turn was seen to start within fifteen seconds.                                     |
+| `busy`          | The session was working or on a dialog until the message expired. Not typed.                     |
+| `expired`       | The message expired before the host could type it, and the session was not seen busy. Not typed. |
+| `undeliverable` | The session cannot be typed into; `reason` is a delivery's undeliverable reason.                 |
+| `refused`       | The host has operator messages turned off. Not typed.                                            |
+| `failed`        | The host could not type it, or cannot tell whether it did; `reason` says which.                  |
 
 The Console shows a message with no outcome as sending until a minute after
 its expiry, then as unanswered: the host's agent is offline or older than
