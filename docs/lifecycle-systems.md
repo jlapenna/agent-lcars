@@ -1107,8 +1107,10 @@ Constraints these probes established:
   refused call.
 - `agy acp` has no `--effort`. Each effort is a model of its own, so a review
   selects the low variant of the account's model.
-- agy takes no message ID from the caller, so delivery is confirmed by the
-  superseded prompt's return.
+- agy takes no message ID from the caller, and an earlier prompt's return does
+  not show whether a message took its turn over or the turn ended by itself.
+  Delivery is confirmed when the model's usage arrives after every earlier
+  prompt returned, or when the message's own prompt returns.
 - Pi answers a `steer` as soon as it is queued, and one sent as the session
   settles stays queued for good. Delivery is confirmed when the message joins
   the conversation, one user message for each steer in order. `abort` alone
