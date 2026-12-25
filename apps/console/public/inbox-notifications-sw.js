@@ -29,7 +29,12 @@ function formatNotification(decisions) {
     const title = defaultTitle + ' — ' + decisions.length + ' human decisions';
     const lines = decisions
       .slice(0, 3)
-      .map((d) => previewLine(d.decision, 140) || previewLine(d.title, 140))
+      .map((d) => {
+        // Which item or session it is, then what it asks.
+        const title = previewLine(d.title, 140);
+        const summary = previewLine(d.decision, 140);
+        return title && summary ? title + ' — ' + summary : title || summary;
+      })
       .filter(Boolean)
       .map((line) => '• ' + line);
     if (lines.length === 0)

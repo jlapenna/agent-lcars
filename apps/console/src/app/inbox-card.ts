@@ -79,13 +79,15 @@ export function sessionCardTitle(card: SessionAttentionCard): string {
 }
 
 /** What an OS notification may call the session: the title it declared,
- * never one taken from its messages. */
+ * else its repository and host. Never a title taken from its messages, nor
+ * its branch, which can carry a private topic. */
 export function sessionCardNotificationTitle(
   card: SessionAttentionCard,
 ): string {
-  return (
-    (card.titleDeclared && card.session.title) || `Session on ${card.host}`
-  );
+  if (card.titleDeclared && card.session.title) return card.session.title;
+  return card.session.repo
+    ? `${repoDisplayName(card.session.repo)} session on ${card.host}`
+    : `Session on ${card.host}`;
 }
 
 export function sessionCardReason(card: SessionAttentionCard) {
