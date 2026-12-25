@@ -32,7 +32,12 @@ const turnsPage = z.object({
   nextCursor: z.string().nullable().default(null),
 });
 const threadRead = z.object({
-  thread: z.object({ status: z.object({ type: z.string() }) }),
+  thread: z.object({
+    status: z.object({
+      type: z.string(),
+      activeFlags: z.array(z.string()).default([]),
+    }),
+  }),
 });
 const latestTurn = z.object({
   data: z.array(z.object({ id: z.string(), status: z.string() })),
@@ -206,10 +211,9 @@ export async function steerCodexNotice(
   render: (ids: readonly string[]) => string | undefined,
   wait = () => delay(1000),
 ): Promise<CodexSteer> {
-  const { thread } = threadRead.parse(
-    await request('thread/read', { threadId }),
-  );
-  if (thread.status.type !== 'active') return 'unavailable';
+  const status = async () =>
+    threadRead.parse(await request('thread/read', { threadId })).thread.status;
+  if ((await status()).type !== 'active') return 'unavailable';
   const { waiting, readReceipts, clientMessageId } = trackReceipts(
     request,
     threadId,
@@ -226,6 +230,10 @@ export async function steerCodexNotice(
     }),
   ).data;
   if (turn?.status !== 'inProgress') return 'unavailable';
+  // Reading history takes time, and a prompt can have opened meanwhile. Its
+  // flags say the turn waits on a person, so the notice waits too.
+  const now = await status();
+  if (now.type !== 'active' || now.activeFlags.length) return 'unavailable';
   const missing = [...waiting];
   const text = render(missing);
   if (text === undefined) return 'declined';
