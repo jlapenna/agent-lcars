@@ -63,11 +63,12 @@ session does not need one. For the others, the session's own hooks say whether a
 turn is running, and a turn with no hook event for an hour no longer counts as
 running.
 
-| Harness                 | Turn running         | Idle                                           |
-| ----------------------- | -------------------- | ---------------------------------------------- |
-| Codex                   | `PostToolUse` hook   | App-server queue, which Codex drains when idle |
-| Antigravity             | `PreInvocation` hook | Not delivered: `not-addressable`               |
-| Claude Code, unattached | `PostToolUse` hook   | Not delivered: `not-addressable`               |
+| Harness                 | Turn running              | Idle                                           |
+| ----------------------- | ------------------------- | ---------------------------------------------- |
+| Codex                   | `PostToolUse` hook        | App-server queue, which Codex drains when idle |
+| Antigravity             | `PreInvocation` hook      | Not delivered: `not-addressable`               |
+| Claude Code, unattached | `PostToolUse` hook        | Not delivered: `not-addressable`               |
+| OpenCode, unattached    | Plugin, after a tool call | Not delivered: `not-addressable`               |
 
 **Open gap:** nothing LCARS may use wakes an idle Antigravity session outside a
 terminal. `agentapi send-message` can, but only with a token that Antigravity
