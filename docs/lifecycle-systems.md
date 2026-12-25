@@ -594,6 +594,324 @@ expected:
   parent's terminal. A remaining `rejected` report is a session the console
   does not attribute to this host or no longer shows live; it is not retried.
 
+## Session attention
+
+The host events agent also reports which of its host's sessions need their
+operator, so the Console can list them as
+[Inbox decisions](console-information-architecture.md#local-sessions-that-need-you).
+This is a state, not an event: nothing is routed to subscribers, and
+`lcars:session` keeps its `idle` and `ended` kinds.
+
+Each tick the agent reads herdr-core's own status for the terminal a session
+runs in, after the same identity check a delivery makes (the terminal's
+foreground is still the session's recorded process; a Codex thread is the one
+its status line names):
+
+| herdr-core status                     | Attention | Reported for              |
+| ------------------------------------- | --------- | ------------------------- |
+| `blocked` (approval or question UI)   | `blocked` | every terminal            |
+| `done` or `error` (unseen, at prompt) | `waiting` | a terminal with no parent |
+| anything else, ended, terminal gone   | `none`    | a session reported before |
+
+herdr-core decides what "seen" means: looking at the terminal in Herdr or
+Ovis turns `done` into `idle`, which clears the wait. A session outside a
+herdr-core terminal has no status to read and is never reported, and neither
+is a Claude Code subagent, which shares its parent's terminal.
+
+A new `blocked` or `waiting` must hold for ten seconds before it is reported,
+with the time it began; `none` is reported at once. The agent keeps what it
+last reported in `session-attention.json` in its state directory, so a
+restart neither repeats a report nor strands a wait it can no longer see: a
+remembered session is looked at on every tick, however old its hook state,
+until it reports `none`. While a wait stands the agent confirms it every
+fifteen minutes by sending the same report again.
+
+`POST /events/session/attention` (`reportSessionAttention`, `events.deliver`)
+takes `{ sessionId, attention, occurredAt, terminal? }`. The host comes from
+the caller's verified identity. `terminal` is the herdr-core terminal the
+agent just found the session in, sent with `blocked` and `waiting`; when the
+session moves to another terminal while its wait stands, the agent sends the
+report again at once. `blocked` and `waiting` are accepted for a CLI
+session the telemetry attributes to that host and has not recorded as ended.
+`none` clears only a wait that host itself reported, and is accepted when
+there is none. The Console keeps one `sessionAttention/<sessionId>` document
+per waiting session in the dispatch database, with when the wait began, the
+terminal and when its host last confirmed it, and deletes it on `none`; a
+report older than the stored one is ignored. A wait the Console refuses for
+the session itself (403 or 400) is not sent again until the session waits on
+something else; any other failure is retried with backoff. One exception: a
+wait that was sent before the hook path had delivered any of the session's
+telemetry, and refused, is sent once more after the first delivery, also
+when that delivery happened while the Console was answering, because the Console
+refuses a session it has no telemetry for, and a new session's first
+telemetry can arrive after its first wait. Telemetry the
+Console cannot read is such a failure (a 5xx), never a refusal: the wait it
+holds stands and the report is sent again. A report that got no answer
+may have been taken, so the agent then sends the session's current state
+whatever it is, and a later status time from herdr-core with the same
+attention is reported as a new wait.
+
+A report that got no answer can also reach the Console late, after the
+clear that followed it, and would then list a wait that is over. When a
+clear follows an unanswered report within five and a half minutes, the
+agent therefore sends that clear again, with the time it first carried: one
+minute after the clear, and five and a half minutes after the unanswered
+report was sent, past the five minutes the Console's platform allows a
+request. A repeated
+clear cannot remove a newer wait: the Console ignores a clear older than
+the wait it holds, and a wait the agent sees after a session needed nobody
+is reported as beginning after that moment, whatever time herdr-core gives
+its status. These repeats are kept in memory only; a restart drops them,
+and the wait then leaves the Inbox when it goes unconfirmed.
+`lcars_events_agent_session_attention_reports_total{attention,outcome}`
+counts the reports, confirmations included, and
+`lcars_events_agent_session_attention_waiting{attention}` is how many of the
+host's sessions LCARS currently holds as waiting; zero is nobody waiting.
+
+The Inbox reads the waiting documents with each session's own telemetry
+document and lists a session only while that document is a CLI session of
+the reporting host that has not recorded its end, and only while its host
+confirmed the wait within the last forty-five minutes. A host whose agent
+stopped therefore drops out of the Inbox instead of leaving waits nobody
+can clear. The live view it offers opens the terminal the report named, not
+the one telemetry last recorded, which another session may hold by now; a
+wait reported without one offers no live view.
+
+## Operator messages to local sessions
+
+An admin can type a message to a live workstation (CLI) session from the
+Console
+([Message a local session](console-information-architecture.md#message-a-local-session)).
+The session's host types it into the session's terminal as a new turn. This
+is the operator's own instruction, the opposite of an event notice: a notice
+carries no publisher text and never overrides a session's instructions; an
+operator message is free text from the person the session works for. The two
+share the host's Pub/Sub subscription and nothing else: a message has its own
+schema, is never coalesced with notices, never takes the mid-turn hook path
+and never begins `[lcars-event]`.
+
+**The host decides.** A host accepts operator messages only while its
+operator has turned them on there with `lcars session messages on`
+(`~/.config/agent-lcars/session-messages.json`, owner-only, never uploaded).
+It is off by default, so the Console cannot type into a workstation's
+terminals until someone at that workstation allows it. A host that has them
+off answers `refused` and types nothing; turning them off also stops a
+message that is waiting for its session's prompt.
+
+**Sending.** The Console action is admin-only: it checks the caller's login
+against the current admin list, not only the session's claim, and it is not
+part of the Work API, so no service identity can send one. It accepts 1 to
+4,000 characters with no control character other than a newline, for a CLI
+session the telemetry shows as live or idle. A session takes one message at a
+time: a second is refused while the first has no outcome and has not expired.
+The Console keeps one `sessionMessages/<sessionId>` document in the dispatch
+database with the session's last twenty messages (id, host, author login,
+text, created and expiry times, outcome) and publishes
+`{ messageId, sessionId, host, author, text, createdAt, expiresAt }` to the
+agent events topic with attributes `host`, `source: operator-message` and
+`delivery_id: <messageId>`. A message expires five minutes after it was
+written. That document is also the record of who sent what to which session.
+The document counts every publication the Console starts for a message
+and every one the topic rejected outright (invalid, not found, not
+permitted or unauthenticated). The message is recorded `unsent` only when
+every publication started for it was rejected that way: nothing left the
+Console, and the same message sent again replaces that record and is
+published under the same id. One rejection proves nothing while another
+publication of the same message is under way, was accepted or failed some
+other way, so two overlapping sends of one message cannot free the
+session's slot while a host may hold it. Any other publication failure is
+uncertain, because the message may have left. It then keeps the session's
+one slot and stays without an outcome until its host answers or it expires,
+and the session page says the Console could not confirm it left unless
+another publication of it was accepted. The same message sent again while
+it has no outcome and has not expired is counted as one more publication in
+the same write that finds it, and is published again under the same id,
+which its host types at most once. A send is answered as sent once the
+topic accepts its publication, whether or not the Console then manages to
+record that or to read the session's messages back; and a send whose
+failed publication could not be recorded is answered as uncertain, never as
+nothing having left. Sent again after it
+expired, or after an outcome that typed nothing, it is not published: the
+Console says what became of it and the sender starts a new message. Sent
+again after it was typed, it is already done. The same id with other text
+is refused.
+
+**Typing.** The host validates the message again (schema, its own host name,
+64 KiB, expiry) and reads the session's terminal with the same identity
+check a notice delivery makes. It types only at the session's prompt:
+
+```
+[lcars-operator] <login> sent this from the LCARS Console:
+<text>
+```
+
+The first line keeps a leading `/` or `!` in the text from being read as a
+harness command. A session that is working or on a dialog is looked at again
+until the message expires. The host reads the expiry and its own opt-in
+again after every look at the terminal, immediately before it submits text,
+so a host that slept past the expiry, or whose operator turned messages off
+during the look, types nothing. A message is typed at most once: the host records
+it and acknowledges it before typing, so a redelivery or a restart never
+types it again (a message a restart cut off is `failed`, reason
+`interrupted`), and a message that started no turn is not retyped. The host
+keeps the message's id, session and outcome, never its text. Codex sessions are queued
+through the Codex app server, as notices are: a message Codex holds in its
+queue without a turn seen to start is `unconfirmed`, one Codex refuses to
+queue is `failed` with reason `codex-refused`, one whose queueing cannot be
+told is `failed` with reason `send-failed`, and one whose queue could not be
+read until it expired is `failed` with reason `codex-unavailable`.
+
+**Outcome.** The host reports one outcome per message with
+`POST /events/session/message` (`reportSessionMessage`, `events.deliver`),
+`{ sessionId, messageId, outcome, reason?, occurredAt }`; the host comes from the
+caller's verified identity and must be the message's host. The first outcome
+stands. The agent keeps an unreported outcome and sends it again with backoff
+for up to a day.
+
+| Outcome         | Meaning                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------ |
+| `delivered`     | Typed, and the session started a turn.                                                           |
+| `unconfirmed`   | Typed, but no turn was seen to start within fifteen seconds.                                     |
+| `busy`          | The session was working or on a dialog until the message expired. Not typed.                     |
+| `expired`       | The message expired before the host could type it, and the session was not seen busy. Not typed. |
+| `undeliverable` | The session cannot be typed into; `reason` is a delivery's undeliverable reason.                 |
+| `refused`       | The host has operator messages turned off. Not typed.                                            |
+| `failed`        | The host could not type it, or cannot tell whether it did; `reason` says which.                  |
+
+The Console shows a message with no outcome as sending until a minute after
+its expiry, then as unanswered: the host's agent is offline or older than
+this contract (an older agent discards the message as invalid).
+`lcars_events_agent_operator_messages_total{outcome}` counts messages by
+outcome (and `invalid` for one the host discarded), `lcars_events_agent_operator_message_reports_total{outcome}` counts
+outcome reports (`reported`, `retried`, `rejected`), and
+`lcars_events_agent_operator_messages_accepted` is 1 while the host has them
+turned on.
+
+## Local and fleet handoff
+
+Work moves between a local workstation (CLI) session and the fleet in both
+directions. Admission does not change: the fleet takes work through the
+existing paths (`lcars work create`, `dispatch`, `redispatch`, `reply`, a
+label or a Console action), and a local session works in its own checkout.
+What a handoff adds is the one thing those paths cannot say: which side
+holds the work now. This is not the
+[provider handoff](#authorized-label-provider-handoff), which switches a
+task's pipeline, nor the
+[ready delivery handoff](#ready-deliverable-ownership).
+
+**The record.** Console keeps at most one handoff record per anchor, a
+native Work id or a GitHub issue or pull request, in
+`workHandoffs/<anchor>` in the dispatch database:
+`{ anchor, to, sessionId, host, agent, branch?, sha?, by, at }`. `to` is
+`fleet` (the session gave the work to the fleet) or `session` (the session
+took it over). The newest record replaces the one before it. It is Console
+state written through the Work API by an operator, never inferred, and it is
+the only explicit ownership record: everything else about who works an
+anchor stays a projection of runs and session telemetry
+([issue-owner query](../libs/work/README.md#issue-owner-query)).
+
+**What it changes.** The record is read where interactive ownership is
+already read (`readAnchorSessions`), so `lcars work owner` and
+[automatic PR remediation](#automatic-pr-remediation) cannot disagree:
+
+- `to: fleet`: the named session no longer counts as working the anchor,
+  although it wrote the pull request or its checkout is on the branch. The
+  fleet may remediate the pull request, and the owner verdict no longer
+  answers `interactive-session` on that session's account. The record also
+  covers the pull requests built on what was handed off: one that holds the
+  recorded commit, or one in the anchor's repository whose head is the
+  recorded branch. That is how work handed off as an issue stays released
+  once the fleet opens its pull request. Other sessions count as before.
+- `to: session`: the named session counts as working the anchor while its
+  telemetry shows it live or idle, whatever its branch. The verdict is
+  `interactive-session` and remediation defers to it. Once the session is
+  ended or stale the record no longer stands: it is kept for history and
+  ignored.
+
+A live run still wins: an anchor whose task is `running` is `fleet-run`
+whatever the record says. A handoff starts no run, stops no run and refuses
+no dispatch. A native Work item has no owner verdict of its own: its record
+shows on the item, and a `to: fleet` record releases the session from the
+pull requests built on the commit it handed off. When the records cannot be
+read, ownership is answered without them, all of them: a record that was
+read before another failed is not applied either, so the answer lists every
+session telemetry found. The owner query says so in
+`warnings` and is incomplete, a live author keeps its pull request, and
+remediation leaves the pull request alone until they can be read, because
+an unread record may name a session that took it over. A stored record
+that no longer parses is unreadable, never absent. When a record names a
+session that took the anchor over and that session's telemetry cannot be
+read, remediation leaves the pull request to it and the owner query says so
+in `warnings`.
+
+**Writing it.** `PUT /handoffs` (`recordHandoff`, `work.operator`) takes
+`{ anchor, to, sessionId, branch?, sha?, replace? }`. The session must be a
+CLI session the telemetry shows as live or idle; its host and agent come
+from that telemetry, not from the caller. The anchor must be Work that
+Console has admitted: `to: fleet` before admission is refused, because
+nothing would hold the work. Three things refuse a well-formed call with
+409 and a `reason`:
+
+- `running`: `to: session` while the anchor's task is `running`. A live run
+  cannot be taken over until it parks, finishes or is canceled
+  ([provider drive](#provider-drive) will add a clean stop). A delivered
+  pull request still waiting to merge keeps its item `running`; cancel the
+  item to take that over. The task is read again after the record is
+  written, and a run admitted in between withdraws the record and puts back
+  the one it replaced.
+- `held`: the anchor's record is a standing `to: session` record of another
+  session, named in `sessionId`. A session that holds work is not displaced
+  silently; `replace: true` takes it from that session.
+- `changed`: the record changed while the call was being answered. The
+  write is conditional on the record the call read, so two sessions
+  recording at once cannot both succeed.
+
+`POST /handoffs/release` (`releaseHandoff`) takes `{ anchor, sessionId? }`
+and removes the record. With `sessionId` it removes only that session's
+record and refuses another session's with 409 (`held`); without it, it
+removes the record whoever holds it, which is also how an unreadable record
+is cleared. A repository-bound identity (a GitHub Actions token) can neither
+record nor release a handoff.
+
+**Reading it.** `GET /anchors/github/owner` and, for a `work.operator`
+caller, `GET /items/{id}` carry `handoff`: the record, the session's
+liveness now and `standing`, which is
+false for a `to: session` record whose session is no longer live or idle.
+The session's host, title, branch and commit are left out unless the
+session runs in the anchor's repository (for native Work, the repository it
+targets), as the owner answer leaves them out of a session listed from
+another checkout: they describe work the reader's repository binding does
+not cover. The Console's admin pages show them.
+
+**From a workstation.** Three `lcars work` commands, run inside the session
+they speak for (the session id comes from the harness's environment):
+
+- `lcars work handoff <owner/repo>#<n> | <work-id>` records `to: fleet`
+  with the checkout's branch and commit. It refuses when the commit is not
+  what `origin` holds for that branch, because the fleet can only continue
+  what was pushed; `--no-branch` hands off work that has no branch. For a
+  GitHub anchor it records the branch only when `origin` is the anchor's
+  repository, and otherwise the commit alone. Run it after the admission
+  that gives the fleet the work.
+- `lcars work takeover <owner/repo>#<n> | <work-id>` records `to: session`
+  and prints the brief the session continues from: the Work's title and
+  state, its last run with its outcome and message, the pull request, branch
+  head and base it delivered, and the Console links of the item and of that
+  run's worker sessions, whose pages offer the command that restores an
+  archived conversation. `--json` prints the record and the Work as data.
+- `lcars work release <owner/repo>#<n> | <work-id>` removes this session's
+  record, and refuses when the record is another session's; `--force`
+  removes it anyway. Outside a session it removes the record whoever holds
+  it. A shell whose session variable is set but unusable is not outside a
+  session: there `release` refuses without `--force`, because it cannot
+  tell whose record it would remove.
+
+`handoff` and `takeover` refuse an anchor another session took over and
+still holds, naming that session; `--replace` takes it from that session.
+
+**In the Console.** A Work item and its session pages show the record
+([Local and fleet handoff](console-information-architecture.md#local-and-fleet-handoff)).
+
 ## Workflow dependencies
 
 [Work workflows](workflows.md) joins multiple native items. The parent advances on child state changes and maintenance, separately from event-resume and single-investigator waits.
@@ -705,6 +1023,156 @@ management was retired in that issue's Phase 3. What remains:
 
 See [Deployment boundary](deployment-boundary.md) for credential and
 runner-variable ownership.
+
+## Provider drive
+
+Status: specified, not yet implemented. Until a harness is armed (see
+[Rollout](#rollout)) its runs use the one-shot CLI described in the
+[runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
+
+The direct runner starts each provider round through a **driver**, a Node
+process that speaks the harness's own programmatic protocol. The driver
+replaces only the CLI command inside a round. The QueueExecutor, Job shape,
+bootstrap, credentials, Hindsight, prompts, session restore, the single
+correction round, the deliverable verifier, provider-limit fallback and
+`sidecar-lifecycle.sh finalize` keep their existing owners and order. One
+driver serves one round and exits with it; a correction round starts a new
+driver on the same session.
+
+### Harness modes
+
+Each mode was exercised on 2026-12-25 with a message sent while a shell tool
+was running, and separately with an interrupt during a running tool. "Same
+work" means the running tool finished and the answer followed the new message.
+
+| Harness  | Mode                                                      | Version probed | Steer during a tool                                                     | Interrupt                                      |
+| -------- | --------------------------------------------------------- | -------------- | ----------------------------------------------------------------------- | ---------------------------------------------- |
+| Claude   | Agent SDK streaming input, running the image's pinned CLI | 2.1.358        | User message, default priority: same turn                               | `interrupt()`; result `error_during_execution` |
+| Codex    | `codex app-server` over stdio                             | 0.180.0        | `turn/steer` with `expectedTurnId`: same turn                           | `turn/interrupt`; turn status `interrupted`    |
+| OpenCode | `opencode serve` HTTP API on loopback                     | 2.6.7          | `POST /api/session/{id}/prompt` with `delivery: steer`: same execution  | `POST /api/session/{id}/interrupt`             |
+| agy      | `agy acp` over stdio                                      | 1.6.4          | Second `session/prompt`: same work; the first prompt returns `end_turn` | `session/cancel`; stop reason `cancelled`      |
+| Pi       | `pi --mode rpc`                                           | 1.11.0         | `steer`: same run, after the current tool calls                         | `abort`, then `agent_settled`                  |
+
+The probes used workstation binaries; the image pins Claude 2.1.355, Codex
+0.179.0 and agy 1.6.3. The runner image's build gate must therefore repeat the
+steer and interrupt checks against its own pinned binaries, using the local fake
+provider where the harness supports one.
+
+Constraints these probes established:
+
+- The Claude probe spoke the CLI's stream-json protocol, which the Agent SDK
+  wraps. The SDK must use the image's pinned CLI, never a bundled second copy.
+- OpenCode's ACP server refuses a second prompt during a turn, so OpenCode
+  uses its HTTP API. The server binds loopback with a random per-round
+  password.
+- With agy, a prompt response does not mean the work is finished. The round
+  ends when every prompt sent has returned. An agy conversation started by the
+  CLI resumed over ACP, and its hooks fired there.
+- Pi and agy take no message ID from the caller, so delivery to them is
+  confirmed by the command response, or by the superseded prompt's return.
+
+The per-harness channel (mode, steer, interrupt, whether a caller message ID
+is echoed) belongs in the shared harness capability record,
+`libs/telemetry/src/lib/harness/`. Workstation notice delivery and the driver
+read the same entry; neither keeps its own list.
+
+### Round contract
+
+The driver takes the prompt from a private file, the session to resume and the
+round's remaining time. It produces:
+
+- the final assistant message in `LAST_MESSAGE_FILE`;
+- the harness's session ID, reported by the protocol rather than discovered by
+  comparing directories, for the correction round;
+- the harness's structured errors in `PROVIDER_FAILURE_FILE`, which the
+  existing provider-limit and capacity classification reads. Assistant text and
+  tool output never enter that file;
+- the exit status the runner already interprets: 0 for a completed turn, 124
+  at the deadline, 143 after a cancel, and nonzero for a failed turn.
+
+The driver observes provider start exactly as `provider-process.mjs` does. It
+approves tool permissions the way the CLI flags do today. Reviews keep their
+effort settings and wait for background children.
+
+### Control stream
+
+`GET /api/work/v1/runs/{runId}/control` is a server-sent event stream
+authenticated by the run token. The Console holds a Firestore listener on the
+run and its task, and sends:
+
+- `steer`: `{ id, kind: reply | event, text }`, for each message waiting for
+  this run;
+- `interrupt`: `{ reason }`, when the run is canceled, settled or no longer
+  holds its task. A token that matches a run already settled gets this event,
+  not an authentication error, so a reconnecting driver still stops.
+
+The server ends each stream before the hosting request timeout and the driver
+reconnects; every connection starts from current state, so nothing depends on
+having seen an earlier event. There is no polling. Losing the stream leaves the
+run working without steering; it never fails or stops a run. An open stream
+keeps a Console instance billed, so it is held only while a provider round
+runs, and concurrent runs share an instance.
+
+`POST /api/work/v1/runs/{runId}/control/ack` records the IDs the harness
+accepted. An acknowledged message leaves the waiting list and is recorded on
+the run. Delivery is at least once: a worker lost between acceptance and
+acknowledgement can cause a repeat in the next run.
+
+### What can steer a run
+
+| Input                                         | While a driven run is live                                | If the run settles before accepting it                     |
+| --------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
+| Event for native Work with a run subscription | Taken from the existing `eventResumes.pending` list       | Existing [event-resume](#event-resume-for-dispatched-work) |
+| Tagged GitHub reply, or Console or API reply  | Queued for the run after the ordinary reply authorization | Admitted as an ordinary reply run                          |
+| Cancel, supersede or loss of the task         | `interrupt`                                               | Not applicable                                             |
+
+- A reply that asks for a different provider, or for a fresh session, is not a
+  steer; the existing busy handling applies.
+- Review runs and repository-job occurrences accept `interrupt` only. A review
+  judges a fixed commit, and an occurrence runs a pinned definition.
+- A steer can change what the agent works on. It cannot change the
+  deliverable, attempt, deadline or authority of the run.
+- At most eight messages wait for a run. A further reply is refused as busy.
+- A run on the one-shot CLI is not steerable, and replies to it are refused as
+  busy exactly as today.
+
+### Cancel
+
+On `interrupt`, or on `SIGTERM` to the worker, the driver interrupts the
+harness natively, waits a bounded time for the turn to settle, then terminates
+the process group. The runner then drains hook events and runs `finalize`, so a
+canceled run has its archive and authoritative ended doc. The Console already
+settled the run, so its completion callback is refused as before. Codex still
+persists its rotated credential before exit. The Pod's termination grace period
+must cover interrupt, credential persistence and finalize; QueueExecutor
+retirement of the settled claim is unchanged and remains the backstop.
+
+### Resource envelope
+
+The driver and any harness server run inside the existing worker container and
+count toward its unchanged limits. Peak resident memory of the whole process
+tree on a trivial prompt, one-shot against driven: Claude 176 and 245 MiB,
+Codex 482 and 553 MiB, agy 505 and 531 MiB. The driven figures include the
+probe's own Node process. OpenCode's `run --standalone` already starts a
+private server; OpenCode and Pi are measured before they are armed. A harness
+that does not fit its lane is a blocker to report, not a reason to raise the
+limit.
+
+### Rollout
+
+`AGENT_LCARS_RUNNER_DRIVE_<PIPELINE>_ARMED` in the Console's configuration
+arms one harness: missing means disarmed, and only `true` arms it. The Console
+puts the decision in the run brief, so a run never changes path midway, and an
+older worker image ignores the field and uses the CLI. The worker reports the
+path it used with its provider-start heartbeat, and the run shows it.
+
+A harness is proven when real work, chosen under the
+[development proof policy](testing-policy.md#development-proof-uses-real-work),
+has shown on the deployed image a verified deliverable, a steer that reached
+the running session, a cancel with a finalized archive, a same-provider resume,
+and correct classification of a provider limit from the harness's recorded
+error. Then its CLI path and its flag are deleted together. The driver never
+falls back to the CLI within a run.
 
 ## Related documentation
 

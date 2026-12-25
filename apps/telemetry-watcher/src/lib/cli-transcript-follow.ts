@@ -16,10 +16,28 @@ import type {
 } from './cli-archive-types';
 import { readTranscriptLinesFromFd } from './read-transcript-lines';
 
+/** How often the foreground command uploads at most. */
+export const FOLLOW_UPLOAD_COOLDOWN_MS = 5_000;
+
+export interface TranscriptChangesOptions {
+  /** Aborting ends the follow cleanly. */
+  readonly signal: AbortSignal;
+  /** The least time between two uploads. */
+  readonly cooldownMs?: number;
+  /** Checked on every wake; false ends the follow cleanly. */
+  readonly alive?: () => boolean;
+}
+
 /** Coalesce bursts and renew an idle lease without repeatedly uploading bytes. */
-async function* changes(file: string) {
-  const parent = process.ppid;
-  let stopped = false;
+export async function* transcriptChanges(
+  file: string,
+  {
+    signal,
+    cooldownMs = FOLLOW_UPLOAD_COOLDOWN_MS,
+    alive = () => true,
+  }: TranscriptChangesOptions,
+): AsyncGenerator<void> {
+  let stopped = signal.aborted;
   let dirty = true;
   let cooling = false;
   let error = false;
@@ -41,10 +59,9 @@ async function* changes(file: string) {
     error = true;
     stop();
   });
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  signal.addEventListener('abort', stop);
   try {
-    while (!stopped && parent === process.ppid) {
+    while (!stopped && alive()) {
       if (!dirty) {
         await new Promise<void>((resolve) => {
           wake = resolve;
@@ -53,14 +70,14 @@ async function* changes(file: string) {
         clearTimeout(timer);
         wake = undefined;
       }
-      if (stopped || parent !== process.ppid) break;
+      if (stopped || !alive()) break;
       dirty = false;
       yield;
       cooling = true;
       if (!stopped)
         await new Promise<void>((resolve) => {
           wake = resolve;
-          timer = setTimeout(resolve, 5000);
+          timer = setTimeout(resolve, cooldownMs);
         });
       cooling = false;
       clearTimeout(timer);
@@ -69,9 +86,26 @@ async function* changes(file: string) {
     if (error) throw new Error('watch-failed');
   } finally {
     watcher.close();
+    signal.removeEventListener('abort', stop);
+    clearTimeout(timer);
+  }
+}
+
+/** The foreground command: Ctrl-C, a termination or a lost parent stops it. */
+async function* changes(file: string) {
+  const parent = process.ppid;
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  try {
+    yield* transcriptChanges(file, {
+      signal: abort.signal,
+      alive: () => parent === process.ppid,
+    });
+  } finally {
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
-    clearTimeout(timer);
   }
 }
 

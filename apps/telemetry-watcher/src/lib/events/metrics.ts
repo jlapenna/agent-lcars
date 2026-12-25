@@ -1,5 +1,10 @@
 import * as http from 'node:http';
 
+import {
+  SESSION_ATTENTION_STATES,
+  SESSION_MESSAGE_OUTCOMES,
+  type SessionAttention,
+} from '@agent-lcars/work';
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
 
 import type { SessionReportKind } from './subscribe-forwarder';
@@ -38,8 +43,40 @@ export const SESSION_REPORT_OUTCOMES = [
 ] as const;
 export type SessionReportOutcome = (typeof SESSION_REPORT_OUTCOMES)[number];
 
+export const SESSION_ATTENTION_OUTCOMES = [
+  'reported',
+  /** Will be tried again. */
+  'retried',
+  /** LCARS refused the wait; not sent again until the session waits on
+   * something else. */
+  'rejected',
+] as const;
+export type SessionAttentionOutcome =
+  (typeof SESSION_ATTENTION_OUTCOMES)[number];
+
+/** What became of an operator message; `invalid` is one this host could
+ * not read or that was not addressed to it. */
+export const OPERATOR_MESSAGE_OUTCOMES = [
+  ...SESSION_MESSAGE_OUTCOMES,
+  'invalid',
+] as const;
+export type OperatorMessageOutcome = (typeof OPERATOR_MESSAGE_OUTCOMES)[number];
+
+export const OPERATOR_REPORT_OUTCOMES = [
+  'reported',
+  /** Will be sent again. */
+  'retried',
+  /** The Console refused it, or never took it in a day; not sent again. */
+  'rejected',
+] as const;
+export type OperatorReportOutcome = (typeof OPERATOR_REPORT_OUTCOMES)[number];
+
 /** Seconds from the router publishing a delivery to its turn starting. */
 const LATENCY_BUCKETS = [1, 5, 15, 30, 60, 300, 900, 3_600, 21_600] as const;
+
+export const TRANSCRIPT_SHARING_STATES = ['off', 'running', 'failed'] as const;
+export type TranscriptSharingState = (typeof TRANSCRIPT_SHARING_STATES)[number];
+export const SNAPSHOT_OUTCOMES = ['archived', 'failed'] as const;
 
 const PREFIX = 'lcars_events_agent';
 
@@ -78,12 +115,26 @@ export class DeliveryMetrics {
     ),
   );
 
+  /** The operator's standing transcript consent and its sharer process. */
+  transcriptSharing: TranscriptSharingState = 'off';
+  transcriptSharingSessions = { following: 0, retrying: 0 };
+
+  /** Waits LCARS holds for this host's sessions, as last reported. */
+  sessionAttentionWaiting = { blocked: 0, waiting: 0 };
+
+  /** Whether this host's operator turned operator messages on. */
+  operatorMessagesAccepted: () => boolean = () => false;
+
   private readonly registry = new Registry();
   private readonly deliveriesCounter: Counter<'outcome'>;
   private readonly undeliverableCounter: Counter<'reason'>;
   private readonly localRequestsCounter: Counter<'op' | 'outcome'>;
   private readonly sessionReportsCounter: Counter<'kind' | 'outcome'>;
+  private readonly sessionAttentionCounter: Counter<'attention' | 'outcome'>;
+  private readonly operatorMessagesCounter: Counter<'outcome'>;
+  private readonly operatorReportsCounter: Counter<'outcome'>;
   private readonly latencyHistogram: Histogram;
+  private readonly snapshotsCounter: Counter<'outcome'>;
 
   constructor() {
     const registers = [this.registry];
@@ -253,6 +304,86 @@ export class DeliveryMetrics {
       }
     }
 
+    const sharingState = () => this.transcriptSharing;
+    const sharingSessions = () => this.transcriptSharingSessions;
+    new Gauge({
+      name: `${PREFIX}_transcript_sharing`,
+      help: 'Standing transcript sharing, 1 for the current state: off (no consent); running; failed (the sharer exited and waits to be restarted).',
+      labelNames: ['state'] as const,
+      registers,
+      collect() {
+        for (const state of TRANSCRIPT_SHARING_STATES)
+          this.set({ state }, sharingState() === state ? 1 : 0);
+      },
+    });
+    new Gauge({
+      name: `${PREFIX}_transcript_sharing_sessions`,
+      help: 'Sessions the transcript sharer is following, and sessions it is retrying after a failure. Excluded sessions are in neither.',
+      labelNames: ['state'] as const,
+      registers,
+      collect() {
+        this.set({ state: 'following' }, sharingSessions().following);
+        this.set({ state: 'retrying' }, sharingSessions().retrying);
+      },
+    });
+    this.snapshotsCounter = new Counter({
+      name: `${PREFIX}_transcript_sharing_snapshots_total`,
+      help: 'Snapshots the transcript sharer took when a followed session ended, by outcome.',
+      labelNames: ['outcome'] as const,
+      registers,
+    });
+    for (const outcome of SNAPSHOT_OUTCOMES)
+      this.snapshotsCounter.inc({ outcome }, 0);
+
+    this.sessionAttentionCounter = new Counter({
+      name: `${PREFIX}_session_attention_reports_total`,
+      help: "Reports of whether this host's sessions wait on their operator, by attention (blocked, waiting, none) and outcome: reported; retried (will try again); rejected (LCARS refused it).",
+      labelNames: ['attention', 'outcome'] as const,
+      registers,
+    });
+    for (const attention of SESSION_ATTENTION_STATES) {
+      for (const outcome of SESSION_ATTENTION_OUTCOMES) {
+        this.sessionAttentionCounter.inc({ attention, outcome }, 0);
+      }
+    }
+    const waiting = () => this.sessionAttentionWaiting;
+    new Gauge({
+      name: `${PREFIX}_session_attention_waiting`,
+      help: "This host's sessions LCARS lists as waiting on their operator, by attention: blocked (an approval or question dialog) or waiting (a finished turn nobody has looked at). Zero is nobody waiting.",
+      labelNames: ['attention'] as const,
+      registers,
+      collect() {
+        this.set({ attention: 'blocked' }, waiting().blocked);
+        this.set({ attention: 'waiting' }, waiting().waiting);
+      },
+    });
+
+    this.operatorMessagesCounter = new Counter({
+      name: `${PREFIX}_operator_messages_total`,
+      help: "Messages an admin sent from the Console to this host's sessions, by outcome: delivered (typed, turn started); unconfirmed (typed, no turn seen); busy, expired, undeliverable, refused (not typed; refused is this host having them turned off); failed; invalid.",
+      labelNames: ['outcome'] as const,
+      registers,
+    });
+    for (const outcome of OPERATOR_MESSAGE_OUTCOMES)
+      this.operatorMessagesCounter.inc({ outcome }, 0);
+    this.operatorReportsCounter = new Counter({
+      name: `${PREFIX}_operator_message_reports_total`,
+      help: 'Reports to LCARS of what became of an operator message, by outcome: reported; retried (will try again); rejected (LCARS refused it, or never took it in a day).',
+      labelNames: ['outcome'] as const,
+      registers,
+    });
+    for (const outcome of OPERATOR_REPORT_OUTCOMES)
+      this.operatorReportsCounter.inc({ outcome }, 0);
+    const accepted = () => this.operatorMessagesAccepted();
+    new Gauge({
+      name: `${PREFIX}_operator_messages_accepted`,
+      help: "1 while this host's operator has turned messages from the Console on (lcars session messages on); 0 is off, the default, and not a failure.",
+      registers,
+      collect() {
+        this.set(accepted() ? 1 : 0);
+      },
+    });
+
     this.latencyHistogram = new Histogram({
       name: `${PREFIX}_delivery_latency_seconds`,
       help: 'Seconds from publication to a started turn.',
@@ -286,6 +417,25 @@ export class DeliveryMetrics {
     const key = `${kind}\u0000${outcome}`;
     this.sessionReports.set(key, (this.sessionReports.get(key) ?? 0) + 1);
     this.sessionReportsCounter.inc({ kind, outcome });
+  }
+
+  countTranscriptSnapshot(outcome: (typeof SNAPSHOT_OUTCOMES)[number]): void {
+    this.snapshotsCounter.inc({ outcome });
+  }
+
+  countSessionAttention(
+    attention: SessionAttention,
+    outcome: SessionAttentionOutcome,
+  ): void {
+    this.sessionAttentionCounter.inc({ attention, outcome });
+  }
+
+  countOperatorMessage(outcome: OperatorMessageOutcome): void {
+    this.operatorMessagesCounter.inc({ outcome });
+  }
+
+  countOperatorMessageReport(outcome: OperatorReportOutcome): void {
+    this.operatorReportsCounter.inc({ outcome });
   }
 
   observeLatency(seconds: number): void {

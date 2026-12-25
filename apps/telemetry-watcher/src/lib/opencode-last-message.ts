@@ -45,20 +45,8 @@ function lastAssistantTextPart(parsed: unknown): string | undefined {
 }
 
 /**
- * Reads `exportPath` — an OpenCode raw (unsanitized) session export, the
- * sibling `captureOpenCodeExports` already writes beside its sanitized
- * JSONL for resumability (spec decision 3, plan 4) — and returns the last
- * assistant text part it contains: the exact closing turn of the
- * conversation. OpenCode exports flat `{type: 'assistant', content}`
- * messages. This is the same selection the direct runner makes with `jq`
- * (`direct-runner.sh`), hand-written because the sidecar has no `jq`
- * dependency.
- *
- * The sanitized JSONL `captureOpenCodeExports` also materializes cannot
- * answer this: `--sanitize` replaces every word of the conversation with a
- * redaction marker (see `finalize.ts`'s `resumeGcsUri` comment), and this
- * module's own allowlist in `opencode-export-capture.ts` drops `text` parts
- * entirely. Only the raw export still carries real message text.
+ * Read the last assistant text from the full runner export. The local
+ * summary drops text, and a sanitized fallback cannot supply a closing turn.
  *
  * Fails soft throughout, matching the rest of this capture path: a missing
  * or unreadable file, malformed JSON, a non-object export, a `messages`

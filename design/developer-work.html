@@ -143,30 +143,54 @@ footer .navlink svg:last-child { width: 15px }
 main { padding-bottom: 64px; container-type: inline-size }
 .section { padding-top: 26px }
 .section + .section { padding-top: 30px }
-.section h2 { font-size: var(--text-xl) }
-.group-head { width: 100%; min-height: 44px; padding-bottom: 8px; text-align: left; border-bottom: 1px solid var(--border); gap: 10px; letter-spacing: inherit; text-transform: inherit }
-.count { font-weight: 500; color: var(--muted); min-width: 22px; padding: 2px 6px; background: var(--surface-tint-strong); border-radius: var(--radius); text-align: center }
+/* Two weights. Needs you is the lead; In progress and Results stay quiet. */
+.section h2 { font-size: var(--text-lg) }
+.group-head { width: 100%; min-height: 44px; padding: 2px 12px; text-align: left; border-left: var(--spine) solid var(--accent-ink); color: var(--muted); gap: 10px; letter-spacing: inherit; text-transform: inherit }
+.results .group-head { border-color: var(--teal) }
+.count { font-weight: 500; color: var(--muted); min-width: 22px; padding: 2px 6px; border-radius: var(--radius); text-align: center }
+.needs h2 { font-size: var(--text-2xl) }
+.needs .group-head { border-color: var(--gold); color: var(--fg); background: var(--surface-tint) }
+.needs .count { padding: 0 10px; font-size: var(--text-lg); background: var(--gold); color: var(--ink-on-accent) }
 .group-head svg { margin-left: auto; color: var(--muted); width: 16px }
 [aria-expanded=false].group-head svg { transform: rotate(-90deg) }
-.group-head:hover { border-color: var(--control-border) }
 .group-head:hover svg { color: var(--fg) }
+/* A row reads state, then title. Only a lead row has a control. */
 .log-row {
-  display: grid; position: relative; align-items: center;
-  grid-template-columns: 22px minmax(0,1fr) max-content minmax(106px,max-content);
-  grid-template-areas: "mark copy age action"; gap: 16px; padding: 13px 4px; min-height: 70px;
+  display: grid; position: relative; grid-template-columns: minmax(0,1fr); gap: 3px 16px;
+  padding: 10px 8px 10px calc(var(--spine) + 12px);
   border-bottom: 1px solid var(--border);
 }
-.needs .log-row { min-height: 82px; padding-block: 16px }
 .log-row:hover { background: var(--surface-tint) }
-.log-row:hover .open-task { color: var(--ink-on-muted) }
-.log-row .mark { grid-area: mark; justify-self: center; align-self: start; margin-top: 2px }
-.mark svg { width: 20px; height: 20px }
+.state { display: flex; flex-wrap: wrap; gap: 0 8px }
+.state b { font-weight: 500; color: var(--fg) }
+.state b.failed { color: var(--fail-ink) }
+.state b::after { content: '·'; margin-left: 8px; font-weight: 400; color: var(--muted) }
+.copy { min-width: 0 }
+.copy h3 { font-size: var(--text-lg); font-weight: 400; line-height: 1.4 }
+.copy h3, .context { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.context { margin-top: 2px; color: var(--muted); font-size: var(--text-md); -webkit-line-clamp: 1 }
+.log-row.lead { gap: 6px 20px; margin-top: 10px; padding: 14px 12px 16px; border-left: var(--spine) solid var(--gold) }
+.lead .state b { text-transform: uppercase; letter-spacing: var(--tracking-eyebrow) }
+.lead .copy h3 { font-size: var(--text-xl); font-weight: 600; line-height: 1.3; -webkit-line-clamp: 3 }
+.lead .context { margin-top: 4px; font-size: var(--text-base); -webkit-line-clamp: 2 }
+.lead .pull.btn { justify-self: start; margin-top: 6px; border: 0; background: color-mix(in srgb, var(--gold) 52%, var(--bg)); color: var(--ink-on-muted) }
+.log-row:hover .pull.btn { background: var(--gold); color: var(--ink-on-accent) }
+@container (min-width: 43rem) {
+  .log-row.quiet { grid-template-columns: 8rem minmax(0,1fr) max-content; align-items: baseline }
+  .quiet .state { display: contents }
+  .quiet .state b { grid-area: 1 / 1 }
+  .quiet .state b::after { content: none }
+  .quiet .where { grid-area: 1 / 3; white-space: nowrap }
+  .quiet .copy { grid-area: 1 / 2 }
+  .quiet .copy h3 { -webkit-line-clamp: 1 }
+  .log-row.lead { grid-template-columns: minmax(0,1fr) max-content; align-items: center }
+  .lead .state { grid-column: 1 / -1 }
+  .lead .pull.btn { grid-area: 2 / 2; margin-top: 0 }
+}
 .ask { color: var(--gold) }
-.review { color: var(--accent-ink) }
+.review, .running { color: var(--accent-ink) }
 .failed { color: var(--fail-ink) }
-.running { color: var(--accent-ink) }
 .done { color: var(--teal) }
-.copy { grid-area: copy; min-width: 0 }
 .open-task { display: block; text-align: left; overflow-wrap: anywhere; font: inherit; letter-spacing: inherit }
 .open-task:after { content: ''; position: absolute; inset: 0; border-radius: var(--radius) }
 .open-task:focus-visible { outline: 0 }
@@ -178,11 +202,10 @@ main { padding-bottom: 64px; container-type: inline-size }
 .sub .ref { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap }
 .ref svg { width: 14px; height: 14px }
 .divider { width: 3px; height: 3px; background: var(--control-border); border-radius: var(--radius) }
-.age { grid-area: age; color: var(--muted); margin-right: 8px; text-align: right }
-.pull { grid-area: action; justify-self: end }
 a.pull, button.pull { position: relative }
-.pull.btn { min-width: 96px; min-height: 32px; padding: 6px 12px; font-size: var(--text-md) }
-.stage { color: var(--muted); font-size: var(--text-md) }
+.pull.btn { min-width: 104px; min-height: 40px; padding: 8px 18px; font-size: var(--text-md) }
+.more { display: inline-block; padding: 8px 0; color: var(--accent-ink) }
+.more:hover { text-decoration: underline; text-underline-offset: 4px }
 .output { color: var(--accent-ink); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; min-height: 36px }
 .output svg { width: 16px; height: 16px }
 .output:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 4px }
@@ -331,15 +354,8 @@ summary:hover { color: var(--fg) }
   h1 { font-size: 1.5rem }
 }
 @container (max-width: 43rem) {
-  .log-row, .needs .log-row { grid-template-columns: 20px minmax(0,1fr) auto; grid-template-areas: "mark copy copy" ". age action"; gap: 4px 10px; padding: 15px 0 9px }
-  .log-row .age { justify-self: start }
-  .stage { padding-block: 8px }
   .sub { column-gap: 8px }
   .section, .section + .section { padding-top: 16px }
-  .group-head { padding-bottom: 4px }
-  .mark svg { width: 18px; height: 18px }
-  .needs .sub { flex-direction: column; align-items: start; gap: 3px }
-  .needs .divider { display: none }
   .turn { gap: 10px; padding-block: 18px }
   .detail { padding-top: 12px }
 }
@@ -348,7 +364,6 @@ summary:hover { color: var(--fg) }
   .dialog-foot .meta { flex-basis: 100% }
   .dialog-foot .btn { flex-grow: 1 }
   .dialog-body { gap: 12px }
-  .log-row .pull.btn { min-width: 92px }
   .topnav-inner { padding-inline: 12px 4px }
   #scope { padding-inline: 6px }
   .kinds label { gap: 6px }
@@ -436,7 +451,7 @@ const samples = [
   {id:280,repo:3,kind:'running',age:'23m',title:'Trace duplicate uploads after reconnect',stage:'Investigating',type:'Report',
     request:'Find out why a PDF can arrive twice when the tablet comes back online.',
     message:'The file watcher and the retry queue both see the same file. I’m tracing which one claims it first.'},
-  {id:279,repo:1,issue:724,kind:'running',age:'1h',title:'Cache dependencies across runner restarts',stage:'Running checks',
+  {id:279,repo:1,issue:724,kind:'running',age:'1h',title:'Cache dependencies across runner restarts',stage:'Checks running',
     request:'Preserve the package cache when a runner restarts, and test a clean install.',
     message:'The cache survived a restart. I’m checking that a new lockfile invalidates the right entries.'},
   {id:278,repo:2,kind:'done',age:'2h',title:'Fix branch detection in linked worktrees',pr:418,
@@ -450,7 +465,19 @@ const samples = [
   {id:276,repo:3,kind:'done',age:'5h',title:'Skip temporary files during sync',pr:96,deploy:'Deploy workflow running',
     request:'Keep partial downloads out of the upload queue.',
     message:'The watcher ignores partial and temporary files. Renaming a finished download still schedules it for upload.',
-    file:'uploader/watch.py',before:'if path.is_file():',after:'if path.is_file() and path.suffix not in (".part", ".tmp"):'}
+    file:'uploader/watch.py',before:'if path.is_file():',after:'if path.is_file() and path.suffix not in (".part", ".tmp"):'},
+  {id:275,repo:1,kind:'done',age:'1d',type:'Report',title:'Weekly forum digest',
+    request:'Summarize this week’s hardware forum threads that affect the inference host.',
+    message:'Three threads matter this week. The report links each one and says what to change.',
+    report:[['Finding','A firmware update changes the default fan curve under sustained load.'],['Recommendation','Pin the previous curve until the next maintenance window.']]},
+  {id:274,repo:2,kind:'done',age:'1d',type:'Report',title:'Skill regression scan',
+    request:'Run the weekly skill regression scan and report anything that got worse.',
+    message:'No skill regressed this week.',
+    report:[['Finding','All tracked skills scored within their usual range.']]},
+  {id:273,repo:0,kind:'done',age:'2d',type:'Report',title:'Nightly memory review',
+    request:'Review yesterday’s sessions and list what was learned.',
+    message:'Two conventions were added and one stale note was corrected.',
+    report:[['Finding','The console notes described a retired page.'],['Recommendation','Keep the corrected note.']]}
 ];
 // Sample delivery records stay separate from saved task and draft data.
 const deliveries={
@@ -460,7 +487,7 @@ const deliveries={
     evidence:{revision:'a70c349',at:'2026-12-22T18:42:00Z',date:'22 Dec 2026 · 18:42 UTC',
       observation:'The running sync-padd uploader reported the merge revision. A partial download stayed out of the upload queue until it was renamed.'}}
 };
-const storageKey = 'lcars.developer-work.v1';
+const storageKey = 'lcars.developer-work.v2';
 let local = true;
 function read(){
   try {
@@ -477,7 +504,6 @@ const escapeText = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
 const stageOf = t => t.kind==='running'?'progress':['done','cancelled'].includes(t.kind)?'results':'needs';
 const source = t => t.issue ? `GitHub #${t.issue}` : `W-${t.id}`;
 const labelOf = t => ({ask:'Answer agent',review:'Review',failed:'Retry',running:'Cancel work'})[t.kind];
-const symbol = {ask:'ask', review:'ask', failed:'failed', running:'progress', done:'results', cancelled:'close'};
 const dot = '<span class="divider" aria-hidden="true"></span>';
 const byId = id => state.items.find(t=>t.id===Number(id));
 const ageOf = t => {
@@ -533,10 +559,6 @@ function deliveryStatus(t){
   if(info?.merge==='Merged')return `<span class="passed">${t.verified?'Deployment verified':'Merged'}</span>`;
   return '';
 }
-function marker(t){
-  if(deliveries[t.pr]?.failedCheck)return `<span class="mark failed" role="img" aria-label="Failed check">${icon('failed')}</span>`;
-  return `<span class="mark ${t.kind}" role="img" aria-label="${({ask:'Question',review:'Review requested',failed:'Failed manual task',running:'In progress',done:'Completed',cancelled:'Cancelled'})[t.kind]}">${icon(symbol[t.kind])}</span>`;
-}
 function resultLink(t){
   return `<a data-od-id="output-${t.id}" class="pull output" href="${escapeText(url(active,repo,t.id,true))}">${icon(t.pr?'pull':'file')}${t.pr?'PR #'+t.pr:'Report'}${icon('arrow')}</a>`;
 }
@@ -546,25 +568,30 @@ function actionButton(t,detail=false){
   const name=t.kind==='review'?'review':t.kind==='failed'?'retry':'reply';
   return `<button class="btn ${detail?'btn-primary':'pull btn-secondary'}" data-od-id="act-${t.id}" data-action="${name}" data-id="${t.id}" aria-label="${labelOf(t)} · ${escapeText(t.title)}">${icon(name)}${labelOf(t)}</button>`;
 }
+const stateOf = t => t.kind==='running'?t.stage:t.kind==='done'?(t.pr?'Completed':'Report'):t.kind==='cancelled'?'Canceled':({ask:'Question',review:'Review requested',failed:'Run failed'})[t.kind];
 function taskRow(t,all=false){
   const waiting=stageOf(t)==='needs';
-  const primary=waiting?t.message:t.title;
-  const secondary=waiting?`<span>${escapeText(t.title)}</span>${dot}`:'';
-  return `<article class="log-row" data-od-id="row-${t.id}">
-    ${marker(t)}
+  // A question leads its row. A failed run leads with its task.
+  const asked=waiting&&t.kind!=='failed';
+  const context=asked?t.title:waiting||(t.kind==='done'&&t.pr)?t.message:'';
+  const status=t.pr?deliveryStatus(t):'';
+  return `<article class="log-row ${waiting?'lead':'quiet'}" data-od-id="row-${t.id}">
+    <div class="meta state" data-od-id="state-${t.id}"><b${t.kind==='failed'?' class="failed"':''}>${escapeText(stateOf(t))}${all&&!waiting?' · '+views[stageOf(t)]:''}</b>
+      <span class="where">${repos[t.repo]} <span class="num">${source(t)}</span>${t.pr?' · PR #'+t.pr:''}${status?' · '+status:''} · ${ageOf(t)}</span></div>
     <div class="copy">
-      <h3 data-od-id="title-${t.id}"><a class="open-task" data-od-id="open-${t.id}" href="${escapeText(url(active,repo,t.id))}">${escapeText(primary)}</a></h3>
-      <div class="meta sub">${secondary}${reference(t)}${t.kind==='failed'?`${dot}<span class="failed">Manual task failed</span>`:''}${t.pr?dot+deliveryStatus(t):''}${t.deploy&&!t.verified?dot+escapeText(t.deploy):''}${all&&!waiting?dot+`<span>${views[stageOf(t)]}</span>`:''}</div>
+      <h3 data-od-id="title-${t.id}"><a class="open-task" data-od-id="open-${t.id}" href="${escapeText(url(active,repo,t.id))}">${escapeText(asked?t.message:t.title)}</a></h3>
+      ${context?`<p class="context">${escapeText(context)}</p>`:''}
     </div>
-    <span class="age num">${ageOf(t)}</span>
-    ${waiting?actionButton(t):t.kind==='done'?resultLink(t):`<span class="pull stage">${escapeText(t.stage)}</span>`}
+    ${waiting?actionButton(t):''}
   </article>`;
 }
 function group(g,items){
   const expanded=!collapsed.has(g);
+  // Overview is a summary: five of each quiet group, then a link to the rest.
+  const shown=active==='overview'&&g!=='needs'?items.slice(0,5):items;
   return `<section class="section ${g}" data-od-id="group-${g}">
     <h2 data-od-id="heading-${g}"><button class="row group-head" aria-expanded="${expanded}" aria-controls="list-${g}" data-od-id="toggle-${g}" data-action="collapse" data-group="${g}">${views[g]}<span class="num count">${items.length}</span>${icon('down')}</button></h2>
-    <div id="list-${g}" ${expanded?'':'hidden'}>${items.map(t=>taskRow(t,g==='all')).join('')}</div>
+    <div id="list-${g}" ${expanded?'':'hidden'}>${shown.map(t=>taskRow(t,g==='all')).join('')}${shown.length<items.length?`<a class="more" data-od-id="more-${g}" href="${escapeText(url(g))}">All ${items.length} ${views[g].toLowerCase()} →</a>`:''}</div>
   </section>`;
 }
 function list(){
@@ -574,7 +601,7 @@ function list(){
     return tasks.length?group(g,tasks):'';
   }).join('');
   const note=query?`<div class="row filter-note"><span>Search results for “${escapeText(query)}”</span><button data-action="clear" data-od-id="clear-search" class="btn btn-ghost">${icon('close')}Clear search</button></div>`:'';
-  return note+(content||`<section class="section blank" data-od-id="empty"><h2 data-od-id="empty-title">${views[active]}</h2><p>${query?'No matching tasks.':active==='needs'?'Nothing needs your attention.':'No tasks in this view.'}</p><button class="btn btn-secondary" data-od-id="show-all" data-action="show-all">Show all work</button></section>`);
+  return note+(content||`<section class="section blank" data-od-id="empty"><h2 data-od-id="empty-title">${views[active]}</h2><p>${query?'No matching tasks.':active==='needs'?'Nothing needs you.':'No tasks in this view.'}</p><button class="btn btn-secondary" data-od-id="show-all" data-action="show-all">Show all work</button></section>`);
 }
 function turn(who,text,when=''){
   return `<article class="turn"><div class="avatar">${who==='You'?icon('user'):signal}</div><div><div class="row"><h3>${who}</h3><span class="meta num">${escapeText(when)}</span></div><p>${escapeText(text)}</p></div></article>`;

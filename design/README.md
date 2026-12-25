@@ -29,6 +29,13 @@ simulated actions illustrate the developer flows. In the app a row opens its
 task before any mutation. GitHub controls depend on the viewer's role and
 available evidence. Work tools groups secondary destinations.
 
+The list has two weights. Needs you is the lead: a gold spine, the question
+or failure as the headline, the task title beneath it and the only action
+controls on the page. In progress and Results are quiet one-line entries that
+start with their state and open the task. Overview shows five of each with a
+link to the rest. The [reading order](../docs/console-information-architecture.md#developer-journeys)
+owns the rule.
+
 Lead a focused task with the current decision and its actions. Only the
 Needs you queue moves to the next task after a successful resolution.
 Keep its position and previous/next controls together. Contextual starts
@@ -106,6 +113,11 @@ Decisions the prototype already carries:
   total leads the counts. The prototype draws both cases as two rounds in a
   panel below the item groups; production shows them on the Work item's own
   page.
+- Work detail shows a handoff under the item's title: **Taken over by** or
+  **Handed to the fleet by**, the local session, its host and when. An item
+  no run is working offers `lcars work takeover <anchor>` to continue it in
+  a local session; the Console itself writes no handoff. The prototype
+  draws the record on a failed item and the command on a waiting one.
 - A CLI session row offers **Open live ↗** beside **Open session** when the
   session runs in a terminal its host's viewer can show (a herdr-core pane on
   a host with a configured Ovis). It opens that pane in a new tab, straight
@@ -127,6 +139,14 @@ Decisions the prototype already carries:
 - On phones the Inbox list and selected detail grow with their content; the
   document owns vertical scrolling. The Back bar stays available while reading
   a long detail. Desktop keeps independently scrolling list and detail panes.
+- A local session that needs its operator is an Inbox decision: **Session
+  blocked** (an approval or question dialog) or **Session waiting** (a
+  finished turn nobody has looked at). Its detail offers **Open live ↗**,
+  **Open session** and Snooze, and says what clears it. A waiting session
+  also offers **Reply**: a message the session's host types into its
+  terminal, when that host allows it.
+  The host reports the state from herdr-core's own status, so looking at the
+  terminal there clears the row here.
 - Inbox defaults to pending decisions. Completed reports open through their
   separate count button or the reason filter, with a return to decisions.
   Report permalinks remain readable without changing the list filter.
@@ -152,6 +172,11 @@ Decisions the prototype already carries:
   when available, and **Show full timeline** to resume ordinary paging.
   Distinguish prompts and closing replies. Summarize adjacent completed
   tools in expandable rows and leave failures and pending calls visible.
+  Place a collapsed **Session outline** above the timeline. Show numbered
+  jumps with short labels for prompts, replies, failures and subagents.
+  Open the selection in context with a visible focus indicator. Keep long
+  commands and file changes within the panel, mark failures in text and
+  color, and let users expand the recorded output.
   Session detail keeps the loaded-event controls
   and offers **Search full archive** and **Export full ATIF** while pages
   remain. Show progress and **Cancel** in place during a full read.

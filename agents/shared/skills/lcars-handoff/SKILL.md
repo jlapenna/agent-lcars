@@ -21,4 +21,12 @@ A request to run this handoff authorizes publishing the agreed work, filing one 
 
    Save the run ID and location from the response. If dispatch fails, keep the issue and branch, diagnose the error, and retry the same dispatch when appropriate. If no receipt can be verified, report the issue as filed and the dispatch as unconfirmed. Avoid alternate triggers after an ambiguous dispatch result.
 
-Report the issue URL, branch and SHA, and dispatch receipt. Leave the published branch available for the receiving worker and stop local implementation once LCARS accepts the handoff. Use `lcars-usage` for event subscriptions if the user asks to monitor the run.
+8. Once the dispatch is accepted, record that the fleet now holds the work, from the checkout on the pushed branch:
+
+   ```bash
+   lcars work handoff '<owner/repo>#<number>'
+   ```
+
+   Without it the fleet treats a pull request carrying this session's commits as this session's own and will not fix it. It refuses when the checkout's commit is not the one pushed; push, then run it again. If the installed `lcars` has no `work handoff`, say so in the report and continue.
+
+Report the issue URL, branch and SHA, dispatch receipt and handoff record. Leave the published branch available for the receiving worker and stop local implementation once LCARS accepts the handoff. Use `lcars-usage` for event subscriptions if the user asks to monitor the run.

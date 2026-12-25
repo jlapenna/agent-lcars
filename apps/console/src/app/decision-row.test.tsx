@@ -102,4 +102,52 @@ describe('DecisionRow', () => {
     });
     expect(onNavigate).not.toHaveBeenCalled();
   });
+
+  it('draws a local session that needs its operator with Open and Snooze', () => {
+    const onSnooze = vi.fn();
+    render(
+      <MantineProvider>
+        <DecisionRow
+          card={{
+            session: {
+              sessionId: 's1',
+              liveness: 'idle',
+              agent: 'claude-code',
+              host: 'pike',
+              title: 'Fix the importer',
+              status: 'Waiting for review',
+              turns: 4,
+              totalTokens: 0,
+              startedAt: '2026-07-30T00:00:00Z',
+              lastActivityAt: '2026-07-30T00:00:00Z',
+              repo: { owner: 'agent', name: 'lcars' },
+            },
+            host: 'pike',
+            attention: 'blocked',
+            since: '2026-07-30T00:00:00Z',
+          }}
+          href="/inbox?item=session%3As1"
+          selected={false}
+          onNavigate={() => undefined}
+          onSnooze={onSnooze}
+        />
+      </MantineProvider>,
+    );
+    const row = screen.getByTestId('queue-row-session-s1');
+    expect(row).toHaveAttribute('data-reason', 'session-blocked');
+    expect(row).toHaveTextContent('Session blocked');
+    expect(row).toHaveTextContent('Fix the importer');
+    expect(row).toHaveTextContent('Waiting for review');
+    expect(row).toHaveTextContent('claude');
+    expect(row).toHaveTextContent('pike');
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/inbox?item=session%3As1',
+    );
+    expect(row).toHaveTextContent('Open');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Snooze Fix the importer' }),
+    );
+    expect(onSnooze).toHaveBeenCalledOnce();
+  });
 });

@@ -19,6 +19,37 @@ function readFixture(name: string): string {
 }
 
 describe('parseTranscriptTimeline', () => {
+  it.each(['claude-code', 'codex', 'pi', 'antigravity'] as const)(
+    'keeps %s whole-file and byte-page parsing equivalent for Unicode and broken lines',
+    (agent) => {
+      const fixture = {
+        'claude-code': 'timeline-claude.jsonl',
+        codex: 'timeline-codex.jsonl',
+        pi: 'pi-session.jsonl',
+        antigravity: 'timeline-antigravity.jsonl',
+      }[agent];
+      const raw =
+        '\uFEFF' +
+        readFixture(fixture)
+          .trim()
+          .replaceAll('Inspect file', 'Check 🏔️ café')
+          .replaceAll('local prompt', 'Read 你好')
+          .replaceAll('\n', '\r\n') +
+        '\n{invalid';
+      const bytes = new TextEncoder().encode(raw);
+      const page = parseTranscriptTimelineChunk(bytes, {
+        agent,
+        eof: true,
+        startOffset: 0,
+      });
+      expect(page.nextOffset).toBe(bytes.length);
+      expect(parseTranscriptTimeline(raw, agent)).toEqual({
+        events: page.events,
+        hadUnparseableLines: true,
+      });
+    },
+  );
+
   it.each([null, [], 'invalid', 0])(
     'rejects a present malformed OpenCode tool state (%j)',
     (state) => {

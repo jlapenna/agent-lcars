@@ -182,6 +182,8 @@ export function buildSessionDoc(
     ...(summary.resolvedModel && { resolvedModel: summary.resolvedModel }),
     ...(summary.permissionMode && { permissionMode: summary.permissionMode }),
     ...(summary.title && { title: summary.title }),
+    ...(summary.title &&
+      summary.titleSource && { titleSource: summary.titleSource }),
     ...(summary.status && { status: summary.status }),
     ...(summary.statusUpdatedAt && {
       statusUpdatedAt: summary.statusUpdatedAt,
@@ -458,6 +460,9 @@ export function buildSessionWrite(
   if (summary.status === undefined) {
     clearFields.push('status', 'statusUpdatedAt');
   }
+  // A stored `declared` must not outlive the title it described: a title
+  // of unknown source is never passed off as the operator's own.
+  if (!doc.titleSource) clearFields.push('titleSource');
   if (
     doc.source === 'issue-agent' &&
     liveness === 'ended' &&

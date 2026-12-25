@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { runInThisContext } from 'node:vm';
 
 import { parse as parseToml } from 'smol-toml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,14 +33,9 @@ const manage = (
   runtime: Parameters<typeof manageMcpRegistration>[1],
 ) => manageMcpRegistration(action, runtime, { homeDirectory: home, env });
 
-/** A plugin or extension body, loaded the way the harness loads it. */
-async function load(body: string) {
-  return (
-    await import(
-      /* @vite-ignore */ `data:text/javascript,${encodeURIComponent(body)}`
-    )
-  ).default;
-}
+/** What a plugin or extension body exports by default. */
+const load = (body: string) =>
+  runInThisContext(body.replace('export default', '0,'));
 
 describe('every harness that keeps its registration in a file', () => {
   it.each([
@@ -211,7 +207,7 @@ describe('files a harness loads', () => {
   });
 
   it('adds the OpenCode server only when the configuration has none', async () => {
-    const plugin = await load(OPENCODE_MCP_PLUGIN);
+    const plugin = load(OPENCODE_MCP_PLUGIN);
     const setup = async (existing?: object) => {
       const set = vi.fn();
       await plugin.setup({
@@ -229,8 +225,8 @@ describe('files a harness loads', () => {
     expect(await setup({ type: 'local' })).not.toHaveBeenCalled();
   });
 
-  it('registers the Pi server with the session that started', async () => {
-    const extension = await load(PI_MCP_EXTENSION);
+  it('registers the Pi server with the session that started', () => {
+    const extension = load(PI_MCP_EXTENSION);
     const handlers: Record<string, (event: object, ctx: object) => void> = {};
     const registerMcpServer = vi.fn();
     extension({

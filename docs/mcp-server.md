@@ -45,7 +45,7 @@ command's.
 - Input the command could not tell from a flag is refused before it runs.
 - Read-only tools carry `readOnlyHint`. No tool approves itself; each harness
   applies its own permission policy.
-- Work creation, cancellation, redispatch and replies stay in the CLI. They
+- Work creation, cancellation, redispatch, replies, handoff and takeover stay in the CLI. They
   need authorization in the request, and a standing tool would invite use
   without it.
 

@@ -34,8 +34,15 @@ export async function InboxDecisionDescription({
  * the optional model call is pending. Never ship credentials to the client. */
 export function withInboxDecisionSummary(
   card: InboxCard,
-  observedAt: Record<string, string>,
+  sourceObservations: {
+    native: Record<string, string>;
+    github: Record<string, string>;
+  },
 ): InboxCard {
+  // A waiting session is read in its terminal; nothing here to summarize.
+  if ('session' in card) return card;
+  const observedAt =
+    'work' in card ? sourceObservations.native : sourceObservations.github;
   if (
     'work' in card &&
     card.kind === 'decision' &&

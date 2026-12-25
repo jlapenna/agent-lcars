@@ -5,7 +5,11 @@ import { workRepository } from '@agent-lcars/work';
 import { after } from 'next/server';
 import { cache } from 'react';
 
-import { type InboxCard, nativeCardText } from '../app/inbox-card';
+import {
+  type InboxCard,
+  nativeCardText,
+  type SessionAttentionCard,
+} from '../app/inbox-card';
 import { handoffSummaryConfig } from './human-needed-summary';
 import { admitInboxSummary, executeSummaries } from './inbox-summary-work';
 import { createOrchestratorRuntime } from './orchestrator-runtime';
@@ -24,7 +28,9 @@ function excerpt(text: string | undefined, limit: number) {
 
 /** Source content, not just an item id, keys the cache. A new comment, run,
  * review state or diagnosis must never reuse an earlier decision's summary. */
-export function inboxDecisionContext(card: InboxCard): string {
+export function inboxDecisionContext(
+  card: Exclude<InboxCard, SessionAttentionCard>,
+): string {
   if ('work' in card) {
     return JSON.stringify({
       kind: card.kind,

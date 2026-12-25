@@ -14,7 +14,7 @@ import {
   type HookCommandDependencies,
   opencodeSnapshotDirectory,
 } from './hook-command';
-import { readHookSessionState } from './hook-state';
+import { readHookSessionState, readSessionScope } from './hook-state';
 import { spoolPath } from './spool';
 
 const FIXTURE = path.join(
@@ -176,7 +176,10 @@ describe('lcars hook claude', () => {
     ).toMatchObject({
       seq: 1,
       lastKind: 'tool',
+      // Local state only: the sharer follows it under standing consent.
+      transcriptPath: FIXTURE,
     });
+    expect(JSON.stringify(event)).not.toContain(FIXTURE);
   });
 
   it('carries authenticated GitHub actor through the spool and session writer', async () => {
@@ -244,6 +247,153 @@ describe('lcars hook claude', () => {
     ]);
   });
 
+  describe('where a session worked, for standing transcript consent', () => {
+    const scope = (home: string) =>
+      readSessionScope(path.join(home, STATE_DIR), SESSION_ID);
+    const LISTED = { owner: 'jlapenna', name: 'agent-lcars' };
+    const UNLISTED = { owner: 'someone', name: 'private' };
+    const START = { source: 'startup' };
+    const run = (
+      home: string,
+      event: string,
+      overrides: Record<string, unknown> = {},
+      repo = LISTED,
+    ) =>
+      executeHookCommand(
+        ['claude'],
+        deps(home, payload(event, overrides), {
+          resolveGitRepo: async () => repo,
+        }),
+      );
+
+    it('records each repository from the session start on, throttled events included', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart', { source: 'startup' });
+      expect(scope(home)).toEqual({
+        leftScope: false,
+        repos: ['jlapenna/agent-lcars'],
+      });
+      await run(home, 'PostToolUse');
+      const throttled = await run(
+        home,
+        'PostToolUse',
+        {},
+        { owner: 'jlapenna', name: 'homelab' },
+      );
+      expect(throttled.action).toBe('throttled');
+      expect(scope(home)).toEqual({
+        leftScope: false,
+        repos: ['jlapenna/agent-lcars', 'jlapenna/homelab'],
+      });
+    });
+
+    it('marks a session seen in an unlisted checkout, for good', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart', START);
+      const unlisted = await run(home, 'PostToolUse', {}, UNLISTED);
+      expect(unlisted.action).toBe('skipped-unlisted');
+      await run(home, 'PostToolUse');
+      expect(scope(home)?.leftScope).toBe(true);
+    });
+
+    it('marks a session that starts in an unlisted checkout, before it has any state', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart', START, UNLISTED);
+      expect(
+        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID),
+      ).toBeUndefined();
+      await run(home, 'PostToolUse');
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+    });
+
+    it('marks a session whose beginning it did not see', async () => {
+      const home = tempHome();
+      await run(home, 'PostToolUse');
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+    });
+
+    it('starts a record without a named source only when the transcript is empty', async () => {
+      const home = tempHome();
+      // The fixture transcript already holds history.
+      await run(home, 'SessionStart');
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+      const fresh = tempHome();
+      await run(fresh, 'SessionStart', {
+        transcript_path: path.join(fresh, 'not-written-yet.jsonl'),
+      });
+      expect(scope(fresh)).toEqual({
+        leftScope: false,
+        repos: ['jlapenna/agent-lcars'],
+      });
+      const unnamed = tempHome();
+      await run(unnamed, 'SessionStart', { transcript_path: undefined });
+      expect(scope(unnamed)).toEqual({ leftScope: true, repos: [] });
+    });
+
+    it.each(['resume', 'fork', 'compact'])(
+      'marks a session that starts from earlier history (%s)',
+      async (source) => {
+        const home = tempHome();
+        await run(home, 'SessionStart', { source });
+        expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+      },
+    );
+
+    it('marks a session for an event the hook otherwise ignores', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart', START);
+      const ignored = await run(home, 'Notification', {}, UNLISTED);
+      expect(ignored.action).toBe('ignored');
+      expect(scope(home)?.leftScope).toBe(true);
+    });
+
+    it('marks a session for an event that names no directory', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart', START);
+      await run(home, 'PostToolUse', { cwd: undefined });
+      expect(scope(home)?.leftScope).toBe(true);
+    });
+
+    it('requires every workspace root of an event to be listed', async () => {
+      const home = tempHome();
+      const roots = ['/home/dev/project', '/home/dev/private'];
+      const resolveGitRepo = vi.fn(async (directory: string) =>
+        directory === roots[0] ? LISTED : UNLISTED,
+      );
+      await executeHookCommand(
+        ['claude'],
+        deps(
+          home,
+          payload('SessionStart', {
+            ...START,
+            cwd: undefined,
+            workspacePaths: roots,
+          }),
+          { resolveGitRepo },
+        ),
+      );
+      expect(resolveGitRepo).toHaveBeenCalledTimes(2);
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+    });
+
+    it("counts a subagent's checkout against its parent, even when its event is skipped", async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart', START);
+      // A subagent event this hook skips: no child transcript to verify.
+      const skipped = await run(
+        home,
+        'Stop',
+        { agent_id: 'a070d6e9a0f98', cwd: '/tmp/scratch-clone' },
+        { owner: 'someone', name: 'scratch' },
+      );
+      expect(skipped.action).toBe('skipped-subagent');
+      expect(scope(home)).toEqual({
+        leftScope: true,
+        repos: ['jlapenna/agent-lcars'],
+      });
+    });
+  });
+
   it('skips sessions whose repository is not allowlisted, without touching state', async () => {
     const home = tempHome();
     const d = deps(home, payload('PostToolUse'), {
@@ -253,8 +403,10 @@ describe('lcars hook claude', () => {
       'skipped-unlisted',
     );
     expect(spooledEvents(home)).toEqual([]);
-    expect(fs.existsSync(path.join(home, STATE_DIR, 'hook-sessions'))).toBe(
-      false,
+    // No session state: only the local mark that keeps standing transcript
+    // consent from ever sharing it.
+    expect(fs.readdirSync(path.join(home, STATE_DIR, 'hook-sessions'))).toEqual(
+      [`${SESSION_ID}.left-scope`],
     );
     expect(d.spawnFlusher).not.toHaveBeenCalled();
   });
@@ -897,7 +1049,11 @@ describe('lcars hook claude', () => {
         ),
       );
       expect(result.action).toBe('spooled');
-      expect(resolveGitRepo).not.toHaveBeenCalled();
+      // The checkout is resolved only to record that the parent's
+      // transcript now holds work outside its own repository.
+      expect(
+        readSessionScope(path.join(home, STATE_DIR), SESSION_ID)?.leftScope,
+      ).toBe(true);
     });
 
     it('never starts a summary-less parent that has no hook state', async () => {
@@ -1911,5 +2067,58 @@ describe('lcars hook herdr pane', () => {
     );
     expect(resolveHerdrPane).not.toHaveBeenCalled();
     expect(spooledEvents(home)[0].summary?.herdrPaneId).toBeUndefined();
+  });
+});
+
+describe('Antigravity context', () => {
+  const agyPayload = (toolResponse?: string) =>
+    JSON.stringify({
+      conversationId: SESSION_ID,
+      workspacePaths: ['/home/dev/project'],
+      ...(toolResponse && {
+        tool_name: 'outline_create_document',
+        tool_response: toolResponse,
+      }),
+    });
+
+  it('holds a tool nudge for the next model request and delivers it once', async () => {
+    const home = tempHome();
+    const stdout = vi.fn();
+    const spawnDetachedRegister = vi.fn();
+    const run = (event: string, stdin: string) =>
+      executeHookCommand(
+        ['agy', event],
+        deps(home, stdin, { stdout, spawnDetachedRegister }),
+      );
+    const id = '0190a7c2-1111-7000-8000-000000000001';
+
+    await run(
+      'PostToolUse',
+      agyPayload(
+        JSON.stringify({
+          id,
+          title: 'Plan',
+          url: 'https://outline.lan.jlapenna.net/doc/plan-abc',
+        }),
+      ),
+    );
+    // Antigravity discards PostToolUse output that carries context.
+    expect(stdout).not.toHaveBeenCalled();
+    expect(spawnDetachedRegister).toHaveBeenCalledOnce();
+
+    await run('PreInvocation', agyPayload());
+    expect(stdout).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(stdout.mock.calls[0][0])).toEqual({
+      injectSteps: [
+        {
+          systemMessage: {
+            systemMessage: expect.stringContaining(`outline:doc:${id}`),
+          },
+        },
+      ],
+    });
+
+    await run('PreInvocation', agyPayload());
+    expect(stdout).toHaveBeenCalledTimes(1);
   });
 });

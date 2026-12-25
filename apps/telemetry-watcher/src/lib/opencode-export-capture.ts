@@ -43,6 +43,8 @@ export type RunOpenCodeToFile = (
 export interface CaptureOpenCodeExportsOptions {
   workspaceDir: string;
   exportsDir: string;
+  /** Only files committed by this pass are eligible for finalization. */
+  onCaptured?: (summaryFile: string, fullExport?: string) => void;
   runOpenCode?: RunOpenCode;
   runOpenCodeToFile?: RunOpenCodeToFile;
   /** Pre-resolved executable test seam. Production resolves only trusted
@@ -506,35 +508,36 @@ function allowlistedMessage(
   return { info, parts: allowlistedParts(message['content']) };
 }
 
-/**
- * Converts a sanitized CLI export into the strict metadata-only archive
- * contract consumed by the adapter. This is an allowlist, not a redaction
- * denylist: arbitrary top-level fields and nested metadata/share/permission,
- * paths, message text, tool input, and tool output cannot enter the JSONL even
- * if a future OpenCode sanitizer leaves them present.
- */
-function materializeSafeExport(
+/** Only allowlisted metadata enters summary reduction, even on a full export. */
+function materializeSummary(
   exportRecord: Record<string, unknown>,
   session: ListedSession,
   resolvedModel?: string,
 ): Record<string, unknown> {
   const rawInfo = asRecord(exportRecord['info']);
-  if (rawInfo?.['id'] !== session.id) {
-    throw new Error('OpenCode export session id did not match the request');
+  if (
+    rawInfo?.['id'] !== session.id ||
+    !Array.isArray(exportRecord['messages'])
+  ) {
+    throw new Error('Invalid OpenCode session export');
   }
   const time = allowlistedTime(rawInfo['time'], ['created', 'updated']);
-  const messages = Array.isArray(exportRecord['messages'])
-    ? exportRecord['messages'].flatMap((message) => {
-        const allowlisted = allowlistedMessage(message);
-        return allowlisted ? [allowlisted] : [];
-      })
-    : [];
+  const messages = exportRecord['messages'].flatMap((message) => {
+    const allowed = allowlistedMessage(message);
+    return allowed ? [allowed] : [];
+  });
+  const model =
+    resolvedModel &&
+    isSafeIdentifier(resolvedModel) &&
+    requestedHomelabRoute({ messages })
+      ? resolvedModel
+      : undefined;
   return {
     info: {
       id: session.id,
       directory: session.directory,
       ...(time && { time }),
-      ...(resolvedModel && { resolvedModel }),
+      ...(model && { resolvedModel: model }),
     },
     messages,
   };
@@ -552,7 +555,7 @@ function isCommandUnavailable(error: unknown): boolean {
 /**
  * Materializes OpenCode's SQLite-backed sessions into bounded one-record
  * JSONL files. OpenCode owns the database schema; this capture uses its public
- * `session list --format json` and sanitized `session export <id>` commands instead
+ * `session list --format json` and `session export <id>` commands instead
  * of querying tables directly. The runner watcher can then reuse its existing
  * file/change-detection/archive pipeline without coupling to that schema.
  */
@@ -636,9 +639,16 @@ export async function captureOpenCodeExports(
     const destination = path.join(sessionsDir, `${session.id}.jsonl`);
     const captureFile = `${destination}.capture-${process.pid}-${Date.now()}`;
     const normalizedFile = `${destination}.tmp-${process.pid}-${Date.now()}`;
-    try {
+    const rawDestination = path.join(sessionsDir, `${session.id}.export.json`);
+    const capture = async (sanitized: boolean) => {
       await runOpenCodeToFile(
-        ['session', 'export', '--standalone', session.id, '--sanitize'],
+        [
+          'session',
+          'export',
+          '--standalone',
+          session.id,
+          ...(sanitized ? ['--sanitize'] : []),
+        ],
         captureFile,
         {
           timeout: commandTimeoutMs,
@@ -646,86 +656,46 @@ export async function captureOpenCodeExports(
           cwd: options.workspaceDir,
         },
       );
-      const exportedJson = fs.readFileSync(captureFile, 'utf8');
-      const parsed: unknown = JSON.parse(exportedJson);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('OpenCode export is not an object');
-      }
-      const exportRecord = parsed as Record<string, unknown>;
-      let resolvedModel: string | undefined;
-      const provisional = materializeSafeExport(exportRecord, session);
-      if (
-        session === mostRecentSession &&
-        options.resolvedModel &&
-        isSafeIdentifier(options.resolvedModel) &&
-        requestedHomelabRoute(provisional)
-      ) {
-        resolvedModel = options.resolvedModel;
-      }
-      const normalized = materializeSafeExport(
-        exportRecord,
+      const record = asRecord(JSON.parse(fs.readFileSync(captureFile, 'utf8')));
+      if (!record) throw new Error('Invalid OpenCode export');
+      return materializeSummary(
+        record,
         session,
-        resolvedModel,
+        session === mostRecentSession ? options.resolvedModel : undefined,
       );
-      const compact = `${JSON.stringify(normalized)}\n`;
-      fs.writeFileSync(normalizedFile, compact, {
-        encoding: 'utf8',
+    };
+    try {
+      // A previous pass must never supply the current run's transcript.
+      fs.rmSync(rawDestination, { force: true });
+      let summary: Record<string, unknown>;
+      let fullExport: string | undefined;
+      try {
+        summary = await capture(false);
+        fs.chmodSync(captureFile, 0o600);
+        fs.renameSync(captureFile, rawDestination);
+        fullExport = rawDestination;
+      } catch {
+        // JSON parser errors can contain fragments of the private transcript.
+        logger.warn(
+          `agent-lcars-telemetry-watcher: full OpenCode capture failed for ${session.id}; trying restricted capture`,
+        );
+        fs.rmSync(captureFile, { force: true });
+        summary = await capture(true);
+      }
+      fs.writeFileSync(normalizedFile, `${JSON.stringify(summary)}\n`, {
         mode: 0o600,
       });
       fs.renameSync(normalizedFile, destination);
+      options.onCaptured?.(destination, fullExport);
       exported++;
 
-      // The resumable artifact (spec decision 3, decided 2026-09-04). The
-      // sanitized file above is what the console renders; this one is the
-      // only thing a later run can actually resume from, because
-      // `--sanitize` replaces every word of the conversation with a
-      // redaction marker. Failing to capture it costs continuity, never the
-      // rendered timeline -- so it is caught separately from the loop's
-      // main try, and the sanitized artifact is already committed above.
-      const rawDestination = path.join(
-        sessionsDir,
-        `${session.id}.export.json`,
-      );
-      const rawTemporary = `${rawDestination}.tmp-${process.pid}-${Date.now()}`;
-      try {
-        await runOpenCodeToFile(
-          ['session', 'export', '--standalone', session.id],
-          rawTemporary,
-          {
-            timeout: commandTimeoutMs,
-            maxBytes: exportMaxBytes,
-          },
-        );
-        fs.chmodSync(rawTemporary, 0o600);
-        fs.renameSync(rawTemporary, rawDestination);
-      } catch (error) {
-        logger.warn(
-          `agent-lcars-telemetry-watcher: failed to capture a resumable OpenCode export for ${session.id}; this session will not be resumable`,
-          error,
-        );
-        try {
-          fs.unlinkSync(rawTemporary);
-        } catch (cleanupError) {
-          if ((cleanupError as NodeJS.ErrnoException).code !== 'ENOENT') {
-            logger.warn(
-              `agent-lcars-telemetry-watcher: failed to remove temporary OpenCode raw capture ${rawTemporary}`,
-              cleanupError,
-            );
-          }
-        }
-      }
-
-      // The final-message capture (issue #1784). Reads back whatever the
-      // block above just produced (or didn't -- extractLastAssistantText
-      // fails soft on a missing/malformed/textless raw export), so a
-      // resumable-export failure just above costs this too, exactly like it
-      // costs resumability: never the run. destination is left untouched
-      // rather than written empty when there's no text to report --
-      // direct-runner.sh already renders an absent LAST_MESSAGE_FILE as "no
-      // message".
-      if (options.lastMessageFile && session === mostRecentSession) {
+      if (
+        fullExport &&
+        options.lastMessageFile &&
+        session === mostRecentSession
+      ) {
         const lastMessageFile = options.lastMessageFile;
-        const text = extractLastAssistantText(rawDestination);
+        const text = extractLastAssistantText(fullExport);
         if (text !== undefined) {
           try {
             fs.writeFileSync(lastMessageFile, text, { mode: 0o600 });
@@ -737,11 +707,10 @@ export async function captureOpenCodeExports(
           }
         }
       }
-    } catch (error) {
+    } catch {
       failed++;
       logger.warn(
         `agent-lcars-telemetry-watcher: failed to export OpenCode session ${session.id}; skipping it`,
-        error,
       );
     } finally {
       for (const temporary of [captureFile, normalizedFile]) {

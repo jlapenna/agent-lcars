@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+import { HARNESS_INTEGRATION, HARNESS_MCP } from '@agent-lcars/telemetry';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 
 import { writeFileAtomic } from '../atomic-file';
@@ -72,13 +73,16 @@ function write(file: string, body: string): void {
   writeFileAtomic(target, body, fs.statSync(target).mode & 0o777);
 }
 
-function configDirectory(
+/** The file in the harness's configuration that registers the server. */
+function registrationFile(
+  runtime: HookRuntime,
   deps: McpRegistrationDeps,
-  variable: string,
-  ...fallback: string[]
 ): string {
-  return (
-    deps.env[variable]?.trim() || path.join(deps.homeDirectory, ...fallback)
+  const { configDirEnv, defaultConfigDir } = HARNESS_INTEGRATION[runtime];
+  return path.join(
+    deps.env[configDirEnv]?.trim() ||
+      path.join(deps.homeDirectory, defaultConfigDir),
+    HARNESS_MCP[runtime].registeredIn,
   );
 }
 
@@ -204,13 +208,6 @@ function codexEntry(): JsonRecord {
   return { command, args, env_vars: [...CODEX_SERVER_ENV_VARS] };
 }
 
-function codexConfigFile(deps: McpRegistrationDeps): string {
-  return path.join(
-    configDirectory(deps, 'CODEX_HOME', '.codex'),
-    'config.toml',
-  );
-}
-
 function codexServers(source: string): JsonRecord {
   const servers = parseToml(source)['mcp_servers'];
   return isRecord(servers) ? servers : {};
@@ -283,11 +280,11 @@ function editCodexConfig(
 const codex: Registration = {
   status: (deps) =>
     stateOf(
-      codexServers(readOptional(codexConfigFile(deps)) ?? '')[SERVER],
+      codexServers(readOptional(registrationFile('codex', deps)) ?? '')[SERVER],
       codexEntry(),
     ),
   install(deps) {
-    const file = codexConfigFile(deps);
+    const file = registrationFile('codex', deps);
     const source = readOptional(file) ?? '';
     const existing = codexServers(source)[SERVER];
     if (stateOf(existing, codexEntry()) === 'registered') return;
@@ -299,7 +296,7 @@ const codex: Registration = {
     write(file, editCodexConfig(source, { ...kept, ...codexEntry() }));
   },
   uninstall(deps) {
-    const file = codexConfigFile(deps);
+    const file = registrationFile('codex', deps);
     const source = readOptional(file);
     if (source !== undefined && codexServers(source)[SERVER] !== undefined)
       write(file, editCodexConfig(source, undefined));
@@ -313,22 +310,18 @@ function agyEntry(): JsonRecord {
   return { command, args };
 }
 
-function agyConfigFile(deps: McpRegistrationDeps): string {
-  return path.join(
-    configDirectory(deps, 'ANTIGRAVITY_CONFIG_DIR', '.gemini', 'config'),
-    'mcp_config.json',
-  );
-}
-
 function agyServers(config: JsonRecord): JsonRecord {
   return isRecord(config['mcpServers']) ? config['mcpServers'] : {};
 }
 
 const agy: Registration = {
   status: (deps) =>
-    stateOf(agyServers(readJson(agyConfigFile(deps)))[SERVER], agyEntry()),
+    stateOf(
+      agyServers(readJson(registrationFile('agy', deps)))[SERVER],
+      agyEntry(),
+    ),
   install(deps) {
-    const file = agyConfigFile(deps);
+    const file = registrationFile('agy', deps);
     const config = readJson(file);
     const servers = agyServers(config);
     const existing = servers[SERVER];
@@ -341,7 +334,7 @@ const agy: Registration = {
     write(file, `${JSON.stringify(config, null, 2)}\n`);
   },
   uninstall(deps) {
-    const file = agyConfigFile(deps);
+    const file = registrationFile('agy', deps);
     const config = readJson(file);
     const servers = agyServers(config);
     if (servers[SERVER] === undefined) return;
@@ -354,10 +347,7 @@ const agy: Registration = {
 
 const OWNED_FILE_MARKER = '// installed by lcars';
 
-function ownedFile(
-  body: string,
-  locate: (deps: McpRegistrationDeps) => string,
-): Registration {
+function ownedFile(runtime: 'opencode' | 'pi', body: string): Registration {
   const refuseForeign = (file: string) => {
     const current = readOptional(file);
     if (current !== undefined && !current.startsWith(OWNED_FILE_MARKER))
@@ -366,16 +356,16 @@ function ownedFile(
   };
   return {
     status(deps) {
-      const current = readOptional(locate(deps));
+      const current = readOptional(registrationFile(runtime, deps));
       if (current === undefined) return 'missing';
       return current === body ? 'registered' : 'outdated';
     },
     install(deps) {
-      const file = locate(deps);
+      const file = registrationFile(runtime, deps);
       if (refuseForeign(file) !== body) write(file, body);
     },
     uninstall(deps) {
-      const file = locate(deps);
+      const file = registrationFile(runtime, deps);
       if (refuseForeign(file) !== undefined) fs.unlinkSync(file);
     },
   };
@@ -416,22 +406,9 @@ export default function (pi) {
 const REGISTRATIONS: Readonly<Record<HookRuntime, Registration>> = {
   claude,
   codex,
-  opencode: ownedFile(OPENCODE_MCP_PLUGIN, (deps) =>
-    path.join(
-      configDirectory(deps, 'XDG_CONFIG_HOME', '.config'),
-      'opencode',
-      'plugins',
-      'lcars-mcp.js',
-    ),
-  ),
+  opencode: ownedFile('opencode', OPENCODE_MCP_PLUGIN),
   agy,
-  pi: ownedFile(PI_MCP_EXTENSION, (deps) =>
-    path.join(
-      configDirectory(deps, 'PI_CODING_AGENT_DIR', '.pi', 'agent'),
-      'extensions',
-      'lcars-mcp.ts',
-    ),
-  ),
+  pi: ownedFile('pi', PI_MCP_EXTENSION),
 };
 
 /** Applies the action and returns the state it leaves. */

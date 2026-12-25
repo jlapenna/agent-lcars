@@ -198,10 +198,10 @@ workstation resume command:
 - **Codex:** its completed run transcript is archived raw to GCS and is
   resumable across work-item rounds via reply, but no workstation
   archive-resume CLI exists today.
-- **OpenCode:** the runner archives a sanitized export for Console timeline
-  rendering (`transcriptGcsUri`) plus a separate raw export (`resumeGcsUri`)
-  used to resume the session on work-item replies; no workstation
-  archive-resume CLI exists today.
+- **OpenCode:** the full runner export serves both the Console timeline
+  (`transcriptGcsUri`) and work-item replies (`resumeGcsUri`). Older sessions
+  can have separate objects. A metadata-only fallback has no resume capability.
+  No workstation archive-resume CLI exists today.
 - **Antigravity (`agy`):** its completed trajectory (`transcript.jsonl`) is
   archived to GCS (`runs/<run-id>/antigravity/<session-id>.jsonl`) and
   rendered in the Console timeline; no workstation archive-resume CLI exists

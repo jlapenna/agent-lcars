@@ -1,6 +1,7 @@
 export * from './lib/antigravity-transcript-adapter';
 export * from './lib/cli-transcript-archive';
 export * from './lib/codex-transcript-adapter';
+export * from './lib/harness';
 export * from './lib/liveness';
 export * from './lib/opencode-transcript-adapter';
 export * from './lib/pi-transcript-adapter';

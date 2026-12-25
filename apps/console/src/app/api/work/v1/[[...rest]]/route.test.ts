@@ -53,9 +53,16 @@ vi.mock('@/lib/work-auth', () => ({
   rawBearerToken: () => undefined,
 }));
 vi.mock('@/lib/cli-sessions', () => ({ getCliSessions }));
+// The production store opens Firestore; these routes read an empty one.
+vi.mock('@/lib/handoff-store', async (original) => {
+  const actual = await original<typeof import('@/lib/handoff-store')>();
+  return { ...actual, handoffStore: new actual.MemoryHandoffStore() };
+});
 vi.mock('@/lib/work-sessions', () => ({
   sessionsForRuns,
   sessionForResume,
+  // The strict read the attention route uses: the same answer here.
+  readSessionDoc: sessionForResume,
   sessionDocsForRuns,
 }));
 

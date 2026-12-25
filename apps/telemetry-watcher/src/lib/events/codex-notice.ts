@@ -31,6 +31,23 @@ const turnsPage = z.object({
 });
 const prefix = 'lcars-event/';
 
+/** Codex answered a request with an error: it did not do what was asked. */
+export class CodexRefusedError extends Error {}
+
+/**
+ * How far one attempt to hand Codex its messages got:
+ *
+ * - `confirmed`: every message has its user-message receipt.
+ * - `queued`: Codex holds them, and no receipt was seen in time.
+ * - `declined`: `render` declined, so nothing was submitted.
+ * - `refused`: Codex refused to queue them.
+ * - `unknown`: the queue request failed where its effect cannot be told.
+ * - `unavailable`: Codex or its queue could not be read; nothing was
+ *   submitted.
+ */
+export type CodexSubmission =
+  'confirmed' | 'queued' | 'declined' | 'refused' | 'unknown' | 'unavailable';
+
 export async function deliverCodexNotice(
   request: Request,
   threadId: string,
@@ -38,6 +55,8 @@ export async function deliverCodexNotice(
   since: number,
   render: (ids: readonly string[]) => Promise<string | undefined> | string,
   wait = () => delay(1000),
+  /** Told what the queue request came to, and when Codex holds every id. */
+  reached?: (state: 'queued' | 'refused' | 'unknown') => void,
 ): Promise<boolean> {
   const hashes = new Map(
     deliveryIds.map((id) => [
@@ -105,12 +124,18 @@ export async function deliverCodexNotice(
         .join('.');
     const text = await render(missing);
     if (text === undefined) return false;
-    await request('thread/queue/add', {
-      threadId,
-      clientUserMessageId,
-      input: [{ type: 'text', text }],
-    });
+    try {
+      await request('thread/queue/add', {
+        threadId,
+        clientUserMessageId,
+        input: [{ type: 'text', text }],
+      });
+    } catch (error) {
+      reached?.(error instanceof CodexRefusedError ? 'refused' : 'unknown');
+      throw error;
+    }
   }
+  reached?.('queued');
   // Queued is not delivered. Require the intended thread's user-message
   // receipt, even if the process restarted after submitting the queue entry.
   while (waiting.size && Date.now() - started < 45_000) {
@@ -128,6 +153,7 @@ export async function sendCodexNotice(
   ids: string[],
   since: number,
   render: (ids: readonly string[]) => Promise<string | undefined> | string,
+  reached?: (state: 'queued' | 'refused' | 'unknown') => void,
 ): Promise<boolean> {
   if (!codexThreadId.test(threadId)) return false;
   const child = spawn(binary, ['app-server', '--listen', 'stdio://'], {
@@ -151,7 +177,8 @@ export async function sendCodexNotice(
       if (response.done) throw new Error('Codex disconnected');
       const message = JSON.parse(response.value);
       if (message.id !== id) continue;
-      if (!('result' in message)) throw new Error('Codex refused request');
+      if (!('result' in message))
+        throw new CodexRefusedError('Codex refused request');
       return message.result;
     }
   };
@@ -161,11 +188,47 @@ export async function sendCodexNotice(
       capabilities: { experimentalApi: true },
     });
     child.stdin.write('{"method":"initialized"}\n');
-    return await deliverCodexNotice(request, threadId, ids, since, render);
+    return await deliverCodexNotice(
+      request,
+      threadId,
+      ids,
+      since,
+      render,
+      undefined,
+      reached,
+    );
   } catch {
     return false;
   } finally {
     clearTimeout(deadline);
     stop();
   }
+}
+
+/** {@link sendCodexNotice} for a caller that must tell a message Codex
+ * holds from one it refused or never saw. */
+export async function submitCodexNotice(
+  binary: string,
+  threadId: string,
+  ids: string[],
+  since: number,
+  render: (ids: readonly string[]) => Promise<string | undefined> | string,
+  send = sendCodexNotice,
+): Promise<CodexSubmission> {
+  let state: CodexSubmission = 'unavailable';
+  const confirmed = await send(
+    binary,
+    threadId,
+    ids,
+    since,
+    async (missing) => {
+      const text = await render(missing);
+      if (text === undefined) state = 'declined';
+      return text;
+    },
+    (reached) => {
+      state = reached;
+    },
+  );
+  return confirmed ? 'confirmed' : state;
 }

@@ -3,11 +3,12 @@ import type {
   TranscriptTimelineEvent,
 } from '@agent-lcars/telemetry';
 import { isElisionDivider } from '@agent-lcars/telemetry';
-import { Alert, Box, Stack, Text } from '@mantine/core';
+import { Alert, Box, Button, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 
 import { ConsoleMarkdown } from '../../console-markdown';
 import { Eyebrow } from '../../eyebrow';
+import { toolArguments } from './session-trajectory';
 
 /** Characters of a long message shown before its expander. The full message is
  * always in the page; this only sets how much is visible while collapsed. */
@@ -17,6 +18,23 @@ const ROLE_BORDER_COLOR: Record<'user' | 'assistant', string> = {
   user: 'var(--mantine-color-blue-5)',
   assistant: 'var(--mantine-color-gray-5)',
 };
+
+function toolPreview(input: string) {
+  const args = toolArguments(input);
+  const value =
+    args['command'] ??
+    args['cmd'] ??
+    args['CommandLine'] ??
+    args['file_path'] ??
+    args['filePath'] ??
+    args['path'] ??
+    args['AbsolutePath'] ??
+    args['patch'] ??
+    args['patchText'] ??
+    args['input'];
+  if (typeof value !== 'string') return;
+  return value.length > 160 ? value.slice(0, 160) + '…' : value;
+}
 
 export function TranscriptEventView({
   event,
@@ -75,12 +93,20 @@ export function TranscriptEventView({
             <Text size="xs" c="dimmed" component="span">
               tool: {event.name}
             </Text>
+            <code className="lcars-command-preview">
+              {toolPreview(event.inputJson)}
+            </code>
           </summary>
           <Box
             component="pre"
             p="xs"
             fz="xs"
-            style={{ whiteSpace: 'pre-wrap', overflow: 'auto' }}
+            style={{
+              whiteSpace: 'pre-wrap',
+              overflowWrap: 'anywhere',
+              overflow: 'auto',
+              maxHeight: '24rem',
+            }}
           >
             {event.inputJson}
           </Box>
@@ -89,17 +115,33 @@ export function TranscriptEventView({
 
     case 'tool_result':
       return (
-        <details className="lcars-disclosure lcars-transcript-disclosure">
+        <details
+          data-failed={event.isError || undefined}
+          className="lcars-disclosure lcars-transcript-disclosure"
+        >
           <summary className="lcars-disclosure__summary">
             <Text size="xs" c="dimmed" component="span">
               tool result
+            </Text>
+            <Text
+              component="span"
+              size="xs"
+              c={event.isError ? 'red' : 'dimmed'}
+            >
+              {event.isError ? 'Failed · ' : ''}
+              {event.content.length.toLocaleString('en-US')} characters
             </Text>
           </summary>
           <Box
             component="pre"
             p="xs"
             fz="xs"
-            style={{ whiteSpace: 'pre-wrap', overflow: 'auto' }}
+            style={{
+              whiteSpace: 'pre-wrap',
+              overflowWrap: 'anywhere',
+              overflow: 'auto',
+              maxHeight: '24rem',
+            }}
           >
             {event.content}
           </Box>
@@ -148,6 +190,7 @@ export function TranscriptEventView({
 // Defer parsing Markdown and mounting the middle of large archives until expanded.
 function ElidedEvents({ entry }: { entry: TranscriptElisionDivider }) {
   const [open, setOpen] = useState(false);
+  const [count, setCount] = useState(100);
   return (
     <details
       onToggle={(event) => setOpen(event.currentTarget.open)}
@@ -161,9 +204,19 @@ function ElidedEvents({ entry }: { entry: TranscriptElisionDivider }) {
       </summary>
       {open && (
         <Stack gap="xs" mt="xs">
-          {entry.events.map((nested, j) => (
+          {entry.events.slice(0, count).map((nested, j) => (
             <TranscriptEventView key={j} event={nested} />
           ))}
+          {entry.events.length > count && (
+            <Button
+              size="xs"
+              variant="default"
+              onClick={() => setCount(count + 100)}
+            >
+              Show next {Math.min(100, entry.events.length - count)}{' '}
+              {entry.events.length - count === 1 ? 'event' : 'events'}
+            </Button>
+          )}
         </Stack>
       )}
     </details>

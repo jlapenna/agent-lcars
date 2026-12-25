@@ -8,7 +8,9 @@ import {
   inboxDetailMarkdownKeys,
   nativeCardText,
   type NativeDecisionCard,
+  type SessionAttentionCard,
 } from './inbox-card';
+import { SessionRow } from './session-row';
 
 /** Keep parsing server-known bodies out of the interactive card's client graph.
  * Return the same fresh item and action; only its rendered context is added. */
@@ -24,8 +26,15 @@ export function renderCardMarkdown(card: BoardCard): BoardCard {
   };
 }
 
-/** Native cards carry the parked question or the report as Markdown. */
+/** Native cards carry the parked question or the report as Markdown; a
+ * waiting session carries its preview, whose live view link only the server
+ * can build. */
 export function renderInboxCardMarkdown(card: InboxCard): InboxCard {
+  if ('session' in card)
+    return {
+      ...card,
+      detail: <SessionRow form="preview" cliSession={card.session} />,
+    } satisfies SessionAttentionCard;
   if (!('work' in card)) return renderCardMarkdown(card);
   return {
     ...card,

@@ -147,6 +147,33 @@ describe('GET /api/sessions/[id]/transcript', () => {
     expect(mocks.getSessionTranscript).not.toHaveBeenCalled();
   });
 
+  it('reads a shared full OpenCode archive for the exact run', async () => {
+    const uri = 'gs://bucket/runs/work:example/r2/opencode/agent-1.export.json';
+    mocks.auth.mockResolvedValue({ user: { isAdmin: true } });
+    mocks.getSessionDoc.mockResolvedValue(
+      agentDoc({
+        agent: 'opencode',
+        runId: 'work:example/r2',
+        renderable: true,
+        transcriptGcsUri: uri,
+        resumeGcsUri: uri,
+      }),
+    );
+    const preview = { messages: [{ role: 'assistant', text: 'Done' }] };
+    mocks.getSessionTrajectoryPreview.mockResolvedValue(preview);
+    const response = await GET(
+      ...makeRequest(
+        'agent-1',
+        '?view=recent-messages&runId=work%3Aexample%2Fr2',
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(preview);
+    expect(mocks.getSessionTrajectoryPreview).toHaveBeenCalledWith(
+      expect.objectContaining({ transcriptGcsUri: uri, agent: 'opencode' }),
+    );
+  });
+
   it.each([
     [
       'a stale session selection',

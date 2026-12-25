@@ -21,7 +21,13 @@ export type ActionType =
   | 'blocked'
   /** A finished native read-only report (#2845): an Inbox entry to read,
    *  not a decision. No GitHub item carries it. */
-  | 'report-ready';
+  | 'report-ready'
+  /** A workstation session whose terminal shows an approval or question
+   *  dialog, as its host reports it. No GitHub item carries it. */
+  | 'session-blocked'
+  /** A workstation session that finished a turn nobody has looked at. No
+   *  GitHub item carries it. */
+  | 'session-waiting';
 
 export type MergeableState =
   'clean' | 'dirty' | 'blocked' | 'unstable' | 'behind' | 'draft' | 'unknown';
@@ -97,6 +103,8 @@ const ACTION_PRIORITY: Record<ActionType, number> = {
   'post-deploy-action': 2,
   blocked: 2,
   'report-ready': 2,
+  'session-blocked': 0,
+  'session-waiting': 1,
 };
 
 const LABELS_SHOWN_AS_ACTION_TYPES = new Set([
