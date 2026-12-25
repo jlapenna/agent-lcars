@@ -1159,7 +1159,8 @@ takes them.
 
 On `interrupt`, or on `SIGTERM` to the worker, the driver interrupts the
 harness natively, waits ten seconds for the turn to settle, then terminates the
-harness's process group. The harness has a process group of its own, so a signal
+harness's process group. The round is over only when that group is empty, even
+if the harness itself exited at once. The harness has a process group of its own, so a signal
 to the worker reaches it only through the driver. From the start of a driven
 round the runner no longer exits on `SIGTERM`, because the executor can retire
 the settled claim while the run is still finalizing. The runner drains hook
