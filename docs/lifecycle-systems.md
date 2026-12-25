@@ -1038,8 +1038,8 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events and replies, and the worker has a driver for Claude only. The Console's
-own reply control for a live run and the other drivers are not yet implemented.
+events and replies, and the worker has a driver for Claude only. The other
+drivers are not yet implemented.
 Until a harness is armed (see [Rollout](#rollout)) its runs use the one-shot
 CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
