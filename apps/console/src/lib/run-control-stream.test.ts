@@ -42,22 +42,14 @@ async function working() {
   let notify = () => undefined as void;
   let failWatch = (_error: Error) => undefined as void;
   const unwatch = vi.fn();
-  const store = {
-    readRun: (id: string) => memory.readRun(id),
-    readTask: (id: typeof WORK) => memory.readTask(id),
-    watchRun: vi.fn(
-      (
-        _run: unknown,
-        onChange: () => void,
-        onError: (error: Error) => void,
-      ) => {
-        notify = onChange;
-        failWatch = onError;
-        onChange();
-        return unwatch;
-      },
-    ),
-  };
+  const watchRun = vi.fn(
+    (_run: unknown, onChange: () => void, onError: (error: Error) => void) => {
+      notify = onChange;
+      failWatch = onError;
+      onChange();
+      return unwatch;
+    },
+  );
   const abort = new AbortController();
   const open = (bearerToken: string | undefined = token, now = NOW) =>
     runControlStream(
@@ -65,9 +57,8 @@ async function working() {
       {
         encodedRunId: encodeURIComponent(runId),
         bearerToken,
-        store: store as unknown as Parameters<
-          typeof runControlStream
-        >[1]['store'],
+        store: memory,
+        watchRun,
         now: () => new Date(now),
       },
     );
@@ -75,7 +66,7 @@ async function working() {
     orchestrator,
     runId,
     hash,
-    store,
+    watchRun,
     unwatch,
     abort,
     open,
@@ -108,7 +99,7 @@ describe('runControlStream', () => {
     expect((await f.open(undefined, '2027-01-01T00:00:00.000Z')).status).toBe(
       401,
     );
-    expect(f.store.watchRun).not.toHaveBeenCalled();
+    expect(f.watchRun).not.toHaveBeenCalled();
   });
 
   it('refuses an anonymous or oversized request before reading the store', async () => {
@@ -118,9 +109,8 @@ describe('runControlStream', () => {
         await runControlStream(new Request('http://console/control'), {
           encodedRunId,
           bearerToken,
-          store: { readRun } as unknown as Parameters<
-            typeof runControlStream
-          >[1]['store'],
+          store: { readRun, readTask: vi.fn() },
+          watchRun: vi.fn(),
           now: () => new Date(NOW),
         })
       ).status;

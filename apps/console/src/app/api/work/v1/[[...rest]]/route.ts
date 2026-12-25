@@ -247,6 +247,7 @@ async function handle(request: Request): Promise<Response> {
       encodedRunId: controlledRun,
       bearerToken,
       store: runtime.store,
+      watchRun: runtime.watchRun,
       now: () => new Date(),
     });
   const deferScheduledDreams =

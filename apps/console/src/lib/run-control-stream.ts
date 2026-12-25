@@ -4,6 +4,7 @@ import { logger } from '@agent-lcars/logging';
 import {
   type FirestoreStore,
   isLive,
+  type OrchestratorStore,
   RUN_ID_MAX_LENGTH,
   runControl,
   runRecoveryDeadline,
@@ -40,7 +41,8 @@ export async function runControlStream(
     /** The path segment as received; run ids contain `/`. */
     encodedRunId: string;
     bearerToken: string | undefined;
-    store: Pick<FirestoreStore, 'readRun' | 'readTask' | 'watchRun'>;
+    store: Pick<OrchestratorStore, 'readRun' | 'readTask'>;
+    watchRun: FirestoreStore['watchRun'];
     now: () => Date;
   },
 ): Promise<Response> {
@@ -137,7 +139,7 @@ export async function runControlStream(
       // Sends the headers through any buffering proxy at once.
       controller.enqueue(encoder.encode(': connected\n\n'));
       lifetime = setTimeout(close, RUN_CONTROL_STREAM_LIFETIME_MS);
-      unwatch = store.watchRun(run, onChange, fail);
+      unwatch = input.watchRun(run, onChange, fail);
     },
     cancel: close,
   });
