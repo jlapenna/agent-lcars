@@ -16706,6 +16706,10 @@
                     },
                     "resumed": {
                       "type": "boolean"
+                    },
+                    "steered": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [

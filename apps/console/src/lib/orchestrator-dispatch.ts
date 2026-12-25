@@ -16,6 +16,7 @@ import {
   REVIEW_SUPERSEDED_SUMMARY,
   type Run,
   type Task,
+  taskKey,
 } from '@agent-lcars/orchestrator';
 import {
   type AgentEvent,
@@ -60,6 +61,7 @@ import {
   observeGithubDelivery,
   readGithubIntakePermission,
 } from './ready-delivery';
+import { admitWaitingReply } from './reply-resume';
 import { dispatchSessionExpiry, isClosedItemState } from './session-expiry';
 import {
   admitWorkEventResume,
@@ -292,6 +294,14 @@ export async function drainOutbox(
         await handleAgentDependency(deps, entry);
       } else if (entry.kind === 'event-resume') {
         await handleEventResume(deps, entry);
+      } else if (entry.kind === 'reply-resume') {
+        const outcome = await admitWaitingReply(deps, entry.task);
+        logger.info(
+          'agent-lcars: waiting reply for %s: %s',
+          taskKey(entry.task),
+          outcome,
+        );
+        await settleClaim(deps, entry, 'done');
       } else {
         await handleReportOutcome(deps, entry, result);
       }

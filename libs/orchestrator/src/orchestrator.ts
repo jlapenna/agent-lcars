@@ -51,6 +51,7 @@ import {
   type Task,
   type TaskId,
   taskKey,
+  type WaitingReply,
   type WorkAnchor,
   type WorkPayload,
   type WorkRevision,
@@ -68,7 +69,7 @@ import {
   settleProviderFallback,
 } from './provider-fallback';
 import { decideLabelProviderRequest } from './provider-routing';
-import { acceptSteers } from './run-control';
+import { acceptSteers, queueReply } from './run-control';
 import {
   availableQueuePipelines,
   type OrchestratorStore,
@@ -496,6 +497,21 @@ export class Orchestrator {
         sessionRestore,
         drive,
         ...(claimFingerprint === undefined ? {} : { claimFingerprint }),
+      }),
+    );
+  }
+
+  /** Keeps a reply for the live run; see `queueReply`. */
+  async queueReply(
+    taskId: TaskId,
+    reply: Omit<WaitingReply, 'receivedAt'>,
+  ): Promise<Decision | Refusal> {
+    return this.transact(taskId, (task, activeRun) =>
+      queueReply({
+        now: this.clock.now(),
+        task: task?.task,
+        activeRun,
+        reply,
       }),
     );
   }

@@ -645,15 +645,52 @@ export const pendingEventResumeSchema = z.strictObject({
   receivedAt: isoUtc,
 });
 
+export type PendingEventResume = z.infer<typeof pendingEventResumeSchema>;
+
 /** How many messages one run's harness may accept; the rest wait for it to
  * settle. */
 export const MAX_ACCEPTED_STEERS = 8;
 
-export const acceptedSteerSchema = z.strictObject({
-  kind: z.literal('event'),
-  event: pendingEventResumeSchema,
-  acceptedAt: isoUtc,
+/** Messages of both kinds that may wait for a run when a reply arrives. */
+export const MAX_WAITING_MESSAGES = 8;
+/** A longer reply is not a steer: waiting ones share the task document, and
+ * its 1 MiB limit, with two work payloads and the waiting events. */
+export const STEER_REPLY_MAX_BYTES = 16 * 1024;
+const STEER_ID_MAX = 400;
+
+/** An authorized human reply waiting for the live run, or for the run it
+ * starts if none takes it: that run's request, without its session. */
+export const waitingReplySchema = z.strictObject({
+  /** The caller request id of the run it starts. */
+  requestId: z.string().min(1).max(STEER_ID_MAX),
+  /** The provider the reply was authorized for. */
+  pipeline: z.string().min(1).max(128),
+  params: runParamsSchema,
+  priority: queuePrioritySchema.optional(),
+  providerFallback: z
+    .strictObject({
+      principal: z.string().min(1),
+      allowedPipelines: z.array(z.string().min(1).max(128)),
+      sourceRepository: z.string().min(1).optional(),
+    })
+    .optional(),
+  githubKind: z.enum(['pr', 'issue']).optional(),
+  receivedAt: isoUtc,
 });
+export type WaitingReply = z.infer<typeof waitingReplySchema>;
+
+export const acceptedSteerSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('event'),
+    event: pendingEventResumeSchema,
+    acceptedAt: isoUtc,
+  }),
+  z.strictObject({
+    kind: z.literal('reply'),
+    reply: waitingReplySchema,
+    acceptedAt: isoUtc,
+  }),
+]);
 export type AcceptedSteer = z.infer<typeof acceptedSteerSchema>;
 
 export const runSchema = z.strictObject({
@@ -885,6 +922,12 @@ export const taskSchema = z.strictObject({
   providerRouting: providerRoutingSchema.optional(),
   /** Native anchors only: events waiting to resume this Work (#3570). */
   eventResumes: eventResumeStateSchema.optional(),
+  /** Replies the live run has not accepted, oldest first. A lost run can
+   * return its own on top of the admission limit. */
+  waitingReplies: z
+    .array(waitingReplySchema)
+    .max(MAX_WAITING_MESSAGES + MAX_ACCEPTED_STEERS)
+    .optional(),
   /** Native anchors only: set by `closeTask` when an operator closes an
    *  item that has no live run. A closed task refuses further requests. */
   closedAt: isoUtc.optional(),
@@ -948,6 +991,7 @@ const outboxEntryBaseSchema = z.strictObject({
     'publish-issue-start',
     'agent-event',
     'event-resume',
+    'reply-resume',
     'wait-for-agent',
   ]),
   task: taskIdSchema,

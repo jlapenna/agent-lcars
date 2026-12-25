@@ -1044,6 +1044,7 @@ export const workRouter = os.router({
       ...(await view(context, input.id, task.task)),
       admittedRunId: outcome.runId,
       resumed: outcome.resumed,
+      ...(outcome.steered && { steered: true as const }),
     };
   }),
 });

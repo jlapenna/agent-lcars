@@ -10,8 +10,9 @@ import type { SessionDoc } from '@agent-lcars/telemetry';
 import { deriveItemState } from '@agent-lcars/work/derive';
 import { describe, expect, it, vi } from 'vitest';
 
+import { admitWaitingReply } from './reply-resume';
 import type { WorkContext } from './work-mint';
-import { requestReply } from './work-reply';
+import { type ReplyRequest, requestReply } from './work-reply';
 import {
   resumeUriFor,
   selectResumeSession,
@@ -698,5 +699,149 @@ describe('requestReply', () => {
         principal: 'github:jlapenna',
       }),
     ).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' });
+  });
+});
+
+describe('replies while a driven run works', () => {
+  const TOKEN = 'a'.repeat(64);
+
+  async function working(over: Partial<WorkContext> = {}) {
+    const f = fixture(over);
+    const outcome = await f.orchestrator.request({
+      taskId: ANCHOR,
+      requestId: 'first',
+      pipeline: 'claude',
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'github:jlapenna', channel: 'github' },
+        spec,
+      },
+    });
+    if (isRefusal(outcome)) throw new Error(outcome.reason);
+    const { runId } = decidedRun(outcome);
+    await f.store.enqueueRun({ runId, now: NOW });
+    await f.orchestrator.confirmDispatch(runId);
+    await f.store.claimQueuedRun({
+      pipelines: ['claude'],
+      now: NOW,
+      claimedBy: 'runner-1',
+      claimedBySubject: 'google:executor',
+      tokenHash: TOKEN,
+    });
+    await f.orchestrator.renew(
+      runId,
+      TOKEN,
+      true,
+      undefined,
+      undefined,
+      'driver',
+    );
+    const reply = (over: Partial<ReplyRequest> = {}) =>
+      requestReply(f.context, {
+        task: ANCHOR,
+        text: 'Use the other API.',
+        channel: 'github',
+        principal: 'github:jlapenna',
+        ...over,
+      });
+    const waiting = async () =>
+      (await f.store.readTask(ANCHOR))?.task.waitingReplies ?? [];
+    return { ...f, runId, reply, waiting };
+  }
+
+  it('hands the reply to the live run, once per comment', async () => {
+    const f = await working();
+    const receipt = { ok: true, runId: f.runId, resumed: false, steered: true };
+    expect(await f.reply({ ref: 'comment-1' })).toEqual(receipt);
+    expect(await f.reply({ ref: 'comment-1' })).toEqual(receipt);
+    expect(await f.waiting()).toHaveLength(1);
+
+    // Still the same answer once the harness has it.
+    await f.orchestrator.acceptSteers(f.runId, TOKEN, ['reply:comment-1']);
+    expect(await f.reply({ ref: 'comment-1' })).toEqual(receipt);
+    expect(await f.waiting()).toEqual([]);
+  });
+
+  it('keeps two different messages and drops a double click', async () => {
+    const f = await working();
+    await f.reply();
+    await f.reply();
+    await f.reply({ text: 'And update the docs.' });
+    expect((await f.waiting()).map(({ params }) => params['reply'])).toEqual([
+      'Use the other API.',
+      'And update the docs.',
+    ]);
+  });
+
+  it('refuses a request ID reused for a different reply', async () => {
+    const f = await working();
+    expect(await f.reply({ requestId: 'k1' })).toMatchObject({ steered: true });
+    expect(await f.reply({ requestId: 'k1', text: 'Other.' })).toMatchObject({
+      ok: false,
+      code: 'CONFLICT',
+    });
+  });
+
+  it('stays busy for a fresh session, and forbids an ungranted provider', async () => {
+    const f = await working();
+    expect(await f.reply({ resume: false })).toMatchObject({
+      message: 'task-busy',
+    });
+    expect(await f.reply({ pipeline: 'codex' })).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(await f.waiting()).toEqual([]);
+  });
+
+  it('admits a reply nobody accepted as an ordinary run in the same session', async () => {
+    const f = await working();
+    await f.reply({ ref: 'comment-1' });
+    const settled = await f.orchestrator.report(f.runId, {
+      ok: true,
+      summary: 'park',
+    });
+    if (isRefusal(settled)) throw new Error(settled.reason);
+    const deps = {
+      ...f,
+      sessionDocsForRuns: async () => [
+        sessionDoc({
+          intentId: f.runId,
+          transcriptGcsUri: 'gs://b/r1/claude-code/sess-1.jsonl',
+        }),
+      ],
+    };
+    expect(await admitWaitingReply(deps, ANCHOR)).toBe('admitted');
+    expect(await f.store.readActiveRun(ANCHOR)).toMatchObject({
+      requestId: 'reply:comment-1',
+      requestSource: 'caller',
+      pipeline: 'claude',
+      params: {
+        mode: 'reply',
+        reply: 'Use the other API.',
+        replyPrincipal: 'github:jlapenna',
+        resumeSessionId: 'sess-1',
+      },
+    });
+    expect(await f.waiting()).toEqual([]);
+    expect(await admitWaitingReply(deps, ANCHOR)).toBe('nothing');
+    // The redelivered webhook now finds that run.
+    const replay = await f.reply({ ref: 'comment-1' });
+    expect(replay).toMatchObject({ ok: true, resumed: true });
+    expect(replay).not.toHaveProperty('steered');
+  });
+
+  it('becomes an ordinary reply when the run settles first', async () => {
+    const f = await working();
+    const { queueReply } = f.orchestrator;
+    vi.spyOn(f.orchestrator, 'queueReply').mockImplementationOnce(
+      async (...args) => {
+        await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+        return queueReply.apply(f.orchestrator, args);
+      },
+    );
+    const outcome = await f.reply({ ref: 'comment-1' });
+    expect(outcome).toMatchObject({ ok: true });
+    expect(outcome).not.toHaveProperty('steered');
+    expect((await f.store.readActiveRun(ANCHOR))?.runId).not.toBe(f.runId);
   });
 });

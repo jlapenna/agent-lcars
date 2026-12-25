@@ -204,6 +204,8 @@ from subsequent provider activity and omits restore URIs.
 
 Success prints the immutable `admittedRunId` and whether resume or a fresh
 session was requested. Admission does not prove an executor has started.
+A reply to a [driven run](../../docs/lifecycle-systems.md#what-can-steer-a-run)
+that is still working prints that run's ID and `queued` instead.
 The API records the verified principal and ingress channel, rather than
 accepting either from CLI input. Invalid input, busy work, and denied grants
 exit nonzero. Authentication uses the bearer transport described above;

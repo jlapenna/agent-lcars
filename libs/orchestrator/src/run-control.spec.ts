@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { decidedRun, isRefusal } from './decide';
 import { MemoryStore } from './memory-store';
 import type { TaskId, WorkAnchor } from './model';
-import { MAX_ACCEPTED_STEERS, runSchema, taskSchema } from './model';
+import {
+  MAX_ACCEPTED_STEERS,
+  MAX_WAITING_MESSAGES,
+  runSchema,
+  STEER_REPLY_MAX_BYTES,
+  taskSchema,
+} from './model';
 import { Orchestrator } from './orchestrator';
 import { runControl } from './run-control';
 
@@ -64,6 +70,21 @@ async function working(
       deliveryId: id,
       notice: `notice ${id}`,
     });
+  const reply = (id: string, text = `text ${id}`, pipeline = 'claude') =>
+    orchestrator.queueReply(taskId, {
+      requestId: id,
+      pipeline,
+      params: {
+        mode: 'reply',
+        reply: text,
+        replyChannel: 'github',
+        replyPrincipal: 'github:someone',
+      },
+    });
+  const waiting = async () =>
+    (await store.readTask(taskId))?.task.waitingReplies?.map(
+      (item) => item.requestId,
+    );
   const control = async (token = TOKEN) =>
     runControl(
       (await store.readTask(taskId))?.task,
@@ -79,6 +100,8 @@ async function working(
     orchestrator,
     runId,
     event,
+    reply,
+    waiting,
     control,
     pending,
     advance: (ms: number) => {
@@ -205,5 +228,136 @@ describe('run control', () => {
         ['e1'],
       ),
     ).toMatchObject({ reason: 'not-claimant' });
+  });
+});
+
+describe('replies to a working run', () => {
+  const kinds = (outcome: { outbox: readonly { kind: string }[] }) =>
+    outcome.outbox.map((entry) => entry.kind);
+
+  it('offers a reply with its author, in arrival order with events', async () => {
+    const f = await working();
+    await f.event('e1');
+    f.advance(1_000);
+    await f.reply('r1', 'use the other API');
+    f.advance(1_000);
+    await f.event('e2');
+    const control = await f.control();
+    if (!('steers' in control)) throw new Error('interrupted');
+    expect(control.steers.map(({ id, kind }) => [id, kind])).toEqual([
+      ['e1', 'event'],
+      ['r1', 'reply'],
+      ['e2', 'event'],
+    ]);
+    expect(control.steers[1]?.text).toMatch(
+      /^A human replied on github \(github:someone\).*\n\nuse the other API\n/u,
+    );
+  });
+
+  it('steers a GitHub-anchored run too', async () => {
+    const f = await working({ taskId: { repo: 'octo/example', issue: 7 } });
+    await f.reply('r1');
+    expect(await f.control()).toMatchObject({ steers: [{ id: 'r1' }] });
+  });
+
+  it('starts a run after settlement only for a reply nobody accepted', async () => {
+    const f = await working();
+    await f.reply('r1');
+    await f.reply('r2');
+    await f.orchestrator.acceptSteers(f.runId, TOKEN, ['r1']);
+    expect(await f.waiting()).toEqual(['r2']);
+    // The same reply again is neither queued nor offered twice.
+    expect(await f.reply('r1')).toMatchObject({ reason: 'duplicate-request' });
+    expect(await f.reply('r2')).toMatchObject({ reason: 'duplicate-request' });
+    const settled = await f.orchestrator.report(f.runId, {
+      ok: true,
+      summary: 'park',
+    });
+    if (isRefusal(settled)) throw new Error(settled.reason);
+    expect(kinds(settled)).toContain('reply-resume');
+
+    // The run that reply starts takes it off the task.
+    const next = await f.orchestrator.request({
+      taskId: WORK,
+      requestId: 'r2',
+      pipeline: 'claude',
+      params: { mode: 'reply', reply: 'text r2', replyPrincipal: 'p' },
+    });
+    if (isRefusal(next)) throw new Error(next.reason);
+    expect(await f.waiting()).toBeUndefined();
+  });
+
+  it('starts nothing when every reply was accepted', async () => {
+    const f = await working();
+    await f.reply('r1');
+    await f.orchestrator.acceptSteers(f.runId, TOKEN, ['r1']);
+    const settled = await f.orchestrator.report(f.runId, {
+      ok: true,
+      summary: 'park',
+    });
+    if (isRefusal(settled)) throw new Error(settled.reason);
+    expect(kinds(settled)).not.toContain('reply-resume');
+  });
+
+  it('returns an accepted reply to the task when the run is lost', async () => {
+    const f = await working();
+    await f.reply('r1');
+    await f.reply('r2');
+    await f.orchestrator.acceptSteers(f.runId, TOKEN, ['r1']);
+    f.advance(24 * 60 * 60_000);
+    await f.orchestrator.sweepExpired();
+    expect(await f.waiting()).toEqual(['r1', 'r2']);
+    runSchema.parse(await f.store.readRun(f.runId));
+    taskSchema.parse((await f.store.readTask(WORK))?.task);
+  });
+
+  it('keeps a reply from a run on another provider', async () => {
+    const f = await working();
+    await f.reply('r1');
+    const settled = await f.orchestrator.report(f.runId, {
+      ok: false,
+      summary: 'provider-limit',
+    });
+    if (isRefusal(settled)) throw new Error(settled.reason);
+    const successor = settled.additionalRuns?.[0];
+    expect(successor?.pipeline).toBe('codex');
+    expect(await f.waiting()).toEqual(['r1']);
+    expect(await f.reply('r3', 'text', 'claude')).toMatchObject({
+      reason: 'task-busy',
+    });
+  });
+
+  it('drops waiting replies when an operator cancels the run', async () => {
+    const f = await working();
+    await f.reply('r1');
+    const canceled = await f.orchestrator.cancel(f.runId);
+    if (isRefusal(canceled)) throw new Error(canceled.reason);
+    expect(kinds(canceled)).not.toContain('reply-resume');
+    expect(await f.waiting()).toBeUndefined();
+    expect(await f.reply('r2')).toMatchObject({ reason: 'run-not-live' });
+  });
+
+  it('is busy past the waiting limit and for a reply too long to store', async () => {
+    const f = await working();
+    expect(
+      await f.reply('long', 'é'.repeat(STEER_REPLY_MAX_BYTES / 2 + 1)),
+    ).toMatchObject({ reason: 'task-busy' });
+    await f.event('e1');
+    for (let i = 1; i < MAX_WAITING_MESSAGES; i++) await f.reply(`r${i}`);
+    expect(await f.reply('one-more')).toMatchObject({ reason: 'task-busy' });
+    expect(await f.waiting()).toHaveLength(MAX_WAITING_MESSAGES - 1);
+  });
+
+  it.each([
+    ['a run on the CLI', { drive: 'cli' as const }],
+    ['a review', { params: { mode: 'review' } }],
+    [
+      'a repository job',
+      { params: { mode: 'implement', jobOccurrence: 'job/1' } },
+    ],
+  ])('is busy for %s', async (_name, options) => {
+    const f = await working(options);
+    expect(await f.reply('r1')).toMatchObject({ reason: 'task-busy' });
+    expect(await f.waiting()).toBeUndefined();
   });
 });

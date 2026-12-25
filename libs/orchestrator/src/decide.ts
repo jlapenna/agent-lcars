@@ -38,6 +38,7 @@ import {
   type Task,
   type TaskId,
   taskKey,
+  type WaitingReply,
   type WorkAnchor,
   type WorkPayload,
   type WorkRevision,
@@ -228,6 +229,8 @@ export function isClawCapacityStop(run: {
  * settles with events waiting, `<prefix><taskKey>/e<seq>` when an event
  * arrives for an idle Work. */
 export const EVENT_RESUME_OUTBOX_PREFIX = 'event-resume/';
+/** `<prefix><runId>`: that run settled with replies waiting. */
+export const REPLY_RESUME_OUTBOX_PREFIX = 'reply-resume/';
 
 const EMPTY_EVENT_RESUMES: EventResumeState = {
   received: 0,
@@ -412,6 +415,14 @@ export function requestRun(input: RequestRunInput): Decision | Refusal {
             (input.requestSource ?? 'caller') === 'caller',
           ),
         }),
+    // The run a waiting reply starts takes that reply; the others may steer it.
+    ...waitingReplies(
+      input.task?.waitingReplies?.filter(
+        (reply) =>
+          (input.requestSource ?? 'caller') !== 'caller' ||
+          reply.requestId !== requestId,
+      ),
+    ),
     updatedAt: now,
   };
   return mintRun({
@@ -1182,7 +1193,10 @@ export function cancelRun(input: {
     ],
     updatedAt: now,
   };
-  const lockReleased = resetLossBudgets(releaseLock(task, run.runId, now));
+  // Nothing restarts what an operator stopped, so replies still waiting go too.
+  const { waitingReplies: _dropped, ...lockReleased } = resetLossBudgets(
+    releaseLock(task, run.runId, now),
+  );
   // Canceling the item drops the events waiting on it and refuses later
   // ones, so no event restarts what an operator stopped.
   const released =
@@ -1336,18 +1350,35 @@ export function lostBeforePlacement(run: Run, now: string): boolean {
  * fallback attempt): the messages it accepted wait on the task again, for the
  * successor or the next resume. */
 export function returnAcceptedSteers(task: Task, run: Run): Task {
-  if (task.eventResumes === undefined || run.acceptedSteers === undefined)
-    return task;
+  if (run.acceptedSteers === undefined) return task;
+  const events = run.acceptedSteers.flatMap((steer) =>
+    steer.kind === 'event' ? [steer.event] : [],
+  );
+  const replies = run.acceptedSteers.flatMap((steer) =>
+    steer.kind === 'reply' ? [steer.reply] : [],
+  );
   return {
     ...task,
-    eventResumes: {
-      ...task.eventResumes,
-      pending: [
-        ...run.acceptedSteers.map((steer) => steer.event),
-        ...task.eventResumes.pending,
-      ].sort((a, b) => a.seq - b.seq),
-    },
+    ...(task.eventResumes === undefined
+      ? {}
+      : {
+          eventResumes: {
+            ...task.eventResumes,
+            pending: [...events, ...task.eventResumes.pending].sort(
+              (a, b) => a.seq - b.seq,
+            ),
+          },
+        }),
+    // Accepted in order, so these are older than any still waiting.
+    ...waitingReplies([...replies, ...(task.waitingReplies ?? [])]),
   };
+}
+
+/** The task field for these replies: absent when none wait. */
+export function waitingReplies(
+  replies: readonly WaitingReply[] | undefined,
+): Pick<Task, 'waitingReplies'> {
+  return replies?.length ? { waitingReplies: [...replies] } : {};
 }
 
 function settleLost(
@@ -1579,7 +1610,8 @@ export function closeTask(input: {
   if (activeRun !== undefined && isLive(activeRun.state)) {
     return refused('task-busy', activeRun);
   }
-  return { task: { ...task, closedAt: now, updatedAt: now }, outbox: [] };
+  const { waitingReplies: _dropped, ...rest } = task;
+  return { task: { ...rest, closedAt: now, updatedAt: now }, outbox: [] };
 }
 
 /**
@@ -1631,6 +1663,16 @@ function settle(releasedTask: Task, settledRun: Run, now: string): Decision {
             kind: 'wait-for-agent',
           }
         : outcomeEntry(settledRun, now),
+      ...(releasedTask.waitingReplies !== undefined &&
+      releasedTask.closedAt === undefined
+        ? [
+            {
+              ...outcomeEntry(settledRun, now),
+              entryId: `${REPLY_RESUME_OUTBOX_PREFIX}${settledRun.runId}`,
+              kind: 'reply-resume' as const,
+            },
+          ]
+        : []),
       ...((releasedTask.eventResumes?.pending.length ?? 0) > 0 &&
       releasedTask.closedAt === undefined
         ? [
