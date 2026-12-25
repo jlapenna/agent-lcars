@@ -33,6 +33,7 @@ import {
   NOTIFICATION_FRESH_MS,
 } from './inbox-notifications';
 import {
+  loadInboxDecisionCount,
   loadInboxNotificationSnapshot,
   notificationDecisions,
 } from './inbox-notifications-data';
@@ -220,6 +221,52 @@ describe('notification authorization and privacy', () => {
       title: 'lcars session on worf',
       decision: 'Waiting on an approval or question on worf',
     });
+  });
+
+  it('counts a finished turn in the Inbox pill without notifying for it', async () => {
+    mocks.native.mockResolvedValue([]);
+    const quiet = waitingSession('waiting');
+    mocks.attention.mockResolvedValue({
+      cards: [quiet, waitingSession('blocked', 's2')],
+      available: true,
+      warnings: [],
+    });
+    expect((await loadInboxNotificationSnapshot()).decisions).toHaveLength(1);
+    expect(await loadInboxDecisionCount()).toEqual({
+      available: true,
+      count: 2,
+    });
+    // One row, zero notifications.
+    mocks.attention.mockResolvedValue({
+      cards: [quiet],
+      available: true,
+      warnings: [],
+    });
+    expect((await loadInboxNotificationSnapshot()).decisions).toEqual([]);
+    expect(await loadInboxDecisionCount()).toEqual({
+      available: true,
+      count: 1,
+    });
+    // A snoozed finished turn is not counted either.
+    mocks.snoozes.mockResolvedValue({
+      'session:s1': { signature: inboxCardSignature(quiet) },
+    });
+    expect(await loadInboxDecisionCount()).toEqual({
+      available: true,
+      count: 0,
+    });
+  });
+  it('reports the pill count as unavailable when sessions could not be read', async () => {
+    mocks.attention.mockResolvedValue({
+      cards: [],
+      available: false,
+      warnings: ['unreadable'],
+    });
+    expect((await loadInboxDecisionCount()).available).toBe(false);
+  });
+  it('requires an admin before counting the Inbox pill', async () => {
+    mocks.auth.mockResolvedValue({ user: { id: 'viewer', isAdmin: false } });
+    await expect(loadInboxDecisionCount()).rejects.toThrow('Unauthorized');
   });
 
   it('never notifies for a session that only finished a turn', () => {
