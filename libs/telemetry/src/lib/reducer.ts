@@ -20,6 +20,10 @@ import {
   type SessionPlanStep,
 } from './session-plan';
 import {
+  reduceLines,
+  type TranscriptReduction,
+} from './transcript-adapter-types';
+import {
   type QualifiedSessionPR,
   ReduceTranscriptOptions,
   SessionResult,
@@ -575,93 +579,100 @@ function resolveTitle(
  * a per-file basis against a large (2MB+) real transcript — see
  * the watcher-side streaming reader, which bounds file-read memory.
  */
-function reduceLines(
-  lines: Iterable<string>,
+export function openClaudeReduction(
   options: ReduceTranscriptOptions = {},
-): SessionSummary[] {
+): TranscriptReduction {
   const states = new Map<string, SessionState>();
   const seenUuids = new Set<string>();
   const subagent = parseClaudeSubagentPath(options.filePath);
   let sawSidechainRecord = false;
+  let rejected = false;
 
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      continue;
-    }
+  return {
+    push(line) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        return;
+      }
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      continue;
-    }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        return;
+      }
 
-    const raw = asRecord(parsed);
-    if (!raw) {
-      continue;
-    }
+      const raw = asRecord(parsed);
+      if (!raw) {
+        return;
+      }
 
-    const rawSessionId = asString(raw['sessionId']);
-    if (subagent) {
-      // Real Claude Code 2.1.x subagent files include auxiliary lines
-      // (`api-request*`, `data-flow-*`, `fork-context-ref`) without `isSidechain`
-      // and may include id-less metadata lines (`queue-operation`, etc.).
-      // Reject any conflicting parent/agent identity, explicit `isSidechain: false`,
-      // or `isSidechain: true` record missing its bound identity; skip other
-      // non-sidechain records and require >=1 verified sidechain record.
-      const boundParentId = rawSessionId ?? asString(raw['parentSessionId']);
-      const rawAgentId = asString(raw['agentId']);
-      const sidechainFlag = raw['isSidechain'];
-      if (
-        (boundParentId !== undefined &&
-          boundParentId !== subagent.parentSessionId) ||
-        (rawAgentId !== undefined && rawAgentId !== subagent.agentId) ||
-        sidechainFlag === false
-      ) {
+      const rawSessionId = asString(raw['sessionId']);
+      if (subagent) {
+        // Real Claude Code 2.1.x subagent files include auxiliary lines
+        // (`api-request*`, `data-flow-*`, `fork-context-ref`) without `isSidechain`
+        // and may include id-less metadata lines (`queue-operation`, etc.).
+        // Reject any conflicting parent/agent identity, explicit `isSidechain: false`,
+        // or `isSidechain: true` record missing its bound identity; skip other
+        // non-sidechain records and require >=1 verified sidechain record.
+        const boundParentId = rawSessionId ?? asString(raw['parentSessionId']);
+        const rawAgentId = asString(raw['agentId']);
+        const sidechainFlag = raw['isSidechain'];
+        if (
+          (boundParentId !== undefined &&
+            boundParentId !== subagent.parentSessionId) ||
+          (rawAgentId !== undefined && rawAgentId !== subagent.agentId) ||
+          sidechainFlag === false
+        ) {
+          rejected = true;
+          return;
+        }
+        if (sidechainFlag !== true) {
+          return;
+        }
+        if (
+          boundParentId !== subagent.parentSessionId ||
+          rawAgentId !== subagent.agentId
+        ) {
+          rejected = true;
+          return;
+        }
+        sawSidechainRecord = true;
+      }
+
+      const sessionId = subagent ? subagent.sessionId : rawSessionId;
+      if (!sessionId || !isSafeIdentifier(sessionId)) {
+        return;
+      }
+
+      const uuid = asString(raw['uuid']);
+      if (uuid) {
+        if (seenUuids.has(uuid)) {
+          return;
+        }
+        seenUuids.add(uuid);
+      }
+
+      const state =
+        states.get(sessionId) ?? createState(sessionId, options.host);
+      applyLine(state, raw, subagent !== undefined);
+      states.set(sessionId, state);
+    },
+    read() {
+      if (rejected || (subagent && !sawSidechainRecord)) {
         return [];
       }
-      if (sidechainFlag !== true) {
-        continue;
-      }
-      if (
-        boundParentId !== subagent.parentSessionId ||
-        rawAgentId !== subagent.agentId
-      ) {
-        return [];
-      }
-      sawSidechainRecord = true;
-    }
 
-    const sessionId = subagent ? subagent.sessionId : rawSessionId;
-    if (!sessionId || !isSafeIdentifier(sessionId)) {
-      continue;
-    }
-
-    const uuid = asString(raw['uuid']);
-    if (uuid) {
-      if (seenUuids.has(uuid)) {
-        continue;
-      }
-      seenUuids.add(uuid);
-    }
-
-    const state = states.get(sessionId) ?? createState(sessionId, options.host);
-    applyLine(state, raw, subagent !== undefined);
-    states.set(sessionId, state);
-  }
-
-  if (subagent && !sawSidechainRecord) {
-    return [];
-  }
-
-  const summaries = Array.from(states.values()).map(finalizeState);
-  return subagent
-    ? summaries.map((summary) => ({
-        ...summary,
-        parentSessionId: subagent.parentSessionId,
-      }))
-    : summaries;
+      const summaries = Array.from(states.values()).map(finalizeState);
+      return subagent
+        ? summaries.map((summary) => ({
+            ...summary,
+            parentSessionId: subagent.parentSessionId,
+          }))
+        : summaries;
+    },
+    rejected: () => rejected,
+  };
 }
 
 /**
@@ -683,7 +694,7 @@ export function reduceTranscripts(
       yield* content.split('\n');
     }
   }
-  return reduceLines(linesFromContents(), options);
+  return reduceLines(openClaudeReduction(options), linesFromContents());
 }
 
 /**
@@ -691,14 +702,14 @@ export function reduceTranscripts(
  * gets from `content.split('\n')` (or, for `TranscriptAdapter.reduce`
  * implementations, the `lines` parameter itself) — without the join+resplit
  * {@link reduceTranscript}'s string-based API would otherwise force. See
- * {@link reduceLines}'s doc comment for why this exists as its own entry
+ * {@link openClaudeReduction}'s doc comment for why this exists as its own entry
  * point rather than just being an implementation detail.
  */
 export function reduceTranscriptLines(
   lines: Iterable<string>,
   options: ReduceTranscriptOptions = {},
 ): SessionSummary[] {
-  return reduceLines(lines, options);
+  return reduceLines(openClaudeReduction(options), lines);
 }
 
 /** Convenience wrapper around {@link reduceTranscripts} for a single file. */
