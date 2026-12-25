@@ -689,6 +689,13 @@ same hook names and hands each to a detached `lcars hook opencode`:
 | `session.idle`, `session.execution.{succeeded,failed,interrupted}` | `Stop`             |
 | `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`       |
 
+After each tool the plugin also runs `lcars hook notice` and hands the context it
+prints to the running turn with `ctx.session.synthetic` (`delivery: 'steer'`),
+which the model reads before its next request. OpenCode 2.6.7 puts the tool's
+name on `session.tool.input.started` and its input on `session.tool.called`, not
+on `session.tool.success`, so the plugin keeps both by tool call ID until the
+call ends.
+
 `setup()` also returns a cleanup function, the only point where a final
 report can hold `opencode run` open: event delivery is not awaited. It
 waits up to 5 s (`DISPOSE_WAIT_MS`) for running reports. Without that wait
@@ -706,6 +713,16 @@ accepts Antigravity's field names (`conversationId`, `transcriptPath`,
 `workspacePaths[0]`, `modelName`, `terminationReason`) and maps
 `PreInvocation` to the `prompt` kind. Antigravity sends no `SessionEnd`, so
 its sessions end through the ordinary idle and finalize paths.
+
+Antigravity parses hook output strictly: an unknown field discards the whole
+output. Its `PostToolUse` accepts no context (`additionalContext` is one such
+unknown field), so context for the model goes out as
+`{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}` from the
+`PreInvocation` that precedes the next model request. A pending watch notice is
+claimed there. An artifact nudge found at `PostToolUse` waits in
+`~/.local/state/agent-lcars/hook-context/` until that `PreInvocation` takes it.
+Checked against Antigravity 1.6.4 on 2026-12-25 with a codeword the model could
+only learn from each channel.
 
 ## 6. Operations
 

@@ -434,7 +434,8 @@ launcher sends `lcars events ...` to its own bundle
   The agent holds a busy receipt for up to ten minutes before releasing it
   back to Pub/Sub.
 - **Delivery:** a running Claude Code or Codex turn receives a notice as
-  informational context from its synchronous LCARS `PostToolUse` hook. The
+  informational context from its synchronous LCARS `PostToolUse` hook, and a
+  running Antigravity turn from its `PreInvocation` hook. The
   hook claims the notice for its session (and, for Claude, its terminal) over the private local
   socket and confirms after it writes the JSON response. It retries a failed
   confirmation with the same receipt. If the host loses all confirmations,
