@@ -1,15 +1,16 @@
 import { spawn } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { createInterface } from 'node:readline';
 
 import { claude } from './drive/claude.mjs';
+import { codex } from './drive/codex.mjs';
 import { openRunControl } from './drive/run-control.mjs';
 
 // One provider round through the harness's programmatic mode
 // (docs/lifecycle-systems.md#provider-drive). Like the one-shot CLI, it writes
 // only the final message to stdout and answers with the round's exit status.
-const DRIVERS = { claude };
+const DRIVERS = { claude, codex };
 /** How long an interrupted turn may take to end before it is terminated. */
 const INTERRUPT_GRACE_MS = Number(
   process.env.PROVIDER_INTERRUPT_GRACE_MS ?? 10_000,
@@ -30,6 +31,15 @@ const session = driver.connect({
   write: (record) => child.stdin.write(`${JSON.stringify(record)}\n`),
   end: () => child.stdin.end(),
   onAccepted: (id) => accepted.push(control.accept(id)),
+  // For the correction round, when the harness chooses the session's id.
+  onSession(id) {
+    if (process.env.PROVIDER_SESSION_FILE)
+      writeFileSync(process.env.PROVIDER_SESSION_FILE, `${id}\n`);
+  },
+  options: {
+    resume: process.env.PROVIDER_RESUME_SESSION,
+    bypassHookTrust: process.env.PROVIDER_BYPASS_HOOK_TRUST === '1',
+  },
 });
 
 function terminate(signal) {

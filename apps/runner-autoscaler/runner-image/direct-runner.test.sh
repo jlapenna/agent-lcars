@@ -701,6 +701,46 @@ printf '%s\n' 'pi final message'
 FAKE
   chmod +x "$bindir/pi"
 
+  # `codex app-server`: runs the fake `codex exec` below for its one turn and
+  # reports that run's events through the app-server protocol, so a driven
+  # scenario uses the same fixtures as a one-shot one.
+  cat > "$bindir/codex-app-server.mjs" <<'FAKE'
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+const send = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
+const threadId = 'thread-codex-fixture';
+let resumed = [];
+const completed = (status, error = null) =>
+  send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-1', status, error } } });
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'thread/resume') resumed = ['resume', params.threadId];
+  if (id !== undefined) send({ id, result: method.startsWith('thread/') ? { thread: { id: threadId } } : {} });
+  if (method === 'turn/interrupt') return completed('interrupted');
+  if (method !== 'turn/start') return;
+  send({ method: 'turn/started', params: { threadId, turn: { id: 'turn-1' } } });
+  if (process.env.FAKE_CODEX_HOLD) return console.error('fake codex is holding its turn');
+  const last = `${process.env.RUNNER_TEMP}/fake-app-server-message`;
+  rmSync(last, { force: true });
+  const child = spawn(process.argv[2], ['exec', ...resumed, '--output-last-message', last, params.input[0].text], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let failed;
+  const events = createInterface({ input: child.stdout }).on('line', (event) => {
+    const { type, message, error } = JSON.parse(event);
+    if (type === 'error') send({ method: 'error', params: { threadId, turnId: 'turn-1', willRetry: false, error: { message } } });
+    if (type === 'turn.failed') failed = error;
+  });
+  let code;
+  let ended = 0;
+  const finish = () => {
+    if (++ended < 2) return;
+    if (existsSync(last)) send({ method: 'item/completed', params: { threadId, item: { type: 'agentMessage', text: readFileSync(last, 'utf8') } } });
+    completed(code === 0 ? 'completed' : 'failed', failed ?? null);
+  };
+  child.on('exit', (status) => { code = status; finish(); });
+  events.on('close', finish);
+}).on('close', () => process.exit(0));
+FAKE
   cat > "$bindir/codex" <<'FAKE'
 #!/usr/bin/env bash
 if [ "${1:-}" = "login" ] && [ "${2:-}" = "status" ]; then
@@ -708,6 +748,7 @@ if [ "${1:-}" = "login" ] && [ "${2:-}" = "status" ]; then
   exit 0
 fi
 echo "$@" >> "$CODEX_ARGS_LOG"
+if [[ " $* " == *" app-server "* ]]; then exec "$REAL_NODE" "${BASH_SOURCE[0]%/*}/codex-app-server.mjs" "$0"; fi
 printf '%s' "${TZ:-}" > "$CODEX_TZ_LOG"
 run_count=1
 if [ -f "$WORKER_RUN_COUNT_FILE" ]; then run_count=$(( $(cat "$WORKER_RUN_COUNT_FILE") + 1 )); fi
@@ -962,13 +1003,21 @@ esac
 command="${args[$command_offset]:-}"
 round=0
 case "${command##*/}:${args[$((command_offset + 1))]:-}" in
-  claude:*|codex:exec|opencode:run|agy:*|pi:*) round=1 ;;
+  claude:*|codex:exec|codex:app-server|codex:--enable|codex:-c|opencode:run|agy:*|pi:*) round=1 ;;
 esac
 if [ "$round" -eq 0 ]; then exec /usr/bin/timeout "$@"; fi
 [[ "$seconds" =~ ^[0-9]+s$ ]] || exit 2
 python3 "$FIXTURE_TIMING_HELPER" timeout start "${seconds%s}" '' || exit $?
-/usr/bin/timeout "$@"
-status=$?
+# Forward a termination as the real one does; bash alone would die here and
+# leave the round running.
+/usr/bin/timeout "$@" <&0 &
+round_pid=$!
+trap 'kill -TERM "$round_pid" 2>/dev/null' TERM
+while :; do
+  status=0
+  wait "$round_pid" || status=$?
+  kill -0 "$round_pid" 2>/dev/null || break
+done
 python3 "$FIXTURE_TIMING_HELPER" timeout exit "${seconds%s}" "$status" || exit $?
 exit "$status"
 FAKE
@@ -3103,7 +3152,40 @@ assert_driven_termination
 export FAKE_CLAUDE_HOLD=2 FAKE_CLAUDE_STDOUT='First round is over.' FAKE_CANCEL_AT='First round is over.'
 run_scenario claude-driven-cancel-between-rounds
 assert_driven_termination
-unset FAKE_CLAUDE_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH FAKE_CLAUDE_STDOUT
+unset FAKE_CLAUDE_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH FAKE_CLAUDE_STDOUT
+
+# The same contract for Codex through `codex app-server`, plus its own: the
+# rotated credential, the UTC reset clock and the refresh-failure fence.
+export FAKE_CODEX_LAST_MESSAGE='Driven Codex message.'
+run_scenario codex-driven codex
+[ "$rc" -eq 0 ] || fail "codex-driven: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
+grep -q 'app-server --listen stdio://' "$CODEX_ARGS_LOG" || fail "codex-driven: not driven ($(cat "$CODEX_ARGS_LOG"))"
+grep -q '^exec resume sess_1 ' "$CODEX_ARGS_LOG" || fail "codex-driven: did not resume its session ($(cat "$CODEX_ARGS_LOG"))"
+jq -e '.message == "Driven Codex message."' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex-driven: final message was not reported ($(cat "$COMPLETE_LOG"))"
+[ "$(cat "$CODEX_TZ_LOG")" = UTC ] || fail 'codex-driven: reset clock is not UTC'
+[ -s "$CODEX_AUTH_PERSIST_LOG" ] || fail 'codex-driven: rotated credential was not persisted'
+export FAKE_GH_MATCH_AFTER_WORKER_RUNS=2
+run_scenario codex-driven-correction codex
+unset FAKE_GH_MATCH_AFTER_WORKER_RUNS
+[ "$rc" -eq 0 ] || fail "codex-driven-correction: expected exit 0, got $rc"
+[ "$(grep -c 'app-server --listen' "$CODEX_ARGS_LOG")" = 2 ] && grep -q '^exec resume thread-codex-fixture ' "$CODEX_ARGS_LOG" ||
+  fail "codex-driven-correction: no second round on the same thread ($(cat "$CODEX_ARGS_LOG"))"
+unset FAKE_CODEX_LAST_MESSAGE
+export FAKE_GH_NO_MATCH=1
+for case in CAPACITY:provider-capacity USAGE_LIMIT_EVENT:provider-limit BURNED:agent-failed; do
+  export "FAKE_CODEX_${case%%:*}=1"
+  run_scenario "codex-driven-${case#*:}" codex
+  unset "FAKE_CODEX_${case%%:*}"
+  jq -e --arg outcome "${case#*:}" '.outcome == $outcome' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+    fail "$name: expected ${case#*:} ($(cat "$COMPLETE_LOG"))"
+done
+export FAKE_CODEX_HOLD=1 FAKE_CANCEL_AT='fake codex is holding its turn'
+run_scenario codex-driven-cancel codex
+assert_driven_termination
+[ -s "$CODEX_AUTH_PERSIST_LOG" ] || fail 'codex-driven-cancel: credential was not persisted'
+unset FAKE_CODEX_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH
+echo "scenario codex-driven: OK"
 
 # Without a resumable session the event round is a fresh briefing: it names
 # both protocol files, and the wait instructions point at the implementation

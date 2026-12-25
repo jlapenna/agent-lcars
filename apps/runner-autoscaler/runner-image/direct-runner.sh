@@ -1016,6 +1016,9 @@ run_driven_round() {
   DRIVEN_ROUND_PID=''
   rm -f "$prompt_file"
   cat "$message_file"
+  # A terminated `timeout` reports 143 (GNU) or 124 (uutils), and 124 would
+  # read as the deadline.
+  if [ -n "$PROVIDER_TERMINATED" ] && [ "$status" -ne 0 ]; then status=143; fi
   return "$status"
 }
 
@@ -1236,6 +1239,38 @@ CURLCFG
     round_start_utc_date="$(LC_ALL=C TZ=UTC date '+%b %-d, %Y')"
     tee -a "$CODEX_STDERR" < "$CODEX_STDERR_PIPE" >&2 &
     CODEX_STDERR_TEE_PID=$!
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      run_driven_codex_round "$remaining" "$prompt" "$@"
+    else
+      run_one_shot_codex_round "$remaining" "$prompt" "$@"
+    fi
+    round_exit=$?
+    wait "$CODEX_STDERR_TEE_PID" || true
+    CODEX_STDERR_TEE_PID=''
+    round_end_utc_date="$(LC_ALL=C TZ=UTC date '+%b %-d, %Y')"
+    if [ "$round_start_utc_date" = "$round_end_utc_date" ]; then
+      CODEX_ROUND_UTC_DATE="$round_start_utc_date"
+    fi
+    return "$round_exit"
+  }
+  # Arguments: seconds left, prompt, then `resume <thread>` for a resumed one.
+  run_driven_codex_round() {
+    local remaining="$1" prompt="$2" hook_args=() bypass_hook_trust=''
+    # The driver appends the errors that --json events carry here, and nothing
+    # writes this round's stderr unredacted beside the run record.
+    local PROVIDER_FAILURE_FILE="$CODEX_FAILURE_MESSAGES" PROVIDER_OUTPUT_FILE=/dev/null
+    if [ "${#CODEX_HOOK_ARGS[@]}" -gt 0 ]; then
+      hook_args=(--enable hooks)
+      bypass_hook_trust=1
+    fi
+    TZ=UTC PROVIDER_RESUME_SESSION="${4:-}" PROVIDER_SESSION_FILE="$CODEX_THREAD_FILE" \
+      PROVIDER_BYPASS_HOOK_TRUST="$bypass_hook_trust" \
+      run_timed_provider run_driven_round codex "$remaining" "$prompt" "$CODEX_LAST_MESSAGE_FILE" \
+      codex "${CODEX_REVIEW_ARGS[@]}" "${hook_args[@]}" 2> "$CODEX_STDERR_PIPE"
+  }
+  run_one_shot_codex_round() {
+    local remaining="$1" prompt="$2"
+    shift 2
     TZ=UTC run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" codex "${CODEX_REVIEW_ARGS[@]}" exec "$@" "${CODEX_HOOK_ARGS[@]}" --json --dangerously-bypass-approvals-and-sandbox \
       --output-last-message "$CODEX_LAST_MESSAGE_FILE" \
@@ -1256,14 +1291,7 @@ CURLCFG
           | gsub("[\r\n]+"; " ")
         ' <<<"$codex_event" >> "$CODEX_FAILURE_MESSAGES" 2>/dev/null || true
       done
-    round_exit=${PIPESTATUS[0]}
-    wait "$CODEX_STDERR_TEE_PID" || true
-    CODEX_STDERR_TEE_PID=''
-    round_end_utc_date="$(LC_ALL=C TZ=UTC date '+%b %-d, %Y')"
-    if [ "$round_start_utc_date" = "$round_end_utc_date" ]; then
-      CODEX_ROUND_UTC_DATE="$round_start_utc_date"
-    fi
-    return "$round_exit"
+    return "${PIPESTATUS[0]}"
   }
   set +e
   run_codex_round "$AGENT_PROMPT" "${CODEX_RESUME_ARGS[@]}"
@@ -1280,6 +1308,8 @@ CURLCFG
     AGENT_EXIT=$?
     set -e
   fi
+  # From here a SIGTERM no longer costs the run its result or its credential.
+  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
   # Same shared completion payload build plan 1 added for Claude
   # (`$LAST_MESSAGE_FILE`, read near the end of this script) -- Codex's
   # final message lands in its own `-o`/`--output-last-message` file
