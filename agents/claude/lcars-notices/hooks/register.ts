@@ -14,6 +14,9 @@ const MEMORY = 256;
 // Claude Code allows a request ten minutes; the agent ends a stream after nine.
 const STREAM_TIMEOUT_MS = 10 * 60_000;
 
+/** Names this process, so a replaced one cannot speak for its successor. */
+const client = Math.random().toString(36).slice(2) || '0';
+
 let socketPath = '';
 let sessionId = '';
 let state: 'idle' | 'working' = 'idle';
@@ -51,7 +54,7 @@ async function submit(
   }
   for (const id of frame.ids) submitted.delete(id);
   if (ok) delivered = [...delivered, ...frame.ids].slice(-MEMORY);
-  await post($, '/ack', { sessionId: session, ids: frame.ids, ok });
+  await post($, '/ack', { sessionId: session, client, ids: frame.ids, ok });
 }
 
 /** Reads one stream to its end and says why the agent ended it, if it did. */
@@ -64,6 +67,7 @@ async function readStream($: EngineInterface) {
       method: 'POST',
       body: JSON.stringify({
         sessionId,
+        client,
         runtime: 'claude',
         state,
         delivered,
@@ -130,15 +134,16 @@ export const register: Register = (on) => {
       const current = await $.session.id();
       // `/clear` continues this process under another session ID. Ending the
       // old stream makes the loop attach the new one.
-      if (current !== sessionId) await post($, '/detach', { sessionId });
-      else void post($, '/state', { sessionId, state });
+      if (current !== sessionId)
+        await post($, '/detach', { sessionId, client });
+      else void post($, '/state', { sessionId, client, state });
       wake?.();
     }
     return next(e);
   });
 
   on('session.end', async ($, e, next) => {
-    if (socketPath) await post($, '/detach', { sessionId });
+    if (socketPath) await post($, '/detach', { sessionId, client });
     return next(e);
   });
 };

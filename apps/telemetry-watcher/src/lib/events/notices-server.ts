@@ -23,16 +23,18 @@ export function noticesSocketPath(eventsSocket: string): string {
 const ids = z.array(z.string().min(1).max(512)).max(512);
 const state = z.enum(['idle', 'working']);
 const sessionId = agentEventSessionIdSchema;
+const client = z.string().min(1).max(64);
 const attachSchema = z.strictObject({
   sessionId,
+  client,
   runtime: z.enum(HOOK_RUNTIMES),
   state,
   delivered: ids,
   submitted: ids,
 });
-const stateSchema = z.strictObject({ sessionId, state });
-const ackSchema = z.strictObject({ sessionId, ids, ok: z.boolean() });
-const detachSchema = z.strictObject({ sessionId });
+const stateSchema = z.strictObject({ sessionId, client, state });
+const ackSchema = z.strictObject({ sessionId, client, ids, ok: z.boolean() });
+const detachSchema = z.strictObject({ sessionId, client });
 
 async function readBody(request: http.IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -93,17 +95,24 @@ export async function serveNotices(
           return;
         case '/state': {
           const parsed = stateSchema.parse(body);
-          channels.setState(parsed.sessionId, parsed.state);
+          channels.setState(parsed.sessionId, parsed.client, parsed.state);
           break;
         }
         case '/ack': {
           const parsed = ackSchema.parse(body);
-          channels.acknowledge(parsed.sessionId, parsed.ids, parsed.ok);
+          channels.acknowledge(
+            parsed.sessionId,
+            parsed.client,
+            parsed.ids,
+            parsed.ok,
+          );
           break;
         }
-        case '/detach':
-          channels.detach(detachSchema.parse(body).sessionId);
+        case '/detach': {
+          const parsed = detachSchema.parse(body);
+          channels.detach(parsed.sessionId, parsed.client);
           break;
+        }
         default:
           response.writeHead(404).end();
           return;

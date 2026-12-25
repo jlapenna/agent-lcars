@@ -944,6 +944,17 @@ describe('lcars integration', () => {
     expect(fs.existsSync(mod)).toBe(false);
   });
 
+  it('leaves files it did not install when it removes the notices mod', () => {
+    const home = tempHome();
+    const mod = path.join(home, '.claude/skills/lcars-notices');
+    installIntegration('claude', home, {});
+    fs.writeFileSync(path.join(mod, 'SKILL.md'), 'mine');
+    fs.writeFileSync(path.join(mod, 'hooks/helper.ts'), 'mine');
+    uninstallIntegration('claude', home, {});
+    expect(fs.readdirSync(mod).sort()).toEqual(['SKILL.md', 'hooks']);
+    expect(fs.readdirSync(path.join(mod, 'hooks'))).toEqual(['helper.ts']);
+  });
+
   it('embeds the repository OpenCode plugin folder byte for byte', () => {
     const dir = path.resolve(
       __dirname,

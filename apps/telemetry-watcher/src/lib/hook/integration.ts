@@ -449,6 +449,19 @@ function claudeNoticesDir(resolved: ResolvedTarget): string {
   );
 }
 
+/** Removes the files install wrote, then the directories that leaves empty. */
+function removeClaudeNotices(dir: string): void {
+  const files = Object.keys(CLAUDE_NOTICES_MOD);
+  for (const file of files) fs.rmSync(path.join(dir, file), { force: true });
+  for (const parent of [...new Set(files.map((f) => path.dirname(f))), '.']) {
+    try {
+      fs.rmdirSync(path.join(dir, parent));
+    } catch {
+      // Already absent or holds foreign files.
+    }
+  }
+}
+
 function claudeNoticesCurrent(resolved: ResolvedTarget): boolean {
   return Object.entries(CLAUDE_NOTICES_MOD).every(
     ([file, body]) =>
@@ -629,8 +642,7 @@ function settingsUninstallIntegration(
       );
     }
   }
-  if (runtime === 'claude')
-    fs.rmSync(claudeNoticesDir(resolved), { recursive: true, force: true });
+  if (runtime === 'claude') removeClaudeNotices(claudeNoticesDir(resolved));
   try {
     fs.unlinkSync(resolved.stubPath);
   } catch {

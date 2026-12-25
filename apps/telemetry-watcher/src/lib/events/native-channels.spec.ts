@@ -14,6 +14,7 @@ import {
 import { type NoticesServer, serveNotices } from './notices-server';
 
 const SESSION = 'ses_native';
+const CLIENT = 'client-a';
 
 function attachable() {
   const channels = new NativeChannels({
@@ -27,6 +28,7 @@ function attachable() {
     delivered: string[] = [],
     submitted: string[] = [],
     state: 'idle' | 'working' = 'idle',
+    client = CLIENT,
   ) => {
     const frames: AttachFrame[] = [];
     const stream = {
@@ -34,7 +36,14 @@ function attachable() {
       end: vi.fn(),
     };
     channels.attach(
-      { sessionId: SESSION, runtime: 'opencode', state, delivered, submitted },
+      {
+        sessionId: SESSION,
+        client,
+        runtime: 'opencode',
+        state,
+        delivered,
+        submitted,
+      },
       stream,
     );
     return { frames, stream };
@@ -57,8 +66,8 @@ describe('NativeChannels', () => {
     const { frames } = attach();
     const result = submit(['a', 'b']);
     expect(frames).toEqual([{ ids: ['a', 'b'], text: 'a+b' }]);
-    channels.acknowledge(SESSION, ['a'], true);
-    channels.acknowledge(SESSION, ['b'], true);
+    channels.acknowledge(SESSION, CLIENT, ['a'], true);
+    channels.acknowledge(SESSION, CLIENT, ['b'], true);
     expect(await result).toBe('delivered');
   });
 
@@ -73,7 +82,7 @@ describe('NativeChannels', () => {
     const second = attach(['b'], ['a']);
     const result = submit(['a', 'b', 'c']);
     expect(second.frames).toEqual([{ ids: ['c'], text: 'c' }]);
-    channels.acknowledge(SESSION, ['a', 'c'], true);
+    channels.acknowledge(SESSION, CLIENT, ['a', 'c'], true);
     expect(await result).toBe('delivered');
   });
 
@@ -101,10 +110,10 @@ describe('NativeChannels', () => {
     const { channels, attach, submit } = attachable();
     const { frames } = attach();
     const refused = submit(['a']);
-    channels.acknowledge(SESSION, ['a'], false);
+    channels.acknowledge(SESSION, CLIENT, ['a'], false);
     expect(await refused).toBe('refused');
     const again = submit(['a']);
-    channels.acknowledge(SESSION, ['a'], true);
+    channels.acknowledge(SESSION, CLIENT, ['a'], true);
     expect(await again).toBe('delivered');
     expect(frames).toHaveLength(2);
   });
@@ -115,7 +124,7 @@ describe('NativeChannels', () => {
     expect(channels.target(SESSION, 'opencode')).toBeUndefined();
     const { stream } = attach([], [], 'working');
     expect(channels.target(SESSION, 'opencode')).toBe('working');
-    channels.setState(SESSION, 'idle');
+    channels.setState(SESSION, CLIENT, 'idle');
     expect(channels.target(SESSION, 'opencode')).toBe('idle');
     channels.closed(SESSION, stream);
     expect(channels.target(SESSION, 'opencode')).toBe('settling');
@@ -139,6 +148,22 @@ describe('NativeChannels', () => {
     expect(channels.target(SESSION, 'opencode')).toBe('idle');
     await vi.advanceTimersByTimeAsync(ROTATE_AFTER_MS);
     expect(current.frames).toEqual([{ end: 'rotate' }]);
+  });
+
+  it('ignores a replaced client', async () => {
+    const { channels, attach, submit } = attachable();
+    attach();
+    const { stream } = attach([], [], 'working', 'client-b');
+    const result = submit(['a']);
+    channels.setState(SESSION, CLIENT, 'idle');
+    channels.acknowledge(SESSION, CLIENT, ['a'], false);
+    channels.detach(SESSION, CLIENT);
+    expect(channels.target(SESSION, 'opencode')).toBe('working');
+    expect(stream.end).not.toHaveBeenCalled();
+    channels.acknowledge(SESSION, 'client-b', ['a'], true);
+    expect(await result).toBe('delivered');
+    channels.detach(SESSION, 'client-b');
+    expect(stream.end).toHaveBeenCalled();
   });
 });
 
@@ -216,6 +241,29 @@ describe('attached session over the socket', () => {
     await vi.waitFor(() => expect(channels.counts().get('pi')).toBe(1));
     expect(await submit(['a'])).toBe('refused');
     client.detachNotices(SESSION);
+    await vi.waitFor(() => expect(channels.counts().size).toBe(0));
+  });
+
+  it('keeps a second process attached when the one it replaced exits', async () => {
+    const { channels, submit } = attachable();
+    server = await serveNotices(socket(), channels, vi.fn());
+    client.attachNotices('opencode', SESSION, 'idle', () => undefined);
+    await vi.waitFor(() => expect(channels.counts().size).toBe(1));
+    const file = path.join(directory, 'second.mjs');
+    fs.writeFileSync(file, OPENCODE_NOTICES_MODULE);
+    const second = await vi.importActual<NoticesModule>(file);
+    second.attachNotices('opencode', SESSION, 'working', ({ ids }) =>
+      second.settleNotices(SESSION, ids, true),
+    );
+    await vi.waitFor(() =>
+      expect(channels.target(SESSION, 'opencode')).toBe('working'),
+    );
+    const detach = vi.spyOn(channels, 'detach');
+    client.detachNotices(SESSION);
+    await vi.waitFor(() => expect(detach).toHaveBeenCalled());
+    expect(channels.target(SESSION, 'opencode')).toBe('working');
+    expect(await submit(['a'])).toBe('delivered');
+    second.detachNotices(SESSION);
     await vi.waitFor(() => expect(channels.counts().size).toBe(0));
   });
 
