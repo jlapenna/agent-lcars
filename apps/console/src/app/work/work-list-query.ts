@@ -6,6 +6,7 @@ import {
 } from '@agent-lcars/work';
 import type { ItemRunView } from '@agent-lcars/work/derive';
 
+import { isFollowUpWork } from '../../lib/factory-work';
 import { isEventWork } from './event-work';
 
 export const WORK_PAGE_LIMIT = 200;
@@ -73,6 +74,17 @@ export function parseWorkViewFilters(params: WorkListParams): WorkViewFilters {
   };
 }
 
+/** LCARS's built-in maintenance, which lists leave out by default
+ * (docs/console-information-architecture.md, "Internal work"): summaries,
+ * issue triage and the follow-ups it starts by itself. Scheduled jobs and
+ * anything a developer started are never internal. */
+export function isInternalItem(item: {
+  origin: { principal: string; channel: string };
+  spec: { title: string; pipeline: string };
+}): boolean {
+  return isInternalWork(item) || isFollowUpWork(item);
+}
+
 /** True when a filter narrows the view. All work only stops hiding internal
  * work, so it narrows nothing. */
 export function narrowsWorkView(filters: WorkViewFilters): boolean {
@@ -90,9 +102,13 @@ export function narrowsWorkView(filters: WorkViewFilters): boolean {
 export function workViewMatcher(filters: WorkViewFilters, now: number) {
   let hiddenInternal = 0;
   return {
-    matches(item: Parameters<typeof matchesWorkView>[0]): boolean {
+    matches(
+      item: Parameters<typeof matchesWorkView>[0] & {
+        origin: { channel: string };
+      },
+    ): boolean {
       if (!matchesWorkView(item, filters, now)) return false;
-      if (filters.activity !== undefined || !isInternalWork(item)) return true;
+      if (filters.activity !== undefined || !isInternalItem(item)) return true;
       hiddenInternal += 1;
       return false;
     },

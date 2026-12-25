@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Delivery } from '../../lib/factory';
+import {
+  correctionSpec,
+  investigationSpec,
+  verificationSpec,
+} from '../../lib/factory-work';
+import { regressionSpec } from '../../lib/regression';
+import type { JobOccurrence } from '../../lib/repository-job-store';
 import {
   firstParamValues,
+  isInternalItem,
   matchesWorkView,
   narrowsWorkView,
   parseWorkListQuery,
@@ -18,7 +27,7 @@ const item = {
     pipeline: 'claude',
     target: { repo: 'jlapenna/agent-lcars' },
   },
-  origin: { principal: 'user:jlapenna' },
+  origin: { principal: 'user:jlapenna', channel: 'console' },
   runs: [{ pipeline: 'codex' }],
 };
 
@@ -130,7 +139,7 @@ describe('internal work', () => {
       title: 'Inbox summary: Verify PR #7532',
       pipeline: 'inbox-summary',
     },
-    origin: { principal: 'svc:inbox-summary' },
+    origin: { principal: 'svc:inbox-summary', channel: 'console' },
     runs: [
       {
         pipeline: 'inbox-summary',
@@ -138,27 +147,88 @@ describe('internal work', () => {
       },
     ],
   };
-  const triage = { ...item, origin: { principal: 'svc:fleet-triage' } };
+  const triage = {
+    ...item,
+    origin: { principal: 'svc:fleet-triage', channel: 'github' },
+  };
+  const scheduler = { principal: 'svc:job-scheduler', channel: 'cron' };
+  const followUps = [
+    verificationSpec({ repo: 'octo/app', number: 7579 } as Delivery),
+    correctionSpec({ repo: 'octo/app', number: 7579 } as Delivery),
+    regressionSpec('octo/app', 7579, 'abc'),
+    investigationSpec(
+      {
+        definition: { repository: 'octo/app' },
+        profile: {},
+        workId: item.id,
+      } as JobOccurrence,
+      'other',
+    ),
+  ].map((spec) => ({ ...item, spec, origin: scheduler }));
+  // What a developer defined or started, however it is scheduled or named.
+  const developer = [
+    item,
+    {
+      ...item,
+      spec: { ...item.spec, title: 'hindsight-dream · octo/app' },
+      origin: scheduler,
+    },
+    {
+      ...item,
+      spec: { ...item.spec, pipeline: 'goose' },
+      origin: { principal: 'user:jlapenna', channel: 'api' },
+    },
+    {
+      ...item,
+      spec: { ...item.spec, title: 'Nightly audit' },
+      origin: { principal: 'cron:01J5Z3K9QX8F0N2B4V6C8D1E3G', channel: 'cron' },
+    },
+    { ...item, spec: { ...item.spec, title: 'Verify PR #12' } },
+  ];
+
+  it('is the built-in maintenance: summaries, triage and every follow-up', () => {
+    expect(followUps).toHaveLength(4);
+    expect(
+      [summary, triage, ...followUps].filter((row) => !isInternalItem(row)),
+    ).toEqual([]);
+  });
+
+  it('never includes scheduled jobs, schedules or work a person started', () => {
+    expect(developer.filter(isInternalItem)).toEqual([]);
+  });
 
   it('is hidden and counted until an activity asks for it', () => {
     const view = workViewMatcher(parseWorkViewFilters({}), now);
-    expect([item, summary, triage].map((row) => view.matches(row))).toEqual([
-      true,
-      false,
-      false,
+    expect(
+      [summary, triage, ...followUps, ...developer].map((row) =>
+        view.matches(row),
+      ),
+    ).toEqual([
+      ...Array.from({ length: 6 }, () => false),
+      ...developer.map(() => true),
     ]);
-    expect(view.hiddenInternal).toBe(2);
+    expect(view.hiddenInternal).toBe(6);
   });
 
-  it.each(['all', 'events'])('is listed under activity=%s', (activity) => {
-    const view = workViewMatcher(parseWorkViewFilters({ activity }), now);
-    expect(view.matches(summary)).toBe(true);
-    expect(view.hiddenInternal).toBe(0);
+  it('is listed under All work, and under Event-driven work when it matches', () => {
+    const all = workViewMatcher(parseWorkViewFilters({ activity: 'all' }), now);
+    expect(
+      [summary, triage, ...followUps].every((row) => all.matches(row)),
+    ).toBe(true);
+    const events = workViewMatcher(
+      parseWorkViewFilters({ activity: 'events' }),
+      now,
+    );
+    expect(events.matches(summary)).toBe(true);
+    // A follow-up has no source revision, so it is not event-driven.
+    expect(events.matches(followUps[0])).toBe(false);
+    expect(all.hiddenInternal + events.hiddenInternal).toBe(0);
   });
 
   it('counts only the hidden items the other filters would have listed', () => {
     const view = workViewMatcher(parseWorkViewFilters({ q: 'healthz' }), now);
     expect(view.matches(summary)).toBe(false);
+    expect(view.matches(followUps[0])).toBe(false);
     expect(view.matches(triage)).toBe(false);
     expect(view.hiddenInternal).toBe(1);
   });

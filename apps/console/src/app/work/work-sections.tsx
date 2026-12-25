@@ -188,7 +188,11 @@ export async function StoppedWorkSection({
   });
   const now = Date.now();
   const readAt = new Date(now).toISOString();
-  const view = { agent: query.agent?.trim(), q: query.q?.trim() };
+  const view = {
+    agent: query.agent?.trim(),
+    q: query.q?.trim(),
+    activity: query.activity?.trim(),
+  };
   const windowStart = workWindowStart(query.window, now);
   const items = page.items.filter(
     (item) =>

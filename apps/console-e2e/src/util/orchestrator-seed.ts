@@ -254,3 +254,33 @@ export async function seedInternalWork() {
   });
   if ('refused' in result) throw new Error(result.reason);
 }
+
+/** Two items the scheduler admitted: a follow-up LCARS started by itself,
+ * which is internal, and a developer's scheduled job, which is not. */
+export const FOLLOW_UP_WORK_TITLE = 'Verify PR #1';
+export const SCHEDULED_JOB_TITLE = `nightly-fixture · ${E2E_FIXTURE_REPOSITORY}`;
+export async function seedScheduledWork() {
+  const orchestrator = new Orchestrator(firestoreStore(), {
+    now: () => new Date(Date.UTC(2000, 0, 3)).toISOString(),
+  });
+  for (const [workId, title] of [
+    ['00000000000000000000000FWP', FOLLOW_UP_WORK_TITLE],
+    ['00000000000000000000000SCH', SCHEDULED_JOB_TITLE],
+  ] as const) {
+    const result = await orchestrator.request({
+      taskId: { workId },
+      requestId: workId,
+      pipeline: 'codex',
+      work: {
+        origin: { principal: 'svc:job-scheduler', channel: 'cron' },
+        spec: {
+          title,
+          description: 'Scheduled work fixture',
+          pipeline: 'codex',
+          target: { repo: E2E_FIXTURE_REPOSITORY },
+        },
+      },
+    });
+    if ('refused' in result) throw new Error(result.reason);
+  }
+}
