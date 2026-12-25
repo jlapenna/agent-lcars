@@ -111,6 +111,24 @@ describe('runControlStream', () => {
     expect(f.store.watchRun).not.toHaveBeenCalled();
   });
 
+  it('refuses an anonymous or oversized request before reading the store', async () => {
+    const readRun = vi.fn();
+    const refuse = async (encodedRunId: string, bearerToken?: string) =>
+      (
+        await runControlStream(new Request('http://console/control'), {
+          encodedRunId,
+          bearerToken,
+          store: { readRun } as unknown as Parameters<
+            typeof runControlStream
+          >[1]['store'],
+          now: () => new Date(NOW),
+        })
+      ).status;
+    expect(await refuse('run')).toBe(401);
+    expect(await refuse('a'.repeat(2_000), mintRunToken())).toBe(401);
+    expect(readRun).not.toHaveBeenCalled();
+  });
+
   it('sends each waiting message once, then the interrupt, then ends', async () => {
     const f = await working();
     await f.event('e1');

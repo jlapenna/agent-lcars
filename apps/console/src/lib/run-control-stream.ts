@@ -4,6 +4,7 @@ import { logger } from '@agent-lcars/logging';
 import {
   type FirestoreStore,
   isLive,
+  RUN_ID_MAX_LENGTH,
   runControl,
   runRecoveryDeadline,
 } from '@agent-lcars/orchestrator';
@@ -50,12 +51,14 @@ export async function runControlStream(
   } catch {
     return unauthorized();
   }
+  // Before any read: Firestore throws on an oversized document id.
+  if (input.bearerToken === undefined || runId.length > RUN_ID_MAX_LENGTH)
+    return unauthorized();
   const run = await store.readRun(runId);
   const claimFingerprint = run?.queue?.tokenHash;
   if (
     run === undefined ||
     claimFingerprint === undefined ||
-    input.bearerToken === undefined ||
     !runTokenMatches(input.bearerToken, claimFingerprint) ||
     (isLive(run.state) &&
       Date.parse(runRecoveryDeadline(run) ?? run.leaseExpiresAt) <=

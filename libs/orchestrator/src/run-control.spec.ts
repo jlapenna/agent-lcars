@@ -20,7 +20,14 @@ async function working(
 ) {
   let now = T0;
   const store = new MemoryStore();
-  const orchestrator = new Orchestrator(store, { now: () => now });
+  const orchestrator = new Orchestrator(
+    store,
+    { now: () => now },
+    {
+      pipelines: ['claude', 'codex'],
+      allowedPipelines: () => ['claude', 'codex'],
+    },
+  );
   const taskId = options.taskId ?? WORK;
   const requested = await orchestrator.request({
     taskId,
@@ -28,6 +35,10 @@ async function working(
     pipeline: 'claude',
     work: { spec: { title: 'run control test work' } },
     params: options.params ?? { mode: 'implement' },
+    providerFallback: {
+      principal: 'user:operator',
+      allowedPipelines: ['claude', 'codex'],
+    },
   });
   if (isRefusal(requested)) throw new Error(requested.reason);
   const { runId } = decidedRun(requested);
@@ -130,6 +141,19 @@ describe('run control', () => {
     // The Firestore store reads both documents through these strict schemas.
     runSchema.parse(await f.store.readRun(f.runId));
     taskSchema.parse((await f.store.readTask(WORK))?.task);
+  });
+
+  it('returns accepted events when another provider starts over', async () => {
+    const f = await working();
+    await f.event('e1');
+    await f.orchestrator.acceptSteers(f.runId, TOKEN, ['e1']);
+    const settled = await f.orchestrator.report(f.runId, {
+      ok: false,
+      summary: 'provider-limit',
+    });
+    if (isRefusal(settled)) throw new Error(settled.reason);
+    expect(settled.additionalRuns?.[0]?.pipeline).toBe('codex');
+    expect(await f.pending()).toEqual(['e1']);
   });
 
   it.each([

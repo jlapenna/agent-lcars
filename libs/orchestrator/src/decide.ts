@@ -1332,12 +1332,14 @@ export function lostBeforePlacement(run: Run, now: string): boolean {
   );
 }
 
-/** A lost run's session may never have acted on the messages it accepted, so
- * they wait on the task again for its retry or the next resume. */
-function returnedSteers(task: Task, run: Run): Pick<Task, 'eventResumes'> {
+/** For a run whose session is not continued (lost, or replaced by a fresh
+ * fallback attempt): the messages it accepted wait on the task again, for the
+ * successor or the next resume. */
+export function returnAcceptedSteers(task: Task, run: Run): Task {
   if (task.eventResumes === undefined || run.acceptedSteers === undefined)
-    return {};
+    return task;
   return {
+    ...task,
     eventResumes: {
       ...task.eventResumes,
       pending: [
@@ -1386,11 +1388,10 @@ function settleLost(
     ],
     updatedAt: now,
   };
-  const released = releaseLock(task, run.runId, now);
+  const released = returnAcceptedSteers(releaseLock(task, run.runId, now), run);
   return settle(
     {
       ...released,
-      ...returnedSteers(released, run),
       consecutiveLost: unplaced
         ? task.consecutiveLost
         : task.consecutiveLost + 1,
