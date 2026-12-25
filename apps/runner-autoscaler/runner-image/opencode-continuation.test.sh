@@ -321,5 +321,6 @@ PY
 
 echo "OpenCode real-framework compaction and continuation contract: OK"
 
-await_kinds "$tmp/home" opencode start stop
+# OpenCode ends a session only when it is deleted, which `opencode run` never does.
+await_kinds "$tmp/home" opencode start prompt tool stop
 check_events "$tmp/home" opencode

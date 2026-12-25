@@ -2,6 +2,7 @@
 """Deterministic OpenAI-compatible provider for the OpenCode continuation test."""
 
 import json
+import subprocess
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -113,6 +114,18 @@ class Handler(BaseHTTPRequestHandler):
         }
         with (root / "observations.ndjson").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(observation, sort_keys=True) + "\n")
+
+        if body.get("tools") and not is_compaction and not has_summary:
+            # Wait for the prompt event, then for the first tool event.
+            subprocess.run(
+                [
+                    "bash",
+                    str(Path(__file__).with_name("pace-hook-events.sh")),
+                    str(root / "home"),
+                    "tool" if tool_messages else "prompt",
+                ],
+                check=False,
+            )
 
         if is_compaction:
             first = chunk(content=SUMMARY_CONTENT)
