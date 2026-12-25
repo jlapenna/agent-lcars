@@ -1,0 +1,5 @@
+{
+  "name": "lcars-notices",
+  "version": "1.0.0",
+  "description": "Delivers LCARS event notices into the session that subscribed to them"
+}

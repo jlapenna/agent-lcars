@@ -16,7 +16,7 @@ describe('DeliveryMetrics', () => {
       'duplicate',
     ]) {
       expect(text).toContain(
-        `lcars_events_agent_deliveries_total{outcome="${outcome}"} 0`,
+        `lcars_events_agent_deliveries_total{outcome="${outcome}",channel="${outcome === 'delivered' ? 'native' : 'none'}"} 0`,
       );
     }
     expect(text).toContain(
@@ -30,13 +30,20 @@ describe('DeliveryMetrics', () => {
 
   it('counts outcomes and observes latency as a cumulative histogram', async () => {
     const metrics = new DeliveryMetrics();
-    metrics.count('delivered');
+    metrics.count('delivered', 'native');
+    metrics.attachedSessions = () => new Map([['claude', 2]]);
     metrics.countUndeliverable('session-ended');
     metrics.observeLatency(3);
     metrics.observeLatency(120);
     const text = await metrics.render();
     expect(text).toContain(
-      'lcars_events_agent_deliveries_total{outcome="delivered"} 1',
+      'lcars_events_agent_deliveries_total{outcome="delivered",channel="native"} 1',
+    );
+    expect(text).toContain(
+      'lcars_events_agent_attached_sessions{runtime="claude"} 2',
+    );
+    expect(text).toContain(
+      'lcars_events_agent_attached_sessions{runtime="pi"} 0',
     );
     expect(text).toContain(
       'lcars_events_agent_undeliverable_total{reason="session-ended"} 1',

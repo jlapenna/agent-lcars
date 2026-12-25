@@ -278,7 +278,7 @@ function probe(socketPath: string): Promise<boolean> {
 
 /** Removes a socket left by an agent that stopped; refuses to take over a
  * live one or to delete anything that is not a socket. */
-async function clearStaleSocket(socketPath: string): Promise<void> {
+export async function clearStaleSocket(socketPath: string): Promise<void> {
   let stat: fs.Stats;
   try {
     stat = fs.lstatSync(socketPath);
