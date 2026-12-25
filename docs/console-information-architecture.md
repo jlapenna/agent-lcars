@@ -1151,7 +1151,8 @@ nothing behind.
 - **Preview** (`?item=session:<id>`). The session through `SessionRow`'s
   `preview` form, the same component the lists use, with **Open live ↗**
   when the host's viewer can show its terminal and **Open session** for the
-  timeline. It carries no reply control.
+  timeline. Open live opens the terminal the host reported the wait from. It
+  carries no reply control.
 - **Filters.** Reason offers both reasons. Agent matches the session's
   harness. A selected repository hides sessions of other repositories and
   sessions outside every repository. Find matches title, status, repository,

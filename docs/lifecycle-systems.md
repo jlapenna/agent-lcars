@@ -627,16 +627,21 @@ until it reports `none`. While a wait stands the agent confirms it every
 fifteen minutes by sending the same report again.
 
 `POST /events/session/attention` (`reportSessionAttention`, `events.deliver`)
-takes `{ sessionId, attention, occurredAt }`. The host comes from the
-caller's verified identity. `blocked` and `waiting` are accepted for a CLI
+takes `{ sessionId, attention, occurredAt, terminal? }`. The host comes from
+the caller's verified identity. `terminal` is the herdr-core terminal the
+agent just found the session in, sent with `blocked` and `waiting`; when the
+session moves to another terminal while its wait stands, the agent sends the
+report again at once. `blocked` and `waiting` are accepted for a CLI
 session the telemetry attributes to that host and has not recorded as ended.
 `none` clears only a wait that host itself reported, and is accepted when
 there is none. The Console keeps one `sessionAttention/<sessionId>` document
-per waiting session in the dispatch database, with when the wait began and
-when its host last confirmed it, and deletes it on `none`; a report older
-than the stored one is ignored. A wait the Console refuses for the session
-itself (403 or 400) is not sent again until the session waits on something
-else; any other failure is retried with backoff. A report that got no answer
+per waiting session in the dispatch database, with when the wait began, the
+terminal and when its host last confirmed it, and deletes it on `none`; a
+report older than the stored one is ignored. A wait the Console refuses for
+the session itself (403 or 400) is not sent again until the session waits on
+something else; any other failure is retried with backoff. Telemetry the
+Console cannot read is such a failure (a 5xx), never a refusal: the wait it
+holds stands and the report is sent again. A report that got no answer
 may have been taken, so the agent then sends the session's current state
 whatever it is, and a later status time from herdr-core with the same
 attention is reported as a new wait.
@@ -650,7 +655,9 @@ document and lists a session only while that document is a CLI session of
 the reporting host that has not recorded its end, and only while its host
 confirmed the wait within the last forty-five minutes. A host whose agent
 stopped therefore drops out of the Inbox instead of leaving waits nobody
-can clear.
+can clear. The live view it offers opens the terminal the report named, not
+the one telemetry last recorded, which another session may hold by now; a
+wait reported without one offers no live view.
 
 ## Workflow dependencies
 
