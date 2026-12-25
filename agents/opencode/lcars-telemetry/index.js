@@ -23,7 +23,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=7
+ * LCARS_INTEGRATION_VERSION=8
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -73,8 +73,9 @@ function lcarsBinary() {
 
 /** Hands the payload to a detached client that outlives this process and
  *  owns (deletes) the snapshot. Resolves once stdin is written; false when
- *  the client could not be started. */
-function runHook(payload) {
+ *  the client could not be started. `onExit` runs once a started client has
+ *  finished. */
+function runHook(payload, onExit = () => undefined) {
   return new Promise((resolve) => {
     let child;
     try {
@@ -86,7 +87,11 @@ function runHook(payload) {
       resolve(false);
       return;
     }
-    child.on('error', () => resolve(false));
+    child.on('error', () => {
+      onExit();
+      resolve(false);
+    });
+    child.on('exit', () => onExit());
     child.stdin.on('error', () => undefined);
     child.stdin.end(payload, () => {
       child.unref();
@@ -126,8 +131,17 @@ function createTelemetryReporter({
   // session.deleted fires after OpenCode removed the session and its
   // messages, so its end report is lifecycle-only, built from the event.
   const deletedInfo = new Map();
+  // Settles, per session, once the client has recorded its first report. The
+  // client drops a wait for a session it has no state for.
+  const firstReports = new Map();
 
-  async function snapshotAndReport(hookEventName, sessionID, occurredAt) {
+  /** Whether a client took the report; `onExit` runs once it is done. */
+  async function snapshotAndReport(
+    hookEventName,
+    sessionID,
+    occurredAt,
+    onExit,
+  ) {
     if (hookEventName === 'SessionEnd' && deletedInfo.has(sessionID)) {
       const info = deletedInfo.get(sessionID);
       deletedInfo.delete(sessionID);
@@ -140,21 +154,22 @@ function createTelemetryReporter({
           session_id: sessionID,
           cwd,
         }),
+        onExit,
       ).catch(() => undefined);
-      return;
+      return true;
     }
     let scratch;
     try {
       const loaded = await loadSession(sessionID);
-      if (!loaded) return;
+      if (!loaded) return false;
       const { info, messages } = loaded;
-      if (!info) return;
+      if (!info) return false;
       if (info.parentID) {
         // The client skips subagents; do not pay for their history.
         childSessions.add(sessionID);
-        return;
+        return false;
       }
-      if (!Array.isArray(messages)) return;
+      if (!Array.isArray(messages)) return false;
       scratch = await mkdtemp(join(tmpdir(), SNAPSHOT_PREFIX));
       const snapshot = join(scratch, 'export.json');
       await writeFile(snapshot, JSON.stringify({ info, messages }), {
@@ -170,10 +185,13 @@ function createTelemetryReporter({
           transcript_path: snapshot,
           occurred_at: occurredAt,
         }),
+        onExit,
       );
       if (started) scratch = undefined;
+      return started;
     } catch {
       // Telemetry must never disturb the session.
+      return false;
     } finally {
       if (scratch) {
         await rm(scratch, { recursive: true, force: true }).catch(
@@ -205,15 +223,36 @@ function createTelemetryReporter({
       return;
     }
     inFlight.add(sessionID);
+    let recorded = () => undefined;
+    let taken = firstReports.has(sessionID);
+    if (!taken) {
+      firstReports.set(
+        sessionID,
+        new Promise((resolve) => {
+          recorded = resolve;
+        }),
+      );
+    }
     try {
       let next = { name: hookEventName, occurredAt };
       while (next) {
         queued.delete(sessionID);
-        await snapshotAndReport(next.name, sessionID, next.occurredAt);
+        const started = await snapshotAndReport(
+          next.name,
+          sessionID,
+          next.occurredAt,
+          recorded,
+        );
+        taken ||= started;
         next = queued.get(sessionID);
       }
     } finally {
       inFlight.delete(sessionID);
+      if (!taken) {
+        // No client took it: the next report is the first.
+        firstReports.delete(sessionID);
+        recorded();
+      }
     }
   }
 
@@ -230,6 +269,7 @@ function createTelemetryReporter({
   function reportWait(hookEventName, sessionID, asked = {}) {
     const occurredAt = new Date().toISOString();
     const send = async () => {
+      await firstReports.get(sessionID);
       // The client places a session by its directory, so one whose own
       // directory is unknown is not reported.
       const cwd = await loadDirectory(sessionID);

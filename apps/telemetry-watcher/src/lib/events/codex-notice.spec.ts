@@ -120,6 +120,20 @@ describe('steering through the Codex app-server daemon', () => {
     },
   );
 
+  it('submits nothing when a prompt opened during the history lookup', async () => {
+    let reads = 0;
+    handlers['thread/read'] = () => ({
+      thread: {
+        status: {
+          type: 'active',
+          activeFlags: reads++ ? ['waitingOnApproval'] : [],
+        },
+      },
+    });
+    expect(await steer()).toBe('unavailable');
+    expect(steers()).toEqual([]);
+  });
+
   it('submits nothing once the turn has ended', async () => {
     turnStatus = 'completed';
     expect(await steer()).toBe('unavailable');
