@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -20,6 +21,7 @@ import path from 'node:path';
 const driver = new URL('./runtime/provider-drive.mjs', import.meta.url)
   .pathname;
 const STEER = 'STEER-REACHED-THE-RUNNING-TURN';
+const REFUSE = 'THE-PROVIDER-REFUSES-THIS-PROMPT';
 const TOOL_SECONDS = 4;
 const RUN_TIMEOUT_MS = 60_000;
 
@@ -29,6 +31,38 @@ const sse = (res, events) => {
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 };
 const usage = { input_tokens: 1, output_tokens: 1 };
+
+/** An OpenAI-compatible reply: a tool call that holds the turn, or `ok`. */
+function chatCompletion(res, call, tool) {
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  const send = (delta, finish_reason = null) =>
+    res.write(
+      `data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'test', choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
+    );
+  send(
+    call
+      ? {
+          role: 'assistant',
+          tool_calls: [
+            {
+              index: 0,
+              id: `call_${randomUUID()}`,
+              type: 'function',
+              function: {
+                name: tool,
+                arguments: JSON.stringify({
+                  command: `sleep ${TOOL_SECONDS}`,
+                  description: 'Hold the turn',
+                }),
+              },
+            },
+          ],
+        }
+      : { role: 'assistant', content: 'ok' },
+  );
+  send({}, call ? 'tool_calls' : 'stop');
+  res.end('data: [DONE]\n\n');
+}
 
 /** One entry per driven harness: its command, environment and model API. */
 const HARNESSES = {
@@ -203,6 +237,58 @@ const HARNESSES = {
       res.end();
     },
   },
+  agy: {
+    command: () => [process.env.AGY_BIN ?? 'agy'],
+    env(home, url) {
+      const settings = path.join(home, '.gemini/antigravity-cli');
+      mkdirSync(settings, { recursive: true });
+      writeFileSync(
+        path.join(settings, 'settings.json'),
+        '{"modelProvider":"gemini"}',
+      );
+      return {
+        GEMINI_API_KEY: 'test-key',
+        GOOGLE_GEMINI_BASE_URL: url,
+        AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+        PROVIDER_EFFORT: 'low',
+      };
+    },
+    route: '/v1beta/models',
+    tool: '"run_command"',
+    toolResult: '"functionResponse"',
+    // agy reports a refused model call as text in a completed turn.
+    refusal:
+      /^RESOURCE_EXHAUSTED: .*Individual quota reached\. Resets in 2h3m4s\./u,
+    // Reviews choose the low variant of the account's own model.
+    verify({ request }) {
+      assert.match(request, /"thinkingLevel":"LOW"/u);
+    },
+    reply(res, call, body) {
+      if (body.includes(REFUSE)) {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end(
+          '{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Individual quota reached. Resets in 2h3m4s."}}',
+        );
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const part = call
+        ? {
+            functionCall: {
+              name: 'run_command',
+              args: {
+                CommandLine: `sleep ${TOOL_SECONDS}`,
+                WaitMsBeforeAsync: 10_000,
+                toolSummary: 'Hold the turn',
+              },
+            },
+          }
+        : { text: 'ok' };
+      res.end(
+        `data: ${JSON.stringify({ candidates: [{ index: 0, finishReason: 'STOP', content: { role: 'model', parts: [part] } }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 }, modelVersion: 'test' })}\n\n`,
+      );
+    },
+  },
   opencode: {
     command: () => [process.env.OPENCODE_BIN ?? 'opencode'],
     env(home, url) {
@@ -237,40 +323,44 @@ const HARNESSES = {
     route: '/v1/chat/completions',
     tool: '"name":"shell"',
     toolResult: '"role":"tool"',
-    reply(res, call) {
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      const send = (delta, finish_reason = null) =>
-        res.write(
-          `data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'test', choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
-        );
-      send(
-        call
-          ? {
-              role: 'assistant',
-              tool_calls: [
-                {
-                  index: 0,
-                  id: `call_${randomUUID()}`,
-                  type: 'function',
-                  function: {
-                    name: 'shell',
-                    arguments: JSON.stringify({
-                      command: `sleep ${TOOL_SECONDS}`,
-                      description: 'Hold the turn',
-                    }),
-                  },
-                },
-              ],
-            }
-          : { role: 'assistant', content: 'ok' },
+    reply: (res, call) => chatCompletion(res, call, 'shell'),
+  },
+  pi: {
+    command: () => [
+      process.env.PI_BIN ?? 'pi',
+      ...['--offline', '--no-approve', '--provider', 'fake', '--model', 'test'],
+    ],
+    env(home, url) {
+      const models = path.join(home, 'models.json');
+      writeFileSync(
+        models,
+        JSON.stringify({
+          providers: {
+            fake: {
+              baseUrl: `${url}/v1`,
+              api: 'openai-completions',
+              apiKey: 'test-key',
+              models: [{ id: 'test', contextWindow: 110_000, maxTokens: 8192 }],
+            },
+          },
+        }),
       );
-      send({}, call ? 'tool_calls' : 'stop');
-      res.end('data: [DONE]\n\n');
+      return { PI_CODING_AGENT_DIR: home };
+    },
+    route: '/v1/chat/completions',
+    tool: '"name":"bash"',
+    toolResult: '"role":"tool"',
+    // Pi settles normally and exits 0 after a refused model call.
+    refusal: /quota exceeded/u,
+    reply(res, call, body) {
+      if (!body.includes(REFUSE)) return chatCompletion(res, call, 'bash');
+      res.writeHead(429, { 'content-type': 'application/json' });
+      res.end('{"error":{"code":"429","message":"quota exceeded"}}');
     },
   },
 };
 
-async function drive(name, frame) {
+async function drive(name, frame, prompt = 'Run the tool, then answer.') {
   const harness = HARNESSES[name];
   const dir = mkdtempSync(path.join(tmpdir(), `drive-${name}-`));
   const observed = { accepted: [], steeredRequest: false, toolCalls: 0 };
@@ -303,8 +393,8 @@ async function drive(name, frame) {
       const call =
         body.includes(harness.tool) && !body.includes(harness.toolResult);
       if (call) observed.request = body;
-      harness.reply(res, call);
-      if (!call || sent) return;
+      harness.reply(res, call, body);
+      if (!call || sent || !frame) return;
       sent = true;
       observed.toolCalls += 1;
       // The tool sleeps for longer than this, so it is running.
@@ -319,7 +409,9 @@ async function drive(name, frame) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
   mkdirSync(path.join(dir, 'work'));
-  writeFileSync(path.join(dir, 'prompt'), 'Run the tool, then answer.');
+  writeFileSync(path.join(dir, 'prompt'), prompt);
+  const failures = path.join(dir, 'failures');
+  writeFileSync(failures, '');
   const child = spawn(
     process.execPath,
     [driver, name, path.join(dir, 'prompt'), ...harness.command(randomUUID())],
@@ -330,6 +422,7 @@ async function drive(name, frame) {
         HOME: dir,
         TMPDIR: dir,
         ...harness.env(dir, url),
+        PROVIDER_FAILURE_FILE: failures,
         LCARS_RUN_ID: 'work:image-test/r1',
         LCARS_RUN_TOKEN: 'test-token',
         LCARS_CONSOLE_URL: url,
@@ -347,11 +440,13 @@ async function drive(name, frame) {
   clearTimeout(timer);
   server.closeAllConnections();
   server.close();
-  harness.verify?.({
-    request: observed.request,
-    hookRan: existsSync(path.join(dir, 'hook-ran')),
-  });
+  if (frame)
+    harness.verify?.({
+      request: observed.request,
+      hookRan: existsSync(path.join(dir, 'hook-ran')),
+    });
   delete observed.request;
+  observed.failures = readFileSync(failures, 'utf8');
   rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   return {
     ...observed,
@@ -363,14 +458,16 @@ async function drive(name, frame) {
 }
 
 async function check(name) {
-  const [steered, stopped] = await Promise.all([
+  const { refusal } = HARNESSES[name];
+  const [steered, stopped, refused] = await Promise.all([
     drive(name, {
       event: 'steer',
       data: { id: 'sub:e1', kind: 'event', text: STEER },
     }),
     drive(name, { event: 'interrupt', data: { reason: 'canceled' } }),
+    refusal && drive(name, undefined, REFUSE),
   ]);
-  const detail = JSON.stringify({ steered, stopped }, null, 2);
+  const detail = JSON.stringify({ steered, stopped, refused }, null, 2);
   assert.equal(steered.code, 0, detail);
   assert.equal(steered.stdout, 'ok\n', detail);
   assert.deepEqual(steered.accepted, ['sub:e1'], detail);
@@ -384,6 +481,11 @@ async function check(name) {
     stopped.stoppedAfterMs < (TOOL_SECONDS - 2) * 1_000,
     `${name} finished its tool instead of stopping\n${detail}`,
   );
+  if (refusal) {
+    assert.equal(refused.code, 1, detail);
+    assert.equal(refused.stdout, '', detail);
+    assert.match(refused.failures, refusal, detail);
+  }
   console.log(`${name}: steer and interrupt OK`);
 }
 

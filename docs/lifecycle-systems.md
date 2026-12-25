@@ -40,7 +40,8 @@ Select `pi` explicitly for Work, including as an ordered fallback. Pi uses
 the native coding run contract and the existing Homelab LiteLLM default
 route. Both clients share one live inference slot, even when only one is
 granted to an executor. Pi does not change automatic reviewer order or the default pipeline.
-The direct runner uses a pinned Pi CLI in print mode, a run-local session
+The direct runner uses a pinned Pi CLI in print mode, or in RPC mode when
+[driven](#provider-drive), a run-local session
 directory and a single session for continuation rounds. Only a validated
 same-provider archive can seed a resumed round. The normal attempt evidence,
 hook drain and finalization rules apply.
@@ -1046,10 +1047,10 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events and replies, and the worker has drivers for Claude, Codex and OpenCode.
-The Console's own reply control for a live run and the other drivers are not yet
-implemented. Until a harness is armed (see [Rollout](#rollout)) its runs use the
-one-shot CLI described in the
+events and replies, and the worker has a driver for all five harnesses. The
+Console's own reply control for a live run is not yet implemented. Until a
+harness is armed (see [Rollout](#rollout)) its runs use the one-shot CLI
+described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
 The direct runner starts each provider round through a **driver**, a Node
@@ -1096,10 +1097,29 @@ Constraints these probes established:
   accepted when the session takes it from its inbox. One that arrives as the
   turn ends starts another turn, which belongs to the same round.
 - With agy, a prompt response does not mean the work is finished. The round
-  ends when every prompt sent has returned. An agy conversation started by the
+  ends when every prompt sent has returned, which is after its background
+  commands finish. An agy conversation started by the
   CLI resumed over ACP, and its hooks fired there.
-- Pi and agy take no message ID from the caller, so delivery to them is
-  confirmed by the command response, or by the superseded prompt's return.
+- agy reports a refused model call, such as an exhausted quota, as assistant
+  text in a turn that ends normally. Usage follows every text the model wrote
+  but never this one, so the driver fails the round on error text without
+  usage, and an agent that quotes the error does not. The image gate checks a
+  refused call.
+- `agy acp` has no `--effort`. Each effort is a model of its own, so a review
+  selects the low variant of the account's model.
+- agy takes no message ID from the caller, and an earlier prompt's return does
+  not show whether a message took its turn over or the turn ended by itself.
+  Delivery is confirmed when the model's usage arrives after every earlier
+  prompt returned, or when the message's own prompt returns.
+- Pi answers a `steer` as soon as it is queued, and one sent as the session
+  settles stays queued for good. Delivery is confirmed when the message joins
+  the conversation, one user message for each steer in order. `abort` alone
+  goes on with queued messages, so the driver clears the queue first.
+- Pi reports a failed model call as the `error` stop reason of its last message
+  and still exits 0, so the driver fails the round on it.
+- Records are split on line feeds only. Node's `readline` also splits at U+2028
+  and U+2029, which JSON strings may contain; the driver escapes both in what
+  it writes.
 
 The per-harness channel (mode, steer, interrupt, whether a caller message ID
 is echoed) belongs in the shared harness capability record,
@@ -1219,10 +1239,11 @@ retirement of the settled claim is unchanged and remains the backstop.
 The driver and any harness server run inside the existing worker container and
 count toward its unchanged limits. Peak resident memory of the whole process
 tree on a trivial prompt, one-shot against driven: Claude 176 and 245 MiB,
-Codex 482 and 553 MiB, agy 505 and 531 MiB. The driven figures include the
+Codex 482 and 553 MiB, agy 505 and 531 MiB,
+Pi 123 and 174 MiB. The driven figures include the
 probe's own Node process. OpenCode alone peaks at 564 MiB one-shot, because
 `run --standalone` starts a private server beside its client, and at 507 MiB
-driven. Pi is measured before it is armed. A harness
+driven. A harness
 that does not fit its lane is a blocker to report, not a reason to raise the
 limit.
 

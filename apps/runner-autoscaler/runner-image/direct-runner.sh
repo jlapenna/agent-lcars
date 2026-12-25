@@ -1443,12 +1443,16 @@ elif [ "$PIPELINE" = "pi" ]; then
     local remaining
     remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
     [ "$remaining" -gt 0 ] || return 124
+    local -r command=("${RUNNER_PI_BIN:-/usr/local/bin/pi}"
+      --offline --no-approve --provider homelab --model default
+      --skill "$HOME/.claude/plugins/marketplaces/egm/skills"
+      --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}")
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      run_timed_provider run_driven_round pi "$remaining" "$1" "$LAST_MESSAGE_FILE" "${command[@]}"
+      return
+    fi
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${RUNNER_PI_BIN:-/usr/local/bin/pi}" \
-      --offline --no-approve --provider homelab --model default \
-      --skill "$HOME/.claude/plugins/marketplaces/egm/skills" \
-      --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}" \
-      --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
+      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${command[@]}" --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
     return "${PIPESTATUS[0]}"
   }
   set +e
@@ -1464,6 +1468,7 @@ elif [ "$PIPELINE" = "pi" ]; then
     AGENT_EXIT=$?
     set -e
   fi
+  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
 elif [ "$PIPELINE" = "agy" ]; then
   AGY_TOKEN_FILE="${AGY_TOKEN_FILE:-/run/secrets/antigravity-oauth-token}"
   if [ ! -r "$AGY_TOKEN_FILE" ]; then
@@ -1507,15 +1512,34 @@ elif [ "$PIPELINE" = "agy" ]; then
     remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
     [ "$remaining" -gt 0 ] || return 124
     # Provider stop records are read from this round's stderr only.
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      run_driven_agy_round "$remaining" "$prompt" "$@"
+      return
+    fi
     AGY_ROUND_STDERR_OFFSET="$(stat -c %s "$PROVIDER_OUTPUT_FILE" 2>/dev/null || echo 0)"
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "$AGY_BIN" --dangerously-skip-permissions \
       "${AGY_REVIEW_ARGS[@]}" "$@" -p "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
     return "${PIPESTATUS[0]}"
   }
+  # Arguments: seconds left, prompt, then `--conversation <id>` for a resumed
+  # one. The driver writes provider stops as the lines the one-shot path below
+  # extracts from stderr.
+  AGY_SESSION_FILE="$RUNNER_TEMP/agy-session"
+  run_driven_agy_round() {
+    PROVIDER_FAILURE_FILE="$RUNNER_TEMP/provider-failures.txt"
+    : > "$PROVIDER_FAILURE_FILE"
+    PROVIDER_EFFORT="${AGY_REVIEW_ARGS[1]:-}" PROVIDER_RESUME_SESSION="${4:-}" \
+      PROVIDER_SESSION_FILE="$AGY_SESSION_FILE" \
+      run_timed_provider run_driven_round agy "$1" "$2" "$LAST_MESSAGE_FILE" "$AGY_BIN"
+  }
   agy_round_session() {
     if [ -n "$RESUME_SESSION_ID" ]; then
       printf '%s\n' "$RESUME_SESSION_ID"
+      return
+    fi
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      cat "$AGY_SESSION_FILE" 2>/dev/null
       return
     fi
     if [ -d "$HOME/.gemini/antigravity-cli/brain" ]; then
@@ -1553,6 +1577,7 @@ elif [ "$PIPELINE" = "agy" ]; then
     AGENT_EXIT=$?
     set -e
   fi
+  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
 else
   # OpenCode's LiteLLM virtual key follows the same file-mounted credential
   # boundary as Claude. The baked global OpenCode config reads it with
