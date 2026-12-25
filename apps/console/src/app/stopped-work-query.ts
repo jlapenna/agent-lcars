@@ -1,13 +1,13 @@
 import type { TaskListCursor } from '@agent-lcars/orchestrator';
-import {
-  isAutomatedWork,
-  isInternalWork,
-  workRepository,
-} from '@agent-lcars/work';
+import { workRepository } from '@agent-lcars/work';
 import type { WorkSummary } from '@agent-lcars/work/derive';
 
 import { matchesFind } from './run-view-filters';
-import { workListHref, type WorkListParams } from './work/work-list-query';
+import {
+  isInternalItem,
+  workListHref,
+  type WorkListParams,
+} from './work/work-list-query';
 
 /** The store cursor is a timestamp plus a tie-breaking task key. */
 export function parseStoppedWorkCursor(
@@ -31,17 +31,15 @@ export function parseStoppedWorkCursor(
 }
 
 /** The filters Work's Stopped work section applies after its repository
- * scope: agent (the spec's pipeline), find, and Items' developer-work
- * default, which leaves out internal and automated work unless the activity
- * is All work. The Bridge's stopped count applies the same, so its number
- * matches what its link opens. */
+ * scope: agent (the spec's pipeline), find, and Items' default, which leaves
+ * out internal work unless the activity is All work. The Bridge's stopped
+ * count applies the same, so its number matches what its link opens. */
 export function matchesStoppedWork(
   item: Pick<WorkSummary, 'id' | 'spec' | 'origin'>,
   view: { agent?: string; q?: string; activity?: string },
 ): boolean {
   return (
-    (view.activity === 'all' ||
-      !(isInternalWork(item) || isAutomatedWork(item))) &&
+    (view.activity === 'all' || !isInternalItem(item)) &&
     (!view.agent || item.spec.pipeline === view.agent) &&
     matchesFind([item.spec.title, item.id, workRepository(item.spec)], view.q)
   );

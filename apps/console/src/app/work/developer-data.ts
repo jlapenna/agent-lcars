@@ -1,8 +1,4 @@
-import {
-  isAutomatedWork,
-  isSourceManagedWork,
-  workRepository,
-} from '@agent-lcars/work';
+import { isSourceManagedWork, workRepository } from '@agent-lcars/work';
 import type { ItemView } from '@agent-lcars/work/derive';
 
 import {
@@ -83,7 +79,8 @@ async function recentWork(
       return { page: data };
     },
     matches: (item) =>
-      !isAutomatedWork(item) &&
+      item.origin.channel !== 'cron' &&
+      item.spec.pipeline !== 'goose' &&
       !isSourceManagedWork({ spec: item.spec, origin: item.origin }) &&
       item.issue?.state !== 'closed',
   });

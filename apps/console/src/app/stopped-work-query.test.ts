@@ -116,20 +116,32 @@ describe('matchesStoppedWork', () => {
     expect(matchesStoppedWork(item, { q: 'deploy' })).toBe(false);
   });
 
-  it('leaves out internal and automated work unless the activity is All work', () => {
+  it('leaves out internal work unless the activity is All work', () => {
     const summary = {
       ...item,
       spec: { ...item.spec, pipeline: 'inbox-summary' as const },
       origin: { channel: 'console' as const, principal: 'svc:inbox-summary' },
     };
-    const scheduled = {
-      ...item,
-      origin: { channel: 'cron' as const, principal: 'svc:scheduler' },
+    const scheduler = {
+      channel: 'cron' as const,
+      principal: 'svc:job-scheduler',
     };
-    for (const hidden of [summary, scheduled]) {
+    const followUp = {
+      ...item,
+      spec: { ...item.spec, title: 'Verify PR #7579' },
+      origin: scheduler,
+    };
+    for (const hidden of [summary, followUp]) {
       expect(matchesStoppedWork(hidden, {})).toBe(false);
       expect(matchesStoppedWork(hidden, { activity: 'all' })).toBe(true);
     }
+    // A developer's scheduled job stays listed.
+    const scheduled = {
+      ...item,
+      spec: { ...item.spec, title: 'skill-evals · jlapenna/agent-lcars' },
+      origin: scheduler,
+    };
+    expect(matchesStoppedWork(scheduled, {})).toBe(true);
     expect(matchesStoppedWork(item, { activity: 'all' })).toBe(true);
   });
 });
