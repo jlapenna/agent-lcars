@@ -7,6 +7,7 @@ import {
   inboxCardKey,
   inboxCardSignature,
   nativeDecisionRun,
+  sessionCardAsk,
   sessionCardNotificationTitle,
 } from '../app/inbox-card';
 import { context as workContext } from '../app/work/context';
@@ -69,6 +70,22 @@ function sessionNotifies(card: SessionAttentionCard): boolean {
   return card.attention === 'blocked';
 }
 
+/** The question or approval itself, after its kind and host. */
+function sessionDecision(card: SessionAttentionCard): string {
+  const ask = sessionCardAsk(card);
+  if (!ask) return `Waiting on an approval or question on ${card.host}`;
+  const kind = {
+    permission: 'Approval',
+    question: 'Question',
+    auth: 'Sign-in',
+    unknown: 'Waiting',
+  }[card.session.blocked?.reason ?? 'unknown'];
+  const text = `${kind} on ${card.host}: ${ask}`;
+  return text.length <= NOTIFICATION_DECISION_MAX
+    ? text
+    : `${text.slice(0, NOTIFICATION_DECISION_MAX - 1).trimEnd()}…`;
+}
+
 export function notificationDecisions(
   cards: readonly InboxCard[],
 ): NotificationDecisionSnapshot[] {
@@ -88,8 +105,7 @@ export function notificationDecisions(
           // Each new block notifies once: when it began.
           generation: inboxCardSignature(card),
           ...(title ? { title } : {}),
-          // The reason and the host only, never text from the session.
-          decision: `Waiting on an approval or question on ${card.host}`,
+          decision: sessionDecision(card),
         },
       ];
     }

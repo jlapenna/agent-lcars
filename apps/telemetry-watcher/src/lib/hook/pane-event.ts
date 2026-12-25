@@ -28,6 +28,8 @@ export type PaneChange =
   | {
       readonly kind: 'blocked';
       readonly reason: SessionBlockReason;
+      /** What the terminal says is asked. */
+      readonly ask?: string;
       /** Set when the hooks could not find the terminal themselves. */
       readonly paneId?: string;
     }
@@ -107,7 +109,11 @@ export async function recordPaneChange(
         clientVersion: deps.clientVersion,
       },
       ...(change.kind === 'blocked' && {
-        blocked: { reason: change.reason },
+        blocked: {
+          reason: change.reason,
+          // The hook that reported a standing block read the ask itself.
+          ...(!wasBlocked && change.ask && { ask: change.ask }),
+        },
         ...(change.paneId && { herdrPane: { paneId: change.paneId } }),
       }),
       ...(change.kind === 'failed' && { stopFailure: { reason: 'unknown' } }),

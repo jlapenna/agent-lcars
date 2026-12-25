@@ -1,3 +1,4 @@
+import { sessionAsk } from './session-ask';
 import { buildSessionWrite } from './session-doc';
 import {
   livenessForSessionEvent,
@@ -124,6 +125,12 @@ export function sessionWriteForEvent(
     event.summary ?? (existing ? lifecycleSummary(existing, event) : undefined);
   if (!summary) return undefined;
   const liveness = livenessForSessionEvent(event.kind);
+  const standing =
+    existing?.liveness === 'blocked' ? existing.blocked : undefined;
+  // A terminal that only adds its address to a hook's block asks nothing new.
+  const ask =
+    sessionAsk(event.blocked?.ask) ??
+    (event.runtime.hookEvent === 'herdr-core' ? standing?.ask : undefined);
   // The retired host daemon archived CLI transcripts and recorded the
   // pointer on the doc. A hook write must carry an existing pointer forward,
   // or buildSessionWrite would clear it.
@@ -144,9 +151,8 @@ export function sessionWriteForEvent(
     ...(event.kind === 'blocked' && {
       blocked: {
         reason: event.blocked?.reason ?? 'unknown',
-        since:
-          (existing?.liveness === 'blocked' && existing.blocked?.since) ||
-          event.occurredAt,
+        since: standing?.since || event.occurredAt,
+        ...(ask && { ask }),
       },
     }),
     ...((event.kind === 'stop-failed' || event.stopFailure) && {

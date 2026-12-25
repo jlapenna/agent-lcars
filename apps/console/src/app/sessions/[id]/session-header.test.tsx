@@ -310,8 +310,15 @@ describe('SessionHeader', () => {
       cliDoc({
         liveness: 'blocked',
         lastActivityAt: '2026-07-10T10:08:00.000Z',
-        blocked: { reason: 'question', since: '2026-07-10T10:08:00.000Z' },
+        blocked: {
+          reason: 'question',
+          since: '2026-07-10T10:08:00.000Z',
+          ask: 'Which **one**?\nOptions: A · B',
+        },
       }),
+    );
+    expect(screen.getByTestId('session-ask').textContent).toBe(
+      'Which **one**?\nOptions: A · B',
     );
     expect(screen.getByTestId('session-standing').textContent).toContain(
       'Waiting for an answer · since',

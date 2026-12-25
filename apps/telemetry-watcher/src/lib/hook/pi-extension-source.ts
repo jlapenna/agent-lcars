@@ -1,6 +1,6 @@
 import { OPENCODE_NOTICES_MODULE } from './opencode-plugin-source';
 
-const EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=4
+const EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=5
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -61,11 +61,12 @@ export default function (pi) {
     lastTool = Date.now();
     submit('PostToolUse', ctx);
   });
-  // Only the prompt's kind is read; its title and options stay here.
+  // The title is all Pi says about what is asked.
   pi.on('ui_prompt_start', (event, ctx) => {
     openPrompts++;
-    if (event.kind === 'confirm') submit('PermissionRequest', ctx);
-    else submit('Elicitation', ctx);
+    const asked = {message: event.title};
+    if (event.kind === 'confirm') submit('PermissionRequest', ctx, asked);
+    else submit('Elicitation', ctx, asked);
   });
   pi.on('ui_prompt_end', (_, ctx) => {
     openPrompts = Math.max(0, openPrompts - 1);

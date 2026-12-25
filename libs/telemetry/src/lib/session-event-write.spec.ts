@@ -432,6 +432,24 @@ describe('sessionWriteForEvent blocked and failed stops', () => {
     });
   });
 
+  it('stores what the latest block asks, and keeps it when a terminal only adds its address', () => {
+    const working = apply(undefined, 0, {});
+    const first = apply(working, 1, {
+      ...blocked('question'),
+      blocked: { reason: 'question', ask: 'Which one?' },
+    });
+    expect(first.blocked?.ask).toBe('Which one?');
+    const placed = apply(first, 2, {
+      ...blocked('question'),
+      runtime: { name: 'codex', hookEvent: 'herdr-core' },
+      herdrPane: { paneId: 't1' },
+    });
+    expect(placed.blocked?.ask).toBe('Which one?');
+    expect(
+      apply(placed, 3, blocked('permission')).blocked?.ask,
+    ).toBeUndefined();
+  });
+
   it.each([
     'prompt',
     'tool',

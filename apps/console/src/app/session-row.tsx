@@ -25,6 +25,7 @@ import {
 import { BridgePaneLink } from './bridge-pane-link';
 import { formatDuration } from './format';
 import { RelativeTime } from './relative-time';
+import { SessionAsk } from './session-ask';
 import { SessionLivenessMark } from './session-liveness-mark';
 import { SessionStatusLine } from './session-status-line';
 import { PlanProgressMark } from './sessions/[id]/session-plan-panel';
@@ -96,17 +97,29 @@ export function SessionRow(props: SessionRowProps) {
   );
 }
 
+/** A list row's share of a long question. */
+const ROW_ASK_LINES = 3;
+
 function Status({
   session,
+  askLines,
 }: {
-  session: Pick<CliSession, 'status' | 'statusUpdatedAt' | 'liveness'>;
+  session: Pick<
+    CliSession,
+    'status' | 'statusUpdatedAt' | 'liveness' | 'blocked'
+  >;
+  /** At most this many lines of what the session asks; all by default. */
+  askLines?: number;
 }) {
   return (
-    <SessionStatusLine
-      status={session.status}
-      statusUpdatedAt={session.statusUpdatedAt}
-      liveness={session.liveness}
-    />
+    <>
+      <SessionAsk blocked={session.blocked} lines={askLines} />
+      <SessionStatusLine
+        status={session.status}
+        statusUpdatedAt={session.statusUpdatedAt}
+        liveness={session.liveness}
+      />
+    </>
   );
 }
 
@@ -189,7 +202,7 @@ function ArchivedSessionTableRow({
         >
           {row.title}
         </Anchor>
-        <Status session={row} />
+        <Status session={row} askLines={ROW_ASK_LINES} />
       </TableTd>
       <TableTd>
         {row.issueNumber !== undefined && row.issueUrl && (
@@ -285,7 +298,7 @@ function ArchivedSessionCard({ row }: { row: ArchivedSession }) {
           </Text>
         </Anchor>
 
-        <Status session={row} />
+        <Status session={row} askLines={ROW_ASK_LINES} />
         <PlanProgressMark plan={row.plan} />
 
         {(row.model || row.resolvedModel) && (
@@ -392,7 +405,7 @@ function CliSessionCard({
           mobileHref={`/sessions/${encodeURIComponent(session.sessionId)}`}
           selectHref={selectHref}
         />
-        <Status session={session} />
+        <Status session={session} askLines={ROW_ASK_LINES} />
         <Group gap="xs" wrap="wrap">
           <SessionLivenessMark
             session={session}

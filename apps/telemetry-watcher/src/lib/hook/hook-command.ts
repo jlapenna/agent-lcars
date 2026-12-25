@@ -86,7 +86,7 @@ import {
 import { appendToSpool, spoolPath } from './spool';
 
 /** Bumped when the event the client emits changes shape or semantics. */
-export const HOOK_CLIENT_VERSION = '0.6.0';
+export const HOOK_CLIENT_VERSION = '0.7.0';
 
 export const HOOK_CLI_USAGE =
   'usage: lcars hook claude [--inline]   (reads one Claude Code hook payload on stdin)\n' +
@@ -1099,7 +1099,10 @@ async function handleRuntimeHook(
       },
       ...(summary && { summary }),
       ...(kind === 'blocked' && {
-        blocked: { reason: payload.blockReason ?? 'unknown' },
+        blocked: {
+          reason: payload.blockReason ?? 'unknown',
+          ...(payload.blockAsk && { ask: payload.blockAsk }),
+        },
       }),
       ...(kind === 'stop-failed' && {
         stopFailure: { reason: payload.stopFailureReason ?? 'unknown' },
