@@ -4,7 +4,7 @@ import type {
   ArchiveSession,
   CliArchiveDependencies,
 } from './cli-archive-types';
-import type { HookSessionState } from './hook/hook-state';
+import type { HookSessionState, SessionScope } from './hook/hook-state';
 import { matchesRepoAllowlist } from './hook/repo-allowlist';
 import {
   consentCovers,
@@ -47,8 +47,8 @@ export interface TranscriptSharerDeps {
   readonly listSessions: () => readonly HookSessionState[];
   /** One session's hook state, whether or not it is in the recent list. */
   readonly readSession: (sessionId: string) => HookSessionState | undefined;
-  /** Whether the hook saw the session outside the allowlist. */
-  readonly leftScope: (sessionId: string) => boolean;
+  /** Where the hooks saw the session work; undefined when unrecorded. */
+  readonly sessionScope: (sessionId: string) => SessionScope | undefined;
   /** The per-session archive command's own dependencies. */
   readonly archive: CliArchiveDependencies;
   readonly run: ArchiveCommand;
@@ -127,12 +127,16 @@ export class TranscriptSharer {
     );
   }
 
-  /** What this host itself knows about where the session worked. */
+  /** What this host itself knows about where the session worked. It fails
+   * closed: a session with no record, or one tracked only from part-way
+   * through, is never in scope. */
   private seenInScope(state: HookSessionState | undefined): boolean {
+    const seen = state && this.deps.sessionScope(state.sessionId);
     return (
-      state !== undefined &&
-      !this.deps.leftScope(state.sessionId) &&
-      (state.repos ?? []).every((slug) => {
+      seen !== undefined &&
+      !seen.leftScope &&
+      seen.repos.length > 0 &&
+      seen.repos.every((slug) => {
         const [owner, name] = slug.split('/');
         return this.covers({ owner, name });
       })

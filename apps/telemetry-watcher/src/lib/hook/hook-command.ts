@@ -64,11 +64,10 @@ import {
   hookSessionLockPath,
   type HookSessionState,
   isHookFenced,
-  markSessionLeftScope,
   readHookSessionState,
+  recordSessionScope,
   shouldShipEvent,
   shouldShipSubagentLiveness,
-  withObservedRepo,
   writeHookSessionState,
 } from './hook-state';
 import {
@@ -679,6 +678,24 @@ async function handleRuntimeHook(
   });
 
   let repo: { owner: string; name: string } | undefined;
+  // Where this event found the session working. Recorded for every event
+  // that names a directory, a subagent's against its parent, and before any
+  // skip below: standing transcript consent must cover all of it.
+  const seenRepo =
+    !config.runner && payload.cwd
+      ? await deps.resolveGitRepo(payload.cwd, config.repos)
+      : undefined;
+  const scopeOwner =
+    codexParentId ?? claudeSubagent?.parentId ?? payload.sessionId;
+  if (!config.runner && payload.cwd && isSafeIdentifier(scopeOwner)) {
+    recordSessionScope(
+      stateDirectoryFor(deps),
+      scopeOwner,
+      seenRepo && matchesRepoAllowlist(seenRepo, config.repos)
+        ? seenRepo
+        : 'outside',
+    );
+  }
   if (config.runner) {
     repo = config.runner.repo;
   } else if (parentLiveness) {
@@ -686,9 +703,7 @@ async function handleRuntimeHook(
     // subagent may work in a checkout its parent never named. The parent's
     // own hook state, checked under the lock, is the admission.
   } else {
-    repo = payload.cwd
-      ? await deps.resolveGitRepo(payload.cwd, config.repos)
-      : undefined;
+    repo = seenRepo;
     // A session outside every checkout (one started in `~/p`, say) has no
     // repository to allowlist; a configured workspace root admits it.
     const admitted = repo
@@ -697,10 +712,6 @@ async function handleRuntimeHook(
         matchesWorkspaceAllowlist(payload.cwd, config.workspaces) &&
         !deps.isInsideGitCheckout(payload.cwd);
     if (!admitted) {
-      // Its transcript now holds work the allowlist does not cover, so
-      // standing consent never shares this session again.
-      if (!payload.isSubagent)
-        markSessionLeftScope(stateDirectoryFor(deps), payload.sessionId);
       log(
         'skipped-unlisted',
         `session=${sessionTag} event=${payload.hookEventName}`,
@@ -829,7 +840,6 @@ async function handleRuntimeHook(
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
         ...(state?.transcriptPath && { transcriptPath: state.transcriptPath }),
-        ...(state?.repos && { repos: state.repos }),
         updatedAt: now,
       });
       log('throttled', `session=${sessionTag}`);
@@ -843,11 +853,6 @@ async function handleRuntimeHook(
       !payload.isSubagent && !parentLiveness && transcriptPath
         ? path.resolve(transcriptPath)
         : state?.transcriptPath;
-    // A child's checkout says nothing about where its parent works.
-    const observedRepos = withObservedRepo(
-      state?.repos,
-      payload.isSubagent || parentLiveness ? undefined : repo,
-    );
     const reduced = livenessOnly
       ? undefined
       : payload.isSubagent
@@ -1023,10 +1028,8 @@ async function handleRuntimeHook(
       }),
       ...herdrPane,
       ...(ownTranscriptPath && { transcriptPath: ownTranscriptPath }),
-      ...(observedRepos && { repos: observedRepos }),
       updatedAt: now,
     });
-    if (!observedRepos) markSessionLeftScope(stateDirectory, payload.sessionId);
     log(
       'spooled',
       `session=${sessionTag} kind=${kind} seq=${seq}${livenessOnly ? ' liveness-only' : ''}`,

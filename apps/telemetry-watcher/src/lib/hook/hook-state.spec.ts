@@ -6,12 +6,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   markHookSessionDelivered,
-  markSessionLeftScope,
   MAX_OBSERVED_REPOS,
   readHookSessionState,
-  sessionLeftScope,
+  readSessionScope,
+  recordSessionScope,
   shouldShipEvent,
-  withObservedRepo,
   writeHookSessionState,
 } from './hook-state';
 
@@ -120,44 +119,68 @@ describe('hook session state transcript path', () => {
 });
 
 describe('where a session was seen', () => {
-  it('collects repositories up to the cap, then gives up', () => {
-    let repos: readonly string[] | undefined;
-    repos = withObservedRepo(repos, { owner: 'Acme', name: 'Widget' });
-    repos = withObservedRepo(repos, { owner: 'acme', name: 'widget' });
-    repos = withObservedRepo(repos, undefined);
-    expect(repos).toEqual(['acme/widget']);
-    for (let i = 1; i < MAX_OBSERVED_REPOS; i += 1)
-      repos = withObservedRepo(repos, { owner: 'acme', name: `r${i}` });
-    expect(repos).toHaveLength(MAX_OBSERVED_REPOS);
-    expect(
-      withObservedRepo(repos, { owner: 'acme', name: 'more' }),
-    ).toBeUndefined();
-    expect(withObservedRepo(repos, { owner: 'acme', name: 'r1' })).toBe(repos);
+  const widget = { owner: 'Acme', name: 'Widget' };
+
+  it('has no record for a session no hook has placed', () => {
+    expect(readSessionScope(tempState(), 's1')).toBeUndefined();
   });
 
-  it('marks only a session the host already tracks, and keeps the mark', () => {
+  it('records each repository once, from the first event on', () => {
     const dir = tempState();
-    markSessionLeftScope(dir, 'unknown');
-    expect(sessionLeftScope(dir, 'unknown')).toBe(false);
+    recordSessionScope(dir, 's1', widget);
+    recordSessionScope(dir, 's1', { owner: 'acme', name: 'widget' });
+    recordSessionScope(dir, 's1', { owner: 'acme', name: 'other' });
+    expect(readSessionScope(dir, 's1')).toEqual({
+      leftScope: false,
+      repos: ['acme/widget', 'acme/other'],
+    });
+  });
+
+  it('marks a session seen outside every allowlisted repository, for good', () => {
+    const dir = tempState();
+    // Before any state exists: a session that starts out of scope.
+    recordSessionScope(dir, 's1', 'outside');
+    recordSessionScope(dir, 's1', widget);
+    expect(readSessionScope(dir, 's1')).toEqual({
+      leftScope: true,
+      repos: ['acme/widget'],
+    });
+  });
+
+  it('marks a session that was already running when tracking began', () => {
+    const dir = tempState();
     writeHookSessionState(dir, {
       version: 1,
       sessionId: 's1',
-      seq: 1,
-      repos: ['acme/widget'],
+      seq: 4,
       updatedAt: '2026-10-10T12:00:00.000Z',
     });
-    expect(sessionLeftScope(dir, 's1')).toBe(false);
-    markSessionLeftScope(dir, 's1');
-    markSessionLeftScope(dir, 's1');
+    recordSessionScope(dir, 's1', widget);
+    expect(readSessionScope(dir, 's1')).toEqual({ leftScope: true, repos: [] });
+    // The records are not sessions, and state writes leave them alone.
     writeHookSessionState(dir, {
       version: 1,
       sessionId: 's1',
-      seq: 2,
+      seq: 5,
       updatedAt: '2026-10-10T12:01:00.000Z',
     });
-    expect(sessionLeftScope(dir, 's1')).toBe(true);
-    // The marker is not a session.
-    expect(readHookSessionState(dir, 's1')?.seq).toBe(2);
+    expect(readHookSessionState(dir, 's1')?.seq).toBe(5);
+    expect(readSessionScope(dir, 's1')?.leftScope).toBe(true);
+  });
+
+  it('marks a session seen in more repositories than it records', () => {
+    const dir = tempState();
+    for (let i = 0; i <= MAX_OBSERVED_REPOS; i += 1)
+      recordSessionScope(dir, 's1', { owner: 'acme', name: `r${i}` });
+    const scope = readSessionScope(dir, 's1');
+    expect(scope?.repos).toHaveLength(MAX_OBSERVED_REPOS);
+    expect(scope?.leftScope).toBe(true);
+  });
+
+  it('marks a session when the repository name is not one it can record', () => {
+    const dir = tempState();
+    recordSessionScope(dir, 's1', { owner: 'acme', name: 'bad name' });
+    expect(readSessionScope(dir, 's1')).toEqual({ leftScope: true, repos: [] });
   });
 });
 

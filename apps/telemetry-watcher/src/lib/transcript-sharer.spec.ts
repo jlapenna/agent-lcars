@@ -71,6 +71,7 @@ function harness() {
   let sessions: HookSessionState[] = [];
   const unlisted = new Set<string>();
   const leftScope = new Set<string>();
+  const seenRepos = new Map<string, readonly string[] | undefined>();
   const docs = new Map<string, ArchiveSession>();
   const failing = new Set<string>();
   const runs: { sessionId: string; args: readonly string[] }[] = [];
@@ -92,7 +93,13 @@ function harness() {
     listSessions: () =>
       sessions.filter((session) => !unlisted.has(session.sessionId)),
     readSession: (id) => sessions.find((session) => session.sessionId === id),
-    leftScope: (id) => leftScope.has(id),
+    // A tracked session seen only in acme/widget, unless a test says otherwise.
+    sessionScope: (id) => {
+      const repos = seenRepos.has(id) ? seenRepos.get(id) : ['acme/widget'];
+      return repos || leftScope.has(id)
+        ? { leftScope: leftScope.has(id), repos: repos ?? [] }
+        : undefined;
+    },
     archive,
     // The real command, reduced to what the sharer relies on: it reads the
     // session through the given dependencies, follows until told to stop or
@@ -136,6 +143,7 @@ function harness() {
     failing,
     unlisted,
     leftScope,
+    seenRepos,
     published,
     settle,
     setConsent: (next: TranscriptSharingConsent | undefined) => {
@@ -275,15 +283,29 @@ describe('TranscriptSharer', () => {
     const t = harness();
     t.setConsent({ ...ALL, repos: ['acme/widget'] });
     t.docs.set('s1', doc('s1'));
-    t.setSessions([hookState('s1', { repos: ['acme/other', 'acme/widget'] })]);
+    t.seenRepos.set('s1', ['acme/other', 'acme/widget']);
+    t.setSessions([hookState('s1')]);
     await t.sharer.tick();
     await t.settle();
     expect(t.runs).toEqual([]);
-    t.setSessions([hookState('s1', { repos: ['acme/widget'] })]);
+    t.seenRepos.set('s1', ['acme/widget']);
     await t.sharer.tick();
     await t.settle();
     expect(t.runs).toHaveLength(1);
     await t.sharer.stop();
+  });
+
+  it('never shares a session whose history this host did not record', async () => {
+    const t = harness();
+    t.docs.set('s1', doc('s1'));
+    t.docs.set('s2', doc('s2'));
+    // No record at all, and a record that names no repository yet.
+    t.seenRepos.set('s1', undefined);
+    t.seenRepos.set('s2', []);
+    t.setSessions([hookState('s1'), hookState('s2')]);
+    await t.sharer.tick();
+    await t.settle();
+    expect(t.runs).toEqual([]);
   });
 
   it("leaves the operator's own foreground follow alone", async () => {
@@ -308,13 +330,17 @@ describe('TranscriptSharer', () => {
 
   it('picks up a session at once when consent widens to cover it', async () => {
     const t = harness();
-    t.setConsent({ ...ALL, repos: ['acme/other'] });
-    t.docs.set('s1', doc('s1'));
+    t.setAllowlist(['acme/*', 'beta/*']);
+    t.setConsent({ ...ALL, repos: ['acme/widget'] });
+    // Telemetry places it in a repository the consent does not name, so it
+    // is excluded and would otherwise wait out its retry delay.
+    t.docs.set('s1', doc('s1', { repo: { owner: 'beta', name: 'tool' } }));
     t.setSessions([hookState('s1')]);
     await t.sharer.tick();
     await t.settle();
+    expect(t.runs).toHaveLength(1);
     t.setConsent({
-      repos: ['acme/widget'],
+      repos: ['acme/widget', 'beta/tool'],
       grantedAt: '2026-12-25T12:00:01.000Z',
     });
     await t.sharer.tick();
@@ -350,10 +376,21 @@ describe('TranscriptSharer', () => {
     expect(t.status()).toMatchObject({ following: 0, retrying: 0 });
   });
 
-  it('leaves out a session the consent does not cover, without calling it a failure', async () => {
+  it('never reads telemetry for a session seen where the consent does not reach', async () => {
     const t = harness();
     t.setConsent({ ...ALL, repos: ['acme/other'] });
     t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    expect(t.runs).toEqual([]);
+    expect(t.status()).toMatchObject({ following: 0, retrying: 0 });
+  });
+
+  it('leaves out a session telemetry places in an uncovered repository, without calling it a failure', async () => {
+    const t = harness();
+    t.setConsent({ ...ALL, repos: ['acme/widget'] });
+    t.docs.set('s1', doc('s1', { repo: { owner: 'acme', name: 'other' } }));
     t.setSessions([hookState('s1')]);
     await t.sharer.tick();
     await t.settle();

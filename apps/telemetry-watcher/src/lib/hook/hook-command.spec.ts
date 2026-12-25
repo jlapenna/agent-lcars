@@ -14,7 +14,7 @@ import {
   type HookCommandDependencies,
   opencodeSnapshotDirectory,
 } from './hook-command';
-import { readHookSessionState, sessionLeftScope } from './hook-state';
+import { readHookSessionState, readSessionScope } from './hook-state';
 import { spoolPath } from './spool';
 
 const FIXTURE = path.join(
@@ -254,10 +254,21 @@ describe('lcars hook claude', () => {
     expect((await executeHookCommand(['claude'], listed)).action).toBe(
       'spooled',
     );
-    expect(readHookSessionState(stateDir, SESSION_ID)?.repos).toEqual([
+    expect(readSessionScope(stateDir, SESSION_ID)).toEqual({
+      leftScope: false,
+      repos: ['jlapenna/agent-lcars'],
+    });
+    // A second event right away is throttled, and is still recorded.
+    const elsewhere = deps(home, payload('PostToolUse'), {
+      resolveGitRepo: async () => ({ owner: 'jlapenna', name: 'homelab' }),
+    });
+    expect((await executeHookCommand(['claude'], elsewhere)).action).toBe(
+      'throttled',
+    );
+    expect(readSessionScope(stateDir, SESSION_ID)?.repos).toEqual([
       'jlapenna/agent-lcars',
+      'jlapenna/homelab',
     ]);
-    expect(sessionLeftScope(stateDir, SESSION_ID)).toBe(false);
     const unlisted = deps(home, payload('PostToolUse'), {
       resolveGitRepo: async () => ({ owner: 'someone', name: 'private' }),
     });
@@ -265,8 +276,23 @@ describe('lcars hook claude', () => {
       'skipped-unlisted',
     );
     // Standing transcript consent never shares this session again.
-    expect(sessionLeftScope(stateDir, SESSION_ID)).toBe(true);
+    expect(readSessionScope(stateDir, SESSION_ID)?.leftScope).toBe(true);
     expect(spooledEvents(home)).toHaveLength(1);
+  });
+
+  it('marks a session that starts in an unlisted checkout before it has any state', async () => {
+    const home = tempHome();
+    const stateDir = path.join(home, STATE_DIR);
+    const unlisted = deps(home, payload('PostToolUse'), {
+      resolveGitRepo: async () => ({ owner: 'someone', name: 'private' }),
+    });
+    await executeHookCommand(['claude'], unlisted);
+    expect(readHookSessionState(stateDir, SESSION_ID)).toBeUndefined();
+    await executeHookCommand(['claude'], deps(home, payload('PostToolUse')));
+    expect(readSessionScope(stateDir, SESSION_ID)).toEqual({
+      leftScope: true,
+      repos: ['jlapenna/agent-lcars'],
+    });
   });
 
   it('skips sessions whose repository is not allowlisted, without touching state', async () => {
@@ -278,8 +304,10 @@ describe('lcars hook claude', () => {
       'skipped-unlisted',
     );
     expect(spooledEvents(home)).toEqual([]);
-    expect(fs.existsSync(path.join(home, STATE_DIR, 'hook-sessions'))).toBe(
-      false,
+    // No session state: only the local mark that keeps standing transcript
+    // consent from ever sharing it.
+    expect(fs.readdirSync(path.join(home, STATE_DIR, 'hook-sessions'))).toEqual(
+      [`${SESSION_ID}.left-scope`],
     );
     expect(d.spawnFlusher).not.toHaveBeenCalled();
   });
@@ -922,7 +950,12 @@ describe('lcars hook claude', () => {
         ),
       );
       expect(result.action).toBe('spooled');
-      expect(resolveGitRepo).not.toHaveBeenCalled();
+      // The checkout is resolved only to record that the parent's
+      // transcript now holds work outside its own repository.
+      expect(readSessionScope(path.join(home, STATE_DIR), SESSION_ID)).toEqual({
+        leftScope: true,
+        repos: ['jlapenna/agent-lcars'],
+      });
     });
 
     it('never starts a summary-less parent that has no hook state', async () => {
