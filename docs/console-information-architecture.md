@@ -1170,7 +1170,11 @@ its terminal. `/sessions/<id>` offers **Message session** in the Session
 panel, under the session header, for a CLI session the telemetry shows as
 live or idle; an Inbox **Session waiting** decision offers the same dialog
 as **Reply**, beside **Open session**. A session blocked on a dialog offers
-no **Reply**: a dialog takes a choice, not text. Ended sessions, fleet
+no **Reply**: a dialog takes a choice, not text. A reply being written in
+the Inbox stays with its session, like every other Inbox reply: while the
+dialog is open, holds text or is sending, a live update that reorders the
+list, changes the session's state or removes it leaves that session's
+preview and dialog in place, and the reply is never moved to another row. Ended sessions, fleet
 sessions and sessions on other sources offer neither.
 
 The dialog is the shared reply dialog: one text field and **Send**. It

@@ -693,15 +693,22 @@ text, created and expiry times, outcome) and publishes
 agent events topic with attributes `host`, `source: operator-message` and
 `delivery_id: <messageId>`. A message expires five minutes after it was
 written. That document is also the record of who sent what to which session.
-A publication the topic rejected outright (invalid, not found, not
-permitted or unauthenticated) records the message `unsent`: nothing left the
+The document counts every publication the Console starts for a message
+and every one the topic rejected outright (invalid, not found, not
+permitted or unauthenticated). The message is recorded `unsent` only when
+every publication started for it was rejected that way: nothing left the
 Console, and the same message sent again replaces that record and is
-published under the same id. Any other publication failure is uncertain,
-because the message may have left. It then keeps the session's one slot and
-stays without an outcome until its host answers or it expires, and the
-session page says the Console could not confirm it left. The same message
-sent again while it has no outcome and has not expired is published again
-under the same id, which its host types at most once. Sent again after it
+published under the same id. One rejection proves nothing while another
+publication of the same message is under way, was accepted or failed some
+other way, so two overlapping sends of one message cannot free the
+session's slot while a host may hold it. Any other publication failure is
+uncertain, because the message may have left. It then keeps the session's
+one slot and stays without an outcome until its host answers or it expires,
+and the session page says the Console could not confirm it left unless
+another publication of it was accepted. The same message sent again while
+it has no outcome and has not expired is counted as one more publication in
+the same write that finds it, and is published again under the same id,
+which its host types at most once. Sent again after it
 expired, or after an outcome that typed nothing, it is not published: the
 Console says what became of it and the sender starts a new message. Sent
 again after it was typed, it is already done. The same id with other text
