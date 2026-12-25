@@ -203,6 +203,71 @@ const HARNESSES = {
       res.end();
     },
   },
+  opencode: {
+    command: () => [process.env.OPENCODE_BIN ?? 'opencode'],
+    env(home, url) {
+      const config = path.join(home, 'opencode.json');
+      writeFileSync(
+        config,
+        JSON.stringify({
+          automations: false,
+          // The driver has to approve the tool call.
+          permission: { '*': 'ask' },
+          provider: {
+            fake: {
+              npm: '@ai-sdk/openai-compatible',
+              name: 'fake',
+              options: { baseURL: `${url}/v1`, apiKey: 'test-key' },
+              models: { test: { name: 'test', tool_call: true } },
+            },
+          },
+        }),
+      );
+      return {
+        OPENCODE_CONFIG: config,
+        PROVIDER_MODEL: 'fake/test',
+        ...Object.fromEntries(
+          ['CONFIG', 'DATA', 'STATE', 'CACHE'].map((kind) => [
+            `XDG_${kind}_HOME`,
+            path.join(home, kind.toLowerCase()),
+          ]),
+        ),
+      };
+    },
+    route: '/v1/chat/completions',
+    tool: '"name":"shell"',
+    toolResult: '"role":"tool"',
+    reply(res, call) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const send = (delta, finish_reason = null) =>
+        res.write(
+          `data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'test', choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
+        );
+      send(
+        call
+          ? {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: `call_${randomUUID()}`,
+                  type: 'function',
+                  function: {
+                    name: 'shell',
+                    arguments: JSON.stringify({
+                      command: `sleep ${TOOL_SECONDS}`,
+                      description: 'Hold the turn',
+                    }),
+                  },
+                },
+              ],
+            }
+          : { role: 'assistant', content: 'ok' },
+      );
+      send({}, call ? 'tool_calls' : 'stop');
+      res.end('data: [DONE]\n\n');
+    },
+  },
 };
 
 async function drive(name, frame) {
