@@ -189,9 +189,10 @@ describe('Pi extension', () => {
     emit('agent_start');
     emit('ui_prompt_start', { kind: 'confirm', title: 'Run it?' });
     emit('tool_execution_end');
-    emit('ui_prompt_end', { kind: 'confirm' });
+    // The newest is answered while the first still waits.
     emit('ui_prompt_start', { kind: 'select', title: 'Which?' });
-    emit('ui_prompt_end', { kind: 'select' });
+    emit('ui_prompt_end', { kind: 'select', title: 'Which?' });
+    emit('ui_prompt_end', { kind: 'confirm', title: 'Run it?' });
     emit('agent_before_settle', { outcome: 'error' });
     emit('agent_settled', { aborted: false });
     await vi.waitFor(() => expect(states).toEqual(['working', 'idle']), 5_000);
@@ -202,8 +203,8 @@ describe('Pi extension', () => {
     expect(names()).toEqual([
       'UserPromptSubmit',
       'PermissionRequest',
-      'ElicitationResult',
       'Elicitation',
+      'PermissionRequest',
       'ElicitationResult',
       'StopFailure',
       'UserPromptSubmit',
@@ -212,6 +213,7 @@ describe('Pi extension', () => {
     expect(payloads().flatMap((p) => p['message'] ?? [])).toEqual([
       'Run it?',
       'Which?',
+      'Run it?',
     ]);
   });
 });

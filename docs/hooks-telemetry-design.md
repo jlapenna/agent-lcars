@@ -124,8 +124,8 @@ Non-goals:
   ships what it asks (section 4.8). Otherwise the reducer's summary-only boundary stays
   (counters, deliverables, timeline digests, and bounded structured plan
   metadata per [session-plans.md](session-plans.md)—never raw prose or message
-  text). Hook payloads contain `prompt` and `tool_input`; they are read and
-  discarded locally.
+  text). Hook payloads contain `prompt` and `tool_input`; apart from that
+  exception they are read and discarded locally.
 - Replacing `runner finalize` (GCS transcript upload + authoritative final
   doc, `src/lib/finalize.ts`). That is a one-shot command, not a daemon, and
   it needs the whole transcript file after provider exit.
@@ -596,7 +596,9 @@ as its own state.
   word is stored as `unknown`.
 
 **What is asked.** A person can only decide from the question itself, so
-`ask` leaves the host, for sessions the allowlist admits:
+`ask` leaves the host, for sessions the allowlist admits. A subagent's block
+is its parent's, but its `ask` is left out when the subagent itself works
+outside the allowlist:
 
 | Source                                            | `ask`                                                                                                 |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -609,11 +611,14 @@ as its own state.
 | The terminal (Codex questions, every Antigravity) | herdr-core's status message                                                                           |
 
 A permission's text is a tool's input and can hold a secret. It is not
-redacted: the operator chose to see it (2026-12-25). It is stored only in the
-local spool until flushed and in the session document while the session is
-blocked. It is never logged, counted in a metric, kept in hook state or put in
+redacted: the operator chose to see it (2026-12-25). It is stored in the local
+spool until flushed, in the session document while the session is blocked, and
+in the Console's saved copy of the session archive until that is next saved.
+It is never logged, counted in a metric, kept in hook state or put in
 a push payload, and only admins can read it in the Console. A session that
-dies while blocked keeps its last `ask` until another event arrives.
+dies while blocked keeps its last `ask` until another event arrives. A Codex
+dialog taken for the previous thread's (below) shows its text on that thread
+until the block is withdrawn.
 
 Nothing else is shipped: not the user's prompt, a tool's result, the answer or
 the error text of a failed turn. A `blocked` event, and the `heartbeat` that clears
@@ -665,7 +670,11 @@ terminal only ends a block, so a status that lags the hook cannot raise a
 second one.
 
 The event goes to the same spool under the same per-session lock and `seq`, so
-hooks and the terminal can report the same block in either order.
+hooks and the terminal can report the same block in either order. A dialog
+opened after the recorded one was answered replaces it, and what it asks, even
+when no look saw the session work in between: a later status than a block the
+terminal reported, and for a block a hook reported, a question or a status more
+than ten seconds later. Otherwise the dialog is that same block.
 `lcars_events_agent_terminal_observations_total{kind}` counts these events.
 
 A Codex dialog hides the status line that names its thread. The agent therefore
@@ -1076,7 +1085,8 @@ Antigravity's permission and question prompts fire no hook (section 4.8).
 `Stop` and `SessionEnd`; `ui_prompt_start` to `PermissionRequest` or
 `Elicitation` and `ui_prompt_end` to `ElicitationResult`; and an
 `agent_settled` whose `agent_before_settle` had `outcome: 'error'` to
-`StopFailure`. The prompt's title is never read.
+`StopFailure`. The prompt's title is sent as what is asked, and when the newest
+of several open prompts is answered the extension reports one that still waits.
 
 ## 6. Operations
 

@@ -2168,6 +2168,29 @@ describe('blocked sessions and failed stops', () => {
     expect(JSON.stringify(spooledEvents(home).at(-1))).not.toContain('secret');
   });
 
+  it.each([
+    ['jlapenna', `Bash: ${SECRET}`],
+    ['someone', undefined],
+  ])(
+    'ships what a subagent asks from a checkout of %s only when it is listed',
+    async (owner, ask) => {
+      const home = tempHome();
+      await run(home, '12:00:00', 'UserPromptSubmit');
+      await run(
+        home,
+        '12:00:05',
+        'PermissionRequest',
+        { tool_name: 'Bash', agent_id: 'child-a' },
+        'claude',
+        owner,
+      );
+      expect(spooledEvents(home).at(-1)?.blocked).toEqual({
+        reason: 'permission',
+        ...(ask && { ask }),
+      });
+    },
+  );
+
   it('never starts a session from a block', async () => {
     const home = tempHome();
     expect((await run(home, '12:00:00', 'PermissionRequest')).action).toBe(

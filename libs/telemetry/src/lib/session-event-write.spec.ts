@@ -441,7 +441,7 @@ describe('sessionWriteForEvent blocked and failed stops', () => {
     expect(first.blocked?.ask).toBe('Which one?');
     const placed = apply(first, 2, {
       ...blocked('question'),
-      runtime: { name: 'codex', hookEvent: 'herdr-core' },
+      blocked: { reason: 'question', standing: true },
       herdrPane: { paneId: 't1' },
     });
     expect(placed.blocked?.ask).toBe('Which one?');

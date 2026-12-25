@@ -12,7 +12,7 @@ export default function (pi) {
   let pending = Promise.resolve();
   let lastTool = 0;
   let failed = false;
-  let openPrompts = 0;
+  let openPrompts = [];
   function submit(event, ctx, extra = {}) {
     const body = JSON.stringify({
       hook_event_name: event,
@@ -51,26 +51,35 @@ export default function (pi) {
   });
   pi.on('agent_start', (_, ctx) => {
     failed = false;
-    openPrompts = 0;
+    openPrompts = [];
     attach(ctx, 'working');
     submit('UserPromptSubmit', ctx);
   });
   pi.on('tool_execution_end', (_, ctx) => {
     // Another tool finishing beside an open prompt does not answer it.
-    if (openPrompts > 0 || Date.now() - lastTool < 15000) return;
+    if (openPrompts.length > 0 || Date.now() - lastTool < 15000) return;
     lastTool = Date.now();
     submit('PostToolUse', ctx);
   });
   // The title is all Pi says about what is asked.
-  pi.on('ui_prompt_start', (event, ctx) => {
-    openPrompts++;
-    const asked = {message: event.title};
-    if (event.kind === 'confirm') submit('PermissionRequest', ctx, asked);
+  function submitPrompt({ kind, title }, ctx) {
+    const asked = {message: title};
+    if (kind === 'confirm') submit('PermissionRequest', ctx, asked);
     else submit('Elicitation', ctx, asked);
+  }
+  pi.on('ui_prompt_start', ({ kind, title }, ctx) => {
+    openPrompts.push({ kind, title });
+    submitPrompt({ kind, title }, ctx);
   });
-  pi.on('ui_prompt_end', (_, ctx) => {
-    openPrompts = Math.max(0, openPrompts - 1);
-    if (openPrompts === 0) submit('ElicitationResult', ctx);
+  pi.on('ui_prompt_end', ({ kind, title }, ctx) => {
+    const newest = openPrompts.length - 1;
+    const closed = openPrompts.findLastIndex(
+      (open) => open.kind === kind && open.title === title,
+    );
+    openPrompts.splice(closed === -1 ? newest : closed, 1);
+    if (openPrompts.length === 0) submit('ElicitationResult', ctx);
+    // The prompt reported last was answered; show one that still waits.
+    else if (closed === -1 || closed === newest) submitPrompt(openPrompts.at(-1), ctx);
   });
   pi.on('agent_before_settle', (event) => { failed = event.outcome === 'error'; });
   pi.on('agent_settled', (_, ctx) => {
