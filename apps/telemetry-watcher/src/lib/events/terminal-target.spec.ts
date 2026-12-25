@@ -4,6 +4,7 @@ import type { HerdrCoreAnswer } from '../hook/herdr-pane';
 import type { HookSessionState } from '../hook/hook-state';
 import {
   checkTerminalTarget,
+  type TargetCheck,
   type TerminalTargetDependencies,
 } from './terminal-target';
 
@@ -51,6 +52,50 @@ function deps(
 }
 
 describe('checkTerminalTarget', () => {
+  it('never uses a Claude parent prompt for a subagent notice', async () => {
+    const sessionId = 'parent--subagent--child';
+    const d = deps(state({ sessionId, runtime: 'claude' }), terminal());
+    expect(await checkTerminalTarget(d, sessionId)).toEqual({
+      kind: 'gone',
+      reason: 'not-addressable',
+    });
+    expect(d.getTerminal).not.toHaveBeenCalled();
+  });
+
+  it('does not expire a Codex session that resumed during the visibility scan', async () => {
+    const old = state({ runtime: 'codex' });
+    const resumed = state({
+      runtime: 'codex',
+      seq: old.seq + 1,
+      lastKind: 'start',
+      updatedAt: '2026-12-23T06:00:00.000Z',
+    });
+    const d = {
+      ...deps(old, terminal()),
+      readSession: vi.fn(() => resumed).mockReturnValueOnce(old),
+      now: () => Date.parse(resumed.updatedAt),
+      findCodex: async () =>
+        ({ kind: 'unavailable', reason: 'codex-not-visible' }) as const,
+    };
+    expect(await checkTerminalTarget(d, SESSION)).toMatchObject({
+      kind: 'unavailable',
+    });
+  });
+
+  it('does not type into a prompt after the session ends during terminal lookup', async () => {
+    const active = state({ runtime: 'claude' });
+    const d = {
+      ...deps(active, terminal()),
+      readSession: vi
+        .fn(() => state({ runtime: 'claude', seq: 4, lastKind: 'end' }))
+        .mockReturnValueOnce(active),
+    };
+    expect(await checkTerminalTarget(d, SESSION)).toEqual({
+      kind: 'gone',
+      reason: 'session-ended',
+    });
+  });
+
   it('checks a record without a runtime against its recorded terminal only', async () => {
     const d = {
       ...deps(state(), { ok: false, absent: false, error: 'finished' }),
@@ -79,7 +124,7 @@ describe('checkTerminalTarget', () => {
     });
     expect(d.findCodex).not.toHaveBeenCalled();
   });
-  it.each(['idle', 'working', 'unknown'])(
+  it.each(['idle', 'working', 'unknown', undefined])(
     'never routes a legacy record through terminal input when Codex is %s',
     async (status) => {
       const d = deps(
@@ -103,6 +148,18 @@ describe('checkTerminalTarget', () => {
       kind: 'unavailable',
     });
     expect(d.getTerminal).not.toHaveBeenCalled();
+  });
+
+  it('does not expire an invisible thread on an incomplete recorded-pane answer', async () => {
+    const d = {
+      ...deps(state({ runtime: 'codex' }), { ok: true, result: {} }),
+      now: () => Date.parse('2026-11-25T12:30:00Z'),
+      findCodex: async () =>
+        ({ kind: 'unavailable', reason: 'codex-not-visible' }) as const,
+    };
+    expect(await checkTerminalTarget(d, SESSION)).toMatchObject({
+      kind: 'unavailable',
+    });
   });
 
   it.each(['idle', 'done', 'error'])(
@@ -173,6 +230,28 @@ describe('checkTerminalTarget', () => {
         SESSION,
       );
       expect(result).toEqual({ kind: 'ready', address: 't36', turn: 4 });
+    },
+  );
+
+  it.each([
+    { kind: 'ready', address: 't37', turn: 5, codex: true },
+    { kind: 'unavailable', reason: 'codex-identity-unknown' },
+  ] as const)(
+    'rechecks a moved or obscured thread after the old pane disappears ($kind)',
+    async (next) => {
+      const findCodex = vi
+        .fn(async (): Promise<TargetCheck> => next)
+        .mockResolvedValueOnce({
+          kind: 'unavailable',
+          reason: 'codex-not-visible',
+        });
+      const d = {
+        ...deps(state({ runtime: 'codex' }), { ok: false, absent: true }),
+        now: () => Date.parse('2026-11-25T12:30:00Z'),
+        findCodex,
+      };
+      expect(await checkTerminalTarget(d, SESSION)).toEqual(next);
+      expect(findCodex).toHaveBeenLastCalledWith(SESSION, true);
     },
   );
 

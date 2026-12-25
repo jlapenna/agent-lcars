@@ -261,9 +261,12 @@ export async function routeGithubAgentEvents(
     ? [new Error('GitHub PR mergeability is still pending or unreadable')]
     : [];
   let resumeQueued = false;
+  const endedSubscriptions = new Set<string>();
   for (const candidate of candidates) {
     const { key, kind } = candidate;
-    const allForKey = subscriptionsByKey.get(key) ?? [];
+    const allForKey = (subscriptionsByKey.get(key) ?? []).filter(
+      (s) => !endedSubscriptions.has(s.id),
+    );
     const subscriptions = allForKey.filter(
       // A derived event's outcome is read below, so a `kind:outcome`
       // selector cannot rule it out yet; routing checks it once read.
@@ -301,7 +304,11 @@ export async function routeGithubAgentEvents(
             derivedEvent,
             subscriptions,
             deps,
-            { createdCommentId: candidate.createdCommentId, finalAttempt },
+            {
+              createdCommentId: candidate.createdCommentId,
+              finalAttempt,
+              endedSubscriptions,
+            },
           );
           if (
             routed.deliveries.some(
@@ -327,14 +334,12 @@ export async function routeGithubAgentEvents(
         }
       }
     }
-    // Evaluate ready-to-merge independently of checks-finished aggregation so
-    // a transient listForRef failure cannot silently drop the readiness notice
-    // when CI clears the last merge gate; skip only when checks-finished
-    // already proved a check failed.
+    // GitHub decides which checks block merging. An optional check can fail
+    // even when the PR is clean, and an unrelated checks-finished subscriber
+    // must never change the outcome for a ready-to-merge subscriber.
     if (
       candidate.derive?.type === 'checks-finished' &&
-      readySubscriptions.length > 0 &&
-      (derivedEvent === undefined || derivedEvent.detail === 'all passed')
+      readySubscriptions.some((s) => !endedSubscriptions.has(s.id))
     ) {
       const read = candidate.derive;
       try {
@@ -360,7 +365,7 @@ export async function routeGithubAgentEvents(
               readyEvent,
               readySubscriptions,
               deps,
-              { finalAttempt },
+              { finalAttempt, endedSubscriptions },
             );
             if (routed.deliveries.some((d) => d.outcome === 'resume-queued'))
               resumeQueued = true;

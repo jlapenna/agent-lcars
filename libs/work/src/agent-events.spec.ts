@@ -359,6 +359,22 @@ describe('partitionCoalescedAgentEvents', () => {
     expect(kept(events).map((event) => event.n)).toEqual([2, 3, 5, 6, 7]);
   });
 
+  it('keeps a watch-ending check when a later nonterminal check arrives', () => {
+    const events = [
+      { key: pr, kind: 'checks-finished', subscriptionId: 'sub-1' },
+      {
+        key: pr,
+        kind: 'checks-finished',
+        subscriptionId: 'sub-1',
+        ended: true,
+      },
+      { key: pr, kind: 'checks-finished', subscriptionId: 'sub-1' },
+    ];
+    const result = partitionCoalescedAgentEvents(events);
+    expect(result.kept.map((entry) => entry.event)).toEqual(events.slice(1));
+    expect(result.superseded).toEqual([{ event: events[0], by: events[1] }]);
+  });
+
   it('keeps events whose key it cannot parse', () => {
     const events = [{ key: 'bogus', kind: 'edit' }];
     expect(kept(events)).toEqual(events);

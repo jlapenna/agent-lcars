@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { routeAgentEvent } from './agent-event-routing';
 import {
   MemoryAgentEventSubscriptionStore,
+  type Registration,
   ROUTED_EVENT_MEMORY,
 } from './agent-event-store';
 import {
@@ -44,7 +45,7 @@ const review = {
   link: 'https://github.com/jlapenna/homelab/pull/3827#pullrequestreview-1',
 };
 
-async function seeded(...subscriptions: AgentEventSubscription[]) {
+async function seeded(...subscriptions: Registration[]) {
   const store = new MemoryAgentEventSubscriptionStore();
   for (const s of subscriptions) await store.create(s);
   let n = 0;
@@ -70,7 +71,7 @@ function published(publish: ReturnType<typeof vi.fn>) {
 describe('routeAgentEvent', () => {
   it('publishes one delivery per matching subscription to its host', async () => {
     const { publish, deps } = await seeded(
-      subscription('a'),
+      { ...subscription('a'), scopedDelivery: true },
       subscription('b', {
         target: { type: 'session', sessionId: 'session-b', host: 'laforge' },
         kinds: ['review', 'merged'],
@@ -109,9 +110,11 @@ describe('routeAgentEvent', () => {
       host: 'laforge',
       delivery_id: 'b:gh-delivery-1',
     });
+    expect(second?.body).not.toHaveProperty('subscriptionCreatedAt');
     expect(first?.body).toEqual({
       deliveryId: 'a:gh-delivery-1',
       subscriptionId: 'a',
+      subscriptionCreatedAt: subscription('a').createdAt,
       target: { type: 'session', sessionId: 'session-a', host: 'pike' },
       event: review,
       ended: false,
@@ -185,6 +188,21 @@ describe('routeAgentEvent', () => {
       ).deliveries,
     ).toEqual([]);
     expect(publish).toHaveBeenCalledTimes(5);
+  });
+
+  it('leaves a replacement watch alone when an earlier publish settles late', async () => {
+    const original = subscription('a', { until: 'review' });
+    const replacement = { ...original, createdAt: '2026-11-25T12:01:00.000Z' };
+    const { store, publish, deps } = await seeded(original);
+    publish.mockImplementationOnce(async () => {
+      await store.delete(original.id);
+      await store.create(replacement);
+      return 'message-1';
+    });
+
+    await routeAgentEvent(review, deps);
+
+    expect(await store.get(original.id)).toEqual(replacement);
   });
 
   it('refuses an invalid event before reading subscriptions', async () => {

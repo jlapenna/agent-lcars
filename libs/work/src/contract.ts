@@ -2555,16 +2555,22 @@ export const agentEventsContract = {
     )
     .errors({
       NOT_FOUND: { message: 'No such subscription for this caller' },
+      CONFLICT: {
+        message:
+          'The subscription changed during deletion. Check current watches before retrying.',
+      },
     })
     .input(
       z.strictObject({
         id: agentEventSubscriptionIdSchema,
+        expectedCreatedAt: z.iso.datetime().optional(),
         runId: runIdSchema.optional(),
       }),
     )
     .output(
       z.strictObject({
         id: agentEventSubscriptionIdSchema,
+        createdAt: z.iso.datetime().optional(),
         deleted: z.literal(true),
       }),
     ),

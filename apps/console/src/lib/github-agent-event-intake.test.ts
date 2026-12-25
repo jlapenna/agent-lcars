@@ -537,6 +537,20 @@ describe('routeGithubAgentEvents', () => {
     });
   });
 
+  it('stops routing derived events to a watch ended by the same webhook', async () => {
+    const { deps, publish, store } = await setup([
+      subscription('a', { until: 'thread:resolved' }),
+      subscription('b'),
+    ]);
+    await routeGithubAgentEvents(threadResolved(), deps);
+    expect(await store.get('a')).toBeUndefined();
+    expect(notices(publish).map((e) => e.kind)).toEqual([
+      'thread',
+      'thread',
+      'threads-resolved',
+    ]);
+  });
+
   it('routes threads-resolved only when no unresolved thread remains', async () => {
     const open = await setup([subscription('a')], {
       threadsResolved: async () => false,
@@ -556,7 +570,84 @@ describe('routeGithubAgentEvents', () => {
     );
   });
 
+  it('reserves a failed ending notice for retry while its peer gets both events', async () => {
+    const { deps, publish, store } = await setup([
+      subscription('a', { until: 'thread:resolved' }),
+      subscription('b'),
+    ]);
+    publish.mockRejectedValueOnce(new Error('temporary publish failure'));
+    await expect(
+      routeGithubAgentEvents(threadResolved(), deps),
+    ).rejects.toThrow('failed to route');
+    expect(await store.get('a')).toBeDefined();
+    expect(publish).toHaveBeenCalledTimes(3);
+    await routeGithubAgentEvents(threadResolved(), deps);
+    expect(await store.get('a')).toBeUndefined();
+    expect(notices(publish).map((event) => event.kind)).toEqual([
+      'thread',
+      'thread',
+      'threads-resolved',
+      'thread',
+    ]);
+  });
+
   describe('ready-to-merge', () => {
+    it('stops before the readiness read if a check ended the last watch', async () => {
+      const { deps, publish } = await setup(
+        [subscription('a', { until: 'checks-finished:passed' })],
+        {
+          checkRuns: async () => [
+            {
+              id: 12,
+              name: 'Verify',
+              status: 'completed',
+              conclusion: 'success',
+            },
+          ],
+        },
+      );
+      const read = vi.spyOn(deps, 'readMergeability');
+      await routeGithubAgentEvents(checkRun(), deps);
+      expect(read).not.toHaveBeenCalled();
+      expect(notices(publish).map((event) => event.kind)).toEqual([
+        'checks-finished',
+      ]);
+    });
+
+    it('uses GitHub mergeability even when an optional check failed', async () => {
+      const { deps, publish } = await setup(
+        [
+          subscription('a', { kinds: ['ready-to-merge'] }),
+          subscription('b', {
+            kinds: ['checks-finished:failed'],
+          }),
+        ],
+        {
+          checkRuns: async () => [
+            {
+              id: 12,
+              name: 'Optional',
+              status: 'completed',
+              conclusion: 'failure',
+            },
+          ],
+        },
+      );
+      deps.readMergeability = async () => ({
+        state: 'open',
+        head: { sha: SHA },
+        base: { ref: 'main', sha: SHA },
+        mergeable: true,
+        mergeable_state: 'clean',
+        auto_merge: null,
+      });
+      await routeGithubAgentEvents(checkRun(), deps);
+      expect(notices(publish).map((event) => event.kind)).toEqual([
+        'checks-finished',
+        'ready-to-merge',
+      ]);
+    });
+
     it('routes once per head when clean without auto-merge across review and checks', async () => {
       const { deps, publish } = await setup(
         [

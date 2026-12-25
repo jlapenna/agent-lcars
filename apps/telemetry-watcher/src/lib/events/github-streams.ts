@@ -55,6 +55,11 @@ export interface GithubStreamsDeps {
  * Shutdown/restart restores registrations from the console. */
 export class GithubStreams {
   private readonly streams = new Map<string, Stream>();
+  private readonly cleanupTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
+  private readonly sessionOperations = new Map<string, Promise<unknown>>();
   private stopped = false;
   private restoreRetry?: ReturnType<typeof setTimeout>;
   readonly forwarder: SubscriptionForwarder;
@@ -62,72 +67,153 @@ export class GithubStreams {
     const base = deps.forwarder;
     this.forwarder = {
       ...base,
-      subscribe: async (sessionId, request) => {
-        const ordinary = await base.subscribe(sessionId, request);
-        if (ordinary.ok && !ordinary.value.githubStream) return ordinary;
-        if (
-          !ordinary.ok &&
-          !(
-            ordinary.error === 'forbidden' &&
-            ordinary.message.includes('App source does not watch')
+      subscribe: (sessionId, request) =>
+        this.forSession(sessionId, async () => {
+          const ordinary = await base.subscribe(sessionId, request);
+          if (ordinary.ok && !ordinary.value.githubStream) return ordinary;
+          if (
+            !ordinary.ok &&
+            !(
+              ordinary.error === 'forbidden' &&
+              ordinary.message.includes('App source does not watch')
+            )
           )
-        )
-          return ordinary;
-        // Keep old registrations on attach failure, but remove a newly created
-        // one so the failed CLI operation cannot leave a false-success wait.
-        const before = await base.list(sessionId);
-        if (!before.ok) return before;
-        const subscribed = ordinary.ok
-          ? ordinary
-          : await base.subscribe(sessionId, request, true);
-        if (!subscribed.ok) return subscribed;
-        if (!subscribed.value.githubStream) return subscribed;
-        try {
-          await this.add(subscribed.value);
-          return subscribed;
-        } catch {
-          if (!before.value.some((s) => s.id === subscribed.value.id)) {
-            const removed = await base.unsubscribe(subscribed.value.id);
-            if (removed.ok || removed.error === 'not-found')
-              this.remove(subscribed.value.id);
-            else {
-              const stream = this.streams.get(subscribed.value.key);
-              if (stream) this.retry(stream);
+            return ordinary;
+          // Keep old registrations on attach failure, but remove a newly created
+          // one so the failed CLI operation cannot leave a false-success wait.
+          const before = await base.list(sessionId);
+          if (!before.ok) return before;
+          const subscribed = ordinary.ok
+            ? ordinary
+            : await base.subscribe(sessionId, request, true);
+          if (!subscribed.ok) return subscribed;
+          if (!subscribed.value.githubStream) return subscribed;
+          // A deliberate attachment supersedes an older end report even
+          // when the Console returns the same registration and timestamp.
+          const registration = { ...subscribed.value };
+          const previous = this.streams
+            .get(registration.key)
+            ?.subscriptions.get(registration.id);
+          try {
+            await this.add(registration);
+            this.cancelCleanup(subscribed.value.id);
+            return subscribed;
+          } catch {
+            const stream = this.streams.get(registration.key);
+            if (
+              previous?.createdAt === registration.createdAt &&
+              stream?.subscriptions.get(registration.id) === registration
+            )
+              stream.subscriptions.set(registration.id, previous);
+            if (!before.value.some((s) => s.id === subscribed.value.id)) {
+              await this.cleanup(registration);
+              if (stream?.subscriptions.has(subscribed.value.id))
+                this.retry(stream);
             }
+            return {
+              ok: false,
+              error: 'unavailable',
+              message:
+                'GitHub preview stream or authoritative state read unavailable; subscription not confirmed',
+              retryable: true,
+            } as const;
           }
-          return {
-            ok: false,
-            error: 'unavailable',
-            message:
-              'GitHub preview stream or authoritative state read unavailable; subscription not confirmed',
-            retryable: true,
-          };
-        }
-      },
-      unsubscribe: async (id) => {
-        const result = await base.unsubscribe(id);
-        if (result.ok || result.error === 'not-found') this.remove(id);
+        }),
+      unsubscribe: async (id, expectedCreatedAt) => {
+        const previous = [...this.streams.values()]
+          .map((stream) => stream.subscriptions.get(id))
+          .find(Boolean);
+        const result = await base.unsubscribe(id, expectedCreatedAt);
+        if (result.ok)
+          this.remove(id, result.value.createdAt ?? previous?.createdAt);
+        else if (result.error === 'not-found')
+          this.remove(id, previous?.createdAt);
         return result;
       },
       reportSession: async (sessionId, kind, occurredAt) => {
+        // Snapshot before the first await. A resumed session can replace a
+        // watch while its earlier end notice is in flight.
+        const closing =
+          kind === 'ended'
+            ? [...this.streams.values()].flatMap((stream) =>
+                [...stream.subscriptions.values()].filter(
+                  (s) =>
+                    s.target.type === 'session' &&
+                    s.target.sessionId === sessionId,
+                ),
+              )
+            : [];
         const result = await base.reportSession(sessionId, kind, occurredAt);
-        if (result.ok && kind === 'ended') {
-          for (const stream of this.streams.values())
-            for (const subscription of stream.subscriptions.values()) {
-              if (
-                subscription.target.type === 'session' &&
-                subscription.target.sessionId === sessionId
-              ) {
-                const removed = await base.unsubscribe(subscription.id);
-                if (removed.ok || removed.error === 'not-found')
-                  this.remove(subscription.id);
-                else return removed;
-              }
-            }
-        }
+        if (!result.ok) return result;
+        for (const subscription of closing)
+          await this.forSession(sessionId, () => this.cleanup(subscription));
         return result;
       },
     };
+  }
+
+  // A repeated watch can reuse the very same registration. Wait for an
+  // in-flight DELETE before subscribing and let a successful attach cancel
+  // any pending retry before it can run.
+  private forSession<T>(
+    sessionId: string,
+    action: () => Promise<T>,
+  ): Promise<T> {
+    const previous = this.sessionOperations.get(sessionId);
+    const current = previous ? previous.then(action, action) : action();
+    this.sessionOperations.set(sessionId, current);
+    return current.finally(() => {
+      if (this.sessionOperations.get(sessionId) === current)
+        this.sessionOperations.delete(sessionId);
+    });
+  }
+
+  private cancelCleanup(id: string): void {
+    clearTimeout(this.cleanupTimers.get(id));
+    this.cleanupTimers.delete(id);
+  }
+
+  private async cleanup(
+    subscription: Subscription,
+    attempt = 0,
+  ): Promise<void> {
+    const { id, createdAt, key, target } = subscription;
+    const current = () =>
+      this.streams.get(key)?.subscriptions.get(id) === subscription;
+    if (this.stopped || target.type !== 'session' || !current()) return;
+    const result = await this.deps.forwarder.unsubscribe(id, createdAt);
+    if (
+      result.ok ||
+      result.error === 'not-found' ||
+      result.error === 'conflict'
+    ) {
+      this.remove(id, createdAt);
+      return;
+    }
+    if (this.stopped || !current()) return;
+    // During a rolling upgrade an old Console rejects expectedCreatedAt.
+    // Preserve the guard and retry only this deletion, never the end report.
+    const retry = result.retryable || result.error === 'invalid-request';
+    this.deps.metrics.githubErrors++;
+    this.deps.log({
+      level: 'error',
+      msg: retry
+        ? 'GitHub preview cleanup failed; retry scheduled'
+        : 'GitHub preview cleanup failed',
+      component: 'github-stream',
+      stage: 'cleanup',
+      error: result.error,
+    });
+    if (!retry || this.cleanupTimers.has(id)) return;
+    const delay = Math.min(60_000, 1000 * 2 ** Math.min(attempt, 6));
+    const timer = setTimeout(() => {
+      void this.forSession(target.sessionId, async () => {
+        if (this.cleanupTimers.get(id) !== timer) return;
+        this.cleanupTimers.delete(id);
+        await this.cleanup(subscription, attempt + 1);
+      });
+    }, delay);
+    this.cleanupTimers.set(id, timer);
   }
 
   async restore(): Promise<void> {
@@ -200,6 +286,11 @@ export class GithubStreams {
       };
       this.streams.set(stream.key, stream);
     }
+    if (
+      stream.subscriptions.get(subscription.id)?.createdAt !==
+      subscription.createdAt
+    )
+      this.cancelCleanup(subscription.id);
     stream.subscriptions.set(subscription.id, subscription);
     this.updateMetrics();
     if (stream.starting) {
@@ -310,14 +401,16 @@ export class GithubStreams {
         );
         if (stream.stopped) return;
         for (const event of events) {
+          // The response can arrive after a new registration reused the ID.
+          const recipients = [...stream.subscriptions.values()];
           const result = await this.deps.forwarder.reportGithub(event);
           if (!result.ok) throw new Error('GitHub event publication failed');
-          for (const s of [...stream.subscriptions.values()]) {
+          for (const s of recipients) {
             if (
               subscriptionMatches(s, event) &&
               eventEndsSubscription(s, event)
             )
-              this.remove(s.id);
+              this.remove(s.id, s.createdAt);
           }
         }
         // Cover the API's entire supported host clock skew plus timestamp
@@ -363,8 +456,10 @@ export class GithubStreams {
     }, delay);
   }
 
-  private remove(id: string): void {
+  private remove(id: string, createdAt: string | undefined): void {
     for (const stream of this.streams.values()) {
+      if (stream.subscriptions.get(id)?.createdAt !== createdAt) continue;
+      this.cancelCleanup(id);
       if (!stream.subscriptions.delete(id) || stream.subscriptions.size)
         continue;
       stream.stopped = true;
@@ -378,6 +473,8 @@ export class GithubStreams {
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.restoreRetry) clearTimeout(this.restoreRetry);
+    for (const timer of this.cleanupTimers.values()) clearTimeout(timer);
+    this.cleanupTimers.clear();
     const streams = [...this.streams.values()];
     for (const stream of streams) {
       stream.stopped = true;

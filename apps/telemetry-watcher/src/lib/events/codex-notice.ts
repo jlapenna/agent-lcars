@@ -13,12 +13,12 @@ type Request = (
 ) => Promise<unknown>;
 const queuePage = z.object({
   data: z.array(z.object({ clientUserMessageId: z.string() })),
-  nextCursor: z.string().nullable(),
+  nextCursor: z.string().nullable().default(null),
 });
 const turnsPage = z.object({
   data: z.array(
     z.object({
-      startedAt: z.number().nullable(),
+      startedAt: z.number().nullish(),
       items: z.array(
         z.object({
           type: z.string(),
@@ -27,7 +27,7 @@ const turnsPage = z.object({
       ),
     }),
   ),
-  nextCursor: z.string().nullable(),
+  nextCursor: z.string().nullable().default(null),
 });
 const prefix = 'lcars-event/';
 

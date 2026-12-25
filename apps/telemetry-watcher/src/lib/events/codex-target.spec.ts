@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as core from '../hook/herdr-pane';
@@ -112,32 +114,78 @@ describe('Codex session delivery', () => {
     });
   });
 
-  it.each(['incomplete', 'no-app'])(
-    'uses %s screen evidence only to veto a duplicate',
-    async (mode) => {
-      const { entries, screens } = terminals();
-      if (mode === 'incomplete') screens[1]!.complete = false;
-      else
-        Object.assign(entries[1]!, {
-          status: null,
-          foreground: { name: 'codex' },
-        });
-      const target = codexTerminalTargets('local');
-      expect(await target(ids[1]!)).toMatchObject({
-        kind: 'unavailable',
-        reason: 'codex-identity-unknown',
+  it.each([
+    'incomplete',
+    'no-app',
+    'conflicting-app',
+    'conflicting-foreground',
+  ])('uses %s screen evidence only to veto a duplicate', async (mode) => {
+    const { entries, screens } = terminals();
+    if (mode === 'incomplete') screens[1]!.complete = false;
+    else if (mode === 'conflicting-foreground')
+      Object.assign(entries[1]!, { foreground: { name: 'claude' } });
+    else
+      Object.assign(entries[1]!, {
+        status:
+          mode === 'no-app' ? null : { app: 'claude-code', state: 'done' },
+        foreground: { name: 'codex' },
       });
-      screens[1]!.text = screen(ids[0]!);
-      expect(await target(ids[0]!)).toMatchObject({
-        kind: 'unavailable',
-        reason: 'codex-ambiguous',
-      });
-      expect(await target(ids[2]!)).toMatchObject({
-        kind: 'ready',
-        address: addresses[2],
-      });
-    },
-  );
+    const target = codexTerminalTargets('local');
+    expect(await target(ids[1]!)).toMatchObject({
+      kind: 'unavailable',
+      reason: 'codex-identity-unknown',
+    });
+    screens[1]!.text = screen(ids[0]!);
+    expect(await target(ids[0]!)).toMatchObject({
+      kind: 'unavailable',
+      reason: 'codex-ambiguous',
+    });
+    expect(await target(ids[2]!)).toMatchObject({
+      kind: 'ready',
+      address: addresses[2],
+    });
+  });
+
+  it('retains a wrapper and a working session with no foreground name', async () => {
+    const { entries } = terminals();
+    Object.assign(entries[0]!, { foreground: { name: 'node' } });
+    entries[1]!.status.state = 'working';
+    Object.assign(entries[1]!, { foreground: {} });
+    const target = codexTerminalTargets('local');
+    expect(await target(ids[0]!)).toMatchObject({ kind: 'ready', codex: true });
+    expect(await target(ids[1]!)).toMatchObject({
+      kind: 'busy',
+      acceptsRunning: true,
+      codex: true,
+    });
+  });
+
+  it('refreshes a cached scan when confirming a stale terminal', async () => {
+    const { screens, list } = terminals();
+    const target = codexTerminalTargets('local', 1000);
+    const id = ids[0]!;
+    screens[0]!.text = screen(ids[1]!);
+    expect(await target(id)).toMatchObject({ reason: 'codex-not-visible' });
+    screens[0]!.text = screen(id);
+    expect(await target(id, true)).toMatchObject({ kind: 'ready' });
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('distinguishes an unidentified turn from a real turn zero', async () => {
+    const { entries } = terminals();
+    Object.assign(entries[0]!, { turn: undefined });
+    entries[1]!.turn = 0;
+    const target = codexTerminalTargets('local');
+    expect(await target(ids[0]!)).toMatchObject({
+      kind: 'unavailable',
+      reason: 'codex-identity-unknown',
+    });
+    expect(await target(ids[1]!)).toMatchObject({
+      kind: 'ready',
+      address: addresses[1],
+      turn: 0,
+    });
+  });
 
   it('refuses duplicate evidence even with missing status, multiple UUIDs or a failed third screen', async () => {
     const { entries, screens } = terminals();
@@ -204,6 +252,37 @@ describe('Codex session delivery', () => {
       'thread/queue/list',
       'thread/turns/list',
     ]);
+  });
+
+  it('recognizes a receipt when Codex omits optional page cursors and turn timestamps', async () => {
+    const rpc = vi.fn(async (method: string) => {
+      if (method === 'thread/queue/list') return { data: [] };
+      if (method === 'thread/turns/list')
+        return {
+          data: [
+            {
+              id: 'turn',
+              status: 'completed',
+              items: [
+                {
+                  id: 'message',
+                  type: 'userMessage',
+                  content: [],
+                  clientId:
+                    'lcars-event/' +
+                    createHash('sha256').update('one').digest('hex'),
+                },
+              ],
+            },
+          ],
+        };
+      throw Error(method);
+    });
+    const render = vi.fn();
+    expect(await deliverCodexNotice(rpc, ids[0]!, ['one'], 0, render)).toBe(
+      true,
+    );
+    expect(render).not.toHaveBeenCalled();
   });
 
   it('reconciles an earlier digest by native client ID before queueing fresh members', async () => {

@@ -131,6 +131,40 @@ describe('handleLocalRequest', () => {
     expect(response).toMatchObject({ ok: false, error: 'not-configured' });
   });
 
+  it('cancels the exact registration returned by the Console', async () => {
+    const cancel = vi.fn();
+    const f = forwarder({
+      unsubscribe: async (id) => ({
+        ok: true,
+        value: { id, createdAt: VIEW.createdAt },
+      }),
+    });
+    await handleLocalRequest(
+      { version: 1, op: 'unsubscribe', id: VIEW.id },
+      f,
+      { cancel, latest: vi.fn() },
+    );
+    expect(cancel).toHaveBeenCalledWith(VIEW.id, VIEW.createdAt);
+  });
+
+  it('leaves live watches alone when the Console cannot confirm removal', async () => {
+    const cancel = vi.fn(() => ({}));
+    const request = { version: 1, op: 'unsubscribe', id: VIEW.id };
+    const f = forwarder({
+      unsubscribe: async () => ({
+        ok: false,
+        error: 'unavailable',
+        message: 'retry',
+        retryable: true,
+      }),
+    });
+    expect(
+      (await handleLocalRequest(request, f, { cancel, latest: vi.fn() }))
+        .response.ok,
+    ).toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
   it('reports alreadyEnded when console returns 404 for a terminal-ended subscription', async () => {
     const f = forwarder({
       unsubscribe: vi.fn(async () => ({
@@ -140,24 +174,23 @@ describe('handleLocalRequest', () => {
         retryable: false,
       })),
     });
-    const onUnsubscribe = vi.fn(() => ({
-      canceled: 2,
-      ended: {
-        reason: 'ended' as const,
-        key: 'github:pr:jlapenna/homelab#3971',
-        kind: 'merged',
-        occurredAt: '2026-11-29T19:00:00.000Z',
-        terminalDeliveryId: `${VIEW.id}:evt-merged`,
-        supersededCount: 3,
-        at: Date.parse('2026-11-29T19:00:01.000Z'),
-      },
+    const latest = vi.fn(() => ({
+      reason: 'ended' as const,
+      key: 'github:pr:jlapenna/homelab#3971',
+      kind: 'merged',
+      occurredAt: '2026-11-29T19:00:00.000Z',
+      terminalDeliveryId: `${VIEW.id}:evt-merged`,
+      supersededCount: 3,
+      at: Date.parse('2026-11-29T19:00:01.000Z'),
     }));
+    const cancel = vi.fn();
     const { response } = await handleLocalRequest(
       { version: 1, op: 'unsubscribe', id: VIEW.id },
       f,
-      onUnsubscribe,
+      { cancel, latest },
     );
-    expect(onUnsubscribe).toHaveBeenCalledWith(VIEW.id);
+    expect(latest).toHaveBeenCalledWith(VIEW.id);
+    expect(cancel).not.toHaveBeenCalled();
     expect(response).toEqual({
       ok: true,
       deleted: VIEW.id,

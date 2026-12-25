@@ -52,7 +52,12 @@ export interface SubscriptionForwarder {
   list(
     sessionId: string | undefined,
   ): Promise<ForwardResult<readonly AgentEventSubscriptionView[]>>;
-  unsubscribe(id: string): Promise<ForwardResult<{ readonly id: string }>>;
+  unsubscribe(
+    id: string,
+    expectedCreatedAt?: string,
+  ): Promise<
+    ForwardResult<{ readonly id: string; readonly createdAt?: string }>
+  >;
   reportGithub(event: AgentEvent): Promise<ForwardResult<SessionReportResult>>;
   reportOutline(
     report: OutlineSourceReport,
@@ -278,10 +283,13 @@ export function workApiSubscriptionForwarder(
         );
         return subscriptions;
       }),
-    unsubscribe: (id) =>
+    unsubscribe: (id, expectedCreatedAt) =>
       call(async (signal) => {
-        const { id: deleted } = await client.unsubscribe({ id }, { signal });
-        return { id: deleted };
+        const { id: deleted, createdAt } = await client.unsubscribe(
+          { id, ...(expectedCreatedAt && { expectedCreatedAt }) },
+          { signal },
+        );
+        return { id: deleted, ...(createdAt && { createdAt }) };
       }),
     reportGithub: (event) =>
       call((signal) => client.reportGithub({ event }, { signal })),

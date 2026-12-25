@@ -45,6 +45,36 @@ const stores: [string, (() => AgentEventSubscriptionStore) | undefined][] = [
 
 describe.each(stores)('%s agent event subscription store', (_name, make) => {
   it.skipIf(make === undefined)(
+    'atomically remembers only explicit deletion and invalidates replay on rewatch',
+    async () => {
+      const store = make!();
+      const watch = { ...subscription('a'), scopedDelivery: true as const };
+      const now = Date.parse(watch.createdAt);
+      await store.create(watch);
+      expect(await store.delete(watch.id, 'stale', now)).toBe(false);
+      expect(
+        await store.deletedRegistration('pike', watch.id, now),
+      ).toBeUndefined();
+      expect(await store.delete(watch.id, watch.createdAt, now)).toBe(true);
+      expect(await store.deletedRegistration('pike', watch.id, now + 1)).toBe(
+        watch.createdAt,
+      );
+      expect(
+        await store.deletedRegistration('other', watch.id, now),
+      ).toBeUndefined();
+      expect(
+        await store.deletedRegistration('pike', watch.id, now + 3600000),
+      ).toBeUndefined();
+      const next = { ...watch, createdAt: new Date(now + 2000).toISOString() };
+      await store.create(next);
+      await store.settleRouted(next, 'terminal', true);
+      expect(
+        await store.deletedRegistration('pike', watch.id, now + 3000),
+      ).toBeUndefined();
+    },
+  );
+
+  it.skipIf(make === undefined)(
     'persists concurrent receipts on exactly the caller’s watches and rejects conflicting confirmations',
     async () => {
       const store = make!();
@@ -172,18 +202,19 @@ describe.each(stores)('%s agent event subscription store', (_name, make) => {
     'records routed events and removes an ended subscription',
     async () => {
       const store = make!();
-      await store.create(subscription('a'));
-      await store.settleRouted('a', 'event-1', false);
-      await store.settleRouted('a', 'event-2', false);
-      await store.settleRouted('a', 'event-1', false);
+      const watch = subscription('a');
+      await store.create(watch);
+      await store.settleRouted(watch, 'event-1', false);
+      await store.settleRouted(watch, 'event-2', false);
+      await store.settleRouted(watch, 'event-1', false);
       expect((await store.get('a'))?.routedEventIds).toEqual([
         'event-2',
         'event-1',
       ]);
-      await store.settleRouted('a', 'event-3', true);
+      await store.settleRouted(watch, 'event-3', true);
       expect(await store.get('a')).toBeUndefined();
       // A removed subscription stays removed.
-      await store.settleRouted('a', 'event-4', false);
+      await store.settleRouted(watch, 'event-4', false);
       expect(await store.get('a')).toBeUndefined();
     },
   );
@@ -200,16 +231,16 @@ describe.each(stores)('%s agent event subscription store', (_name, make) => {
       expect(await store.outlineFallbackEligible(documentId)).toBe(false);
       await store.create(outline('a'));
       await store.create(outline('b'));
-      await store.settleRouted('a', 'notice-1', true, true);
+      await store.settleRouted(outline('a'), 'notice-1', true, true);
       expect(await store.listForKey(key)).toHaveLength(1);
       await store.delete('b');
       expect(await store.outlineFallbackEligible(documentId)).toBe(false);
 
       await store.create(outline('a'));
-      await store.settleRouted('a', 'notice-2', true, true);
+      await store.settleRouted(outline('a'), 'notice-2', true, true);
       expect(await store.outlineFallbackEligible(documentId)).toBe(true);
       await store.create(outline('a'));
-      await store.settleRouted('a', 'notice-3', true);
+      await store.settleRouted(outline('a'), 'notice-3', true);
       expect(await store.outlineFallbackEligible(documentId)).toBe(false);
     },
   );
@@ -223,4 +254,21 @@ describe.each(stores)('%s agent event subscription store', (_name, make) => {
       expect(await store.delete('a')).toBe(false);
     },
   );
+});
+
+it('bounds receipt history per host and preserves legacy 404s', async () => {
+  const store = new MemoryAgentEventSubscriptionStore();
+  for (let i = 0; i < 129; i++) {
+    const watch = subscription(String(i));
+    await store.create({ ...watch, scopedDelivery: true });
+    await store.delete(watch.id, watch.createdAt, i);
+  }
+  expect(await store.deletedRegistration('pike', '0', 129)).toBeUndefined();
+  expect(await store.deletedRegistration('pike', '1', 129)).toBeDefined();
+  const legacy = subscription('legacy');
+  await store.create(legacy);
+  await store.delete(legacy.id, legacy.createdAt, 130);
+  expect(
+    await store.deletedRegistration('pike', legacy.id, 131),
+  ).toBeUndefined();
 });

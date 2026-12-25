@@ -21,10 +21,10 @@ import type { EndedSubscriptionRecord } from './subscription-ledger';
 /** A request that has not finished arriving by then is dropped. */
 const REQUEST_READ_TIMEOUT_MS = 5_000;
 
-export type UnsubscribeHook = (id: string) => {
-  readonly canceled?: number;
-  readonly ended?: EndedSubscriptionRecord;
-};
+export interface UnsubscribeHook {
+  cancel(id: string, createdAt?: string): void;
+  latest(id: string): EndedSubscriptionRecord | undefined;
+}
 
 /**
  * Answers one local request. Without a forwarder (no agent-events key on
@@ -147,24 +147,28 @@ export async function handleLocalRequest(
       };
     }
     case 'unsubscribe': {
-      const local = onUnsubscribe?.(request.id);
       const result = await forwarder.unsubscribe(request.id);
       if (result.ok) {
+        onUnsubscribe?.cancel(request.id, result.value.createdAt);
         return {
           request,
           response: { ok: true, deleted: result.value.id },
         };
       }
-      if (result.error === 'not-found' && local?.ended?.reason === 'ended') {
+      const local =
+        result.error === 'not-found'
+          ? onUnsubscribe?.latest(request.id)
+          : undefined;
+      if (local?.reason === 'ended') {
         return {
           request,
           response: {
             ok: true,
             deleted: request.id,
             alreadyEnded: {
-              key: local.ended.key,
-              kind: local.ended.kind,
-              occurredAt: local.ended.occurredAt,
+              key: local.key,
+              kind: local.kind,
+              occurredAt: local.occurredAt,
             },
           },
         };
