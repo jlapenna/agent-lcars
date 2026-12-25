@@ -97,11 +97,11 @@ it.each([
     writeFileSync(
       join(lib, 'lcars-session-title.cjs'),
       `const fs=require('node:fs'),path=require('node:path');
-if(process.argv.slice(2).join(' ')==='integration install claude') {
+if(process.argv.slice(2).join(' ')==='integration install claude --only hooks') {
 const dir=path.join(process.env.HOME,'.claude');fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'settings.json'),JSON.stringify({hooks:{SessionEnd:[]}}));
 }
-if(process.argv.slice(2).join(' ')==='integration install codex') {
+if(process.argv.slice(2).join(' ')==='integration install codex --only hooks') {
 const dir=path.join(process.env.HOME,'.codex');fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'hooks.json'),JSON.stringify({hooks:{
 Stop:[{hooks:[{type:'command',command:'lcars hook codex Stop',timeout:5}]}],
@@ -536,11 +536,11 @@ it('degrades a process drain deadline to a warning after running every CLI leg w
   for (const dir of ['context-lifecycle', 'lcars-telemetry', 'hindsight'])
     mkdirSync(join(project, 'agents/opencode', dir));
   const lcarsBundle = `const fs=require('node:fs'),path=require('node:path');
-if(process.argv.slice(2).join(' ')==='integration install claude') {
+if(process.argv.slice(2).join(' ')==='integration install claude --only hooks') {
 const dir=path.join(process.env.HOME,'.claude');fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'settings.json'),JSON.stringify({hooks:{SessionEnd:[]}}));
 }
-if(process.argv.slice(2).join(' ')==='integration install codex') {
+if(process.argv.slice(2).join(' ')==='integration install codex --only hooks') {
 const dir=path.join(process.env.HOME,'.codex');fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'hooks.json'),JSON.stringify({hooks:{
 Stop:[{hooks:[{type:'command',command:'lcars hook codex Stop',timeout:5}]}],
