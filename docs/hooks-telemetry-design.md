@@ -318,6 +318,27 @@ runtime, clientVersion }` records provenance.
 
 In-Flight UI latency improves from a 10 s tick to the hook (seconds).
 
+**Driven runs (specified, not yet implemented).** On a run started through the
+[provider drive](lifecycle-systems.md#provider-drive), the driver already
+receives every message, tool call, tool result and usage record. It feeds each
+one once into the harness's existing adapter, which gains an incremental form
+(`push` one record, read the current summary), and writes the resulting
+`SessionEventV1` to the same spool. The flusher, throttle, ordering, session
+doc and privacy rules above are unchanged.
+
+- For the driven session, the `lcars hook` client records nothing: one writer
+  owns each session's `seq`. It still runs its non-telemetry work, such as
+  artifact handling, and still reports sessions the driver does not see,
+  including native children.
+- The driver converts a protocol record to the shape the adapter already
+  reads. There is no second reducer per harness.
+- A harness moves to driver telemetry only when the streamed summary equals
+  the summary reduced from the transcript of the same recorded session. Until
+  then its driven runs keep hook telemetry. A field the protocol does not carry
+  is recorded as a gap in the harness capability record.
+- `finalize` still reads the whole transcript once, after the provider exits,
+  and writes the authoritative ended doc and GCS archive.
+
 ### 4.6 Workstation distribution (homegit)
 
 - `dot_claude/modify_settings.json` MANAGED gains the hook entries in
