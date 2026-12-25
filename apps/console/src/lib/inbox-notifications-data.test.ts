@@ -181,6 +181,31 @@ describe('notification authorization and privacy', () => {
     expect(JSON.stringify(snapshot)).not.toContain('FIRST_USER_MESSAGE');
   });
 
+  it('keeps the Inbox branch fallback out of an untitled session notification', () => {
+    const since = '2026-01-01T00:00:00.000Z';
+    const [preview] = notificationDecisions([
+      {
+        session: {
+          sessionId: 'untitled',
+          branch: 'feature/private-topic',
+          agent: 'claude-code',
+          liveness: 'idle',
+          turns: 1,
+          totalTokens: 10,
+          startedAt: since,
+          lastActivityAt: since,
+        },
+        host: 'test-host',
+        attention: 'waiting',
+        since,
+      },
+    ]);
+    expect(preview).toMatchObject({
+      title: 'Session on test-host',
+      decision: 'Finished a turn on test-host',
+    });
+  });
+
   it('snoozes one wait of a session and notifies again for its next one', async () => {
     mocks.native.mockResolvedValue([]);
     const card = waitingSession('waiting');
