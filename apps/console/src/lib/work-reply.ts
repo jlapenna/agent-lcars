@@ -8,6 +8,7 @@ import {
 } from '@agent-lcars/dispatch-contracts';
 import {
   decidedRun,
+  findSteeredReply,
   type GithubAnchorProjection,
   isRefusal,
   isWorkAnchor,
@@ -15,6 +16,7 @@ import {
   type Run,
   type TaskId,
   taskKey,
+  type WaitingReply,
 } from '@agent-lcars/orchestrator';
 import {
   isSourceManagedWork,
@@ -25,16 +27,11 @@ import {
 } from '@agent-lcars/work';
 import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
-import { issueReferenceForTask } from './issue-trackers';
+import { replySession } from './reply-resume';
 import { isClosedItemState } from './session-expiry';
 import { hasCrossRepoOption } from './watched-repo';
 import { forbiddenReason, type WorkContext } from './work-mint';
 import { authorizeProviderFallback } from './work-provider-fallback';
-import {
-  issueContinuation,
-  sessionSelection,
-  workSession,
-} from './work-resume-session';
 import { refreshSlackWork } from './work-slack';
 
 export interface ReplyRequest {
@@ -60,34 +57,48 @@ export interface ReplyRequest {
   pipeline?: string;
   resume?: boolean;
   fallbackPipelines?: readonly string[];
+  /** A person wrote `text` to the agent, so a working run may take it. Not
+   *  set for a dispatch request or a decision, which act on a stopped item. */
+  steer?: true;
 }
 
 export type ReplyOutcome =
-  | { ok: true; runId: string; resumed: boolean }
+  | {
+      ok: true;
+      runId: string;
+      resumed: boolean;
+      /** `runId` was already working and takes the reply. */
+      steered?: true;
+    }
   | {
       ok: false;
       code: 'NOT_FOUND' | 'CONFLICT' | 'FORBIDDEN' | 'PAYLOAD_TOO_LARGE';
       message: string;
     };
 
-function sameReply(run: Run, request: ReplyRequest): boolean {
+function sameReply(params: Run['params'], request: ReplyRequest): boolean {
   return (
-    run.params?.['mode'] === 'reply' &&
-    run.params['reply'] === request.text &&
-    run.params['replyRequestId'] === request.requestId &&
-    run.params['replyExpectedParkedRunId'] === request.expectedParkedRunId &&
-    run.params['replyResumeRequested'] === String(request.resume ?? true) &&
+    params?.['mode'] === 'reply' &&
+    params['reply'] === request.text &&
+    params['replyRequestId'] === request.requestId &&
+    params['replyExpectedParkedRunId'] === request.expectedParkedRunId &&
+    params['replyResumeRequested'] === String(request.resume ?? true) &&
     // Bind the caller's selection, including inheritance, rather than
     // resolving an old retry against mutable later run history.
-    run.params['replyPipelineRequested'] === (request.pipeline ?? 'inherit') &&
+    params['replyPipelineRequested'] === (request.pipeline ?? 'inherit') &&
     // Omission inherits the task policy; [] explicitly disables fallback.
-    run.params['replyFallbackPipelinesRequested'] ===
+    params['replyFallbackPipelinesRequested'] ===
       JSON.stringify(request.fallbackPipelines ?? null)
   );
 }
 
-function replyReceipt(run: Run, request: ReplyRequest): ReplyOutcome {
-  if (request.requestId !== undefined && !sameReply(run, request)) {
+function replyReceipt(
+  run: Run,
+  request: ReplyRequest,
+  steer?: WaitingReply,
+): ReplyOutcome {
+  const { params } = steer ?? run;
+  if (request.requestId !== undefined && !sameReply(params, request)) {
     return {
       ok: false,
       code: 'CONFLICT',
@@ -98,6 +109,7 @@ function replyReceipt(run: Run, request: ReplyRequest): ReplyOutcome {
     ok: true,
     runId: run.runId,
     resumed: run.params?.['resumeSessionId'] !== undefined,
+    ...(steer && { steered: true as const }),
   };
 }
 
@@ -165,13 +177,13 @@ export async function requestReply(
       message: 'Only coding work accepts replies',
     };
   const { spec } = payload.data;
-  const authorizedReceipt = (run: Run): ReplyOutcome => {
+  const authorizedReceipt = (run: Run, steer?: WaitingReply): ReplyOutcome => {
     const denied = forbiddenReason(principal, {
       ...spec,
       pipeline: run.pipeline as WorkSpec['pipeline'],
     });
     return denied === undefined
-      ? replyReceipt(run, request)
+      ? replyReceipt(run, request, steer)
       : { ok: false, code: 'FORBIDDEN', message: denied };
   };
   const requestId =
@@ -200,6 +212,9 @@ export async function requestReply(
     // caller's current grants before returning the original receipt.
     return authorizedReceipt(replay);
   }
+  const steered = findSteeredReply(task.task, runs, requestId);
+  const steeredRun = runs.find((run) => run.runId === steered?.runId);
+  if (steeredRun !== undefined) return authorizedReceipt(steeredRun, steered);
   // Historical receipt recovery is read-only. Cancellation only forbids
   // new admission; it must not erase a previously admitted caller receipt.
   if (
@@ -257,36 +272,41 @@ export async function requestReply(
       ? activeRun.runId
       : undefined;
 
-  // Cross-CLI resume is meaningless: a Codex thread cannot continue a
-  // Claude session. Switching pipeline is allowed, it just starts fresh.
-  const skip =
-    request.resume === false
-      ? 'explicit-fresh'
-      : latest && pipeline !== latest.pipeline
-        ? 'provider-changed'
-        : undefined;
-  const issue = issueReferenceForTask(task.task);
-  const continuation = issue
-    ? await issueContinuation(
-        runs,
-        context.sessionDocsForRuns,
-        skip,
-        request.githubKind,
-      )
-    : undefined;
-  const runIds = new Set(runs.map((r) => r.runId));
-  const native = issue
-    ? undefined
-    : workSession(
-        skip
-          ? { freshReason: skip }
-          : sessionSelection(
-              await context.sessionDocsForRuns([...runIds]),
-              runIds,
-              pipeline,
-            ),
-      );
-
+  const { continuation, native } = await replySession({
+    task: task.task,
+    runs,
+    pipeline,
+    sessionDocsForRuns: async (ids) => context.sessionDocsForRuns([...ids]),
+    fresh: request.resume === false,
+    githubKind: request.githubKind,
+  });
+  const priority = latest?.priority ?? spec.priority ?? 'normal';
+  const providerFallback = authorizeProviderFallback(
+    principal,
+    pipeline,
+    request.fallbackPipelines ?? spec.fallbackPipelines,
+  );
+  const params = {
+    mode: 'reply',
+    reply: request.text,
+    replyChannel: request.channel,
+    replyPrincipal: request.principal,
+    ...(request.expectedParkedRunId === undefined
+      ? {}
+      : { replyExpectedParkedRunId: request.expectedParkedRunId }),
+    ...(request.requestId !== undefined || request.resume === false
+      ? { replyResumeRequested: String(request.resume ?? true) }
+      : {}),
+    ...(request.requestId === undefined
+      ? {}
+      : {
+          replyRequestId: request.requestId,
+          replyPipelineRequested: request.pipeline ?? 'inherit',
+          replyFallbackPipelinesRequested: JSON.stringify(
+            request.fallbackPipelines ?? null,
+          ),
+        }),
+  };
   const outcome = await context.runtime.orchestrator.request({
     taskId: request.task,
     ...(context.expectedWork && {
@@ -296,13 +316,9 @@ export async function requestReply(
     continuation,
     sessionDecision: native?.sessionDecision,
     pipeline,
-    priority: latest?.priority ?? spec.priority ?? 'normal',
+    priority,
     ...(intervention === undefined ? {} : { intervention }),
-    providerFallback: authorizeProviderFallback(
-      principal,
-      pipeline,
-      request.fallbackPipelines ?? spec.fallbackPipelines,
-    ),
+    providerFallback,
     ...(replaceQueuedRunId === undefined ? {} : { replaceQueuedRunId }),
     ...(request.expectedParkedRunId === undefined
       ? {}
@@ -320,28 +336,7 @@ export async function requestReply(
               : undefined,
         }
       : {}),
-    params: {
-      mode: 'reply',
-      reply: request.text,
-      replyChannel: request.channel,
-      replyPrincipal: request.principal,
-      ...(request.expectedParkedRunId === undefined
-        ? {}
-        : { replyExpectedParkedRunId: request.expectedParkedRunId }),
-      ...(request.requestId !== undefined || request.resume === false
-        ? { replyResumeRequested: String(request.resume ?? true) }
-        : {}),
-      ...(request.requestId === undefined
-        ? {}
-        : {
-            replyRequestId: request.requestId,
-            replyPipelineRequested: request.pipeline ?? 'inherit',
-            replyFallbackPipelinesRequested: JSON.stringify(
-              request.fallbackPipelines ?? null,
-            ),
-          }),
-      ...native?.params,
-    },
+    params: { ...params, ...native?.params },
   });
   if (isRefusal(outcome)) {
     if (
@@ -356,6 +351,66 @@ export async function requestReply(
       outcome.reason === 'stale-lease'
     ) {
       return staleDecision;
+    }
+    // A run is working. Its driver can take a message that continues it, but
+    // not a fresh session or an answer to a decision already left behind.
+    if (
+      request.steer &&
+      outcome.reason === 'task-busy' &&
+      outcome.existingRun !== undefined &&
+      request.resume !== false &&
+      request.expectedParkedRunId === undefined
+    ) {
+      const { existingRun } = outcome;
+      const waiting = {
+        requestId:
+          request.requestId === undefined && request.ref === undefined
+            ? `reply:steer:${createHash('sha256')
+                .update(
+                  JSON.stringify([
+                    existingRun.runId,
+                    request.principal,
+                    request.text,
+                  ]),
+                )
+                .digest('hex')}`
+            : requestId,
+        pipeline,
+        params,
+        priority,
+        ...(providerFallback && {
+          providerFallback: {
+            ...providerFallback,
+            allowedPipelines: [...providerFallback.allowedPipelines],
+          },
+        }),
+        ...(request.githubKind && { githubKind: request.githubKind }),
+      };
+      const queued = await context.runtime.orchestrator.queueReply(
+        request.task,
+        waiting,
+      );
+      const keyed = waiting.requestId === requestId;
+      if (
+        !isRefusal(queued) ||
+        (queued.reason === 'duplicate-request' && !keyed)
+      ) {
+        // Another run may have taken over since the refusal above.
+        const target = isRefusal(queued) ? existingRun : decidedRun(queued);
+        return {
+          ok: true,
+          runId: target.runId,
+          resumed: target.params?.['resumeSessionId'] !== undefined,
+          steered: true,
+        };
+      }
+      // The run settled in between, so this is an ordinary reply after all;
+      // or a concurrent request used this key, and its receipt answers.
+      if (
+        queued.reason === 'run-not-live' ||
+        queued.reason === 'duplicate-request'
+      )
+        return requestReply(context, request, intervention);
     }
     return { ok: false, code: 'CONFLICT', message: outcome.reason };
   }

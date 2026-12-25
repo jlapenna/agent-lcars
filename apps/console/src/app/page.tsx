@@ -410,8 +410,13 @@ async function IndexBody({
   const agentScopedCliSessions = cliSessions.filter((session) =>
     matchesCliSessionView(session, view),
   );
-  const activeAgentScopedCliSessions =
-    agentScopedCliSessions.filter(isActiveCliSession);
+  // A session waiting on a person leads; the sort is stable.
+  const activeAgentScopedCliSessions = agentScopedCliSessions
+    .filter(isActiveCliSession)
+    .sort(
+      (a, b) =>
+        Number(b.liveness === 'blocked') - Number(a.liveness === 'blocked'),
+    );
   const activeCliSessions = filterSessionsForRepo(
     activeAgentScopedCliSessions,
     repoFilter,

@@ -189,6 +189,59 @@ describe('DeliveryAgent', () => {
     expect(h.sent).toEqual([]);
   });
 
+  it('steers a running Codex turn before it offers the hook', async () => {
+    const h = harness(
+      [{ ...WORKING, codex: true, acceptsRunning: true }],
+      undefined,
+      {
+        steerCodex: async (_id, ids, _since, render) => {
+          expect(render(ids)).toContain('[lcars-event]');
+          return 'delivered';
+        },
+      },
+    );
+    expect(await h.agent.handle(inbound())).toBe('delivered');
+    expect(h.deps.hooks?.offer).not.toHaveBeenCalled();
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ outcome: 'delivered', channel: 'codex-steer' }),
+    );
+  });
+
+  it('uses the hook when the Codex turn cannot be steered', async () => {
+    const h = harness(
+      [{ ...WORKING, codex: true, acceptsRunning: true }],
+      undefined,
+      { steerCodex: async () => 'unavailable' },
+    );
+    expect(await h.agent.handle(inbound())).toBe('delivered');
+    expect(h.sent).toHaveLength(1);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ outcome: 'delivered', channel: 'hook' }),
+    );
+  });
+
+  it('looks for the receipt of an unconfirmed steer instead of repeating it', async () => {
+    const submitted = new Map<string, number>();
+    const steerCodex = vi.fn(async () => 'unconfirmed' as const);
+    const h = harness(
+      [{ ...WORKING, codex: true, acceptsRunning: true }],
+      undefined,
+      {
+        steerCodex,
+        options: { holdMs: 100 },
+        codexSubmissions: {
+          has: (id) => submitted.has(id),
+          recordedAt: (id) => submitted.get(id),
+          record: (id, at) => void submitted.set(id, at),
+        },
+      },
+    );
+    expect(await h.agent.handle(inbound())).toBe('retried');
+    expect(await h.agent.handle(inbound())).toBe('retried');
+    expect(steerCodex).toHaveBeenCalledOnce();
+    expect(h.deps.hooks?.offer).not.toHaveBeenCalled();
+  });
+
   it('uses the terminal once a session that dropped does not come back', async () => {
     const targets = ['settling', 'settling', undefined] as const;
     let look = 0;

@@ -57,6 +57,7 @@ import {
   maintainRepositoryJobs,
   repositoryJobs,
 } from './repository-jobs-runtime';
+import { awaitingForm } from './work-form';
 import { workGrants } from './work-grants';
 import { reconcileWorkflows } from './workflow-engine';
 
@@ -429,6 +430,7 @@ export function createOrchestratorRuntime(): OrchestratorRuntime {
           store,
           orchestrator,
           sessionDocsForRuns,
+          awaitingForm,
           ...(cached?.expireItemSessions === undefined
             ? {}
             : { expireItemSessions: cached.expireItemSessions }),

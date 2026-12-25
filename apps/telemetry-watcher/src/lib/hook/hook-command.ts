@@ -9,6 +9,7 @@ import {
   claudeCodeAdapter,
   claudeSubagentSessionId,
   getTranscriptAdapter,
+  HARNESS_ATTENTION,
   HARNESS_CONTEXT,
   HARNESS_SUBAGENTS,
   HARNESS_TRANSCRIPT,
@@ -62,14 +63,19 @@ import {
   parseHookPayload,
 } from './hook-payload';
 import {
+  answeredAfter,
   hookSessionLockPath,
   type HookSessionState,
+  isCurrentEvent,
   isHookFenced,
+  markSessionOutside,
   readHookSessionState,
   recordSessionScope,
+  SESSION_ITSELF,
   type SessionSeen,
   shouldShipEvent,
   shouldShipSubagentLiveness,
+  stillOutside,
   writeHookSessionState,
 } from './hook-state';
 import { addPendingContext, takePendingContext } from './pending-context';
@@ -80,7 +86,7 @@ import {
 import { appendToSpool, spoolPath } from './spool';
 
 /** Bumped when the event the client emits changes shape or semantics. */
-export const HOOK_CLIENT_VERSION = '0.5.0';
+export const HOOK_CLIENT_VERSION = '0.6.0';
 
 export const HOOK_CLI_USAGE =
   'usage: lcars hook claude [--inline]   (reads one Claude Code hook payload on stdin)\n' +
@@ -205,16 +211,7 @@ export function defaultHookCommandDependencies(
     // The flusher is its own bundle (lcars-hook-flush.cjs, installed next to
     // this one) so hook invocations never load the Firestore client: with it
     // bundled in, every hook paid ~600 ms of startup.
-    spawnFlusher: () => {
-      const child = spawn(process.execPath, [flusherBundlePath()], {
-        detached: true,
-        stdio: 'ignore',
-        env,
-      });
-      // An async spawn failure would otherwise be an uncaught exception.
-      child.on('error', () => undefined);
-      child.unref();
-    },
+    spawnFlusher: () => spawnFlusher(env),
     runFlusher: async () => {
       spawnSync(process.execPath, [flusherBundlePath()], {
         stdio: 'ignore',
@@ -354,6 +351,17 @@ export function flusherBundlePath(entry = process.argv[1] ?? ''): string {
 }
 
 export const FLUSHER_BUNDLE = 'lcars-hook-flush.cjs';
+
+export function spawnFlusher(env: NodeJS.ProcessEnv): void {
+  const child = spawn(process.execPath, [flusherBundlePath()], {
+    detached: true,
+    stdio: 'ignore',
+    env,
+  });
+  // An async spawn failure would otherwise be an uncaught exception.
+  child.on('error', () => undefined);
+  child.unref();
+}
 
 /** Whether a named transcript holds nothing yet: missing or zero bytes.
  * An unnamed or unreadable one is not evidence of a new conversation. */
@@ -570,6 +578,17 @@ async function handleOpencodeHook(
   }
 }
 
+/** How far a plugin's own event time may lie before its client started. */
+const MAX_EVENT_DELAY_MS = 60_000;
+
+function eventTime(reported: string | undefined, startedAt: Date): string {
+  const at = reported ? Date.parse(reported) : Number.NaN;
+  const delay = startedAt.getTime() - at;
+  return delay >= 0 && delay <= MAX_EVENT_DELAY_MS
+    ? new Date(at).toISOString()
+    : startedAt.toISOString();
+}
+
 async function handleRuntimeHook(
   deps: HookCommandDependencies,
   runtime: HookRuntime,
@@ -580,7 +599,8 @@ async function handleRuntimeHook(
   const { collection, toolCallKeepsParentLive } = HARNESS_SUBAGENTS[runtime];
   const children = isHarnessGap(collection) ? undefined : collection;
   const stateDirectory = stateDirectoryFor(deps);
-  const now = deps.now().toISOString();
+  const startedAt = deps.now();
+  let now = startedAt.toISOString();
   const log = (action: string, detail = '') =>
     appendHookLog(
       stateDirectory,
@@ -593,6 +613,7 @@ async function handleRuntimeHook(
     log('ignored', 'unparseable payload');
     return { action: 'ignored', detail: 'unparseable payload' };
   }
+  now = eventTime(payload.occurredAt, startedAt);
   const config = loadHookClientConfig({
     homeDirectory: deps.homeDirectory,
     env: deps.env,
@@ -634,7 +655,11 @@ async function handleRuntimeHook(
   const kind: SessionEventKind | undefined =
     payload.hookEventName === children?.event
       ? 'stop'
-      : HOOK_EVENT_KINDS[payload.hookEventName];
+      : HARNESS_ATTENTION[runtime].failedStop === 'stop-reason' &&
+          payload.hookEventName === 'Stop' &&
+          payload.reason === 'ERROR'
+        ? 'stop-failed'
+        : HOOK_EVENT_KINDS[payload.hookEventName];
   if (!kind) {
     log('ignored', `event=${payload.hookEventName}`);
     return { action: 'ignored', detail: payload.hookEventName };
@@ -650,6 +675,8 @@ async function handleRuntimeHook(
   // working. It ships for the parent as a liveness-only event, so an
   // orchestrator waiting on long subagents does not age out of Console.
   let parentLiveness = false;
+  // A block, or its answer, is applied to what is already stored.
+  const attention = kind === 'blocked' || kind === 'heartbeat';
   if (payload.isSubagent) {
     const initialPayload = payload;
     const skipSubagent = () => {
@@ -672,14 +699,26 @@ async function handleRuntimeHook(
       ) {
         return skipSubagent();
       }
-      // Codex hook session_id identifies the parent. Use only the explicit child
-      // path or exact agent_id rollout lookup; the common transcript is parent-owned.
-      codexParentId = payload.sessionId;
-      payload = {
-        ...payload,
-        sessionId: payload.agentId,
-        transcriptPath: payload.agentTranscriptPath,
-      };
+      if (
+        attention ||
+        (kind === 'tool' &&
+          readHookSessionState(stateDirectory, payload.sessionId)?.blocked
+            ?.by === payload.agentId)
+      ) {
+        // The prompt shows in the parent's terminal, so the block, and the
+        // approved tool call that ends it, are the parent's.
+        parentLiveness = true;
+      } else {
+        // Codex hook session_id identifies the parent. Use only the explicit
+        // child path or exact agent_id rollout lookup; the common transcript
+        // is parent-owned.
+        codexParentId = payload.sessionId;
+        payload = {
+          ...payload,
+          sessionId: payload.agentId,
+          transcriptPath: payload.agentTranscriptPath,
+        };
+      }
     } else if (
       children?.transcript === 'claude-sidechain' &&
       payload.hookEventName === children.event
@@ -700,7 +739,7 @@ async function handleRuntimeHook(
         sessionId: childSessionId,
         transcriptPath: resolveClaudeChildTranscriptPath(payload),
       };
-    } else if (toolCallKeepsParentLive && kind === 'tool') {
+    } else if (toolCallKeepsParentLive && (kind === 'tool' || attention)) {
       // `session_id` already names the parent; keep it.
       parentLiveness = true;
     } else {
@@ -730,6 +769,8 @@ async function handleRuntimeHook(
         matchesWorkspaceAllowlist(payload.cwd, config.workspaces) &&
         !deps.isInsideGitCheckout(payload.cwd);
     if (!admitted) {
+      if (!payload.isSubagent)
+        await markSessionOutside(stateDirectory, payload.sessionId, now);
       log(
         'skipped-unlisted',
         `session=${sessionTag} event=${payload.hookEventName}`,
@@ -827,6 +868,31 @@ async function handleRuntimeHook(
     // and the repository evidence that doc holds stays as it was.
     // Subagent children keep the skip: their events need a verified child
     // transcript.
+    const observed = {
+      kind,
+      at: now,
+      by: payload.agentId ?? SESSION_ITSELF,
+      ...(payload.durationMs !== undefined && {
+        durationMs: payload.durationMs,
+      }),
+      ...(payload.stopFailureReason && {
+        stopFailureReason: payload.stopFailureReason,
+      }),
+    };
+    if (parentLiveness && state?.outsideAt) {
+      log('skipped-unlisted', `session=${sessionTag} parent outside`);
+      return { action: 'skipped-unlisted' };
+    }
+    if (!isCurrentEvent(state, observed)) {
+      if (kind === 'heartbeat' && state)
+        writeHookSessionState(stateDirectory, {
+          ...state,
+          ...answeredAfter(state, observed),
+          outsideAt: stillOutside(state, observed).outsideAt,
+        });
+      log('superseded', `session=${sessionTag} event=${payload.hookEventName}`);
+      return { action: 'ignored', detail: 'superseded' };
+    }
     if (parentLiveness && !state) {
       // Nothing stored for the parent to apply liveness on top of; never
       // start a summary-less parent from a child's tool call.
@@ -840,7 +906,9 @@ async function handleRuntimeHook(
       return { action: 'skipped-subagent', detail: 'parent ended' };
     }
     const livenessOnly =
-      parentLiveness || (!config.runner && !repo && state?.repoScoped === true);
+      parentLiveness ||
+      attention ||
+      (!config.runner && !repo && state?.repoScoped === true);
     if (livenessOnly && payload.isSubagent && !parentLiveness) {
       log(
         'skipped-unlisted',
@@ -851,7 +919,7 @@ async function handleRuntimeHook(
     // Liveness has its own, longer window so a busy subagent never takes
     // the window the parent's own summary-bearing events ship in.
     if (
-      parentLiveness
+      parentLiveness && !attention
         ? !shouldShipSubagentLiveness(state, now)
         : !shouldShipEvent(kind, state, now)
     ) {
@@ -863,6 +931,9 @@ async function handleRuntimeHook(
         ...(state?.lastShippedAt && { lastShippedAt: state.lastShippedAt }),
         ...(state?.lastLivenessAt && { lastLivenessAt: state.lastLivenessAt }),
         ...(state?.lastKind && { lastKind: state.lastKind }),
+        ...(state?.blocked && { blocked: state.blocked }),
+        ...answeredAfter(state, observed),
+        ...stillOutside(state, observed),
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
         ...(state?.transcriptPath && { transcriptPath: state.transcriptPath }),
@@ -1006,6 +1077,11 @@ async function handleRuntimeHook(
       });
     }
 
+    // Claude Code runs a failed turn's hook beside its SessionEnd hook, so
+    // either can be recorded first. A failure that comes second is added to
+    // the end: the session must not read as idle again.
+    const recordedKind =
+      kind === 'stop-failed' && state?.lastKind === 'end' ? 'end' : kind;
     const seq = (state?.seq ?? 0) + 1;
     const event: SessionEventV1 = {
       version: 1,
@@ -1015,13 +1091,19 @@ async function handleRuntimeHook(
       host: config.host,
       agent,
       sessionId: payload.sessionId,
-      kind,
+      kind: recordedKind,
       runtime: {
         name: agent,
         hookEvent: payload.hookEventName,
         clientVersion: HOOK_CLIENT_VERSION,
       },
       ...(summary && { summary }),
+      ...(kind === 'blocked' && {
+        blocked: { reason: payload.blockReason ?? 'unknown' },
+      }),
+      ...(kind === 'stop-failed' && {
+        stopFailure: { reason: payload.stopFailureReason ?? 'unknown' },
+      }),
       // A liveness-only event has no summary to carry the terminal, so a
       // session resumed in another pane would keep the stored one.
       ...(livenessOnly &&
@@ -1038,7 +1120,8 @@ async function handleRuntimeHook(
       version: 1,
       sessionId: payload.sessionId,
       seq,
-      ...(parentLiveness
+      // Summary-less, so it must not take the summaries' throttle window.
+      ...(parentLiveness || attention
         ? {
             ...(state?.lastShippedAt && {
               lastShippedAt: state.lastShippedAt,
@@ -1047,9 +1130,12 @@ async function handleRuntimeHook(
           }
         : { lastShippedAt: now }),
       runtime,
-      lastKind: kind,
-      // A child's checkout says nothing about where its parent shipped.
-      ...(((repo && !parentLiveness) || state?.repoScoped) && {
+      lastKind: recordedKind,
+      ...(kind === 'blocked' && { blocked: { at: now, by: observed.by } }),
+      ...answeredAfter(state, observed),
+      ...stillOutside(state, observed),
+      // Only a summary carries the repository to the stored doc.
+      ...(((repo && !livenessOnly) || state?.repoScoped) && {
         repoScoped: true,
       }),
       ...herdrPane,
@@ -1058,7 +1144,7 @@ async function handleRuntimeHook(
     });
     log(
       'spooled',
-      `session=${sessionTag} kind=${kind} seq=${seq}${livenessOnly ? ' liveness-only' : ''}`,
+      `session=${sessionTag} kind=${recordedKind} seq=${seq}${livenessOnly ? ' liveness-only' : ''}`,
     );
     // The flusher marks delivery under this same lock; release it first so
     // an inline flush cannot wait on its own hook.
@@ -1074,7 +1160,7 @@ async function handleRuntimeHook(
         log('flusher-spawn-failed');
       }
     }
-    return { action: 'spooled', detail: `${kind} seq=${seq}` };
+    return { action: 'spooled', detail: `${recordedKind} seq=${seq}` };
   } finally {
     if (lockHeld) releaseFileLock(lockPath);
   }

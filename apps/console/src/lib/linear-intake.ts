@@ -383,6 +383,7 @@ export async function admitLinearWebhook(
         text: comment.body,
         channel: 'linear',
         principal: `linear:${actor.id}`,
+        steer: true,
         ref,
         pipeline,
       });

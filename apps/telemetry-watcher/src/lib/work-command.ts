@@ -896,7 +896,9 @@ export async function executeWorkCommand(
           ...(values.fresh ? { resume: false } : {}),
         });
         deps.stdout(
-          `admitted ${admitted.admittedRunId}  ${admitted.resumed ? 'resume requested' : 'fresh session requested'}  request ${JSON.stringify(requestId)}`,
+          admitted.steered
+            ? `queued for the working run ${admitted.admittedRunId}  request ${JSON.stringify(requestId)}`
+            : `admitted ${admitted.admittedRunId}  ${admitted.resumed ? 'resume requested' : 'fresh session requested'}  request ${JSON.stringify(requestId)}`,
         );
         return { ok: true };
       }

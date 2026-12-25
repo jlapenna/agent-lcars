@@ -4,7 +4,10 @@ import {
 } from '@agent-lcars/dispatch-contracts';
 import {
   HARNESS_LIFECYCLE,
+  type SessionBlockReason,
   type SessionEventKind,
+  type SessionStopFailureReason,
+  sessionStopFailureReason,
 } from '@agent-lcars/telemetry';
 
 /** Runtimes whose hooks the `lcars hook <runtime>` client understands. */
@@ -50,11 +53,21 @@ export interface HookPayload {
   readonly agentId?: string;
   /** Claude and Codex SubagentStop supply the child path separately from the parent. */
   readonly agentTranscriptPath?: string;
+  /** What a blocking event waits on. Derived here so the tool's name goes no
+   * further than this parser. */
+  readonly blockReason?: SessionBlockReason;
+  /** `StopFailure.error`, reduced to the known words. */
+  readonly stopFailureReason?: SessionStopFailureReason;
+  /** `PostToolUse.duration_ms`: the tool's own run, without any prompt. */
+  readonly durationMs?: number;
+  /** When an in-process plugin saw the event; its client starts later. */
+  readonly occurredAt?: string;
 }
 
 /** Hook event name → session event kind, for the events the harness
  * capability record lists. Others (Notification, PreCompact, ...) are accepted
- * and ignored; subagent events are resolved per runtime. */
+ * and ignored; subagent events are resolved per runtime. An answered prompt
+ * only proves the session works again, which is what a heartbeat says. */
 export const HOOK_EVENT_KINDS: Readonly<
   Partial<Record<string, SessionEventKind>>
 > = Object.fromEntries(
@@ -62,6 +75,18 @@ export const HOOK_EVENT_KINDS: Readonly<
     .filter((event) => !event.subagent)
     .map((event) => [event.reportedAs, event.kind]),
 );
+
+/** Claude Code asks its questions through the permission prompt of this tool. */
+const QUESTION_TOOL = 'AskUserQuestion';
+
+function blockReasonOf(
+  hookEventName: string,
+  toolName: unknown,
+): SessionBlockReason | undefined {
+  if (hookEventName === 'Elicitation') return 'question';
+  if (hookEventName !== 'PermissionRequest') return undefined;
+  return toolName === QUESTION_TOOL ? 'question' : 'permission';
+}
 
 /** Directories kept from one event; an event naming more is out of scope. */
 export const MAX_EVENT_DIRECTORIES = 8;
@@ -117,6 +142,9 @@ export function parseHookPayload(
     optionalString(record['model']) ?? optionalString(record['modelName']);
   const agentId = optionalString(record['agent_id']);
   const agentTranscriptPath = optionalString(record['agent_transcript_path']);
+  const blockReason = blockReasonOf(hookEventName, record['tool_name']);
+  const durationMs = record['duration_ms'];
+  const occurredAt = optionalString(record['occurred_at']);
   return {
     hookEventName,
     sessionId,
@@ -131,6 +159,14 @@ export function parseHookPayload(
     ...(model && { model }),
     ...(agentId && { agentId }),
     ...(agentTranscriptPath && { agentTranscriptPath }),
+    ...(blockReason && { blockReason }),
+    ...(hookEventName === 'StopFailure' && {
+      stopFailureReason: sessionStopFailureReason(record['error']),
+    }),
+    ...(typeof durationMs === 'number' &&
+      Number.isFinite(durationMs) &&
+      durationMs >= 0 && { durationMs }),
+    ...(occurredAt && { occurredAt }),
     isSubagent: agentId !== undefined,
   };
 }

@@ -218,6 +218,36 @@ printf '0\n' > "$tmp/claude-code.exit"
 await_kinds "$claude_home" claude-code start prompt tool stop end
 check_events "$claude_home" claude-code
 
+# A turn that ends in an API error runs StopFailure instead of Stop. The
+# provider answers 404 outside its own routes, which the CLI does not retry.
+failed_home="$tmp/claude-failed-home"
+mkdir -p "$failed_home"
+run_env "$failed_home" lcars integration install claude > /dev/null ||
+  fail "lcars integration install claude failed"
+if (
+  cd "$tmp/work"
+  run_env "$failed_home" ANTHROPIC_BASE_URL="${base_url%/v1}/failing" ANTHROPIC_API_KEY=hook-test \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+    timeout -k 2s "${run_timeout_seconds}s" "$claude_bin" -p "say ok" < /dev/null
+) > "$tmp/claude.out" 2>&1; then
+  fail "claude -p succeeded against a failing provider"
+fi
+# The CLI does not wait for this hook and runs SessionEnd beside it, so the
+# failure is its own event or is added to the end.
+deadline=$((SECONDS + event_timeout_seconds))
+until spooled "$failed_home" | jq -se '
+  any(.[]; .stopFailure.reason == "model_not_found") and .[-1].kind == "end"
+  and all(.[]; .runner.runId == "hook-test-run")
+  and ([.[].sessionId] | unique | length) == 1
+' > /dev/null; do
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    spooled "$failed_home" | jq -c '{seq, kind, stopFailure}' >&2
+    fail "claude-code did not record its failed turn"
+  fi
+  sleep 0.5
+done
+echo "ok: claude-code failed turn $(spooled "$failed_home" | jq -sr 'map(.kind) | join(",")')"
+
 # --- Codex ------------------------------------------------------------------
 codex_home="$tmp/codex-home"
 mkdir -p "$codex_home/.codex"
