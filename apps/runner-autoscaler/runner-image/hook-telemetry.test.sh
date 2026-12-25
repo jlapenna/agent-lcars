@@ -264,6 +264,8 @@ done
 
 # --- Antigravity --------------------------------------------------------------
 # A Gemini API key and base URL replace the account login, so nothing signs in.
+# Outside the image build the network is up: without the variable below, agy
+# starts a detached updater that can outlive the test.
 agy_home="$tmp/agy-home"
 mkdir -p "$agy_home/.gemini/antigravity-cli"
 printf '{"modelProvider":"gemini"}\n' > "$agy_home/.gemini/antigravity-cli/settings.json"
@@ -272,6 +274,7 @@ run_env "$agy_home" lcars integration install agy > /dev/null ||
 (
   cd "$tmp/work"
   run_env "$agy_home" GEMINI_API_KEY=hook-test GOOGLE_GEMINI_BASE_URL="${base_url%/v1}" \
+    AGY_CLI_DISABLE_AUTO_UPDATE=true \
     timeout -k 2s "${run_timeout_seconds}s" "$agy_bin" \
     --dangerously-skip-permissions -p "say ok" < /dev/null
 ) > "$tmp/antigravity.out" 2>&1 || {
