@@ -105,6 +105,8 @@ export class TranscriptSharer {
   private readonly snapshots = new Set<Promise<void>>();
   private lastScope = '';
   private lastStatus = '';
+  /** Above zero while a stop is under way. */
+  private stopping = 0;
 
   constructor(private readonly deps: TranscriptSharerDeps) {}
 
@@ -204,18 +206,31 @@ export class TranscriptSharer {
     return true;
   }
 
-  /** Stop every follower, removing its live window. */
+  /** Stop every follower, removing its live window, and publish nothing
+   * more: a snapshot still claiming or uploading is abandoned, whether the
+   * consent was withdrawn or the agent is shutting down with it left on. */
   async stop(): Promise<void> {
-    for (const follower of this.followers.values()) {
-      follower.stopped ??= 'stopped';
-      follower.abort.abort();
+    this.stopping += 1;
+    try {
+      for (const follower of this.followers.values()) {
+        // One that already ended would otherwise archive its snapshot.
+        follower.stopped = 'stopped';
+        follower.abort.abort();
+      }
+      await Promise.all(
+        [...this.followers.values()].map((follower) => follower.done),
+      );
+      await Promise.all(this.snapshots);
+      this.retries.clear();
+      this.reportStatus();
+    } finally {
+      this.stopping -= 1;
     }
-    await Promise.all(
-      [...this.followers.values()].map((follower) => follower.done),
-    );
-    await Promise.all(this.snapshots);
-    this.retries.clear();
-    this.reportStatus();
+  }
+
+  /** Whether a step that uploads or publishes may go ahead right now. */
+  private mayPublish(session: ArchiveSession): boolean {
+    return this.stopping === 0 && this.admits(session);
   }
 
   private reportStatus(): void {
@@ -243,6 +258,8 @@ export class TranscriptSharer {
     const { archive } = this.deps;
     const { updateLive } = archive;
     let first = true;
+    // The session this command read, for the steps that are not given it.
+    let read: ArchiveSession | undefined;
     return {
       ...archive,
       env: { LCARS_SESSION_ID: sessionId },
@@ -259,6 +276,7 @@ export class TranscriptSharer {
           Date.parse(live.expiresAt) > this.deps.now();
         if (session && this.admits(session) && !foreign) {
           first = false;
+          read = session;
           return session;
         }
         onExcluded();
@@ -267,18 +285,29 @@ export class TranscriptSharer {
       ...(updateLive && {
         // Removing the window is always allowed; keeping it is not.
         updateLive: (session, previous, next) =>
-          next && !this.admits(session)
+          next && !this.mayPublish(session)
             ? Promise.resolve(false)
             : updateLive(session, previous, next),
       }),
       claim: async (session, captureId) => {
-        if (!this.admits(session)) throw new Error('consent-changed');
+        if (!this.mayPublish(session)) throw new Error('consent-changed');
         await archive.claim(session, captureId);
       },
-      publish: async (session, captureId, uri, expiresAt) =>
-        this.admits(session)
-          ? archive.publish(session, captureId, uri, expiresAt)
-          : false,
+      // The claim is a round trip to the store: the consent can be
+      // withdrawn while it is pending, and the transcript must then never
+      // reach storage. The command settles its claim when this throws.
+      upload: async (object, stream, bytes) => {
+        if (!read || !this.mayPublish(read)) throw new Error('consent-changed');
+        await archive.upload(object, stream, bytes);
+      },
+      publish: async (session, captureId, uri, expiresAt) => {
+        if (this.mayPublish(session))
+          return archive.publish(session, captureId, uri, expiresAt);
+        // Not a superseding capture: nothing else will settle this claim,
+        // so an ended session would stay pending with no upload running.
+        await archive.fail(session, captureId).catch(() => undefined);
+        return false;
+      },
     };
   }
 
@@ -346,12 +375,21 @@ export class TranscriptSharer {
       excluded = true;
     });
     const task = (async () => {
-      const archived = await this.deps.run(['--consent', file], deps).then(
-        (result) => result.ok,
-        () => false,
-      );
-      // Consent that no longer covers it archives nothing; not a failure.
-      if (!archived && (excluded || !this.admitsLocally(sessionId))) return;
+      let abandoned = this.stopping > 0;
+      const archived =
+        !abandoned &&
+        (await this.deps.run(['--consent', file], deps).then(
+          (result) => result.ok,
+          () => false,
+        ));
+      abandoned ||= this.stopping > 0;
+      // A stop, or consent that no longer covers it, archives nothing;
+      // neither is a failure.
+      if (
+        !archived &&
+        (abandoned || excluded || !this.admitsLocally(sessionId))
+      )
+        return;
       const outcome: SnapshotOutcome = archived ? 'archived' : 'failed';
       this.deps.log({
         level: archived ? 'info' : 'warn',

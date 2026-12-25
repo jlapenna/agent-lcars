@@ -77,11 +77,30 @@ function harness() {
   const runs: { sessionId: string; args: readonly string[] }[] = [];
   const published: string[] = [];
   const logs: SharerLogEntry[] = [];
+  const uploaded: string[] = [];
+  const settled: string[] = [];
+  const removed: string[] = [];
+  let duringClaim: (() => void | Promise<void>) | undefined;
+  let duringUpload: (() => void | Promise<void>) | undefined;
   let beforePublish: (() => void) | undefined;
   const archive = {
     getSession: (id: string) => Promise.resolve(docs.get(id)),
     updateLive: () => Promise.resolve(true),
-    claim: () => Promise.resolve(),
+    claim: async () => {
+      await duringClaim?.();
+    },
+    upload: async (object: string) => {
+      uploaded.push(object);
+      await duringUpload?.();
+    },
+    fail: (session: ArchiveSession) => {
+      settled.push(session.sessionId);
+      return Promise.resolve();
+    },
+    remove: (object: string) => {
+      removed.push(object);
+      return Promise.resolve();
+    },
     publish: (session: ArchiveSession) => {
       published.push(session.sessionId);
       return Promise.resolve(true);
@@ -118,11 +137,20 @@ function harness() {
         }
         return { ok: true, message: 'stopped' };
       }
+      // As the real command: claim, upload, publish; a throw after the
+      // claim settles it, and a refused publication removes the object.
       await deps.claim(session, 'capture');
+      try {
+        await deps.upload('object', undefined as never, 1);
+      } catch {
+        await deps.fail(session, 'capture');
+        return { ok: false, message: 'failed' };
+      }
       beforePublish?.();
-      return (await deps.publish(session, 'capture', 'gs://b/o', 'later'))
-        ? { ok: true, message: 'archived' }
-        : { ok: false, message: 'consent changed' };
+      if (await deps.publish(session, 'capture', 'gs://b/o', 'later'))
+        return { ok: true, message: 'archived' };
+      await deps.remove('object');
+      return { ok: false, message: 'consent changed' };
     },
     changes: async function* (_file, signal) {
       yield;
@@ -135,6 +163,10 @@ function harness() {
     log: (entry) => logs.push(entry),
   });
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  /** Let a follower that was told to stop finish, and its snapshot run. */
+  const drain = async () => {
+    for (let turn = 0; turn < 5; turn += 1) await settle();
+  };
   return {
     sharer,
     runs,
@@ -145,7 +177,17 @@ function harness() {
     leftScope,
     seenRepos,
     published,
+    uploaded,
+    settled,
+    removed,
     settle,
+    drain,
+    setDuringClaim: (next: () => void | Promise<void>) => {
+      duringClaim = next;
+    },
+    setDuringUpload: (next: () => void | Promise<void>) => {
+      duringUpload = next;
+    },
     setConsent: (next: TranscriptSharingConsent | undefined) => {
       consent = next;
     },
@@ -206,7 +248,7 @@ describe('TranscriptSharer', () => {
     await t.settle();
     t.setSessions([hookState('s1', { lastKind: 'end' })]);
     await t.sharer.tick();
-    await t.sharer.stop();
+    await t.drain();
     expect(t.runs.map((run) => run.args.includes('--follow'))).toEqual([
       true,
       false,
@@ -243,7 +285,7 @@ describe('TranscriptSharer', () => {
     t.unlisted.add('s1');
     t.advance(SESSION_SILENCE_MS + 1);
     await t.sharer.tick();
-    await t.sharer.stop();
+    await t.drain();
     expect(t.snapshots()).toHaveLength(1);
   });
 
@@ -359,7 +401,73 @@ describe('TranscriptSharer', () => {
     t.setBeforePublish(() => t.setConsent(undefined));
     t.setSessions([hookState('s1', { lastKind: 'end' })]);
     await t.sharer.tick();
-    await t.sharer.stop();
+    await t.drain();
+    expect(t.published).toEqual([]);
+    expect(t.snapshots()).toEqual([]);
+    // The claim is settled and the uploaded object removed, so the ended
+    // session is not left pending with nothing running.
+    expect(t.settled).toEqual(['s1']);
+    expect(t.removed).toEqual(['object']);
+  });
+
+  it('uploads nothing when consent is withdrawn while the claim is pending', async () => {
+    const t = harness();
+    t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    t.setDuringClaim(() => t.setConsent(undefined));
+    t.setSessions([hookState('s1', { lastKind: 'end' })]);
+    await t.sharer.tick();
+    await t.drain();
+    expect(t.uploaded).toEqual([]);
+    expect(t.published).toEqual([]);
+    expect(t.settled).toEqual(['s1']);
+    expect(t.snapshots()).toEqual([]);
+  });
+
+  it('publishes no snapshot when the agent stops during an upload, with consent left on', async () => {
+    const t = harness();
+    t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    let release!: () => void;
+    const uploading = new Promise<void>((resolve) => {
+      t.setDuringUpload(
+        () =>
+          new Promise<void>((finish) => {
+            release = finish;
+            resolve();
+          }),
+      );
+    });
+    t.setSessions([hookState('s1', { lastKind: 'end' })]);
+    await t.sharer.tick();
+    await uploading;
+    const stopped = t.sharer.stop();
+    release();
+    await stopped;
+    expect(t.uploaded).toEqual(['object']);
+    expect(t.published).toEqual([]);
+    expect(t.settled).toEqual(['s1']);
+    expect(t.removed).toEqual(['object']);
+    expect(t.snapshots()).toEqual([]);
+  });
+
+  it('archives nothing for a session that ended just as the agent stops', async () => {
+    const t = harness();
+    t.docs.set('s1', doc('s1'));
+    t.setSessions([hookState('s1')]);
+    await t.sharer.tick();
+    await t.settle();
+    t.setSessions([hookState('s1', { lastKind: 'end' })]);
+    // The tick marks it ended; the stop arrives before its snapshot starts.
+    const ticking = t.sharer.tick();
+    const stopped = t.sharer.stop();
+    await Promise.all([ticking, stopped]);
+    await t.settle();
+    expect(t.uploaded).toEqual([]);
     expect(t.published).toEqual([]);
     expect(t.snapshots()).toEqual([]);
   });
