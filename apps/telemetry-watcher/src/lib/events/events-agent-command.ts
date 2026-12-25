@@ -101,9 +101,10 @@ Runs this host's event delivery agent (#3538): pulls the host's Pub/Sub
 subscription agent-events-<host>. A Claude Code, OpenCode or Pi session
 attached over notices.sock gets a notice through its harness's own input API.
 For any other session it waits until the session's herdr-core terminal still
-runs that session and can receive a notice. At a prompt it submits the notice and confirms a turn started. During a
-running Claude Code or Codex turn it offers notices to a PostToolUse hook
-and acknowledges after that hook writes its context response. It serves
+runs that session and can receive a notice. At a prompt it submits the
+notice and confirms a turn started. During a running Claude Code or Codex
+turn it offers notices to a PostToolUse hook and acknowledges after that
+hook writes its context response. It serves
 \`lcars watch|watches|unwatch\` on a Unix socket only
 this user can open, forwarding each request to the LCARS Work API as this
 host's agent-events identity, and reports this host's sessions going idle

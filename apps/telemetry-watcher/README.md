@@ -581,4 +581,6 @@ launcher sends `lcars events ...` to its own bundle
   with the digest. A refused submission returns its entries to the queue.
 - **Observability:** Prometheus metrics on `127.0.0.1:9478/metrics`
   (`LCARS_EVENTS_METRICS_PORT`), `/healthz`, and JSON log lines on stdout that
-  never carry notice text.
+  never carry notice text. A delivery's `channel`, in its log line and in
+  `lcars_events_agent_deliveries_total`, says how it arrived
+  ([values](../../docs/lifecycle-systems.md#host-delivery-outcomes)).
