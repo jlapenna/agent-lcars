@@ -466,6 +466,15 @@ archive. Sessions without live sharing receive metadata updates and any
 authorized archive upon publication. A revoked, superseded or expired window
 must disappear. No browser action may turn on source-host uploads.
 
+Provide a compact outline of the loaded recording, including collapsed
+events. List user prompts, closing replies, failures and the start of each
+subagent group. Jump by position to the selected event with nearby context.
+Duplicate text must remain distinguishable. Show earlier entries on demand.
+The outline must never request more history or start following a session.
+Keep commands and file changes readable, distinguish failed output and
+offer exact recorded input and output on demand. Limit the initial number
+of search results rendered while keeping the full match count.
+
 Search loaded events, including collapsed and nested content, filter by tool,
 and jump between failures. Follow latest scrolls to new activity until paused.
 State the window or paging limit where it applies. Download the unfiltered
