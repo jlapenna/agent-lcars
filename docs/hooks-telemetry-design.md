@@ -1030,7 +1030,11 @@ same hook names and hands each to a detached `lcars hook opencode`:
 | `permission.replied`, `form.replied`, `form.cancelled`             | `ElicitationResult` (no snapshot)                |
 | `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`                                     |
 
-A permission or form in a subagent session is reported for its root session.
+A permission or form in a subagent session is reported for its root session,
+with the subagent's session ID as `agent_id` and the subagent's own directory,
+so `lcars hook` applies the subagent rule in section 4.8 to what it asks. A
+subagent whose directory cannot be read is reported without one, which counts as
+outside the allowlist.
 When the prompt reported last is answered while another is open, the plugin
 reports the open one again, so the stored `ask` is one still waiting.
 The client drops a block for a session it has no state for, so the plugin holds
