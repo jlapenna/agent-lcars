@@ -154,7 +154,7 @@ own file. `HARNESS_CAPABILITIES` composes them:
 | `lifecycle`   | Each native event LCARS uses, the hook name it is reported as, its `SessionEventKind`, and session end |
 | `subagents`   | Whether child sessions are collected, and whether a child's tool call keeps its parent live            |
 | `terminal`    | How a running session is addressed, and how its screen status is interpreted                           |
-| `transcript`  | The `SessionAgent` whose adapter reads it, its format, and any lookup by session id                    |
+| `transcript`  | The `SessionAgent` whose adapter reads it, its format and file, and any lookup by session id           |
 
 Rules:
 
@@ -741,7 +741,10 @@ a CPU-starved runner (`--cpus=1` plus busy loops) lost the `Stop` report in
 (`apps/telemetry-watcher/src/lib/hook/integration.ts`). `parseHookPayload`
 accepts Antigravity's field names (`conversationId`, `transcriptPath`,
 `workspacePaths[0]`, `modelName`, `terminationReason`) and maps
-`PreInvocation` to the `prompt` kind. Antigravity sends no `SessionEnd`, so
+`PreInvocation` to the `prompt` kind. Antigravity 1.6.4 names
+`transcript_full.jsonl` in `transcriptPath`; the client reduces the
+`transcript.jsonl` beside it, the file `runner finalize` also reads, because
+the adapter rejects the full copy to avoid counting a session twice. Antigravity sends no `SessionEnd`, so
 its sessions end through the ordinary idle and finalize paths.
 
 ## 6. Operations
@@ -773,8 +776,8 @@ its sessions end through the ordinary idle and finalize paths.
   and only when executor status publication is enabled.
 - **Version skew.** The runner image build gate
   (`apps/runner-autoscaler/runner-image/hook-telemetry.test.sh`) runs the
-  image's real CLIs against a local fake provider and requires the lifecycle
-  events described in section 8.
+  image's five real CLIs against a local fake provider and requires the
+  lifecycle events described in section 8.
 
 ## 7. Decisions
 
@@ -795,12 +798,27 @@ Two checks cover different things:
 
 1. **Which lifecycle events arrive.** The runner image's build gate
    (`apps/runner-autoscaler/runner-image/hook-telemetry.test.sh`) runs the
-   real `claude -p`, `codex exec`, and `opencode run` against a local fake
-   provider. It requires `start`, `stop`, and `end` from Claude Code and
-   Codex and `start` and `stop` from OpenCode, and checks that every spooled
-   event describes the dispatched session. Other kinds (prompt, tool, the
-   OpenCode `end`) are printed when present but not required, so a
-   regression in them passes the gate.
+   real `claude -p`, `codex exec`, `agy -p`, `pi --print` and `opencode run`
+   against a local fake provider that asks each harness for one tool call.
+   It requires `start`, `prompt`, `tool` and `stop` from all five, and `end`
+   from every harness whose capability record says its session ends with the
+   process (section 3.1): Claude Code, Codex and Pi. It checks that every
+   spooled event describes the dispatched session and that the final `stop`
+   summary counts the tool call, which proves the transcript was read.
+   `tools/contract-tests/hook-telemetry-runtime-smoke.test.ts` compares the
+   required kinds with the record, so a new harness needs a leg here.
+
+   Two harnesses report no `end`, and the gate does not ask for one.
+   Antigravity has no such event. OpenCode reports one only for
+   `session.deleted`, which `opencode run` never causes.
+
+   `PostToolUse` ships at most once per 15 s (section 4.1), and a scripted
+   turn is much shorter. The fake provider therefore waits for the prompt
+   event, then runs `open-tool-window.sh` to age the session's last ship time
+   before it requests the tool. No client setting shortens the throttle.
+   Antigravity uses `modelProvider: gemini` with `GOOGLE_GEMINI_BASE_URL`, so
+   it needs no account.
+
 2. **That hooks write real runner sessions.** A run on real work, read back
    from the `sessions` collection.
 
