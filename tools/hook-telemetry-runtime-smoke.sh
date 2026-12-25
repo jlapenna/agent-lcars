@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Run the runner image's hook telemetry contract
 # (apps/runner-autoscaler/runner-image/hook-telemetry.test.sh) against this
-# checkout's bundles, using the Claude Code, Codex and OpenCode CLIs already
-# on this runner. The image runs the same test against main when it is
-# published; this run catches a regression in the hook client before merge.
+# checkout's bundles, using the five harness CLIs already on this runner. The
+# image runs the same test against main when it is published; this run catches
+# a regression in the hook client before merge.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -46,7 +46,7 @@ cp -R agents/opencode/context-lifecycle agents/opencode/lcars-telemetry \
 # CI exercises the installed CLI with this checkout's plugins and
 # assertions. A future image-pin update must not require its new image before
 # source CI can pass. Image publication still checks the source tooling pin.
-cp apps/runner-autoscaler/runner-image/{hook-telemetry.test.sh,hook-telemetry-assertions.sh,opencode-continuation.test.sh,opencode-continuation.test.py,drain-hook-test-clients.py} "$lib_dir/"
+cp apps/runner-autoscaler/runner-image/{hook-telemetry.test.sh,hook-telemetry-assertions.sh,pace-hook-events.sh,opencode-continuation.test.sh,opencode-continuation.test.py,drain-hook-test-clients.py} "$lib_dir/"
 # The runner image records the OpenCode version it installed.
 cp "${OPENCODE_VERSION_FILE:-/usr/local/share/agent-lcars-tooling/opencode-version}" \
   "$lib_dir/opencode-version"

@@ -67,7 +67,8 @@ await_kinds() {
   done
 }
 
-# Each event names the agent and the dispatched run, and carries a summary.
+# Each event names the agent and the dispatched run, and carries a summary. The
+# last stop counts the tool call, so the summary came from the transcript.
 check_events() {
   local home="$1" agent="$2"
   spooled "$home" | jq -se --arg agent "$agent" '
@@ -76,6 +77,7 @@ check_events() {
       and .runner.runId == "hook-test-run" and .runner.issueNumber == 7
       and .runner.repo == { owner: "hook-test", name: "repo" })
     and ([.[].sessionId] | unique | length) == 1
+    and (map(select(.kind == "stop")) | last | .summary.toolCallCounts // {} | length) > 0
   ' > /dev/null || {
     spooled "$home" >&2
     fail "$agent hook events do not describe the dispatched session"
