@@ -1190,12 +1190,15 @@ nothing behind.
   harness, the host and how long it has waited. Blocked sorts with human
   decisions; waiting sorts after them.
 - **Preview** (`?item=session:<id>`). The session through `SessionRow`'s
-  `preview` form, the same component the lists use, with **Open live ↗**
-  when the host's viewer can show its terminal and **Open session** for the
-  timeline. Open live opens the terminal the host reported the wait from. A
-  waiting session also offers **Reply**, which opens the
-  [message dialog](#message-a-local-session). A blocked session does not: a
-  dialog takes a choice, not text, so it is answered in its terminal.
+  `preview` form, the same component the lists use, then one row of
+  buttons: **Open session** for the timeline, **Reply** for a waiting
+  session, and **Open live ↗** when the host's viewer can show its terminal.
+  Open live opens the terminal the host reported the wait from, in a new
+  tab. It is a button here, so the preview leaves out its own inline Open
+  live link and the action appears once. Reply opens the
+  [message dialog](#message-a-local-session). A blocked session has no
+  Reply: a dialog takes a choice, not text, so it is answered in its
+  terminal.
 - **Filters.** Reason offers both reasons. Agent matches the session's
   harness. A selected repository hides sessions of other repositories and
   sessions outside every repository. Find matches title, status, repository,

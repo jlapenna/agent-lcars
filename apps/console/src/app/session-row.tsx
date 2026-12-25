@@ -51,7 +51,12 @@ export type SessionRowProps =
     }
   | { form: 'card'; session: ArchivedSession }
   | { form: 'card'; cliSession: CliSession; selectHref?: string }
-  | { form: 'preview'; cliSession: CliSession }
+  | {
+      form: 'preview';
+      cliSession: CliSession;
+      /** `false` when the surrounding detail offers Open live itself. */
+      liveLink?: boolean;
+    }
   | {
       form: 'card';
       itemSession: ItemSessionView;
@@ -73,7 +78,10 @@ export function SessionRow(props: SessionRowProps) {
   }
   if ('cliSession' in props) {
     return props.form === 'preview' ? (
-      <CliSessionPreview session={props.cliSession} />
+      <CliSessionPreview
+        session={props.cliSession}
+        liveLink={props.liveLink ?? true}
+      />
     ) : (
       <CliSessionCard
         session={props.cliSession}
@@ -422,9 +430,15 @@ function CliSessionCard({
 
 /** The Bridge's preview of a CLI session: the card's identity and status,
  * then where it runs, its PR, its live view and its shared artifacts. */
-function CliSessionPreview({ session }: { session: CliSession }) {
+function CliSessionPreview({
+  session,
+  liveLink,
+}: {
+  session: CliSession;
+  liveLink: boolean;
+}) {
   const { host, artifacts } = session;
-  const liveViewUrl = sessionLiveViewUrl(session);
+  const liveViewUrl = liveLink ? sessionLiveViewUrl(session) : undefined;
   return (
     <Stack gap={2} data-testid={`cli-session-${session.sessionId}`}>
       <Anchor

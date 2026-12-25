@@ -1,9 +1,14 @@
+import { MantineProvider } from '@mantine/core';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import type { ActionItem } from '../lib/action-items';
 import type { BoardCard } from './board-card';
-import { inboxCardKey, type NativeDecisionCard } from './inbox-card';
+import {
+  inboxCardKey,
+  type NativeDecisionCard,
+  type SessionAttentionCard,
+} from './inbox-card';
 import {
   renderCardMarkdown,
   renderInboxCardMarkdown,
@@ -152,5 +157,47 @@ describe('queue-list Markdown separation (#2201)', () => {
     expect(renderToStaticMarkup(selectedBoard[1].description)).toContain(
       '<strong>body</strong>',
     );
+  });
+});
+
+describe('server-rendered waiting session', () => {
+  const OVIS = 'AGENT_LCARS_OVIS_URL_BY_HOST';
+  afterEach(() => {
+    delete process.env[OVIS];
+  });
+  const card: SessionAttentionCard = {
+    session: {
+      sessionId: 's1',
+      liveness: 'idle',
+      agent: 'codex',
+      host: 'pike',
+      herdrPaneId: 't36',
+      title: 'Fix the importer',
+      turns: 4,
+      totalTokens: 0,
+      startedAt: '2026-10-09T00:00:00Z',
+      lastActivityAt: '2026-10-09T00:30:00Z',
+    },
+    host: 'pike',
+    attention: 'waiting',
+    since: '2026-10-09T00:30:00Z',
+  };
+
+  it('carries the live view address for the detail button, not a second link in the preview', () => {
+    process.env[OVIS] = '{"pike":"https://herdr.example.test"}';
+    const out = renderInboxCardMarkdown(card) as SessionAttentionCard;
+    expect(out.liveViewUrl).toBe(
+      'https://herdr.example.test/?pane=t36&view=chat',
+    );
+    const preview = renderToStaticMarkup(
+      <MantineProvider>{out.detail}</MantineProvider>,
+    );
+    expect(preview).toContain('Fix the importer');
+    expect(preview).not.toContain('Open live');
+  });
+
+  it('carries no address when the host has no viewer', () => {
+    const out = renderInboxCardMarkdown(card) as SessionAttentionCard;
+    expect(out.liveViewUrl).toBeUndefined();
   });
 });
