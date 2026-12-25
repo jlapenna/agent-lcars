@@ -254,8 +254,11 @@ uploads at most once every five. When a followed session records its end,
 or its hook state has not changed for 24 hours, the sharer removes the live
 window and archives one snapshot, exactly as `--consent <path>` does. A new
 hook event starts following again. Withdrawing consent or stopping the
-agent removes live windows and archives nothing; a snapshot still uploading
-then is not published. A snapshot never overwrites a revocation made after
+agent removes live windows and archives nothing. The sharer checks again
+before it claims a capture, before it uploads and before it publishes: a
+transcript is not uploaded once consent is withdrawn, an upload already under
+way is removed instead of published, and the abandoned capture is recorded as
+failed so the session is not left pending. A snapshot never overwrites a revocation made after
 the command read the session, for the per-session command as well.
 
 A session that cannot be followed is tried again with a delay that doubles
