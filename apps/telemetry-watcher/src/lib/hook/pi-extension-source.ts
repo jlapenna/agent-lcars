@@ -11,6 +11,7 @@ export default function (pi) {
   let pending = Promise.resolve();
   let lastTool = 0;
   let failed = false;
+  let openPrompts = 0;
   function submit(event, ctx, extra = {}) {
     const body = JSON.stringify({
       hook_event_name: event,
@@ -37,19 +38,25 @@ export default function (pi) {
   });
   pi.on('agent_start', (_, ctx) => {
     failed = false;
+    openPrompts = 0;
     submit('UserPromptSubmit', ctx);
   });
   pi.on('tool_execution_end', (_, ctx) => {
-    if (Date.now() - lastTool < 15000) return;
+    // Another tool finishing beside an open prompt does not answer it.
+    if (openPrompts > 0 || Date.now() - lastTool < 15000) return;
     lastTool = Date.now();
     submit('PostToolUse', ctx);
   });
   // Only the prompt's kind is read; its title and options stay here.
   pi.on('ui_prompt_start', (event, ctx) => {
+    openPrompts++;
     if (event.kind === 'confirm') submit('PermissionRequest', ctx);
     else submit('Elicitation', ctx);
   });
-  pi.on('ui_prompt_end', (_, ctx) => { submit('ElicitationResult', ctx); });
+  pi.on('ui_prompt_end', (_, ctx) => {
+    openPrompts = Math.max(0, openPrompts - 1);
+    if (openPrompts === 0) submit('ElicitationResult', ctx);
+  });
   pi.on('agent_before_settle', (event) => { failed = event.outcome === 'error'; });
   pi.on('agent_settled', (_, ctx) => {
     if (failed) submit('StopFailure', ctx);

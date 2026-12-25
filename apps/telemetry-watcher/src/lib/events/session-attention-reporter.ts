@@ -270,7 +270,11 @@ export class SessionAttentionReporter {
     if (this.gone.get(state.sessionId) === state.updatedAt)
       return { attention: 'none' };
     const check = await this.deps.checkTarget(state.sessionId);
-    if (check.kind === 'unavailable') return undefined;
+    if (check.kind === 'unavailable') {
+      if (check.reason === 'codex-not-visible')
+        await this.deps.onLook?.(state, { kind: 'not-visible' });
+      return undefined;
+    }
     if (check.kind === 'gone') {
       this.gone.set(state.sessionId, state.updatedAt);
       if (

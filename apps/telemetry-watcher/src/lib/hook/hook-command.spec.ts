@@ -2183,6 +2183,21 @@ describe('blocked sessions and failed stops', () => {
     expect(rest).toEqual([]);
   });
 
+  it('drops a prompt recorded after its own answer', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    await run(home, '12:00:06', 'ElicitationResult');
+    await run(home, '12:00:07', 'PostToolUse', { duration_ms: 500 });
+    await run(home, '12:00:05', 'Elicitation');
+    expect(kinds(home)).toEqual(['prompt']);
+    // The approved tool began after the prompt it ran for.
+    await run(home, '12:00:30', 'PostToolUse', { duration_ms: 2_000 });
+    await run(home, '12:00:27', 'PermissionRequest');
+    expect(kinds(home)).toEqual(['prompt', 'tool']);
+    await run(home, '12:00:29', 'PermissionRequest');
+    expect(kinds(home)).toEqual(['prompt', 'tool', 'blocked']);
+  });
+
   it('adds a failure recorded after the end to the end', async () => {
     const home = tempHome();
     await run(home, '12:00:00', 'UserPromptSubmit');

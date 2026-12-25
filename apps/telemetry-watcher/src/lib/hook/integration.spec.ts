@@ -689,6 +689,11 @@ describe('lcars integration', () => {
       '.local/state/agent-lcars',
       HOOK_INFLIGHT_DIRECTORY,
     );
+    const clientDone = () =>
+      vi.waitFor(() => expect(fs.readdirSync(inflight)).toEqual([]), {
+        timeout: 15_000,
+        interval: 50,
+      });
     const failure = JSON.stringify({ hook_event_name: 'StopFailure' });
     try {
       const { status } = spawnSync(
@@ -705,11 +710,7 @@ describe('lcars integration', () => {
       expect(fs.readdirSync(inflight)).toHaveLength(1);
     } finally {
       fs.writeFileSync(release, '');
-      if (fs.existsSync(inflight))
-        await vi.waitFor(() => expect(fs.readdirSync(inflight)).toEqual([]), {
-          timeout: 15_000,
-          interval: 50,
-        });
+      if (fs.existsSync(inflight)) await clientDone();
     }
     expect(fs.readFileSync(received, 'utf8')).toBe(failure);
   });

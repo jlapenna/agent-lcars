@@ -283,7 +283,7 @@ interface SessionEventV1 {
     | 'end'
     | 'heartbeat'; // alive; also how a block that was answered is cleared
   blocked?: { reason: 'permission' | 'question' | 'auth' | 'unknown' }; // kind 'blocked' only
-  stopFailure?: { reason: SessionStopFailureReason }; // kind 'stop-failed' only
+  stopFailure?: { reason: SessionStopFailureReason }; // kind 'stop-failed', or an 'end' recorded before it
   runtime: SessionEventRuntime;
   summary?: SessionSummary; // reducer output, summary-only (existing type)
   herdrPane?: { paneId?: string }; // definite terminal observation on summary-less events
@@ -628,7 +628,10 @@ hooks and the terminal can report the same block in either order.
 
 A Codex dialog hides the status line that names its thread. The agent therefore
 remembers the terminal it last saw a thread in, and keeps using it while that
-terminal still runs Codex and shows a dialog.
+terminal still runs the same Codex process and shows a dialog. A dialog opened
+right after the terminal changed threads can be taken for the previous
+thread's; that block is withdrawn once every Codex terminal names its thread
+and none names this one.
 
 **Ordering.** Hooks can run concurrently, so a slow `PostToolUse` for an
 earlier tool can finish after the next tool's `PermissionRequest`. Each event
@@ -639,7 +642,10 @@ harness reports one): that is a parallel tool finishing, not an answer. A
 `blocked` event older than a later prompt, answer, stop or end is dropped. A
 subagent's block is its parent's, because the prompt appears in the parent's
 terminal. A tool call clears only a block raised by the same agent, or one only
-the terminal reported; every other event of the session clears it.
+the terminal reported; every other event of the session clears it. An answer
+recorded before its own prompt is remembered, so the late prompt is dropped.
+OpenCode and Pi give no tool duration, so their plugins report no finished tool
+while a prompt is open.
 
 **Clearing.** The next `prompt`, `tool`, `heartbeat`, `stop`, `stop-failed`,
 `start` or `end` event clears `blocked`. The next `start`, `prompt`, `tool`,
@@ -1036,10 +1042,8 @@ Antigravity's permission and question prompts fire no hook (section 4.8).
   A late flush from the dying worker keeps the lost run's `runId`, so it is
   still ended (`apps/runner-autoscaler/lost_run_sessions.go`). Best effort,
   and only when executor status publication is enabled.
-- **Pane join.** `lcars_events_agent_terminal_stream_open` is 1 while the
-  herdr-core stream is open and 0 while it is not, including on a host with no
-  core. `lcars_events_agent_terminal_observations_total{kind}` counts the
-  events the pane added.
+- **Terminal join.** `lcars_events_agent_terminal_observations_total{kind}`
+  counts the events the terminal added (section 4.8).
 - **Version skew.** The runner image build gate
   (`apps/runner-autoscaler/runner-image/hook-telemetry.test.sh`) runs the
   image's real CLIs against a local fake provider and requires the lifecycle

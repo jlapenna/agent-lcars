@@ -73,7 +73,7 @@ export interface SessionEventV1 {
   herdrPane?: { paneId?: string };
   /** Kind `blocked` only: what the session waits on. */
   blocked?: { reason: SessionBlockReason };
-  /** Kind `stop-failed` only. */
+  /** Kind `stop-failed`, or an `end` recorded before the failure was. */
   stopFailure?: { reason: SessionStopFailureReason };
   runner?: SessionEventRunnerContext;
 }

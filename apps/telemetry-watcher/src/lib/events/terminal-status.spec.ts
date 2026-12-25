@@ -95,6 +95,16 @@ describe('terminalStatusRecorder', () => {
     expect(record).toHaveBeenCalledTimes(2);
   });
 
+  it('withdraws only a block it raised from a Codex thread no longer shown', async () => {
+    const { see, record } = recorder();
+    const blocked = session({ lastKind: 'blocked' });
+    await see(blocked, { kind: 'not-visible' });
+    expect(record).not.toHaveBeenCalled();
+    await see(session(), look('blocked'));
+    await see(blocked, { kind: 'not-visible' });
+    expect(record.mock.calls.at(-1)?.[1]).toEqual({ kind: 'stopped' });
+  });
+
   it('never passes on the status message, and survives a failed record', async () => {
     const { see, record, log } = recorder();
     record.mockRejectedValueOnce(new Error('disk full'));

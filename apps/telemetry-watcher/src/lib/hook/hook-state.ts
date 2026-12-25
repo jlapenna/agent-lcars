@@ -46,6 +46,9 @@ export interface HookSessionState {
   readonly lastKind?: SessionEventKind;
   /** Set exactly while `lastKind` is `blocked`. */
   readonly blocked?: HookSessionBlock;
+  /** Prompts raised up to this time are answered, ISO. Kept because an
+   * answer's hook can be recorded before the prompt's own. */
+  readonly answeredAt?: string;
   /** Set once an event shipped with a repository. Such a session never
    * reverts to host-scoped: a later event from a workspace root is skipped
    * so it cannot clear the repository evidence the stored doc holds. */
@@ -281,6 +284,7 @@ export function readHookSessionState(
     const lastLivenessAt = record['lastLivenessAt'];
     const lastDeliveredAt = record['lastDeliveredAt'];
     const lastKind = record['lastKind'];
+    const answeredAt = record['answeredAt'];
     const repoScoped = record['repoScoped'] === true;
     const herdrPaneId = record['herdrPaneId'];
     const herdrForeground = parseForeground(record['herdrForeground']);
@@ -302,6 +306,7 @@ export function readHookSessionState(
       ...(lastKind === 'blocked' && {
         blocked: parseBlock(record['blocked']) ?? { at: updatedAt },
       }),
+      ...(typeof answeredAt === 'string' && { answeredAt }),
       ...(repoScoped && { repoScoped }),
       ...(typeof herdrPaneId === 'string' &&
         isHerdrPaneId(herdrPaneId) && { herdrPaneId }),
@@ -400,6 +405,7 @@ export function isCurrentEvent(
   const last = lastEventMs(state);
   if (kind === 'blocked') {
     if (state.lastKind === 'end') return false;
+    if (state.answeredAt && at <= Date.parse(state.answeredAt)) return false;
     // A parallel tool's end proves nothing about this prompt.
     return at >= last || state.lastKind === 'tool';
   }
@@ -420,6 +426,24 @@ export function isCurrentEvent(
       return (event.stopFailureReason ?? 'unknown') !== 'unknown';
   }
   return true;
+}
+
+/** The state's `answeredAt` once this event is known. An answer covers every
+ * prompt before it, and a tool the prompts before the tool started. */
+export function answeredAfter(
+  state: HookSessionState | undefined,
+  event: ObservedEvent,
+): { answeredAt?: string } {
+  const known = state?.answeredAt;
+  let ms: number | undefined;
+  if (event.by === SESSION_ITSELF) {
+    if (event.kind === 'heartbeat') ms = Date.parse(event.at);
+    else if (event.kind === 'tool' && event.durationMs !== undefined)
+      ms = Date.parse(event.at) - event.durationMs;
+  }
+  if (ms !== undefined && !(known && Date.parse(known) >= ms))
+    return { answeredAt: new Date(ms).toISOString() };
+  return known ? { answeredAt: known } : {};
 }
 
 /** Whether a subagent's liveness-only event for its parent should be

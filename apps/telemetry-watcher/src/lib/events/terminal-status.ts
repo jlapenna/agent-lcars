@@ -13,6 +13,8 @@ import { type DeliveryMetrics } from './metrics';
 /** What one look at a session's own terminal found. */
 export type TerminalLook =
   | { readonly kind: 'gone' }
+  /** Every Codex terminal names its thread, and none names this one. */
+  | { readonly kind: 'not-visible' }
   | {
       readonly kind: 'live';
       readonly address: string;
@@ -49,7 +51,15 @@ export function terminalStatusRecorder(deps: TerminalStatusDependencies) {
     const { sessionId } = session;
     const terminal = look.kind === 'live' ? asRecord(look.terminal) : undefined;
     const status = asRecord(terminal?.['status']);
-    const change = changeFor(session, look, status);
+    // A dialog that opens just after a Codex terminal changed threads can be
+    // taken for the previous thread's. Only such a block is withdrawn: a hook
+    // can report one from a terminal herdr-core does not hold.
+    const change: PaneChange | undefined =
+      look.kind === 'not-visible'
+        ? session.lastKind === 'blocked' && recorded.has(sessionId)
+          ? { kind: 'stopped' }
+          : undefined
+        : changeFor(session, look, status);
     const statusMs = terminal?.['status_ms'];
     const key = `${String(status?.['state'])}@${String(statusMs)}`;
     const raises = change?.kind === 'blocked' || change?.kind === 'failed';
@@ -85,7 +95,7 @@ export function terminalStatusRecorder(deps: TerminalStatusDependencies) {
 
 function changeFor(
   session: HookSessionState,
-  look: TerminalLook,
+  look: Exclude<TerminalLook, { kind: 'not-visible' }>,
   status: Record<string, unknown> | undefined,
 ): PaneChange | undefined {
   if (!session.runtime) return undefined;

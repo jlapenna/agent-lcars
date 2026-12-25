@@ -61,6 +61,7 @@ import {
   parseHookPayload,
 } from './hook-payload';
 import {
+  answeredAfter,
   hookSessionLockPath,
   type HookSessionState,
   isCurrentEvent,
@@ -885,6 +886,11 @@ async function handleRuntimeHook(
       }),
     };
     if (!isCurrentEvent(state, observed)) {
+      if (kind === 'heartbeat' && state)
+        writeHookSessionState(stateDirectory, {
+          ...state,
+          ...answeredAfter(state, observed),
+        });
       log('superseded', `session=${sessionTag} event=${payload.hookEventName}`);
       return { action: 'ignored', detail: 'superseded' };
     }
@@ -927,6 +933,7 @@ async function handleRuntimeHook(
         ...(state?.lastLivenessAt && { lastLivenessAt: state.lastLivenessAt }),
         ...(state?.lastKind && { lastKind: state.lastKind }),
         ...(state?.blocked && { blocked: state.blocked }),
+        ...answeredAfter(state, observed),
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
         ...(state?.transcriptPath && { transcriptPath: state.transcriptPath }),
@@ -1125,6 +1132,7 @@ async function handleRuntimeHook(
       runtime,
       lastKind: recordedKind,
       ...(kind === 'blocked' && { blocked: { at: now, by: observed.by } }),
+      ...answeredAfter(state, observed),
       // A child's checkout says nothing about where its parent shipped.
       ...(((repo && !parentLiveness) || state?.repoScoped) && {
         repoScoped: true,

@@ -63,7 +63,7 @@ describe('harness capability record', () => {
           ...(kinds.has('heartbeat') ? ['heartbeat'] : []),
         ].sort(),
       );
-      if (answered === 'event') expect(kinds).toContain('heartbeat');
+      expect(answered !== 'event' || kinds.has('heartbeat')).toBe(true);
     },
   );
 

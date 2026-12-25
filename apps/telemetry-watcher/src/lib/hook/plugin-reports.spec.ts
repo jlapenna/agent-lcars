@@ -91,7 +91,11 @@ describe('OpenCode plugin', () => {
       { form: { id: 'f1', sessionID: 'root', title: 'secret' } },
       3,
     );
-    // The first answer leaves the question open.
+    // Neither a parallel tool nor the first answer closes the question.
+    events.push({
+      type: 'session.tool.success',
+      data: { id: 't1', sessionID: 'root' },
+    });
     events.push({
       type: 'permission.replied',
       data: { sessionID: 'child', requestID: 'p1', reply: 'once' },
@@ -134,6 +138,7 @@ describe('Pi extension', () => {
       handlers.get(name)?.(event, ctx);
     emit('agent_start');
     emit('ui_prompt_start', { kind: 'confirm', title: 'secret' });
+    emit('tool_execution_end');
     emit('ui_prompt_end', { kind: 'confirm' });
     emit('ui_prompt_start', { kind: 'select', title: 'secret' });
     emit('ui_prompt_end', { kind: 'select' });

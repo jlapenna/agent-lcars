@@ -408,7 +408,8 @@ export default {
           const call = toolCalls.get(data.id);
           toolCalls.delete(data.id);
           ensureStarted(sessionID);
-          track('PostToolUse', sessionID);
+          // Another tool finishing beside an open prompt does not answer it.
+          if (!waiting.has(rootOf(sessionID))) track('PostToolUse', sessionID);
           if (call) {
             addToolContext(sessionID, call, data.content).catch(
               () => undefined,
