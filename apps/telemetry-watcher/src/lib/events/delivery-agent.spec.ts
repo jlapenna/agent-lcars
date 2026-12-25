@@ -291,7 +291,8 @@ describe('DeliveryAgent', () => {
     h.clock.t += 299999;
     expect(await h.agent.handle(inbound())).toBe('retried');
     expect(record).not.toHaveBeenCalled();
-    h.clock.t++;
+    // The last delay stops at the resubmission deadline.
+    expect(h.clock.t).toBe(PUBLISHED + 2000 + 300000);
     expect(await h.agent.handle(inbound())).toBe('delivered');
     expect(record).toHaveBeenCalledExactlyOnceWith(DELIVERY_ID, h.clock.t);
   });
@@ -1248,6 +1249,52 @@ describe('DeliveryAgent', () => {
       expect(later.ack).toHaveBeenCalledOnce();
     });
 
+    it('paces a pending receipt without blocking the session or losing duplicate ownership', async () => {
+      const pending = 'sub-old:old';
+      let finishDelay!: () => void;
+      let startDelay!: (ms: number) => void;
+      const delay = new Promise<void>((resolve) => {
+        finishDelay = resolve;
+      });
+      const started = new Promise<number>((resolve) => {
+        startDelay = resolve;
+      });
+      const submit = vi.fn();
+      const h = harness([{ ...READY, codex: true }], [], {
+        codexSubmissions: {
+          has: (id) => id === pending,
+          recordedAt: (id) => (id === pending ? PUBLISHED : undefined),
+          record: submit,
+        },
+        sendCodex: async (_session, ids, _since, render) =>
+          !!(await render(ids)),
+        sleep: async (ms) => {
+          startDelay(ms);
+          await delay;
+        },
+      });
+      const old = makeMsg('sub-old', 'old', 'review', 1);
+      const duplicate = makeMsg('sub-old', 'old', 'review', 1);
+      const original = h.agent.handle(old);
+      const first = await Promise.race([started, original]);
+      expect(first).toBe(30000);
+      const second = h.agent.handle(duplicate);
+      const fresh = makeMsg('sub-new', 'new', 'comment', 2);
+      expect(await h.agent.handle(fresh)).toBe('delivered');
+      expect(submit).toHaveBeenCalledExactlyOnceWith('sub-new:new', h.clock.t);
+      expect(old.nack).not.toHaveBeenCalled();
+      expect(duplicate.nack).not.toHaveBeenCalled();
+      expect(h.metrics.inFlight).toBe(2);
+      finishDelay();
+      expect(await Promise.all([original, second])).toEqual([
+        'retried',
+        'retried',
+      ]);
+      expect(old.nack).toHaveBeenCalledOnce();
+      expect(duplicate.nack).toHaveBeenCalledOnce();
+      expect(h.metrics.inFlight).toBe(0);
+    });
+
     it.each([
       [1, false],
       [2, false],
@@ -1258,6 +1305,7 @@ describe('DeliveryAgent', () => {
         const pending = 'sub-old:old';
         const submitted = vi.fn();
         const h = harness([{ ...READY, codex: true }], [], {
+          sleep: async () => undefined,
           codexSubmissions: {
             has: (id) => id === pending,
             recordedAt: (id) => (id === pending ? PUBLISHED : undefined),

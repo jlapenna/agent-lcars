@@ -134,7 +134,8 @@ type Attempt =
       readonly supersededBy?: string;
     };
 
-type DeliverResult = DeliveryOutcome | 'yielded' | 'retried-alone';
+type DeliverResult =
+  DeliveryOutcome | 'yielded' | 'retried-alone' | 'pending-receipt';
 
 interface PendingItem {
   readonly message: InboundDelivery;
@@ -156,7 +157,9 @@ interface PendingItem {
    * keeping duplicate detection active while blocking late cancellation or
    * coalescing mutations. */
   settling?: boolean;
-  readonly resolve: (outcome: DeliveryOutcome) => void;
+  readonly resolve: (
+    outcome: DeliveryOutcome | PromiseLike<DeliveryOutcome>,
+  ) => void;
 }
 
 interface SessionQueueState {
@@ -532,6 +535,12 @@ export class DeliveryAgent {
             this.enqueuePending(state, item);
             continue;
           }
+          if (outcome === 'pending-receipt') {
+            // Keep this handle and any duplicate callers in flight during
+            // backoff, without making the session drain wait for the nack.
+            item.resolve(this.retryPendingReceipt(item));
+            continue;
+          }
           item.resolve(outcome === 'retried-alone' ? 'retried' : outcome);
           // An idle-only timeout or a pending native receipt says nothing
           // about other notices. Try them with their own deadlines.
@@ -659,6 +668,7 @@ export class DeliveryAgent {
     if (result.kind === 'canceled') return this.settleCanceled(item, result);
 
     if (result.kind === 'retry') {
+      if (result.why === 'codex-receipt-pending') return 'pending-receipt';
       deps.log({
         level: 'info',
         msg: 'released for a later attempt',
@@ -669,8 +679,7 @@ export class DeliveryAgent {
       });
       deps.metrics.count('retried');
       await this.release(item);
-      return result.why === 'codex-receipt-pending' ||
-        (result.why === 'busy-working' && !this.canDeliverWhileWorking(item))
+      return result.why === 'busy-working' && !this.canDeliverWhileWorking(item)
         ? 'retried-alone'
         : 'retried';
     }
@@ -937,6 +946,35 @@ export class DeliveryAgent {
       ledgerEntry?.reason === 'ended' &&
       item.delivery.deliveryId !== ledgerEntry.terminalDeliveryId
     );
+  }
+
+  private async retryPendingReceipt(
+    item: PendingItem,
+  ): Promise<DeliveryOutcome> {
+    const { deps } = this;
+    try {
+      const at = deps.codexSubmissions?.recordedAt(item.delivery.receiptId);
+      const remaining =
+        at === undefined ? 0 : at + CODEX_RESUBMIT_AFTER_MS - deps.now();
+      const delayMs = Math.max(
+        0,
+        Math.min(remaining, this.options.maxBackoffMs),
+      );
+      if (delayMs > 0) await deps.sleep(delayMs);
+      deps.log({
+        level: 'info',
+        msg: 'released for a later attempt',
+        outcome: 'retried',
+        reason: 'codex-receipt-pending',
+        delayMs,
+        ...fields(item.delivery),
+      });
+      deps.metrics.count('retried');
+      await this.release(item);
+      return 'retried';
+    } catch (error) {
+      return this.failItem(item, error);
+    }
   }
 
   /** Hands a message back to Pub/Sub for a later attempt. */
