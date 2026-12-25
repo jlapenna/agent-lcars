@@ -878,6 +878,41 @@ describe('replies while a driven run works', () => {
     },
   );
 
+  it('keeps the reply queued when a successor parks with a form during session selection', async () => {
+    const native = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' };
+    const f = await working({}, native);
+    await f.reply({ ref: 'comment-1' });
+    await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+    const queued = await f.waiting();
+    let formRunId: string | undefined;
+    const awaitingForm = async (_workId: string, runId: string) =>
+      runId === formRunId;
+    const sessionDocsForRuns = async () => {
+      const next = await f.orchestrator.request({
+        taskId: native,
+        requestId: 'second',
+        pipeline: 'claude',
+        params: { mode: 'implement' },
+      });
+      if (isRefusal(next)) throw new Error(next.reason);
+      formRunId = decidedRun(next).runId;
+      await f.orchestrator.report(formRunId, { ok: true, summary: 'park' });
+      return [];
+    };
+
+    expect(
+      await admitWaitingReply(
+        { ...f, awaitingForm, sessionDocsForRuns },
+        native,
+      ),
+    ).toBe('nothing');
+    expect(await admitWaitingReply({ ...f, awaitingForm }, native)).toBe(
+      'awaiting-form',
+    );
+    expect(await f.waiting()).toEqual(queued);
+    expect((await f.store.readTask(native))?.task.runCount).toBe(2);
+  });
+
   it('waits behind an open form', async () => {
     const native = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' };
     const f = await working({}, native);
