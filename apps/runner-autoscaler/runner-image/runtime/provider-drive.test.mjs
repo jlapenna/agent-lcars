@@ -39,7 +39,7 @@ require('node:readline').createInterface({ input: process.stdin })
     send({ ...record, isReplay: true });
     steers += 1;
     // Long enough in \`slow\` for the driver to reconnect first.
-    setTimeout(() => result('steers ' + steers + ': ' + record.message.content), mode === 'slow' ? 1800 : 0);
+    setTimeout(() => result('steers ' + steers + ': ' + record.message.content), mode === 'slow' ? 2500 : 0);
   })
   .on('close', () => process.exit(0));
 `;
@@ -143,14 +143,16 @@ test('delivers a steer once across a reconnect and acknowledges it', async (t) =
   let connections = 0;
   const f = await fixture(t, (_req, res) => {
     connections += 1;
+    // Rate limiting passes; it must not end steering for the round.
+    if (connections === 1) return res.writeHead(429).end();
     sse(res, ['steer', { id: 'sub:e1', kind: 'event', text: 'checks passed' }]);
-    if (connections === 1) res.end();
+    if (connections === 2) res.end();
   });
   assert.deepEqual(await f.run('slow'), {
     code: 0,
     stdout: 'steers 1: checks passed\n',
   });
-  assert.equal(connections, 2);
+  assert.equal(connections, 3);
   assert.deepEqual(
     f.calls.filter((call) => call.path === '/control/ack'),
     [

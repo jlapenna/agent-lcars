@@ -67,8 +67,9 @@ export function openRunControl({ env, onSteer, onInterrupt }) {
         if (!response.ok) {
           await response.body?.cancel();
           // Refused, or a Console without this route: no later attempt with
-          // the same token can succeed.
-          if (response.status < 500) return;
+          // the same token can succeed. 408 and 429 pass.
+          if (response.status < 500 && ![408, 429].includes(response.status))
+            return;
           throw new Error('control stream unavailable');
         }
         wait = RECONNECT_MS;

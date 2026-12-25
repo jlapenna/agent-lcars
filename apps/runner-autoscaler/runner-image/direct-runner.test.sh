@@ -597,7 +597,8 @@ fi
 if [[ "$*" == *"--input-format stream-json"* ]]; then
   read -r prompt
   jq -r .message.content <<<"$prompt" >> "$CLAUDE_ARGS_LOG"
-  if [ "${FAKE_CLAUDE_HOLD:-}" = 1 ]; then
+  # Holds from the numbered round on.
+  if [ -n "${FAKE_CLAUDE_HOLD:-}" ] && [ "$run_count" -ge "$FAKE_CLAUDE_HOLD" ]; then
     echo 'fake claude is holding its turn' >&2
     read -r request
     jq -e '.request.subtype == "interrupt"' <<<"$request" >/dev/null || exit 9
@@ -3061,16 +3062,24 @@ jq -e '.outcome == "provider-limit" and (.message | contains("weekly limit"))' <
 unset FAKE_CLAUDE_FAILED FAKE_WORKER_EXIT FAKE_CLAUDE_STDOUT
 echo "scenario claude-driven-limit: OK"
 
-# SIGTERM interrupts the turn through the protocol, and the canceled run is
-# still finalized.
+# SIGTERM interrupts the turn through the protocol. The run is still finalized,
+# and reports no outcome: a canceled run already has one, and a live run lost
+# its worker rather than failed.
+assert_driven_termination() {
+  [ "$rc" -eq 143 ] || fail "$name: expected exit 143, got $rc ($(tail -n 20 "$scenario_log"))"
+  [ ! -f "$COMPLETE_LOG" ] || fail "$name: a terminated run reported an outcome ($(cat "$COMPLETE_LOG"))"
+  grep -q 'runner finalize' "$NODE_ARGS_LOG" || fail "$name: finalize did not run"
+  echo "scenario $name: OK"
+}
 export FAKE_CLAUDE_HOLD=1 FAKE_CANCEL_AT='fake claude is holding its turn'
 run_scenario claude-driven-cancel
-unset FAKE_CLAUDE_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH
-[ "$(jq -r .outcome < <(tail -n1 "$COMPLETE_LOG"))" = agent-failed ] ||
-  fail "claude-driven-cancel: unexpected outcome ($(cat "$COMPLETE_LOG" 2>/dev/null); $(tail -n 20 "$scenario_log"))"
-grep -q 'exited 143' "$COMPLETE_LOG" || fail "claude-driven-cancel: not an interrupted round ($(cat "$COMPLETE_LOG"))"
-grep -q 'runner finalize' "$NODE_ARGS_LOG" || fail 'claude-driven-cancel: finalize did not run'
-echo "scenario claude-driven-cancel: OK"
+assert_driven_termination
+# A signal that lands between the first round and its correction still counts:
+# a correction round that missed it would hold its turn until it is killed.
+export FAKE_CLAUDE_HOLD=2 FAKE_CLAUDE_STDOUT='First round is over.' FAKE_CANCEL_AT='First round is over.'
+run_scenario claude-driven-cancel-between-rounds
+assert_driven_termination
+unset FAKE_CLAUDE_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH FAKE_CLAUDE_STDOUT
 
 # Without a resumable session the event round is a fresh briefing: it names
 # both protocol files, and the wait instructions point at the implementation
