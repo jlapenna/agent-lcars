@@ -85,6 +85,9 @@ func TestPlacementRuntimeDeadlineIsOnThePod(t *testing.T) {
 	if job.Spec.ActiveDeadlineSeconds != nil || job.Spec.Template.Spec.ActiveDeadlineSeconds == nil || *job.Spec.Template.Spec.ActiveDeadlineSeconds != 7200 {
 		t.Fatal("runtime unbounded or counts Job scheduling wait")
 	}
+	if grace := job.Spec.Template.Spec.TerminationGracePeriodSeconds; grace == nil || *grace != 240 {
+		t.Fatalf("termination grace = %v, want room to finalize a canceled run", grace)
+	}
 	if _, retired := job.Annotations["agent-lcars.placement-aware"]; retired {
 		t.Fatal("placement negotiation annotation is retired; every Job is placement-aware")
 	}

@@ -1,0 +1,118 @@
+import { spawn } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { constants } from 'node:os';
+import { createInterface } from 'node:readline';
+
+import { claude } from './drive/claude.mjs';
+import { openRunControl } from './drive/run-control.mjs';
+
+// One provider round through the harness's programmatic mode
+// (docs/lifecycle-systems.md#provider-drive). Like the one-shot CLI, it writes
+// only the final message to stdout and answers with the round's exit status.
+const DRIVERS = { claude };
+/** How long an interrupted turn may take to end before it is terminated. */
+const INTERRUPT_GRACE_MS = Number(
+  process.env.PROVIDER_INTERRUPT_GRACE_MS ?? 10_000,
+);
+const TERMINATE_GRACE_MS = 5_000;
+
+const [harness, promptFile, command, ...args] = process.argv.slice(2);
+const driver = DRIVERS[harness];
+if (!driver || !promptFile || !command) process.exit(127);
+
+const child = spawn(command, [...args, ...driver.args], {
+  stdio: ['pipe', 'pipe', 'inherit'],
+  // `timeout` signals its whole group; only the driver may stop the harness.
+  detached: true,
+});
+const accepted = [];
+const session = driver.connect({
+  write: (record) => child.stdin.write(`${JSON.stringify(record)}\n`),
+  end: () => child.stdin.end(),
+  onAccepted: (id) => accepted.push(control.accept(id)),
+});
+
+function terminate(signal) {
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    // The group has already exited.
+  }
+}
+
+let interrupted = false;
+const timers = [];
+function interrupt() {
+  if (interrupted) return;
+  interrupted = true;
+  session.interrupt();
+  timers.push(
+    setTimeout(() => terminate('SIGTERM'), INTERRUPT_GRACE_MS),
+    setTimeout(
+      () => terminate('SIGKILL'),
+      INTERRUPT_GRACE_MS + TERMINATE_GRACE_MS,
+    ),
+  );
+}
+
+const offered = new Set();
+const control = openRunControl({
+  env: process.env,
+  onSteer({ id, text }) {
+    // A reconnect offers everything not yet acknowledged again.
+    if (interrupted || offered.has(id)) return;
+    offered.add(id);
+    session.steer(id, text);
+  },
+  onInterrupt: interrupt,
+});
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'])
+  process.on(signal, interrupt);
+
+let spawnFailure;
+child.on('spawn', () => {
+  session.prompt(readFileSync(promptFile, 'utf8'));
+  void control.started();
+});
+child.on('error', (error) => {
+  spawnFailure = error.code === 'ENOENT' ? 127 : 126;
+});
+// The harness may exit with input still queued; its exit status decides.
+child.stdin.on('error', () => undefined);
+createInterface({ input: child.stdout }).on('line', (line) => {
+  let record;
+  try {
+    record = JSON.parse(line);
+  } catch {
+    process.stderr.write(`${line}\n`);
+    return;
+  }
+  session.receive(record);
+  if (interrupted && record.type === 'result') session.close();
+});
+child.on('close', async (code, signal) => {
+  for (const timer of timers) clearTimeout(timer);
+  control.close();
+  const { completed, message, failure } = session.outcome();
+  // Structured harness errors only: the runner classifies provider limits
+  // from this file.
+  if (failure && !interrupted && process.env.PROVIDER_FAILURE_FILE)
+    appendFileSync(process.env.PROVIDER_FAILURE_FILE, `${failure}\n`);
+  await Promise.all([
+    ...accepted,
+    message &&
+      // An interrupted turn's error text is not a final message.
+      (completed || !interrupted) &&
+      new Promise((done) => process.stdout.write(`${message}\n`, done)),
+  ]);
+  process.exit(
+    spawnFailure ??
+      (interrupted
+        ? 128 + constants.signals.SIGTERM
+        : code !== 0
+          ? (code ?? 128 + (constants.signals[signal] ?? 1))
+          : completed
+            ? 0
+            : 1),
+  );
+});
