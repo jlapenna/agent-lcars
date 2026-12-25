@@ -18,6 +18,9 @@ This app ships:
 - the hook spool flusher (`hook-flush-cli` target);
 - the event delivery agent (`events-agent-cli` target, `lcars events agent`),
   workstations only; see [Event delivery agent](#event-delivery-agent-lcars-events-agent);
+- the stdio MCP server (`mcp-cli` target, `lcars mcp <runtime>`), installed on
+  workstations and baked into the runner image; see
+  [LCARS MCP server](../../docs/mcp-server.md);
 - the runner bundle (`bundle` target, `sidecar.cjs`): QueueExecutor's
   `runner finalize` and `runner resume` passes.
 
@@ -30,7 +33,7 @@ including the retired `runner sidecar`, is a usage error.
 
 Both installed launchers (the workstation one from `bin/lcars-launcher.sh` and the runner
 image's `lcars.sh`) send `lcars hook ...` to a separate bundle built from
-`src/hook-cli.ts`; the workstation launcher also routes `lcars events ...` to
+`src/hook-cli.ts` and `lcars mcp ...` to one built from `src/mcp-cli.ts`; the workstation launcher also routes `lcars events ...` to
 `lcars-events-agent.cjs` (`src/events-agent-cli.ts`), and every remaining
 command goes to the operator CLI dispatched by `src/session-title-cli.ts`. The hook bundle prints usage to stderr for a
 missing or unknown hook subcommand and always exits 0, even then; its other
@@ -353,7 +356,7 @@ telemetry-tool runtime path.
 The `lcars session title "..."` and `lcars hook` commands depend on a
 `lcars` launcher existing on the workstation. Homegit installs it on the
 hosts it enrolls for telemetry: `.github/workflows/publish-workstation-cli.yml`
-packs the four bundles and the launcher from each `main` revision that
+packs the five bundles and the launcher from each `main` revision that
 passes CI (`bin/package-workstation-cli.sh`, checked by
 `bin/verify-workstation-cli.sh`) and publishes them as
 `lcars-workstation-cli.tar.gz` on the `workstation-cli` release. Homegit

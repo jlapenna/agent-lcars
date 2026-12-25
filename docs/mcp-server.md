@@ -7,6 +7,9 @@ the runner image beside the other `lcars` bundles. `<runtime>` is one of
 `claude`, `codex`, `opencode`, `agy` or `pi`, and names the harness that
 started the server.
 
+`lcars integration` does not register the server in a harness yet; until it
+does, add it to the harness's own MCP configuration.
+
 The server is another front end to the `lcars` commands, not a second
 implementation. A tool turns its input into the arguments of the command
 below, runs that command's own function in process, and returns what it
