@@ -1,9 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { execFile } from 'node:child_process';
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   openOvisPanel,
   type OvisPanelDeps,
   ovisPanelNote,
+  type OvisPanelRequest,
   resolveOvisTarget,
 } from './ovis-panel';
 
@@ -15,31 +23,72 @@ function settings(files: Record<string, string>): OvisPanelDeps['readFile'] {
 }
 
 function answering(status: number, body: unknown = {}) {
-  return vi.fn(
-    async (_url: string | URL | Request, _init?: RequestInit) =>
-      new Response(JSON.stringify(body), { status }),
-  );
+  return vi.fn(async (_request: OvisPanelRequest) => ({
+    status,
+    body: JSON.stringify(body),
+  }));
 }
 
 function deps(
   env: NodeJS.ProcessEnv,
-  fetchMock: ReturnType<typeof answering>,
+  post: OvisPanelDeps['post'],
   files: Record<string, string> = {},
 ): OvisPanelDeps {
-  return {
-    env,
-    homeDir: '/home/op',
-    fetchImpl: fetchMock as unknown as typeof fetch,
-    readFile: settings(files),
-  };
+  return { env, homeDir: '/home/op', post, readFile: settings(files) };
 }
+
+interface Seen {
+  readonly method: string | undefined;
+  readonly url: string | undefined;
+  readonly headers: http.IncomingHttpHeaders;
+  readonly body: string;
+}
+
+const servers: http.Server[] = [];
+
+/** A loopback listener that records every request it is sent. */
+async function listener(
+  answer: (seen: Seen, response: http.ServerResponse) => void,
+): Promise<{ readonly origin: string; readonly seen: Seen[] }> {
+  const seen: Seen[] = [];
+  const server = http.createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const record: Seen = {
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+        body: Buffer.concat(chunks).toString('utf8'),
+      };
+      seen.push(record);
+      answer(record, response);
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return { origin: `http://127.0.0.1:${port}`, seen };
+}
+
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections();
+          server.close(() => resolve());
+        }),
+    ),
+  );
+});
 
 describe('openOvisPanel', () => {
   it("asks the host's own Ovis for the person's browser profile beside this terminal", async () => {
-    const fetchMock = answering(200, { panel: { id: 'bp_1' } });
+    const post = answering(200, { panel: { id: 'bp_1' } });
     const outcome = await openOvisPanel(
       VIEWER,
-      deps({ HC_TERMINAL_ID: 't1ky' }, fetchMock, {
+      deps({ HC_TERMINAL_ID: 't1ky' }, post, {
         [`${SETTINGS_DIR}/env`]:
           '# Ovis settings\nHOST=0.0.0.0\nPORT=7400\nOVIS_TOKEN="from-env-file"\n',
         [`${SETTINGS_DIR}/.env`]: 'export OVIS_TOKEN=from-dotenv\n',
@@ -47,32 +96,30 @@ describe('openOvisPanel', () => {
     );
 
     expect(outcome).toBe('opened');
-    expect(fetchMock).toHaveBeenCalledOnce();
-    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(post).toHaveBeenCalledOnce();
+    const request = post.mock.calls[0]![0];
     // Loopback whatever HOST says, the settings' port, and `.env` over `env`.
-    expect(url).toBe('http://127.0.0.1:7400/api/browser-panels');
-    expect(init?.method).toBe('POST');
-    // Never followed: a redirect would repeat the request off this host.
-    expect(init?.redirect).toBe('error');
-    expect(init?.headers).toEqual({
+    expect(request.url).toBe('http://127.0.0.1:7400/api/browser-panels');
+    expect(request.headers).toEqual({
       'content-type': 'application/json',
       'x-herdr-machine': '1',
       authorization: 'Bearer from-dotenv',
     });
-    expect(JSON.parse(String(init?.body))).toEqual({
+    expect(JSON.parse(request.body)).toEqual({
       pane_id: 't1ky',
       url: VIEWER,
       profile: 'viewer',
       placement: 'pane',
     });
+    expect(request.timeoutMs).toBe(3000);
   });
 
   it('defaults to the Ovis port with no token when nothing is configured', async () => {
-    const fetchMock = answering(200);
-    await openOvisPanel(VIEWER, deps({ HC_TERMINAL_ID: 't7' }, fetchMock));
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('http://127.0.0.1:7317/api/browser-panels');
-    expect(init?.headers).not.toHaveProperty('authorization');
+    const post = answering(200);
+    await openOvisPanel(VIEWER, deps({ HC_TERMINAL_ID: 't7' }, post));
+    const request = post.mock.calls[0]![0];
+    expect(request.url).toBe('http://127.0.0.1:7317/api/browser-panels');
+    expect(request.headers).not.toHaveProperty('authorization');
   });
 
   it('prefers a loopback OVIS_URL and OVIS_TOKEN from the environment', () => {
@@ -103,14 +150,14 @@ describe('openOvisPanel', () => {
       'file:///tmp/x',
       'not a url',
     ]) {
-      const fetchMock = answering(200);
+      const post = answering(200);
       expect(
         await openOvisPanel(
           VIEWER,
-          deps({ HC_TERMINAL_ID: 't1', OVIS_URL: url }, fetchMock),
+          deps({ HC_TERMINAL_ID: 't1', OVIS_URL: url }, post),
         ),
       ).toBe('skipped');
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
     }
   });
 
@@ -124,9 +171,9 @@ describe('openOvisPanel', () => {
       [{ HC_TERMINAL_ID: 't1' }, 'lcars://artifact/x1c/job-9'],
     ];
     for (const [env, url] of cases) {
-      const fetchMock = answering(200);
-      expect(await openOvisPanel(url, deps(env, fetchMock))).toBe('skipped');
-      expect(fetchMock).not.toHaveBeenCalled();
+      const post = answering(200);
+      expect(await openOvisPanel(url, deps(env, post))).toBe('skipped');
+      expect(post).not.toHaveBeenCalled();
     }
   });
 
@@ -148,25 +195,19 @@ describe('openOvisPanel', () => {
     expect(
       await openOvisPanel(VIEWER, deps(env, answering(401, refused('x')))),
     ).toBe('unavailable');
-    const notJson = vi.fn(async () => new Response('<html>', { status: 502 }));
     expect(
-      await openOvisPanel(VIEWER, {
-        env,
-        homeDir: '/home/op',
-        readFile: () => undefined,
-        fetchImpl: notJson as unknown as typeof fetch,
-      }),
+      await openOvisPanel(
+        VIEWER,
+        deps(env, async () => ({ status: 502, body: '<html>' })),
+      ),
     ).toBe('unavailable');
-    const down = vi.fn(async () => {
-      throw new TypeError('fetch failed');
-    });
     expect(
-      await openOvisPanel(VIEWER, {
-        env,
-        homeDir: '/home/op',
-        readFile: () => undefined,
-        fetchImpl: down as unknown as typeof fetch,
-      }),
+      await openOvisPanel(
+        VIEWER,
+        deps(env, async () => {
+          throw new Error('connect ECONNREFUSED');
+        }),
+      ),
     ).toBe('unavailable');
   });
 
@@ -176,5 +217,111 @@ describe('openOvisPanel', () => {
     expect(ovisPanelNote('not-framed')).toBeUndefined();
     expect(ovisPanelNote('skipped')).toBeUndefined();
     expect(ovisPanelNote('unavailable')).toBeUndefined();
+  });
+});
+
+describe('openOvisPanel over a real connection', () => {
+  const direct = (origin: string): OvisPanelDeps => ({
+    env: { HC_TERMINAL_ID: 't1ky', OVIS_URL: origin, OVIS_TOKEN: 'dummy' },
+    homeDir: '/home/op',
+    readFile: () => undefined,
+  });
+
+  it('reaches the listener it was given and reads its answer', async () => {
+    const ovis = await listener((_seen, response) => {
+      response.writeHead(201, { 'content-type': 'application/json' });
+      response.end('{"panel":{"id":"bp_1"}}');
+    });
+    expect(await openOvisPanel(VIEWER, direct(ovis.origin))).toBe('opened');
+    expect(ovis.seen).toHaveLength(1);
+    expect(ovis.seen[0]).toMatchObject({
+      method: 'POST',
+      url: '/api/browser-panels',
+    });
+    expect(ovis.seen[0]!.headers.authorization).toBe('Bearer dummy');
+    expect(JSON.parse(ovis.seen[0]!.body)).toMatchObject({ pane_id: 't1ky' });
+
+    const refusing = await listener((_seen, response) => {
+      response.writeHead(403, { 'content-type': 'application/json' });
+      response.end('{"error":{"code":"browser_profile_not_shared"}}');
+    });
+    expect(await openOvisPanel(VIEWER, direct(refusing.origin))).toBe(
+      'not-framed',
+    );
+  });
+
+  it('never follows a redirect off the address it was given', async () => {
+    const elsewhere = await listener((_seen, response) => {
+      response.writeHead(200);
+      response.end('{}');
+    });
+    const redirecting = await listener((_seen, response) => {
+      response.writeHead(307, {
+        location: `${elsewhere.origin}/api/browser-panels`,
+      });
+      response.end();
+    });
+    expect(await openOvisPanel(VIEWER, direct(redirecting.origin))).toBe(
+      'unavailable',
+    );
+    expect(redirecting.seen).toHaveLength(1);
+    expect(elsewhere.seen).toEqual([]);
+  });
+
+  it('stops waiting for an Ovis that does not answer', async () => {
+    const silent = await listener(() => undefined);
+    expect(
+      await openOvisPanel(VIEWER, { ...direct(silent.origin), timeoutMs: 100 }),
+    ).toBe('unavailable');
+  });
+
+  it('keeps the request out of an environment proxy', async () => {
+    const ovis = await listener((_seen, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{"panel":{"id":"bp_1"}}');
+    });
+    const proxy = await listener((_seen, response) => {
+      response.writeHead(200);
+      response.end('{}');
+    });
+    // A fresh process: Node reads its proxy settings when it starts. The
+    // control `fetch` afterwards proves proxying was on in that process.
+    const moduleUrl = pathToFileURL(path.join(__dirname, 'ovis-panel.ts')).href;
+    const script = `
+      const { openOvisPanel } = await import(${JSON.stringify(moduleUrl)});
+      const outcome = await openOvisPanel(${JSON.stringify(VIEWER)}, { env: process.env });
+      await fetch(process.env.OVIS_URL + '/control').catch(() => undefined);
+      process.stdout.write(outcome);
+    `;
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['--input-type=module', '--eval', script],
+      {
+        env: {
+          PATH: process.env['PATH'],
+          HOME: '/nonexistent',
+          HC_TERMINAL_ID: 't1ky',
+          OVIS_URL: ovis.origin,
+          OVIS_TOKEN: 'dummy',
+          NODE_USE_ENV_PROXY: '1',
+          HTTP_PROXY: proxy.origin,
+          http_proxy: proxy.origin,
+          NO_PROXY: '',
+          no_proxy: '',
+          NODE_NO_WARNINGS: '1',
+        },
+        timeout: 30_000,
+      },
+    );
+
+    expect(stdout).toBe('opened');
+    expect(ovis.seen.map((seen) => seen.url)).toEqual(['/api/browser-panels']);
+    expect(ovis.seen[0]!.headers.authorization).toBe('Bearer dummy');
+    // The proxy saw the control request and nothing of the panel request.
+    expect(proxy.seen).toHaveLength(1);
+    expect(proxy.seen[0]!.url).toContain('/control');
+    expect(proxy.seen[0]!.headers.authorization).toBeUndefined();
+    expect(JSON.stringify(proxy.seen)).not.toContain('dummy');
+    expect(JSON.stringify(proxy.seen)).not.toContain('t1ky');
   });
 });

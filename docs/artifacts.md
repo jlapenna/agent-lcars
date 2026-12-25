@@ -448,8 +448,9 @@ conversation.
 - **Zero-content boundary:** the request carries the pane ID and a
   `viewerUrl` that passes §3.3 hygiene for its provider, checked before the
   request whether or not the pointer was registered, and goes only to the
-  same host's Ovis: a redirect is never followed. Nothing is added to
-  `ArtifactRecord` or sent to the Work API.
+  same host's Ovis: over a direct connection that ignores environment proxy
+  settings (`HTTP_PROXY`, `NODE_USE_ENV_PROXY`), and a redirect is never
+  followed. Nothing is added to `ArtifactRecord` or sent to the Work API.
 - **Best effort:** publication and pointer registration never depend on it.
   An absent Ovis, a refusal, a timeout or a full panel list
   (`409 browser_panels_full`; Ovis keeps a bounded number of panels per PC)

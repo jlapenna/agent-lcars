@@ -1,4 +1,6 @@
 import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as https from 'node:https';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -23,10 +25,23 @@ export type OvisPanelOutcome =
   /** No Ovis answered, it timed out, or it answered something else. */
   | 'unavailable';
 
+export interface OvisPanelRequest {
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+  readonly timeoutMs: number;
+}
+
+export interface OvisPanelResponse {
+  readonly status: number;
+  readonly body: string;
+}
+
 export interface OvisPanelDeps {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDir?: string;
-  readonly fetchImpl?: typeof fetch;
+  /** Sends the request; the default connects straight to the address. */
+  readonly post?: (request: OvisPanelRequest) => Promise<OvisPanelResponse>;
   /** The text of a settings file, or `undefined` when it cannot be read. */
   readonly readFile?: (file: string) => string | undefined;
   readonly timeoutMs?: number;
@@ -35,6 +50,7 @@ export interface OvisPanelDeps {
 const DEFAULT_PORT = 7317;
 const DEFAULT_TIMEOUT_MS = 3000;
 const MAX_SETTINGS_BYTES = 64 * 1024;
+const MAX_RESPONSE_BYTES = 64 * 1024;
 /** Ovis's herdr plugin ID, which names its settings directory. */
 const OVIS_PLUGIN_ID = 'devswha.ovis';
 /** Ovis reads `env` first and lets `.env` override it. */
@@ -133,12 +149,64 @@ function isViewerUrl(value: string): boolean {
   }
 }
 
-async function refusalCode(response: Response): Promise<string | undefined> {
+/**
+ * One POST over a connection of its own, straight to the address. `fetch`
+ * and Node's global agents send a request through `HTTP_PROXY` when
+ * `NODE_USE_ENV_PROXY` is on, which would hand the token, pane ID and viewer
+ * URL to the proxy; an agent built without proxy settings never does.
+ * `node:http` follows no redirect, so a 3xx answer is simply not a success.
+ */
+export function postDirect(
+  request: OvisPanelRequest,
+): Promise<OvisPanelResponse> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(request.url);
+    const transport = target.protocol === 'https:' ? https : http;
+    const agent = new transport.Agent();
+    const settle = (finish: () => void): void => {
+      agent.destroy();
+      finish();
+    };
+    const outgoing = transport.request(
+      target,
+      {
+        method: 'POST',
+        agent,
+        headers: {
+          ...request.headers,
+          'content-length': Buffer.byteLength(request.body),
+        },
+        signal: AbortSignal.timeout(request.timeoutMs),
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        response.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size <= MAX_RESPONSE_BYTES) chunks.push(chunk);
+        });
+        response.on('end', () =>
+          settle(() =>
+            resolve({
+              status: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf8'),
+            }),
+          ),
+        );
+        response.on('error', (error) => settle(() => reject(error)));
+      },
+    );
+    outgoing.on('error', (error) => settle(() => reject(error)));
+    outgoing.end(request.body);
+  });
+}
+
+function refusalCode(body: string): string | undefined {
   try {
-    const body = (await response.json()) as {
+    const parsed = JSON.parse(body) as {
       readonly error?: { readonly code?: unknown };
     };
-    const code = body.error?.code;
+    const code = parsed.error?.code;
     return typeof code === 'string' ? code : undefined;
   } catch {
     return undefined;
@@ -166,28 +234,23 @@ export async function openOvisPanel(
   if (!target) return 'skipped';
 
   try {
-    const response = await (deps.fetchImpl ?? fetch)(
-      `${target.base}/api/browser-panels`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-herdr-machine': '1',
-          ...(target.token ? { authorization: `Bearer ${target.token}` } : {}),
-        },
-        body: JSON.stringify({
-          pane_id: terminal,
-          url: viewerUrl,
-          profile: 'viewer',
-          placement: 'pane',
-        }),
-        // A redirect would repeat the pane ID and viewer URL off this host.
-        redirect: 'error',
-        signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    const response = await (deps.post ?? postDirect)({
+      url: `${target.base}/api/browser-panels`,
+      headers: {
+        'content-type': 'application/json',
+        'x-herdr-machine': '1',
+        ...(target.token ? { authorization: `Bearer ${target.token}` } : {}),
       },
-    );
-    if (response.ok) return 'opened';
-    const code = await refusalCode(response);
+      body: JSON.stringify({
+        pane_id: terminal,
+        url: viewerUrl,
+        profile: 'viewer',
+        placement: 'pane',
+      }),
+      timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    });
+    if (response.status >= 200 && response.status < 300) return 'opened';
+    const code = refusalCode(response.body);
     if (code === 'browser_profile_not_shared') return 'not-framed';
     if (code === 'browser_panels_full') return 'panels-full';
     return 'unavailable';
