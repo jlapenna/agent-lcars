@@ -124,8 +124,9 @@ export const register: Register = (on) => {
   });
 
   on('session.state', async ($, e, next) => {
+    // The first turn can begin before `session.start` finishes.
+    state = e.status === 'idle' ? 'idle' : 'working';
     if (socketPath) {
-      state = e.status === 'idle' ? 'idle' : 'working';
       const current = await $.session.id();
       // `/clear` continues this process under another session ID. Ending the
       // old stream makes the loop attach the new one.
