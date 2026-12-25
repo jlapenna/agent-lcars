@@ -7,6 +7,9 @@ function messageUuid(id) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+const messageOf = (result) =>
+  result?.result ?? result?.errors?.join('\n') ?? '';
+
 /**
  * Claude Code's stream-json input mode, which the Agent SDK also speaks.
  * Input stays open until a turn ends with nothing left to read, so the CLI
@@ -22,9 +25,10 @@ export const claude = {
     'stream-json',
     '--replay-user-messages',
   ],
-  connect({ write, end, onAccepted }) {
+  connect({ write, end, onAccepted, onFailure }) {
     const unread = new Map();
     let open = true;
+    let interrupted = false;
     let result;
     const user = (text, uuid) =>
       write({
@@ -47,6 +51,7 @@ export const claude = {
         user(text, uuid);
       },
       interrupt() {
+        interrupted = true;
         if (open)
           write({
             type: 'control_request',
@@ -61,19 +66,17 @@ export const claude = {
         }
         if (record.type === 'result') {
           result = record;
+          // An interrupted turn also ends in an error, which is not a failure.
+          if (record.is_error === true && !interrupted)
+            onFailure(messageOf(record));
           if (unread.size === 0) close();
         }
       },
       close,
-      outcome() {
-        const completed = result !== undefined && result.is_error !== true;
-        const message = result?.result ?? result?.errors?.join('\n') ?? '';
-        return {
-          completed,
-          message,
-          failure: result?.is_error === true ? message : undefined,
-        };
-      },
+      outcome: () => ({
+        completed: result !== undefined && result.is_error !== true,
+        message: messageOf(result),
+      }),
     };
   },
 };
