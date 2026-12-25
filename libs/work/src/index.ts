@@ -1,5 +1,6 @@
 export * from './agent-events';
 export * from './artifacts';
+export * from './console';
 export * from './contract';
 export * from './cron';
 export * from './derive';

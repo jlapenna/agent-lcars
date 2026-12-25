@@ -368,3 +368,28 @@ it('shows only the current parked run summary, never an older handoff after new 
     actionTypes: ['needs-human'],
   });
 });
+
+it('says so when a question could not be read', async () => {
+  listOpenGithubAnchorProjectionPage.mockResolvedValue({
+    projections: [
+      {
+        anchor: { repo: 'jlapenna/agent-lcars', issue: 9 },
+        kind: 'issue',
+        state: 'open',
+        title: 'Pick a region',
+        body: '',
+        url: 'https://github.com/jlapenna/agent-lcars/issues/9',
+        labels: ['status:needs-human'],
+        assigneeLogins: [],
+        sourceUpdatedAt: '2026-12-25T12:00:00.000Z',
+        observedAt: '2026-12-25T12:00:00.000Z',
+      },
+    ],
+  });
+  listRuns.mockRejectedValue(new Error('Firestore down'));
+  const { items, warnings } = await getAuthoritativeQueueItems();
+  expect(items).toHaveLength(1);
+  expect(warnings).toEqual([
+    expect.stringContaining('questions could not be read'),
+  ]);
+});
