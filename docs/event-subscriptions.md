@@ -41,6 +41,20 @@ The host retries that cleanup with the original registration timestamp while
 the agent is running. It never retries without the guard or resends a successful
 session-end report to clean up listeners.
 
+## Codex queue retries
+
+A queued Codex notice can disappear from the native queue before its turn is
+visible in history. Keep checking for its receipt on redelivery, but wait five
+minutes from the last submission attempt before adding that delivery again.
+When a receipt is still missing, the host delays release back to Pub/Sub for
+up to 30 seconds, capped by the remaining wait. This delay holds only that
+delivery. Other notices for the same session can proceed.
+The timestamp survives agent restarts. Seeing a receipt confirms delivery
+immediately. A timestamp alone never confirms delivery or extends the wait on
+retry. Once the wait expires, a still-missing notice can be submitted again.
+This bounds the delay after an interrupted send. History that takes longer
+than five minutes to appear can still allow a duplicate.
+
 ## Pull request `ready-to-merge`
 
 `github:pr` includes a coalesced `ready-to-merge` kind in both the `attention` preset and the host GitHub preview stream. A source adapter emits `ready-to-merge` at most once per head commit (`github.ready-to-merge.<sha>` for webhooks, stable per-head preview event ID for preview streams) when an open, non-draft pull request has `mergeable_state === 'clean'` and `auto_merge` is unset. When auto-merge is already armed, GitHub merges the pull request itself and emits `merged`, so `ready-to-merge` stays quiet. When auto-merge is not armed (for example Renovate PRs, external PRs, drafts or parked PRs), `attention` wakes the watching session once the last review, check, thread or mergeability gate clears.

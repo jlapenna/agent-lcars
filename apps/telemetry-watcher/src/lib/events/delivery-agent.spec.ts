@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { deliverCodexNotice } from './codex-notice';
 import type { DeliveredStore } from './delivered-store';
 import {
   DeliveryAgent,
@@ -19,7 +20,7 @@ import {
 } from './test-fixtures';
 
 const PUBLISHED = Date.parse('2026-11-25T12:00:00.000Z');
-const READY: TargetCheck = { kind: 'ready', address: 't36', turn: 4 };
+const READY = { kind: 'ready', address: 't36', turn: 4 } as const;
 const WORKING: TargetCheck = {
   kind: 'busy',
   address: 't36',
@@ -233,12 +234,76 @@ describe('DeliveryAgent', () => {
     expect(h.logs.at(-1)).toMatchObject({ reason: 'busy-working' });
   });
 
+  it('reconciles a drained native entry before requeueing across agent restarts', async () => {
+    const markers = new Map<string, number>();
+    const adds: string[] = [];
+    let visible = false;
+    const rpc = async (method: string, params: Record<string, unknown>) => {
+      if (method === 'thread/queue/add') {
+        adds.push(String(params['clientUserMessageId']));
+        return {};
+      }
+      if (method === 'thread/turns/list' && visible)
+        return {
+          data: [{ items: [{ type: 'userMessage', clientId: adds[0] }] }],
+        };
+      return { data: [] };
+    };
+    function restart(age: number) {
+      const h = harness([{ ...READY, codex: true }], [], {
+        codexSubmissions: {
+          has: (id) => markers.has(id),
+          recordedAt: (id) => markers.get(id),
+          record: (id, at) => markers.set(id, at),
+        },
+        sendCodex: (session, ids, since, render) =>
+          deliverCodexNotice(rpc, session, ids, since, render, async () => {
+            throw new Error('lost receipt');
+          }),
+      });
+      h.clock.t += age;
+      return h;
+    }
+    expect(await restart(0).agent.handle(inbound())).toBe('retried');
+    const retry = restart(41000);
+    const msg = inbound();
+    expect(await retry.agent.handle(msg)).toBe('retried');
+    expect(msg.ack).not.toHaveBeenCalled();
+    expect(retry.logs.at(-1)).toMatchObject({
+      reason: 'codex-receipt-pending',
+    });
+    expect(markers.get(DELIVERY_ID)).toBe(PUBLISHED + 2000);
+    visible = true;
+    expect(await restart(162000).agent.handle(inbound())).toBe('delivered');
+    expect(adds).toHaveLength(1);
+  });
+
+  it('allows a new submission after a crash before queue/add', async () => {
+    const record = vi.fn();
+    const h = harness([{ ...READY, codex: true }], [], {
+      codexSubmissions: {
+        has: () => true,
+        recordedAt: () => PUBLISHED + 2000,
+        record,
+      },
+      sendCodex: async (_session, ids, _since, render) => !!(await render(ids)),
+    });
+    h.clock.t += 299999;
+    expect(await h.agent.handle(inbound())).toBe('retried');
+    expect(record).not.toHaveBeenCalled();
+    // The last delay stops at the resubmission deadline.
+    expect(h.clock.t).toBe(PUBLISHED + 2000 + 300000);
+    expect(await h.agent.handle(inbound())).toBe('delivered');
+    expect(record).toHaveBeenCalledExactlyOnceWith(DELIVERY_ID, h.clock.t);
+  });
+
   it('keeps a native submission on the same transport if redelivery finds the thread working', async () => {
-    const pinned = new Set<string>();
+    const pinned = new Map<string, number>();
     const codexSubmissions = {
       has: (id: string) => pinned.has(id),
-      record: (id: string) => {
-        pinned.add(id);
+      recordedAt: (id: string) => pinned.get(id),
+      record: (id: string, at: number) => {
+        pinned.set(id, at);
       },
     };
     const first = harness([{ ...READY, codex: true }], [], {
@@ -274,7 +339,11 @@ describe('DeliveryAgent', () => {
       const submitted = vi.fn();
       const pin = vi.fn();
       const h = harness([{ ...READY, codex: true }, changed], [], {
-        codexSubmissions: { has: () => false, record: pin },
+        codexSubmissions: {
+          has: () => false,
+          recordedAt: () => undefined,
+          record: pin,
+        },
         sendCodex: async (_id, ids, _since, render) => {
           const text = await render(ids);
           if (text) submitted(text);
@@ -1180,6 +1249,85 @@ describe('DeliveryAgent', () => {
       expect(later.ack).toHaveBeenCalledOnce();
     });
 
+    it('paces a pending receipt without blocking the session or losing duplicate ownership', async () => {
+      const pending = 'sub-old:old';
+      let finishDelay!: () => void;
+      let startDelay!: (ms: number) => void;
+      const delay = new Promise<void>((resolve) => {
+        finishDelay = resolve;
+      });
+      const started = new Promise<number>((resolve) => {
+        startDelay = resolve;
+      });
+      const submit = vi.fn();
+      const h = harness([{ ...READY, codex: true }], [], {
+        codexSubmissions: {
+          has: (id) => id === pending,
+          recordedAt: (id) => (id === pending ? PUBLISHED : undefined),
+          record: submit,
+        },
+        sendCodex: async (_session, ids, _since, render) =>
+          !!(await render(ids)),
+        sleep: async (ms) => {
+          startDelay(ms);
+          await delay;
+        },
+      });
+      const old = makeMsg('sub-old', 'old', 'review', 1);
+      const duplicate = makeMsg('sub-old', 'old', 'review', 1);
+      const original = h.agent.handle(old);
+      const first = await Promise.race([started, original]);
+      expect(first).toBe(30000);
+      const second = h.agent.handle(duplicate);
+      const fresh = makeMsg('sub-new', 'new', 'comment', 2);
+      expect(await h.agent.handle(fresh)).toBe('delivered');
+      expect(submit).toHaveBeenCalledExactlyOnceWith('sub-new:new', h.clock.t);
+      expect(old.nack).not.toHaveBeenCalled();
+      expect(duplicate.nack).not.toHaveBeenCalled();
+      expect(h.metrics.inFlight).toBe(2);
+      finishDelay();
+      expect(await Promise.all([original, second])).toEqual([
+        'retried',
+        'retried',
+      ]);
+      expect(old.nack).toHaveBeenCalledOnce();
+      expect(duplicate.nack).toHaveBeenCalledOnce();
+      expect(h.metrics.inFlight).toBe(0);
+    });
+
+    it.each([
+      [1, false],
+      [2, false],
+      [1, true],
+    ] as const)(
+      'isolates a pending native receipt at position %i (still queued: %s)',
+      async (position, queued) => {
+        const pending = 'sub-old:old';
+        const submitted = vi.fn();
+        const h = harness([{ ...READY, codex: true }], [], {
+          sleep: async () => undefined,
+          codexSubmissions: {
+            has: (id) => id === pending,
+            recordedAt: (id) => (id === pending ? PUBLISHED : undefined),
+            record: submitted,
+          },
+          sendCodex: async (_session, ids, _since, render) =>
+            queued && ids.includes(pending) ? false : !!(await render(ids)),
+        });
+        const old = makeMsg('sub-old', 'old', 'review', position);
+        const fresh = makeMsg('sub-new', 'new', 'comment', 3 - position);
+        expect(
+          await Promise.all([h.agent.handle(old), h.agent.handle(fresh)]),
+        ).toEqual(['retried', 'delivered']);
+        expect(submitted).toHaveBeenCalledExactlyOnceWith(
+          'sub-new:new',
+          h.clock.t,
+        );
+        expect(old.ack).not.toHaveBeenCalled();
+        expect(fresh.ack).toHaveBeenCalledOnce();
+      },
+    );
+
     it('lets newer hook notices progress after a native submission exhausts its hold', async () => {
       const h = harness(
         [{ ...WORKING, codex: true, acceptsRunning: true }],
@@ -1187,6 +1335,7 @@ describe('DeliveryAgent', () => {
         {
           codexSubmissions: {
             has: (id) => id === 'sub-native:a',
+            recordedAt: () => undefined,
             record: vi.fn(),
           },
           options: { holdMs: 1000 },

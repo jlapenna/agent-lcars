@@ -5,7 +5,7 @@ import {
   renderAgentEventNotice,
 } from '@agent-lcars/work';
 
-import type { DeliveredStore } from './delivered-store';
+import type { DeliveredStore, TimedDeliveryStore } from './delivered-store';
 import {
   type AgentEventDelivery,
   parseAgentEventDelivery,
@@ -59,6 +59,10 @@ export interface DeliveryAgentOptions {
   readonly maxDigestBytes: number;
 }
 
+// Codex can drain queue/list minutes before turns/list exposes the receipt.
+// Allow recovery if the transport died just before queue/add.
+const CODEX_RESUBMIT_AFTER_MS = 5 * 60_000;
+
 export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
   holdMs: 10 * 60 * 1000,
   initialBackoffMs: 2_000,
@@ -85,7 +89,7 @@ export interface DeliveryAgentDependencies {
   readonly hooks?: Pick<HookNotices, 'offer'>;
   /** Once submitted to Codex's native queue, reconcile this delivery there
    * across restarts, even if the next attempt finds a working turn. */
-  readonly codexSubmissions?: DeliveredStore;
+  readonly codexSubmissions?: TimedDeliveryStore;
   readonly delivered: DeliveredStore;
   /** Persisted ledger of ended and unsubscribed subscriptions on this host. */
   readonly subscriptions?: SubscriptionLedger;
@@ -130,7 +134,8 @@ type Attempt =
       readonly supersededBy?: string;
     };
 
-type DeliverResult = DeliveryOutcome | 'yielded' | 'retried-idle';
+type DeliverResult =
+  DeliveryOutcome | 'yielded' | 'retried-alone' | 'pending-receipt';
 
 interface PendingItem {
   readonly message: InboundDelivery;
@@ -152,7 +157,9 @@ interface PendingItem {
    * keeping duplicate detection active while blocking late cancellation or
    * coalescing mutations. */
   settling?: boolean;
-  readonly resolve: (outcome: DeliveryOutcome) => void;
+  readonly resolve: (
+    outcome: DeliveryOutcome | PromiseLike<DeliveryOutcome>,
+  ) => void;
 }
 
 interface SessionQueueState {
@@ -528,9 +535,15 @@ export class DeliveryAgent {
             this.enqueuePending(state, item);
             continue;
           }
-          item.resolve(outcome === 'retried-idle' ? 'retried' : outcome);
-          // An idle-only wait expiring cannot establish that newer running
-          // notices are also undeliverable. Try them with their own deadlines.
+          if (outcome === 'pending-receipt') {
+            // Keep this handle and any duplicate callers in flight during
+            // backoff, without making the session drain wait for the nack.
+            item.resolve(this.retryPendingReceipt(item));
+            continue;
+          }
+          item.resolve(outcome === 'retried-alone' ? 'retried' : outcome);
+          // An idle-only timeout or a pending native receipt says nothing
+          // about other notices. Try them with their own deadlines.
           shouldReleasePending = outcome === 'retried';
         } catch (error) {
           const outcome = await this.failItem(item, error);
@@ -655,6 +668,7 @@ export class DeliveryAgent {
     if (result.kind === 'canceled') return this.settleCanceled(item, result);
 
     if (result.kind === 'retry') {
+      if (result.why === 'codex-receipt-pending') return 'pending-receipt';
       deps.log({
         level: 'info',
         msg: 'released for a later attempt',
@@ -666,7 +680,7 @@ export class DeliveryAgent {
       deps.metrics.count('retried');
       await this.release(item);
       return result.why === 'busy-working' && !this.canDeliverWhileWorking(item)
-        ? 'retried-idle'
+        ? 'retried-alone'
         : 'retried';
     }
 
@@ -883,11 +897,15 @@ export class DeliveryAgent {
     this.safeCollapseSessionQueue(item.delivery.sessionId, state);
     const companions: PendingItem[] = [];
     const kept: PendingItem[] = [];
+    // Reconcile recent submissions separately. A pending receipt must not
+    // delay a fresh notice or change the IDs rendered in its digest.
+    if (this.awaitingCodexReceipt(item.delivery.receiptId)) return;
     let bytes = Buffer.byteLength(this.noticeFor(item));
     let full = false;
     for (const pending of state.pending) {
       const size =
         !full &&
+        !this.awaitingCodexReceipt(pending.delivery.receiptId) &&
         (!running || this.canDeliverWhileWorking(pending)) &&
         this.canJoinDigest(pending)
           ? Buffer.byteLength(this.noticeFor(pending))
@@ -903,6 +921,13 @@ export class DeliveryAgent {
     }
     state.pending = kept;
     item.companions = companions;
+  }
+
+  private awaitingCodexReceipt(id: string): boolean {
+    const at = this.deps.codexSubmissions?.recordedAt(id);
+    if (at === undefined) return false;
+    const age = this.deps.now() - at;
+    return age >= 0 && age < CODEX_RESUBMIT_AFTER_MS;
   }
 
   private canDeliverWhileWorking(item: PendingItem): boolean {
@@ -921,6 +946,35 @@ export class DeliveryAgent {
       ledgerEntry?.reason === 'ended' &&
       item.delivery.deliveryId !== ledgerEntry.terminalDeliveryId
     );
+  }
+
+  private async retryPendingReceipt(
+    item: PendingItem,
+  ): Promise<DeliveryOutcome> {
+    const { deps } = this;
+    try {
+      const at = deps.codexSubmissions?.recordedAt(item.delivery.receiptId);
+      const remaining =
+        at === undefined ? 0 : at + CODEX_RESUBMIT_AFTER_MS - deps.now();
+      const delayMs = Math.max(
+        0,
+        Math.min(remaining, this.options.maxBackoffMs),
+      );
+      if (delayMs > 0) await deps.sleep(delayMs);
+      deps.log({
+        level: 'info',
+        msg: 'released for a later attempt',
+        outcome: 'retried',
+        reason: 'codex-receipt-pending',
+        delayMs,
+        ...fields(item.delivery),
+      });
+      deps.metrics.count('retried');
+      await this.release(item);
+      return 'retried';
+    } catch (error) {
+      return this.failItem(item, error);
+    }
   }
 
   /** Hands a message back to Pub/Sub for a later attempt. */
@@ -1092,12 +1146,22 @@ export class DeliveryAgent {
         const companions = item.companions ?? [];
         if (check.codex) {
           const group = [item, ...companions];
-          let retryReason = 'codex-prompt-unconfirmed';
+          // Codex may still list the entry in its queue, in which case
+          // receipt lookup can time out without invoking render at all.
+          let retryReason = this.awaitingCodexReceipt(delivery.receiptId)
+            ? 'codex-receipt-pending'
+            : 'codex-prompt-unconfirmed';
           const confirmed = await deps.sendCodex?.(
             delivery.sessionId,
             group.map((e) => e.delivery.receiptId),
             Math.min(...group.map((e) => e.message.publishTime.getTime())),
             async (ids) => {
+              // Only missing IDs reach render. A recent submission is not a
+              // receipt, and retrying must not advance its timestamp.
+              if (ids.some((id) => this.awaitingCodexReceipt(id))) {
+                retryReason = 'codex-receipt-pending';
+                return undefined;
+              }
               // The queue/history lookup can take seconds. Never submit on a
               // reporter snapshot, a changed target or a canceled digest.
               const current = await deps.checkTarget(delivery.sessionId);

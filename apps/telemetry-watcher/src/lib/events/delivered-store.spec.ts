@@ -32,6 +32,7 @@ describe('fileDeliveredStore', () => {
 
     const reopened = fileDeliveredStore(directory, () => now);
     expect(reopened.has('sub:evt-1')).toBe(true);
+    expect(reopened.recordedAt('sub:evt-1')).toBe(now);
     expect(reopened.has('sub:evt-2')).toBe(false);
     expect(fs.statSync(path.join(directory, DELIVERED_FILE)).mode & 0o777).toBe(
       0o600,
