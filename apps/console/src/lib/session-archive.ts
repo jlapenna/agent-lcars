@@ -4,10 +4,12 @@ import { logger } from '@agent-lcars/logging';
 import type { GithubAnchorMergeEvidence } from '@agent-lcars/orchestrator';
 import type {
   SessionAgent,
+  SessionBlock,
   SessionDoc,
   SessionLiveness,
   SessionPlan,
   SessionSource,
+  SessionStopFailure,
 } from '@agent-lcars/telemetry';
 import {
   displayLiveness,
@@ -195,6 +197,8 @@ export interface SessionRow {
   startedAt: string;
   lastActivityAt: string;
   liveness: SessionLiveness;
+  blocked?: SessionBlock;
+  stopFailure?: SessionStopFailure;
   plan?: Pick<
     SessionPlan,
     | 'format'
@@ -284,6 +288,8 @@ export function toSessionRow(doc: SessionDoc, now: string): SessionRow {
       now,
       doc.observedAt,
     ),
+    ...(doc.blocked && { blocked: doc.blocked }),
+    ...(doc.stopFailure && { stopFailure: doc.stopFailure }),
     ...(doc.plan && {
       plan: {
         format: doc.plan.format,

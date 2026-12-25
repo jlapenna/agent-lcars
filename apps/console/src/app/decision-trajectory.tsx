@@ -72,7 +72,12 @@ function Turn({
   );
 }
 
-function ConversationPreview({
+/**
+ * The last messages of a session: the closing one open and earlier ones
+ * folded, each speaker linking to its place in the transcript. The Inbox
+ * preview and the session page's Latest section both draw it.
+ */
+export function ConversationPreview({
   messages,
   sessionHref,
   displayedText,

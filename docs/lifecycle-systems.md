@@ -578,9 +578,12 @@ counts each notice it cannot deliver in
 `lcars_events_agent_session_reports_total{kind,outcome}`.
 `lcars_events_agent_deliveries_total{outcome,channel}` says how a delivered
 notice arrived: `native` (an [attached session](event-subscriptions.md#attached-sessions)),
-`hook`, `codex-queue` or `terminal`. Other outcomes have `channel="none"`.
+`codex-steer`, `codex-queue`, `hook` or `terminal`. Other outcomes have
+`channel="none"`.
 `lcars_events_agent_attached_sessions{runtime}` is how many sessions are
 attached now; zero with no such session running is idle, not a failure.
+`lcars_events_agent_notices_socket_up` is 1 while sessions can attach. At 0, on
+a host with a credential, every notice falls back to another channel.
 
 A notice waits as `native-receipt-pending` while its session holds it without
 having taken it in, and `native-refused` means the harness turned it down. Both
@@ -595,8 +598,9 @@ Some undeliverable notices and reports are expected:
   refused rather than typed into another program. The terminal does not name
   its session, so delivery cannot re-record the process itself.
 - `not-addressable`, `terminal-gone` and `session-ended`: the session was not
-  attached and was never in a herdr-core terminal, its terminal closed, or it
-  ended before the notice arrived. These follow from how the operator ran the
+  attached and had no herdr-core terminal or
+  [other way in](event-subscriptions.md#sessions-without-a-terminal), its
+  terminal closed, or it ended before the notice arrived. These follow from how the operator ran the
   session.
 - `ended` reports go only for sessions LCARS can have seen: one with more than
   its end event recorded, or with a delivered hook event. A short-lived
@@ -1038,9 +1042,10 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events, and the worker has drivers for Claude, Codex,
-OpenCode and agy. Reply steering and the Pi driver are not yet implemented. Until a harness is armed (see
-[Rollout](#rollout)) its runs use the one-shot CLI described in the
+events and replies, and the worker has drivers for Claude, Codex, OpenCode and
+agy. The Console's own reply control for a live run and the Pi driver are not
+yet implemented. Until a harness is armed (see [Rollout](#rollout)) its runs use
+the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
 The direct runner starts each provider round through a **driver**, a Node
@@ -1154,19 +1159,42 @@ takes them.
 
 ### What can steer a run
 
-| Input                                         | While a driven run is live                                | If the run settles before accepting it                     |
-| --------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
-| Event for native Work with a run subscription | Taken from the existing `eventResumes.pending` list       | Existing [event-resume](#event-resume-for-dispatched-work) |
-| Tagged GitHub reply, or Console or API reply  | Queued for the run after the ordinary reply authorization | Admitted as an ordinary reply run                          |
-| Cancel, supersede or loss of the task         | `interrupt`                                               | Not applicable                                             |
+| Input                                                | While a driven run is live                                | If the run settles before accepting it                     |
+| ---------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
+| Event for native Work with a run subscription        | Taken from the existing `eventResumes.pending` list       | Existing [event-resume](#event-resume-for-dispatched-work) |
+| Tagged GitHub reply, or Console, API or Linear reply | Queued for the run after the ordinary reply authorization | Admitted as an ordinary reply run                          |
+| Cancel, supersede or loss of the task                | `interrupt`                                               | Not applicable                                             |
 
 - A reply that asks for a different provider, or for a fresh session, is not a
-  steer; the existing busy handling applies.
+  steer; the existing busy handling applies. Neither is one over 16 KiB, because
+  a waiting reply is stored on the task.
+- Only a message a person wrote to the agent steers. Dispatch requests, form
+  answers, Inbox decisions and Slack buttons act on a stopped item, so they are
+  refused while a run works.
+- A reply is offered only to a run on the provider it was authorized for. If
+  another provider takes over, the reply waits for that run to settle.
+- The answer to a steering reply names the live run and says `steered`. A
+  repeat, by its request ID, comment URL, or the same text from the same person
+  to the same run, returns that answer and changes nothing. The target run is
+  stored with the reply, so the answer holds after that run settles. Reusing a
+  request ID for a different reply is refused, also while the reply waits
+  between runs. Once the reply starts a run of its own, the answer names that
+  run.
+- Each reply that is still waiting when the run settles starts a run of its own,
+  oldest first and ahead of waiting events, and the rest may steer that run.
+  Its session is chosen then. Events are not admitted while a reply waits; the
+  run the reply starts hands them on.
+- A reply cannot skip an open form. If the settled run parked with one, the
+  reply waits for the answer, and the run that answer starts takes it.
+- A waiting reply starts a run only if it is still first in line and no run
+  started since the drain read the task, checked in the admission transaction.
+- Canceling the run drops the replies waiting on it, so nothing restarts what an operator stopped.
 - Review runs and repository-job occurrences accept `interrupt` only. A review
   judges a fixed commit, and an occurrence runs a pinned definition.
 - A steer can change what the agent works on. It cannot change the
   deliverable, attempt, deadline or authority of the run.
-- At most eight messages wait for a run. A further reply is refused as busy.
+- At most eight messages, replies and events together, wait for a run when a
+  reply arrives; one more is refused as busy.
 - A run accepts at most eight messages. Later ones wait for it to settle.
 - A run on the one-shot CLI is not steerable, and replies to it are refused as
   busy exactly as today.

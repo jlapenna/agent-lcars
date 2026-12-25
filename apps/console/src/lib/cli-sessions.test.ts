@@ -263,6 +263,42 @@ describe('getCliSessions', () => {
     ).toBe('opencode');
   });
 
+  it('carries what a blocked session waits for and why a turn failed', async () => {
+    const blocked = { reason: 'question', since: minutesAgo(90) } as const;
+    const stopFailure = { reason: 'rate_limit', at: minutesAgo(30) } as const;
+    (listSessionDocs as Mock).mockResolvedValue([
+      makeCliDoc({
+        sessionId: 'waiting',
+        liveness: 'blocked',
+        blocked,
+        lastActivityAt: minutesAgo(90),
+      }),
+      makeCliDoc({
+        sessionId: 'failed',
+        liveness: 'idle',
+        stopFailure,
+        lastActivityAt: minutesAgo(30),
+      }),
+    ]);
+
+    const { sessions } = await getCliSessions();
+
+    expect(sessions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sessionId: 'waiting',
+          liveness: 'blocked',
+          blocked,
+        }),
+        expect.objectContaining({
+          sessionId: 'failed',
+          liveness: 'idle',
+          stopFailure,
+        }),
+      ]),
+    );
+  });
+
   it('keeps liveness independent of a transcript-recorded PR', async () => {
     (listSessionDocs as Mock).mockResolvedValue([
       makeCliDoc({

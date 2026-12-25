@@ -5,12 +5,13 @@
  * overwrites it.
  *
  * LCARS_INTEGRATION_ID=claude-notices
- * LCARS_INTEGRATION_VERSION=1
+ * LCARS_INTEGRATION_VERSION=2
  */
 import type { EngineInterface, Register } from 'claude-code';
 
 const RETRY_MS = [1000, 2000, 4000, 8000, 16000, 30000];
 const MEMORY = 256;
+const ATTACHED_MS = 5000;
 // Claude Code allows a request ten minutes; the agent ends a stream after nine.
 const STREAM_TIMEOUT_MS = 10 * 60_000;
 
@@ -35,6 +36,16 @@ async function post($: EngineInterface, path: string, body: object) {
     });
   } catch {
     // The agent is not there. Attaching again reports the same facts.
+  }
+}
+
+/** Where systemd puts it, for a session started without `XDG_RUNTIME_DIR`. */
+async function userRuntimeDirectory($: EngineInterface) {
+  try {
+    const { stdout } = await $.process.run(['id', '-u']);
+    return `/run/user/${stdout.trim()}`;
+  } catch {
+    return '';
   }
 }
 
@@ -95,7 +106,10 @@ async function readStream($: EngineInterface) {
 async function stayAttached($: EngineInterface) {
   let tries = 0;
   for (;;) {
+    const started = Date.now();
     const end = await readStream($);
+    // A failed attempt ends at once, so this one was attached.
+    if (Date.now() - started > ATTACHED_MS) tries = 0;
     const delay = RETRY_MS[tries];
     if (end === 'rotate') {
       tries = 0;
@@ -117,7 +131,9 @@ export const register: Register = (on) => {
     const result = await next(e);
     if (await $.env.get('LCARS_RUN_ID')) return result;
     const events = await $.env.get('LCARS_EVENTS_SOCKET');
-    const runtime = await $.env.get('XDG_RUNTIME_DIR');
+    const runtime =
+      (await $.env.get('XDG_RUNTIME_DIR')) ||
+      (events ? '' : await userRuntimeDirectory($));
     if (!events && !runtime) return result;
     const directory = events
       ? events.slice(0, events.lastIndexOf('/'))

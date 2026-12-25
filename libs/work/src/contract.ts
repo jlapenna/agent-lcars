@@ -404,7 +404,7 @@ export const anchorOwnerVerdictSchema = z.enum([
 export const anchorOwnerCliSessionSchema = z.strictObject({
   sessionId: z.string(),
   agent: z.string(),
-  liveness: z.enum(['live', 'idle', 'ended', 'stale']),
+  liveness: z.enum(['live', 'blocked', 'idle', 'ended', 'stale']),
   host: z.string().optional(),
   branch: z.string().optional(),
   pr: z.strictObject({ number: z.number().int(), url: z.string() }).optional(),
@@ -1067,6 +1067,9 @@ export const itemsContract = {
         /** Whether that admitted round is bound to a saved transcript.
          * Admission does not mean an executor has started or resumed yet. */
         resumed: z.boolean(),
+        /** The live run named by `admittedRunId` was working and takes this
+         * reply. If it settles first, the reply starts a run of its own. */
+        steered: z.literal(true).optional(),
       }),
     ),
 };

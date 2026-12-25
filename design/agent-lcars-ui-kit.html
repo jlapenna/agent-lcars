@@ -221,7 +221,7 @@ h1 { font: 700 var(--text-display)/var(--leading-flat) var(--f-display); letter-
 /* ---- Tags and states: status colour, never a route accent ---- */
 .tag { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--hairline); font: 500 var(--text-xs)/var(--leading-flat) var(--f-mono); text-transform: uppercase; letter-spacing: var(--tracking-display); color: var(--ink-dim); }
 .tag.live { background: color-mix(in srgb, var(--ok) 55%, var(--surface)); border-color: transparent; color: var(--ink); }
-.tag.idle { background: color-mix(in srgb, var(--warn) 60%, var(--surface)); border-color: transparent; color: var(--ink); }
+.tag.idle, .tag.blocked { background: color-mix(in srgb, var(--warn) 60%, var(--surface)); border-color: transparent; color: var(--ink); }
 .tag.badge { border-color: var(--ink-dim); color: var(--ink); }
 .state { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; font-size: var(--text-md); font-weight: 500; }
 .state::before { content: ""; width: 8px; height: 8px; background: currentColor; }
@@ -977,7 +977,7 @@ select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: poi
               <span class="state ok">Merged</span><span class="state busy">Running</span><span class="state warn">Parked</span><span class="state fail">Failed</span><span class="state neutral">Canceled</span>
             </div>
             <div class="row">
-              <span class="tag live">live</span><span class="tag idle">idle</span><span class="tag badge">Issue</span><span class="tag">agent-lcars</span>
+              <span class="tag live">live</span><span class="tag blocked">needs approval</span><span class="tag idle">idle</span><span class="tag badge">Issue</span><span class="tag">agent-lcars</span>
             </div>
             <div class="meters">
               <div><div class="meter"><i style="--v:27%"></i></div><div class="budget"><b>$2.14</b> / $8.00</div></div>

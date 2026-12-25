@@ -183,7 +183,8 @@ export class SessionReporter {
       // Unanswered: look again next tick against the same baseline.
       if (check.kind === 'unavailable') continue;
       const stoppedSince =
-        state.seq > previous.seq && state.lastKind === 'stop';
+        state.seq > previous.seq &&
+        (state.lastKind === 'stop' || state.lastKind === 'stop-failed');
       previous.seq = state.seq;
       if (check.kind === 'busy') {
         previous.working = true;

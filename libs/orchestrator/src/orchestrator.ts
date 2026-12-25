@@ -68,7 +68,7 @@ import {
   settleProviderFallback,
 } from './provider-fallback';
 import { decideLabelProviderRequest } from './provider-routing';
-import { acceptSteers } from './run-control';
+import { acceptSteers, type NewWaitingReply, queueReply } from './run-control';
 import {
   availableQueuePipelines,
   type OrchestratorStore,
@@ -155,6 +155,8 @@ export interface RequestInput {
   expectedParkedRunId?: string;
   /** Conditional operator action on a particular settled round. */
   expectedWorkRunId?: string;
+  /** This request starts the oldest waiting reply, which must still be first. */
+  startsWaitingReply?: true;
   /** Trusted dependency monitor: resume only this latest yielding attempt. */
   expectedDependency?: { runId: string; workId: string };
   githubDecisionParams?: (
@@ -321,6 +323,11 @@ export class Orchestrator {
             activeRun ||
             input.expectedWorkRunId !==
               taskKey(input.taskId) + '/r' + task.task.runCount)
+        )
+          return refused('stale-lease');
+        if (
+          input.startsWaitingReply &&
+          task?.task.waitingReplies?.[0]?.requestId !== input.requestId
         )
           return refused('stale-lease');
         if (
@@ -496,6 +503,21 @@ export class Orchestrator {
         sessionRestore,
         drive,
         ...(claimFingerprint === undefined ? {} : { claimFingerprint }),
+      }),
+    );
+  }
+
+  /** Keeps a reply for the live run; see `queueReply`. */
+  async queueReply(
+    taskId: TaskId,
+    reply: NewWaitingReply,
+  ): Promise<Decision | Refusal> {
+    return this.transact(taskId, (task, activeRun) =>
+      queueReply({
+        now: this.clock.now(),
+        task: task?.task,
+        activeRun,
+        reply,
       }),
     );
   }

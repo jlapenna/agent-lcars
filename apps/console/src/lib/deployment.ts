@@ -1,6 +1,10 @@
 import 'server-only';
 
-import { isHerdrPaneId, type SessionLiveness } from '@agent-lcars/telemetry';
+import {
+  isActiveLiveness,
+  isHerdrPaneId,
+  type SessionLiveness,
+} from '@agent-lcars/telemetry';
 import { optional, required } from '@agent-lcars/util-server';
 
 import { repoKey } from './watched-repo';
@@ -290,7 +294,7 @@ export function ovisUrlByHost(): ReadonlyMap<string, string> {
 
 /**
  * The address of one session's own pane in its host's Ovis, or `undefined`
- * when there is nothing live to open: the session is not live or idle, it
+ * when there is nothing live to open: the session is not active, it
  * did not report a herdr terminal, or its host has no configured Ovis. A
  * configured `machine` stays in the address, so the terminal opens on that
  * PC in the Ovis that shows it.
@@ -304,9 +308,7 @@ export function sessionLiveViewUrl(session: {
   host?: string;
   herdrPaneId?: string;
 }): string | undefined {
-  if (session.liveness !== 'live' && session.liveness !== 'idle') {
-    return undefined;
-  }
+  if (!isActiveLiveness(session.liveness)) return undefined;
   if (!session.host || !session.herdrPaneId) return undefined;
   if (!isHerdrPaneId(session.herdrPaneId)) return undefined;
   const base = ovisUrlByHost().get(session.host);

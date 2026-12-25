@@ -7,7 +7,8 @@ export interface InteractiveChannel {
   /**
    * Where the message is handed over:
    * - `in-process`: code the harness loads submits it.
-   * - `app-server`: a second Codex app server shares the thread store.
+   * - `app-server`: Codex's daemon, or a second app server that shares the
+   *   thread store.
    * - `agentapi`: Antigravity's own command, which works only with the
    *   environment that Antigravity gives a tool command.
    */
@@ -61,9 +62,9 @@ export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
     codex: {
       interactive: {
         transport: 'app-server',
-        steer: {
-          gap: 'codex 0.180.0: turn/steer works only in the app server that holds the thread, and the terminal client holds its own.',
-        },
+        // Only in the app server that holds the thread: the host's daemon,
+        // when it runs one. A terminal client without it holds its own.
+        steer: 'turn/steer',
         wake: 'thread/queue/add',
         echoesMessageId: true,
       },
@@ -92,7 +93,7 @@ export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
       interactive: {
         transport: 'agentapi',
         steer: {
-          gap: 'agy 1.6.4: agentapi send-message was exercised only on an idle conversation. A running turn takes context from the PreInvocation hook.',
+          gap: 'agy 1.6.4: agentapi send-message was exercised only on an idle conversation. A running turn takes context from the PreInvocation hook. session/prompt over agy acp runs in its own process, and a session open in a terminal never learns of that turn.',
         },
         wake: 'agentapi send-message',
         echoesMessageId: false,
