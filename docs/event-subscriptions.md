@@ -68,8 +68,9 @@ code attaches to the host's events agent, so delivery needs no terminal. It
 runs no helper process.
 
 The agent serves HTTP on `notices.sock`, beside `events.sock` in the same
-owner-only directory. Every request is a `POST` with a JSON body. `client` is a random ID that a
-session process picks once and sends each time:
+owner-only directory. Every request is a `POST` with a JSON
+body. `client` is a random ID that a session process picks once and sends each
+time:
 
 | Path      | Body                                                              | Answer                                            |
 | --------- | ----------------------------------------------------------------- | ------------------------------------------------- |

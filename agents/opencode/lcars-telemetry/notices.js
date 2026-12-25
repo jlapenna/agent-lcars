@@ -63,6 +63,7 @@ function connectNotices(sessionId, session) {
     '/attach',
     {
       sessionId,
+      client: session.client,
       runtime: session.runtime,
       state: session.state,
       delivered: session.delivered,
@@ -101,14 +102,21 @@ export function attachNotices(runtime, sessionId, state, submit) {
   if (process.env.LCARS_RUN_ID) return;
   let session = noticeSessions.get(sessionId);
   if (!session) {
-    session = { runtime, submit, delivered: [], submitted: new Set() };
+    session = {
+      client: globalThis.crypto.randomUUID(),
+      runtime,
+      submit,
+      delivered: [],
+      submitted: new Set(),
+    };
     noticeSessions.set(sessionId, session);
   }
   const changed = session.state !== state;
   session.state = state;
   session.tries = 0;
   if (!session.connected) connectNotices(sessionId, session);
-  else if (changed) noticePost('/state', { sessionId, state });
+  else if (changed)
+    noticePost('/state', { sessionId, client: session.client, state });
 }
 
 export function noticesAttached(sessionId) {
@@ -123,7 +131,7 @@ export function settleNotices(sessionId, ids, ok) {
   if (ok) {
     session.delivered = [...session.delivered, ...ids].slice(-NOTICE_MEMORY);
   }
-  noticePost('/ack', { sessionId, ids, ok });
+  noticePost('/ack', { sessionId, client: session.client, ids, ok });
 }
 
 export function detachNotices(sessionId) {
@@ -131,5 +139,5 @@ export function detachNotices(sessionId) {
   if (!session) return;
   noticeSessions.delete(sessionId);
   clearTimeout(session.timer);
-  noticePost('/detach', { sessionId });
+  noticePost('/detach', { sessionId, client: session.client });
 }

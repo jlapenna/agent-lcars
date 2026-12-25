@@ -11,6 +11,8 @@ export type NativeState = 'idle' | 'working';
 
 export interface AttachRequest {
   readonly sessionId: string;
+  /** The process that attaches; only its later requests count. */
+  readonly client: string;
   readonly runtime: AgentPipeline;
   readonly state: NativeState;
   /** Receipt IDs that entered the conversation. */
@@ -38,6 +40,7 @@ export interface AttachStream {
 export type NativeResult = 'delivered' | 'pending' | 'refused' | 'waiting';
 
 interface Attached {
+  readonly client: string;
   readonly runtime: AgentPipeline;
   state: NativeState;
   stream?: AttachStream;
@@ -74,6 +77,7 @@ export class NativeChannels {
       previous.stream.end();
     }
     const session: Attached = {
+      client: request.client,
       runtime: request.runtime,
       state: request.state,
       stream,
@@ -103,8 +107,8 @@ export class NativeChannels {
     );
   }
 
-  detach(sessionId: string): void {
-    const session = this.sessions.get(sessionId);
+  detach(sessionId: string, client: string): void {
+    const session = this.attachedAs(sessionId, client);
     if (!session) return;
     session.cancelTimer?.();
     const { stream } = session;
@@ -113,13 +117,18 @@ export class NativeChannels {
     stream?.end();
   }
 
-  setState(sessionId: string, state: NativeState): void {
-    const session = this.sessions.get(sessionId);
+  setState(sessionId: string, client: string, state: NativeState): void {
+    const session = this.attachedAs(sessionId, client);
     if (session) session.state = state;
   }
 
-  acknowledge(sessionId: string, ids: readonly string[], ok: boolean): void {
-    const session = this.sessions.get(sessionId);
+  acknowledge(
+    sessionId: string,
+    client: string,
+    ids: readonly string[],
+    ok: boolean,
+  ): void {
+    const session = this.attachedAs(sessionId, client);
     if (!session) return;
     for (const id of ids) {
       session.submitted.delete(id);
@@ -202,6 +211,12 @@ export class NativeChannels {
     for (const { runtime, stream } of this.sessions.values())
       if (stream) counts.set(runtime, (counts.get(runtime) ?? 0) + 1);
     return counts;
+  }
+
+  /** The session, unless another process has replaced `client` in it. */
+  private attachedAs(sessionId: string, client: string): Attached | undefined {
+    const session = this.sessions.get(sessionId);
+    return session?.client === client ? session : undefined;
   }
 
   private drop(sessionId: string, session: Attached): void {
