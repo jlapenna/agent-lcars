@@ -92,7 +92,7 @@ jobs:
       inputs.app-token-enabled &&
       (github.event_name == 'pull_request' || github.event_name == 'pull_request_target') &&
       github.event.action == 'labeled' &&
-      github.event.label.name == 'status:needs-human'
+      contains(fromJSON('["status:needs-human", "status:blocked"]'), github.event.label.name)
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 5
     permissions:
@@ -110,7 +110,14 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          VIEW=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest)
+          VIEW=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest,labels)
+          # This run can start after the label is gone again. The unlabeled
+          # run may already have re-armed the PR, and nothing else arms it
+          # before the next sweep, so only a hold that is still there disarms.
+          if ! jq -e '[.labels[].name] | any(. == "status:needs-human" or . == "status:blocked")' <<<"$VIEW" >/dev/null; then
+            echo "PR #$PR no longer carries a hold label; leaving auto-merge as it is."
+            exit 0
+          fi
           if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
             gh pr merge "$PR" --repo "$REPO" --disable-auto
           fi
@@ -128,7 +135,8 @@ jobs:
     # waits for all of them (homelab#4695 and x1c#190 sat approved and
     # unarmed behind an approval-gated sweep). Forks never receive the App's
     # arm, and dependency bots keep their own automerge. Drafts are left
-    # alone. A parked (status:needs-human) PR still runs this job, which
+    # alone. A parked PR (status:needs-human, or status:blocked: the merge
+    # hold that asks nobody for anything) still runs this job, which
     # disarms it from the live label: under the caller's per-PR cancelling
     # concurrency a later label event can cancel the `labeled` run before
     # cancel-parked-automerge disarms. Removing the label (unlabeled) or
@@ -262,12 +270,13 @@ jobs:
           live() {
             gh pr view "$PR" --repo "$REPO" --json state,isDraft,labels,autoMergeRequest,baseRefName
           }
-          # A PR is held when it is parked, a draft, or targets a branch other
+          # A PR is held when it is parked (status:needs-human or
+          # status:blocked), a draft, or targets a branch other
           # than the default: only the default branch carries the ruleset's
           # review gate, so a stacked PR armed onto its parent branch would
           # merge unreviewed.
           is_held() {
-            jq -e --arg base "$DEFAULT_BRANCH" '.isDraft or ([.labels[].name] | index("status:needs-human") != null) or .baseRefName != $base' <<<"$1" >/dev/null
+            jq -e --arg base "$DEFAULT_BRANCH" '.isDraft or ([.labels[].name] | any(. == "status:needs-human" or . == "status:blocked")) or .baseRefName != $base' <<<"$1" >/dev/null
           }
           # The live PR, not the event payload, decides: a park, draft or
           # unpark may have landed after this event fired.
@@ -695,10 +704,14 @@ jobs:
           }
           OPEN_PRS_FILE="$RUNNER_TEMP/agent-automerge-open-prs.tsv"
           gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
-            --jq '.[] | [.number, .user.login, .draft, ([.labels[].name] | index("status:needs-human") != null), (.head.repo.full_name == .base.repo.full_name), ([.labels[].name] | index("merge:workflow-permission-required") != null), .base.ref] | @tsv' \
+            --jq '.[] | [.number, .user.login, .draft, ([.labels[].name] | any(. == "status:needs-human" or . == "status:blocked")), (.head.repo.full_name == .base.repo.full_name), ([.labels[].name] | index("merge:workflow-permission-required") != null), .base.ref] | @tsv' \
             >"$OPEN_PRS_FILE"
           mapfile -t OPEN_PRS <"$OPEN_PRS_FILE"
           DEFAULT_BRANCH=$(gh api "repos/$REPO" --jq .default_branch)
+          # The list above is as old as the loop below is long. Each PR's
+          # labels are read again next to its arm, because a CLEAN PR merges
+          # the moment it is armed and a hold added meanwhile must hold.
+          HELD='[.labels[].name] | any(. == "status:needs-human" or . == "status:blocked")'
 
           CHECKED=0
           ARMED=0
@@ -734,20 +747,26 @@ jobs:
             fi
 
             if [ "$PARKED" = true ]; then
-              VIEW=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest)
-              if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
-                if ! gh pr merge "$PR" --repo "$REPO" --disable-auto; then
-                  echo "::error::Could not disable auto-merge for parked PR #$PR."
-                  FAILED=$((FAILED + 1))
-                  continue
+              VIEW=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest,labels)
+              if jq -e "$HELD" <<<"$VIEW" >/dev/null; then
+                if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
+                  if ! gh pr merge "$PR" --repo "$REPO" --disable-auto; then
+                    echo "::error::Could not disable auto-merge for parked PR #$PR."
+                    FAILED=$((FAILED + 1))
+                    continue
+                  fi
                 fi
+                if ! gh pr view "$PR" --repo "$REPO" --json autoMergeRequest \
+                  --jq 'if .autoMergeRequest == null then . else error("auto-merge remains armed on parked PR") end' >/dev/null; then
+                  echo "::error::Auto-merge remains armed on parked PR #$PR."
+                  FAILED=$((FAILED + 1))
+                fi
+                continue
               fi
-              if ! gh pr view "$PR" --repo "$REPO" --json autoMergeRequest \
-                --jq 'if .autoMergeRequest == null then . else error("auto-merge remains armed on parked PR") end' >/dev/null; then
-                echo "::error::Auto-merge remains armed on parked PR #$PR."
-                FAILED=$((FAILED + 1))
-              fi
-              continue
+              # Its last hold was removed since the list was read. The
+              # unlabeled run may already have re-armed it, so it is admitted
+              # like any other PR instead of being disarmed.
+              echo "PR #$PR was released while reconciliation was inspecting it."
             fi
 
             CHECKED=$((CHECKED + 1))
@@ -773,9 +792,18 @@ jobs:
             fi
 
             VIEW=$(gh pr view "$PR" --repo "$REPO" \
-              --json state,autoMergeRequest,headRefOid,reviewDecision,mergeStateStatus)
+              --json state,autoMergeRequest,headRefOid,reviewDecision,mergeStateStatus,labels)
             if jq -e '.state != "OPEN"' <<<"$VIEW" >/dev/null; then
               echo "PR #$PR closed while reconciliation was inspecting it."
+              continue
+            fi
+            if jq -e "$HELD" <<<"$VIEW" >/dev/null; then
+              echo "PR #$PR was parked while reconciliation was inspecting it."
+              if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null &&
+                ! gh pr merge "$PR" --repo "$REPO" --disable-auto; then
+                echo "::error::Could not disable auto-merge for parked PR #$PR."
+                FAILED=$((FAILED + 1))
+              fi
               continue
             fi
             if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
@@ -823,7 +851,18 @@ jobs:
               continue
             fi
 
-            VIEW=$(gh pr view "$PR" --repo "$REPO" --json state,autoMergeRequest)
+            VIEW=$(gh pr view "$PR" --repo "$REPO" --json state,autoMergeRequest,labels)
+            # A park that landed between the read and the arm: undo the arm,
+            # as the event job does.
+            if jq -e '.state == "OPEN" and .autoMergeRequest != null' <<<"$VIEW" >/dev/null &&
+              jq -e "$HELD" <<<"$VIEW" >/dev/null; then
+              echo "PR #$PR was parked while it was being armed; disabling auto-merge."
+              if ! gh pr merge "$PR" --repo "$REPO" --disable-auto; then
+                echo "::error::Could not disable auto-merge for parked PR #$PR."
+                FAILED=$((FAILED + 1))
+              fi
+              continue
+            fi
             if jq -e --arg login "$APP_LOGIN" '
               .state == "MERGED" or
               (.autoMergeRequest != null and .autoMergeRequest.enabledBy.login == $login)

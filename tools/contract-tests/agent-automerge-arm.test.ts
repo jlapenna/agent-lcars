@@ -82,6 +82,9 @@ case "$args" in
     else
       out='{"autoMergeRequest":null}'
     fi
+    # The listed labels, unless the PR was released after the listing.
+    out=$(jq --argjson pr "$3" --slurpfile pulls "$STATE/pulls.json" --slurpfile late "$STATE/late-labels.json" \
+      '.labels = (if ($late[0].released // [] | index($pr)) != null then [] else [$pulls[0][] | select(.number == $pr) | .labels[]] end)' <<<"$out")
     if [ -n "$jq_prog" ]; then jq -e "$jq_prog" <<<"$out"; else echo "$out"; fi ;;
   "pr view "*"--json state,autoMergeRequest"*)
     if is_armed "$3"; then
@@ -89,8 +92,13 @@ case "$args" in
     else
       out='{"state":"OPEN","autoMergeRequest":null}'
     fi
+    # Labels added after the open-PR list was read: "live" at once,
+    # "armed" only once the PR is armed.
+    late=live
+    if is_armed "$3"; then late='live,armed'; fi
     out=$(jq --arg head "head-$3" --arg actor "$APP_ARM_ACTOR" --arg merge_state "$MERGE_STATE" \
-      '.headRefOid = $head | .reviewDecision = "APPROVED" | .mergeStateStatus = $merge_state | if .autoMergeRequest then .autoMergeRequest.enabledBy.login = $actor else . end' <<<"$out")
+      --arg pr "$3" --arg late "$late" --slurpfile labels "$STATE/late-labels.json" \
+      '.headRefOid = $head | .reviewDecision = "APPROVED" | .mergeStateStatus = $merge_state | .labels = [($late | split(",")[]) as $when | $labels[0][$when][$pr] // empty | {name: .}] | if .autoMergeRequest then .autoMergeRequest.enabledBy.login = $actor else . end' <<<"$out")
     if [ -n "$jq_prog" ]; then jq -e "$jq_prog" <<<"$out"; else echo "$out"; fi ;;
   "api repos/o/r/pulls/"*"/requested_reviewers"*)
     pr="$(sed -E 's#.*/pulls/([0-9]+)/.*#\1#' <<<"$2")"
@@ -107,6 +115,7 @@ const pull = (
   {
     draft = false,
     parked = false,
+    blocked = false,
     fork = false,
     workflowBlocked = false,
     base = 'main',
@@ -117,6 +126,7 @@ const pull = (
   draft,
   labels: [
     ...(parked ? [{ name: 'status:needs-human' }] : []),
+    ...(blocked ? [{ name: 'status:blocked' }] : []),
     ...(workflowBlocked
       ? [{ name: 'merge:workflow-permission-required' }]
       : []),
@@ -132,6 +142,11 @@ function runArm(
   workflowFiles: Record<string, string[]> = {},
   armedActor = 'app/agent-lcars',
   mergeState = 'CLEAN',
+  lateLabels: {
+    live?: Record<string, string>;
+    armed?: Record<string, string>;
+    released?: number[];
+  } = {},
 ) {
   const state = mkdtempSync(path.join(tmpdir(), 'automerge-arm-'));
   const bin = path.join(state, 'bin');
@@ -146,6 +161,10 @@ function runArm(
   writeFileSync(
     path.join(state, 'armed'),
     prearmed.map((pr) => `${pr}\n`).join(''),
+  );
+  writeFileSync(
+    path.join(state, 'late-labels.json'),
+    JSON.stringify(lateLabels),
   );
   const result = spawnSync('bash', ['-e', '-c', armScript ?? ''], {
     env: {
@@ -205,16 +224,63 @@ describe('reconcile-automerge arm admission', () => {
         pull(7, 'jlapenna', { parked: true }),
         pull(8, 'dependabot[bot]'),
         pull(10, 'jlapenna', { base: 'feature' }), // stacked: no review gate
+        // A merge hold that asks nobody: no approval is missing, yet it
+        // must not merge (supersprinklesracing/sprinkles#7551).
+        pull(11, 'jlapenna', { blocked: true }),
+        pull(12, 'claude[bot]', { blocked: true }),
       ],
-      [7],
+      [7, 11],
     );
     expect(result.status, result.stderr + result.stdout).toBe(0);
     expect(armed).toEqual([]);
-    expect(disarmed).toEqual(['7']);
+    expect(disarmed).toEqual(['7', '11']);
     expect(cleared).toEqual([]);
     expect(result.stdout).toContain(
       'Reconciliation checked=0 armed=0 failed=0',
     );
+  });
+
+  it.each(['status:blocked', 'status:needs-human'])(
+    'holds a PR that gains %s after the open PRs were listed',
+    (label) => {
+      // A CLEAN PR merges the moment it is armed, so the listing's labels
+      // are not enough: 1 is unarmed, 2 is armed, 3 gains the label while
+      // it is being armed.
+      const { result, armed, disarmed } = runArm(
+        [pull(1, 'jlapenna'), pull(2, 'jlapenna'), pull(3, 'jlapenna')],
+        [2],
+        undefined,
+        {},
+        'app/agent-lcars',
+        'CLEAN',
+        { live: { 1: label, 2: label }, armed: { 3: label } },
+      );
+      expect(result.status).toBe(0);
+      expect(armed).toEqual([]);
+      expect(disarmed).toEqual(['2', '3']);
+      expect(result.stdout).toContain('armed=0 failed=0');
+    },
+  );
+
+  it('admits a PR whose last hold was removed after the open PRs were listed', () => {
+    // The unlabeled event may already have re-armed 2, and nothing else
+    // arms it before the next sweep: a stale listing must not disarm it.
+    const { result, armed, disarmed } = runArm(
+      [
+        pull(1, 'jlapenna', { blocked: true }),
+        pull(2, 'jlapenna', { parked: true }),
+      ],
+      [2],
+      undefined,
+      {},
+      'app/agent-lcars',
+      'BLOCKED',
+      { released: [1, 2] },
+    );
+    expect(result.status).toBe(0);
+    expect(disarmed).toEqual([]);
+    expect(armed).toEqual(['2', '1']);
+    expect(result.stdout).toContain('checked=2 armed=1 failed=0');
   });
 
   it('labels a workflow permission refusal, fails for alerting, and still arms other PRs', () => {
@@ -400,13 +466,14 @@ describe('event-driven arm', () => {
   });
 
   const PARKED = { labels: [{ name: 'status:needs-human' }] };
+  const BLOCKED = { labels: [{ name: 'status:blocked' }] };
   const ARMED = { autoMergeRequest: { enabledBy: { login: 'jlapenna' } } };
 
   // Each `gh pr view` returns the next live state in `views` (the last one
   // repeats); `gh pr merge` calls are logged.
   const runEventArm = (
     views: Record<string, unknown>[],
-    { mergeExit = 0, mergeOutput = 'armed' } = {},
+    { mergeExit = 0, mergeOutput = 'armed', script = eventArm } = {},
   ) => {
     const state = mkdtempSync(path.join(tmpdir(), 'automerge-event-'));
     const bin = path.join(state, 'bin');
@@ -454,7 +521,7 @@ esac
 `,
     );
     chmodSync(path.join(bin, 'gh'), 0o755);
-    const result = spawnSync('bash', ['-e', '-c', eventArm], {
+    const result = spawnSync('bash', ['-e', '-c', script], {
       env: {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
@@ -493,6 +560,7 @@ esac
   it.each([
     ['an existing arm', ARMED],
     ['a parked PR', PARKED],
+    ['a blocked PR', BLOCKED],
     ['a return to draft', { isDraft: true }],
     ['a closed PR', { state: 'CLOSED' }],
     // Only the default branch carries the ruleset's review gate, so a PR
@@ -505,8 +573,11 @@ esac
     expect(result.stdout).toContain('Not arming PR #7');
   });
 
-  it('disarms a parked PR that is still armed', () => {
-    const { result, calls } = runEventArm([{ ...PARKED, ...ARMED }]);
+  it.each([
+    ['parked', PARKED],
+    ['blocked', BLOCKED],
+  ])('disarms a %s PR that is still armed', (_, held) => {
+    const { result, calls } = runEventArm([{ ...held, ...ARMED }]);
     expect(result.status, result.stderr + result.stdout).toBe(0);
     expect(calls).toEqual(['disarm']);
   });
@@ -519,10 +590,48 @@ esac
     expect(calls).toEqual(['disarm']);
   });
 
-  it('undoes an arm when a park lands between the read and the arm', () => {
-    const { result, calls } = runEventArm([{}, { ...PARKED, ...ARMED }]);
-    expect(result.status, result.stderr + result.stdout).toBe(0);
-    expect(calls).toEqual(['arm', 'disarm']);
+  it.each([
+    ['park', PARKED],
+    ['block', BLOCKED],
+  ])(
+    'undoes an arm when a %s lands between the read and the arm',
+    (_, held) => {
+      const { result, calls } = runEventArm([{}, { ...held, ...ARMED }]);
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      expect(calls).toEqual(['arm', 'disarm']);
+    },
+  );
+
+  describe('label event', () => {
+    const script = workflow.jobs['cancel-parked-automerge'].steps?.[0]?.run;
+    if (script === undefined) throw new Error('label disarm step not found');
+
+    it.each([
+      ['parked', PARKED],
+      ['blocked', BLOCKED],
+    ])('disarms an armed PR that is still %s', (_, held) => {
+      const { result, calls } = runEventArm([{ ...held, ...ARMED }], {
+        script,
+      });
+      expect(result.status).toBe(0);
+      expect(calls).toEqual(['disarm']);
+    });
+
+    it('leaves a PR armed when the label was removed before the run started', () => {
+      // The unlabeled run re-armed it; a late disarm would strand it.
+      const { result, calls } = runEventArm([ARMED], { script });
+      expect(result.status).toBe(0);
+      expect(calls).toEqual([]);
+      expect(result.stdout).toContain('no longer carries a hold label');
+    });
+  });
+
+  it('disarms at once when either hold label is added', () => {
+    // The label event's own job: GitHub evaluates this expression, so it is
+    // asserted as written.
+    expect(workflow.jobs['cancel-parked-automerge'].if).toContain(
+      `contains(fromJSON('["status:needs-human", "status:blocked"]'), github.event.label.name)`,
+    );
   });
 
   it('treats a clean-status refusal as a ready PR, not a failure (#3820)', () => {

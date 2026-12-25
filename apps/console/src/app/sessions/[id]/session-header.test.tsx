@@ -284,7 +284,7 @@ describe('SessionHeader', () => {
     // Unlike the generic "no resume command yet" claim this note used to
     // make for every non-Claude agent, a reply on the item DOES continue
     // this exact Codex thread now (the automated path, work-reply.ts's
-    // RESUMABLE_PIPELINES) -- the note must not claim otherwise.
+    // HARNESS_TRANSCRIPT) -- the note must not claim otherwise.
     expect(note.textContent).toMatch(/repl(y|ies)/i);
   });
 
@@ -307,7 +307,7 @@ describe('SessionHeader', () => {
       'gs://agent-lcars-agent-session-transcripts/runs/5150/opencode.jsonl',
     );
     // Plan 4: a reply on the item now resumes this exact OpenCode session
-    // too (work-reply.ts's RESUMABLE_PIPELINES) -- the note must say so,
+    // too (HARNESS_TRANSCRIPT) -- the note must say so,
     // not repeat the generic "no resume path exists yet" claim.
     expect(note.textContent).toMatch(/repl(y|ies)/i);
   });

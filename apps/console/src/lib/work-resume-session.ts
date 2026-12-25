@@ -1,7 +1,4 @@
-import {
-  type AgentPipeline,
-  isDispatchPipeline,
-} from '@agent-lcars/dispatch-contracts';
+import { isDispatchPipeline } from '@agent-lcars/dispatch-contracts';
 import {
   compareRunOrder,
   type FreshSessionReason,
@@ -9,22 +6,16 @@ import {
   type RequestInput,
   type Run,
 } from '@agent-lcars/orchestrator';
-import { parentSessionIdOf, type SessionDoc } from '@agent-lcars/telemetry';
+import {
+  HARNESS_TRANSCRIPT,
+  parentSessionIdOf,
+  type SessionDoc,
+} from '@agent-lcars/telemetry';
 
-/** The pipelines whose CLI session can be restored. Values are
- *  `SessionAgent` members (`libs/telemetry/src/lib/types.ts`), matching
- *  what `selectResumeSession` compares against `doc.agent` below. */
-const RESUMABLE_PIPELINES: Record<AgentPipeline, string> = {
-  claude: 'claude-code',
-  codex: 'codex',
-  opencode: 'opencode',
-  pi: 'pi',
-  agy: 'antigravity',
-};
-
+/** The `SessionDoc.agent` whose sessions `pipeline` can restore. */
 function resumableAgentFor(pipeline: string): string | undefined {
   return isDispatchPipeline(pipeline)
-    ? RESUMABLE_PIPELINES[pipeline]
+    ? HARNESS_TRANSCRIPT[pipeline].agent
     : undefined;
 }
 
