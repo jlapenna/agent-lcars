@@ -17,6 +17,9 @@
   ],
   "references": [
     {
+      "path": "../dispatch-contracts/tsconfig.lib.json"
+    },
+    {
       "path": "../util-server/tsconfig.lib.json"
     },
     {
