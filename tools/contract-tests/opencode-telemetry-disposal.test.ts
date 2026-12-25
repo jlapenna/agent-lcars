@@ -333,10 +333,12 @@ it('attaches the open sessions again when OpenCode reloads the plugin', async ()
   ]);
   vi.mocked(attachNotices).mockClear();
   await cleanup();
-  await setUp('/b');
-  expect(attached()).toEqual([]);
-  const reloaded = await setUp('/a');
+  // One copy serves every directory, whichever is set up first.
+  const reloaded = await setUp('/b');
   expect(attached()).toEqual(['open:idle']);
+  const second = await setUp('/a');
+  expect(attached()).toEqual(['open:idle']);
+  await second();
 
   // A later start is not a reload.
   vi.mocked(attachNotices).mockClear();
