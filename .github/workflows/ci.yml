@@ -221,6 +221,9 @@ jobs:
       - name: Test Nx remote-cache read failure is non-fatal (#942)
         run: bash tools/nx-remote-cache-read-failure.test.sh
 
+      - name: Test that a restored cache entry cannot hide a type error (#4371)
+        run: bash tools/nx-restored-typecheck.test.sh
+
       - name: Test bounded Nx native binding cache (#1458)
         run: bash tools/nx-native-file-cache.test.sh
 
