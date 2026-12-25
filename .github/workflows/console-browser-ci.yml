@@ -7,8 +7,8 @@ on:
     # marking a verified draft ready at an unchanged head reuses the existing
     # head run instead of canceling and restarting it (#3668).
     types: [opened, synchronize, reopened]
-  push:
-    branches: [main]
+  # No push trigger: the suite does not run again on main after a merge
+  # (docs/e2e-reliability.md).
   workflow_call:
     secrets:
       NX_CACHE_TOKEN:
@@ -66,13 +66,13 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           run=false
 
-          if [[ "$EVENT_NAME" != pull_request && "$EVENT_NAME" != push ]]; then
+          if [[ "$EVENT_NAME" != pull_request ]]; then
             run=true
           elif [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || \
                ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then

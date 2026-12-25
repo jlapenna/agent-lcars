@@ -588,9 +588,6 @@ read once: its last messages come from the transcript's own parse. A shared
 live window supplies Latest for a session being followed, and Latest
 disappears with that window, at expiry by the tab's own clock.
 
-Follow local file, a second way to read the recording, sits below the
-Transcript.
-
 Session details is a disclosure, closed on arrival. It carries every figure
 the page showed before this order existed, unchanged: none is removed.
 
@@ -647,20 +644,13 @@ Read remaining pages in order through the same authorized snapshot cursors,
 with progress and cancellation. Keep manual paging and partial export.
 A cancelled, expired, changed or failed read must not download a file as
 complete. Keep parse warnings and partial status when records were skipped.
-Local files and live windows never trigger archive paging or content uploads.
+Live windows never trigger archive paging or content uploads.
 
-In browsers with read-only file selection, Follow local file lets an operator
-view a growing native log or a refreshed OpenCode export for that harness.
-Local and archived OpenCode sessions accept both 1.x and 2.x exports.
+Archived OpenCode sessions accept both 1.x and 2.x exports.
 Show tool errors and explicit turn outcomes separately, so a failed tool
-can be followed by a successful turn.
-Label the chosen file separately from the session archive. Never merge its
-events with the archive, upload them or persist the handle. Stop returns to
-the archive. Opening a turn link also returns to the archive, where the
-turn is. Local reads show up to 250 recent events from the last 2 MiB
-of a JSONL file or a complete OpenCode export up to 2 MiB. This local view is independent of remote terminal access and
-does not change archive consent or turn metadata-only hooks into a content
-stream.
+can be followed by a successful turn. The session page reads only the
+session's archive and a shared live window: it has no way to open a file
+from the viewer's machine.
 
 ## Figures
 
