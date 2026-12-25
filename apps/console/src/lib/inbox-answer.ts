@@ -23,7 +23,10 @@ import { type ReplyOutcome, requestReply } from './work-reply';
 /** A person's answer to the run that asked: one of its offered choices, or
  * their own instructions. The API names a choice by its label alone. */
 export type InboxAnswer =
-  | { selection: Pick<HumanChoice, 'label'> & Partial<HumanChoice> }
+  | {
+      selection: Pick<HumanChoice, 'label'> & Partial<HumanChoice>;
+      fresh?: boolean;
+    }
   | { text: string; fresh: boolean };
 
 export type InboxAnswerOutcome =
@@ -91,6 +94,7 @@ export async function answerGithubItem(
     return refuse('FORBIDDEN', 'Work operator access is required');
   const task = { repo: `${repo.owner}/${repo.name}`, issue: number };
   const key = taskKey(task);
+  const requestId = `inbox-decision:${createHash('sha256').update(runId).digest('hex')}`;
   if (
     !Number.isSafeInteger(number) ||
     number < 1 ||
@@ -119,25 +123,27 @@ export async function answerGithubItem(
       return refuse('BAD_REQUEST', 'Enter instructions for the agent.');
     text = answer.text.trim();
     const anchor = await work.runtime.store.readGithubAnchorProjection(task);
+    // The answered run clears the label, and a repeat still gets its receipt.
     if (
-      !anchor ||
-      anchor.state !== 'open' ||
-      !anchor.labels.includes('status:needs-human')
+      (!anchor ||
+        anchor.state !== 'open' ||
+        !anchor.labels.includes('status:needs-human')) &&
+      !answeredBy(work, await work.runtime.store.listRuns(task), requestId)
     )
       return refuse(
         'CONFLICT',
         'This decision changed. Refresh to see the current question.',
       );
-    githubKind = anchor.kind;
+    githubKind = anchor?.kind;
   }
   // requestReply checks the latest run and label again at admission.
   return reply(work, {
     task,
     text,
     ...(githubKind && { githubKind }),
-    fresh: 'fresh' in answer && answer.fresh === true,
+    fresh: answer.fresh === true,
     expectedParkedRunId: runId,
-    requestId: `inbox-decision:${createHash('sha256').update(runId).digest('hex')}`,
+    requestId,
   });
 }
 
@@ -173,24 +179,30 @@ export async function answerWorkItem(
   const requestId = `inbox-decision:${runId}`;
   // Admission itself refuses a parked run that is no longer the latest. A
   // report has no such guard, so a newer round is refused here.
-  if (asked === 'report' && !isCurrentReport(runs, runId, requestId))
+  if (
+    asked === 'report' &&
+    latestRun(runs)?.runId !== runId &&
+    !answeredBy(work, runs, requestId)
+  )
     return refuse('CONFLICT', 'This report has a newer round. Read it again.');
   return reply(work, {
     task,
     text,
-    fresh: 'fresh' in answer && answer.fresh,
+    fresh: answer.fresh === true,
     requestId,
     ...(asked === 'park' && { expectedParkedRunId: runId }),
   });
 }
 
-function isCurrentReport(
+/** Whether this caller's own answer was already admitted. */
+function answeredBy(
+  { principal }: WorkContext,
   runs: readonly Run[],
-  runId: string,
   requestId: string,
 ): boolean {
-  return (
-    latestRun([...runs])?.runId === runId ||
-    runs.some((run) => run.params?.['replyRequestId'] === requestId)
+  return runs.some(
+    ({ params }) =>
+      params?.['replyRequestId'] === requestId &&
+      params['replyPrincipal'] === principal?.principal,
   );
 }

@@ -4,23 +4,17 @@ import { logger } from '@agent-lcars/logging';
 import {
   CONSOLE_VIEWS,
   consoleContract,
-  type InboxItem,
   type InboxItemDetail,
-  workRepository,
 } from '@agent-lcars/work';
-import { workTitle } from '@agent-lcars/work/derive';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement, ORPCError } from '@orpc/server';
 
 import {
   type InboxCard,
-  inboxCardAgent,
   inboxCardKey,
   inboxCardMetadata,
   inboxCardSignature,
   nativeCardText,
-  nativeReportRun,
-  sessionCardTitle,
 } from '../app/inbox-card';
 import { filterInboxCards, windowMs } from '../app/inbox-filter';
 import { clearNeedsHumanLabel } from './backend-actions';
@@ -40,10 +34,9 @@ import { oldestFetchedAt } from './dashboard-data';
 import type { DecisionSnoozes } from './decision-snooze-contract';
 import type { DecisionSnoozeStore } from './decision-snooze-store';
 import { parseRepoFilterParam, repoKey } from './github-client';
-import { humanDecisionFromHandoff, issueHumanDecision } from './human-ask';
 import { answerGithubItem, answerWorkItem } from './inbox-answer';
+import { inboxItem } from './inbox-item';
 import { loadInbox } from './inbox-view';
-import type { WorkPrincipal } from './work-auth';
 import { isWorkOperatorPrincipal, type WorkContext } from './work-mint';
 
 /** Who sees the Console, and whose snoozes they act on. */
@@ -81,100 +74,69 @@ const operator = admin.use(async ({ context, next }) => {
 });
 
 const SNOOZES_UNAVAILABLE =
-  'Snoozes could not be read; snoozed items are listed.';
+  'Snoozes could not be read; snoozed items look unsnoozed.';
 
-function readInbox({ work }: ConsoleContext, item?: string) {
-  return loadInbox(
-    async () => ({ store: work.runtime.store, principal: work.principal }),
-    item,
+type Unavailable = { SERVICE_UNAVAILABLE: () => Error };
+
+async function readInbox(
+  { work }: ConsoleContext,
+  errors: Unavailable,
+  item?: string,
+) {
+  try {
+    return await loadInbox(
+      async () => ({ store: work.runtime.store, principal: work.principal }),
+      item,
+    );
+  } catch (error) {
+    logger.error('agent-lcars: Inbox API read failed: %s', String(error));
+    throw errors.SERVICE_UNAVAILABLE();
+  }
+}
+
+/** A missing item is gone only if its source was read. */
+function missing(
+  item: string,
+  { partial }: Awaited<ReturnType<typeof readInbox>>,
+  errors: Unavailable & { NOT_FOUND: () => Error },
+): Error {
+  const unread = item.startsWith('session:')
+    ? partial.session
+    : !item.startsWith('work:') && partial.github;
+  return unread ? errors.SERVICE_UNAVAILABLE() : errors.NOT_FOUND();
+}
+
+/** Undefined when unread: the caller then says so, and hides nothing. */
+async function readSnoozes(
+  viewer: ConsoleViewer,
+  { snoozes }: ConsoleContext,
+): Promise<DecisionSnoozes | undefined> {
+  try {
+    return await snoozes().read(await viewer.userId());
+  } catch (error) {
+    logger.warn('agent-lcars: snoozes unread: %s', String(error));
+    return undefined;
+  }
+}
+
+/** Whether a parked native item takes its answer through a form instead. */
+async function awaitsForm(
+  { work }: ConsoleContext,
+  card: InboxCard,
+  runId: string | undefined,
+): Promise<boolean> {
+  return (
+    'work' in card &&
+    card.work.state === 'parked' &&
+    runId !== undefined &&
+    (await work.awaitingForm?.(card.work.anchor.workId, runId)) === true
   );
 }
 
-function inboxItem(
-  card: InboxCard,
-  principal: WorkPrincipal | undefined,
-  snoozes: DecisionSnoozes,
-): InboxItem {
-  const key = inboxCardKey(card);
-  const signature = inboxCardSignature(card);
-  const meta = inboxCardMetadata(card);
-  const agent = inboxCardAgent(card);
-  const snooze = snoozes[key];
-  const operates = isWorkOperatorPrincipal(principal);
-  const common = {
-    item: key,
-    ...(meta.repo && { repository: repoKey(meta.repo) }),
-    ...(agent && { agent }),
-    reasons: [...meta.actionTypes],
-    updatedAt: meta.updatedAt,
-    waitingSince: meta.waitingSince,
-    signature,
-    ...(snooze?.signature === signature && { snoozedUntil: snooze.expiresAt }),
-  };
-  const snoozable = operates ? (['snooze'] as const) : [];
-  if ('session' in card)
-    return {
-      ...common,
-      source: 'session',
-      kind: 'decision',
-      title: sessionCardTitle(card),
-      actions: [...snoozable],
-    };
-  if ('work' in card) {
-    const run =
-      card.kind === 'report'
-        ? nativeReportRun(card.work)
-        : card.work.state === 'parked'
-          ? card.work.runs.at(-1)
-          : undefined;
-    const question =
-      card.kind === 'decision' && run
-        ? humanDecisionFromHandoff(run.result?.message)
-        : undefined;
-    return {
-      ...common,
-      source: 'work',
-      kind: card.kind,
-      title: workTitle(card.work),
-      repository: workRepository(card.work.spec),
-      ...(run && { runId: run.runId }),
-      ...(question && {
-        question: {
-          ask: question.ask,
-          choices: question.choices.map(({ label }) => label),
-        },
-      }),
-      actions: [
-        ...(card.canReply && run ? (['answer'] as const) : []),
-        ...snoozable,
-      ],
-    };
-  }
-  const { item } = card;
-  const question = issueHumanDecision(item);
-  const needsHuman = item.actionTypes.includes('needs-human');
-  return {
-    ...common,
-    source: 'github',
-    kind: 'decision',
-    title: item.title,
-    url: item.url,
-    ...(item.decisionRunId && { runId: item.decisionRunId }),
-    ...(question && {
-      question: {
-        ask: question.ask,
-        choices: question.choices.map(({ label }) => label),
-      },
-    }),
-    actions: [
-      ...(operates && needsHuman && item.decisionRunId
-        ? (['answer'] as const)
-        : []),
-      ...snoozable,
-      ...(operates && needsHuman ? (['resolve'] as const) : []),
-    ],
-  };
-}
+const withoutAnswer = <T extends { actions: string[] }>(item: T): T => ({
+  ...item,
+  actions: item.actions.filter((action) => action !== 'answer'),
+});
 
 /** `owner/repo#123` as a watched repository and a number. */
 function githubItem(key: string) {
@@ -188,13 +150,13 @@ function githubItem(key: string) {
 async function currentCard(
   context: ConsoleContext,
   input: { item: string; signature: string },
-  errors: { NOT_FOUND: () => Error; CONFLICT: () => Error },
+  errors: Unavailable & { NOT_FOUND: () => Error; CONFLICT: () => Error },
 ): Promise<InboxCard> {
-  const { queuedCards } = await readInbox(context);
-  const card = queuedCards.find(
+  const loaded = await readInbox(context, errors);
+  const card = loaded.queuedCards.find(
     (candidate) => inboxCardKey(candidate) === input.item,
   );
-  if (!card) throw errors.NOT_FOUND();
+  if (!card) throw missing(input.item, loaded, errors);
   if (inboxCardSignature(card) !== input.signature) throw errors.CONFLICT();
   return card;
 }
@@ -216,17 +178,8 @@ const inbox = {
     const repo = parseRepoFilterParam(input.repo);
     if (input.repo !== undefined && !repo) throw errors.BAD_REQUEST();
     const [loaded, snoozes] = await Promise.all([
-      readInbox(context).catch((error: unknown) => {
-        logger.error('agent-lcars: Inbox API read failed: %s', String(error));
-        throw errors.SERVICE_UNAVAILABLE();
-      }),
-      context.viewer
-        .userId()
-        .then((userId) => context.snoozes().read(userId))
-        .catch((error: unknown) => {
-          logger.warn('agent-lcars: snoozes unread: %s', String(error));
-          return undefined;
-        }),
+      readInbox(context, errors),
+      readSnoozes(context.viewer, context),
     ]);
     const snoozed = (card: InboxCard) =>
       snoozes?.[inboxCardKey(card)]?.signature === inboxCardSignature(card);
@@ -261,31 +214,41 @@ const inbox = {
       ),
       complete: warnings.length === 0,
       warnings,
-      items: cards.map((card) =>
-        inboxItem(card, context.work.principal, snoozes ?? {}),
+      items: await Promise.all(
+        cards.map(async (card) => {
+          const item = inboxItem(card, {
+            principal: context.work.principal,
+            parkedRunIds: loaded.parkedRunIds,
+            snoozes,
+          });
+          return (await awaitsForm(context, card, item.runId))
+            ? withoutAnswer(item)
+            : item;
+        }),
       ),
     };
   }),
 
   get: admin.inbox.get.handler(
     async ({ input, context, errors }): Promise<InboxItemDetail> => {
-      const { allCards, queuedCards } = await readInbox(
-        context,
-        input.item,
-      ).catch((error: unknown) => {
-        logger.error('agent-lcars: Inbox API read failed: %s', String(error));
-        throw errors.SERVICE_UNAVAILABLE();
+      const [loaded, snoozes] = await Promise.all([
+        readInbox(context, errors, input.item),
+        readSnoozes(context.viewer, context),
+      ]);
+      const card = loaded.allCards.find((c) => inboxCardKey(c) === input.item);
+      if (!card) throw missing(input.item, loaded, errors);
+      const summary = inboxItem(card, {
+        principal: context.work.principal,
+        parkedRunIds: loaded.parkedRunIds,
+        snoozes,
       });
-      const card = allCards.find((c) => inboxCardKey(c) === input.item);
-      if (!card) throw errors.NOT_FOUND();
-      const snoozes = await context.viewer
-        .userId()
-        .then((userId) => context.snoozes().read(userId))
-        .catch(() => ({}));
-      const summary = inboxItem(card, context.work.principal, snoozes);
       const detail = {
         ...summary,
-        queued: queuedCards.some((c) => inboxCardKey(c) === input.item),
+        warnings: [
+          ...loaded.warnings,
+          ...(snoozes === undefined ? [SNOOZES_UNAVAILABLE] : []),
+        ],
+        queued: loaded.queuedCards.some((c) => inboxCardKey(c) === input.item),
       };
       if ('session' in card)
         return {
@@ -293,20 +256,12 @@ const inbox = {
           ...(card.session.status && { text: card.session.status }),
         };
       if ('work' in card) {
-        const awaitingForm =
-          card.work.state === 'parked' &&
-          summary.runId !== undefined &&
-          (await context.work.awaitingForm?.(
-            card.work.anchor.workId,
-            summary.runId,
-          )) === true;
+        const awaitingForm = await awaitsForm(context, card, summary.runId);
         return {
-          ...detail,
+          ...(awaitingForm
+            ? { ...withoutAnswer(detail), awaitingForm }
+            : detail),
           text: nativeCardText(card),
-          ...(awaitingForm && {
-            awaitingForm,
-            actions: summary.actions.filter((action) => action !== 'answer'),
-          }),
           ...(card.humanNeededActions && {
             humanNeededActions: card.humanNeededActions,
           }),
@@ -326,7 +281,7 @@ const inbox = {
     const answer =
       input.choice === undefined
         ? { text: input.text ?? '', fresh: input.fresh }
-        : { selection: { label: input.choice } };
+        : { selection: { label: input.choice }, fresh: input.fresh };
     if (input.item.startsWith('session:'))
       throw errors.BAD_REQUEST({
         message: 'A local session is answered in its terminal.',
@@ -423,7 +378,14 @@ const views = {
   index: admin.views.index.handler(() => ({
     views: CONSOLE_VIEWS.map((view) => ({ ...view })),
   })),
-  bridge: admin.views.bridge.handler(({ input }) => served(bridgeView(input))),
+  bridge: admin.views.bridge.handler(({ input, context: { work } }) =>
+    served(
+      bridgeView(input, {
+        store: work.runtime.store,
+        principal: work.principal,
+      }),
+    ),
+  ),
   agents: admin.views.agents.handler(({ input }) => served(agentsView(input))),
   sessions: admin.views.sessions.handler(({ input }) =>
     served(sessionsView(input)),

@@ -92,6 +92,8 @@ export const inboxItemSchema = z.strictObject({
 export type InboxItem = z.infer<typeof inboxItemSchema>;
 
 export const inboxItemDetailSchema = inboxItemSchema.extend({
+  /** Sources that could not be read, so a missing field may be unknown. */
+  warnings: z.array(z.string()),
   /** Listed in the Inbox now, snoozed or not. */
   queued: z.boolean(),
   /** The whole question, report or latest comment. */

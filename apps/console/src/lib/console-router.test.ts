@@ -9,11 +9,22 @@ const mocks = vi.hoisted(() => ({
   clearNeedsHumanLabel: vi.fn(),
   getTaskDetail: vi.fn(),
   getSessionArchive: vi.fn(),
+  readEffectiveReviewPolicy: vi.fn(),
 }));
 
 vi.mock('./inbox-view', () => ({ loadInbox: mocks.loadInbox }));
 vi.mock('./backend-actions', () => ({
   clearNeedsHumanLabel: mocks.clearNeedsHumanLabel,
+}));
+vi.mock('./review-policy', () => ({
+  readEffectiveReviewPolicy: mocks.readEffectiveReviewPolicy,
+}));
+vi.mock('./cli-sessions', async (original) => ({
+  ...(await original<typeof import('./cli-sessions')>()),
+  getCliSessions: async () => ({ sessions: [], warnings: [] }),
+}));
+vi.mock('./orchestrator-runtime', () => ({
+  createOrchestratorRuntime: () => ({ store }),
 }));
 vi.mock('./task-detail', () => ({ getTaskDetail: mocks.getTaskDetail }));
 vi.mock('./session-archive', async (original) => ({
@@ -130,7 +141,11 @@ const sessionCard = {
   since: '2026-12-25T09:00:00.000Z',
 } as unknown as InboxCard;
 
-function inbox(cards: InboxCard[], warnings: string[] = []) {
+function inbox(
+  cards: InboxCard[],
+  warnings: string[] = [],
+  overrides: object = {},
+) {
   mocks.loadInbox.mockResolvedValue({
     allCards: cards,
     queuedCards: cards,
@@ -139,6 +154,11 @@ function inbox(cards: InboxCard[], warnings: string[] = []) {
     snapshotStartedAt: NOW,
     itemsFetchedAt: '2026-12-25T11:59:59.000Z',
     activityFetchedAt: NOW,
+    parkedRunIds: new Set([`${REPO}#7/r1`]),
+    partial: { github: false, session: false },
+    activity: { warnings: [], liveRuns: [], recentRuns: [] },
+    queueView: { waitingOnDeploy: [], blocked: [], rest: [] },
+    ...overrides,
   });
 }
 
@@ -282,6 +302,29 @@ describe('GET /inbox/item', () => {
   });
 });
 
+describe('an unreadable source', () => {
+  it('is never reported as an item that is gone', async () => {
+    inbox([], ['down'], { partial: { github: false, session: true } });
+    const change = { signature: 's', minutes: 60 };
+    expect((await call('/inbox/item?item=session:abc')).status).toBe(503);
+    expect(
+      (await call('/inbox/snooze', { item: 'session:abc', ...change })).status,
+    ).toBe(503);
+    expect((await call(`/inbox/item?item=work:${WORK_ID}`)).status).toBe(404);
+    mocks.loadInbox.mockRejectedValue(new Error('Firestore down'));
+    expect(
+      (await call('/inbox/snooze', { item: 'session:abc', ...change })).status,
+    ).toBe(503);
+  });
+
+  it('offers no answer to a run that failed rather than asked', async () => {
+    inbox([githubCard], [], { parkedRunIds: new Set() });
+    const [item] = (await call('/inbox')).body.items;
+    expect(item.runId).toBeUndefined();
+    expect(item.actions).toEqual(['snooze', 'resolve']);
+  });
+});
+
 describe('POST /inbox/snooze', () => {
   const signature = inboxCardSignature(sessionCard);
 
@@ -335,6 +378,67 @@ describe('POST /inbox/answer', () => {
       (await call('/inbox/answer', { item, runId, choice: 'West' })).status,
     ).toBe(409);
     expect(await store.listRuns({ workId: WORK_ID })).toHaveLength(2);
+  });
+
+  it('starts a new session for a choice when asked to', async () => {
+    const runId = await settled('park', question);
+    await call('/inbox/answer', { item, runId, choice: 'East', fresh: true });
+    const runs = await store.listRuns({ workId: WORK_ID });
+    expect(runs.at(-1)?.params?.['replyResumeRequested']).toBe('false');
+  });
+
+  it("returns a GitHub answer's receipt after its label cleared", async () => {
+    const task = { repo: REPO, issue: 7 };
+    await orchestrator.request({
+      taskId: task,
+      requestId: 'first',
+      pipeline: 'claude',
+      params: { mode: 'implement' },
+      work: {
+        origin: { channel: 'api', principal: 'svc:work-reader' },
+        spec: {
+          title: 'Pick a region',
+          description: 'Choose',
+          pipeline: 'claude',
+          target: { repo: REPO },
+        },
+      },
+    });
+    const [run] = await store.listRuns(task);
+    await orchestrator.report(run!.runId, { ok: true, summary: 'park' });
+    const label = async (labels: string[], updatedAt: string) => {
+      const generation = await store.beginGithubAnchorProjectionRefresh(task);
+      await store.applyGithubAnchorProjectionRefresh({
+        anchor: task,
+        generation,
+        projection: {
+          anchor: task,
+          kind: 'issue',
+          state: 'open',
+          title: 'Pick a region',
+          url: `https://github.com/${REPO}/issues/7`,
+          body: '',
+          labels,
+          assigneeLogins: [],
+          sourceUpdatedAt: updatedAt,
+          observedAt: updatedAt,
+        },
+      });
+    };
+    await label(['status:needs-human'], NOW);
+    const request = { item: `${REPO}#7`, runId: run!.runId, text: 'East' };
+    const first = await call('/inbox/answer', request);
+    expect(first.status).toBe(200);
+    await orchestrator.report(first.body.admittedRunId, {
+      ok: true,
+      summary: 'done',
+    });
+    await label([], '2026-12-25T12:05:00.000Z');
+    expect(await call('/inbox/answer', request)).toEqual(first);
+    expect(
+      (await call('/inbox/answer', { ...request, text: 'West' })).status,
+    ).toBe(409);
+    expect(await store.listRuns(task)).toHaveLength(2);
   });
 
   it('follows up on a report', async () => {
@@ -403,6 +507,29 @@ describe('POST /inbox/resolve', () => {
 });
 
 describe('views', () => {
+  it("counts the Bridge's decisions from every Inbox source", async () => {
+    inbox([githubCard, sessionCard], ['Sessions partly read']);
+    const { status, body } = await call('/views/bridge');
+    expect(status).toBe(200);
+    expect(
+      body.data.decisions.map((item: { item: string }) => item.item),
+    ).toEqual([`${REPO}#7`, 'session:abc']);
+    expect(body.warnings).toContain('Sessions partly read');
+  });
+
+  it('refuses an unwatched repository on Shuttlebay', async () => {
+    expect((await call('/views/shuttlebay?repo=nobody/nothing')).status).toBe(
+      400,
+    );
+  });
+
+  it('says an unread review policy is unread, not off', async () => {
+    mocks.readEffectiveReviewPolicy.mockResolvedValue({ available: false });
+    const { body } = await call('/views/settings');
+    expect(body.data.reviewPolicy).toBeUndefined();
+    expect(body.warnings).toContain('Review policy could not be read.');
+  });
+
   it('never serves stored run records', async () => {
     mocks.getTaskDetail.mockResolvedValue({
       status: 'ok',

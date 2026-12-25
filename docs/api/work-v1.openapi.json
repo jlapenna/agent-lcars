@@ -30915,6 +30915,12 @@
                         "enum": ["answer", "snooze", "resolve"]
                       }
                     },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "queued": {
                       "type": "boolean"
                     },
@@ -30960,6 +30966,7 @@
                     "waitingSince",
                     "signature",
                     "actions",
+                    "warnings",
                     "queued"
                   ],
                   "additionalProperties": false

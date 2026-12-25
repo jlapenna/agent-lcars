@@ -26,7 +26,7 @@ export async function loadInbox(
   const activityRead = getCachedAgentActivity();
   const [
     {
-      data: { items },
+      data: { items, warnings: queueWarnings = [] },
       fetchedAt: itemsFetchedAt,
     },
     { data: activity, fetchedAt: activityFetchedAt },
@@ -70,9 +70,27 @@ export async function loadInbox(
       ...nativeCards.filter((card) => card.queued),
       ...sessionAttention.cards,
     ] satisfies InboxCard[] as InboxCard[],
+    /** The runs that asked a GitHub item's question. A failed run also names
+     * itself on its item, but takes no answer. */
+    parkedRunIds: new Set(
+      items.flatMap(({ actionTypes, decisionRunId }) =>
+        actionTypes.includes('needs-human') && decisionRunId
+          ? [decisionRunId]
+          : [],
+      ),
+    ),
+    /** Sources that were not read in full: an item missing from one of them
+     * is unknown, not gone. */
+    partial: {
+      github: activity.warnings.length > 0,
+      session: !sessionAttention.available,
+    },
+    queueView,
+    activity,
     sessionsByRunId,
     warnings: Array.from(
       new Set([
+        ...queueWarnings,
         ...activity.warnings,
         ...runnerSessionWarnings,
         ...sessionAttention.warnings,

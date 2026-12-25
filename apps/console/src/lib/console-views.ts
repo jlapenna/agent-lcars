@@ -1,10 +1,13 @@
 import 'server-only';
 
+import { logger } from '@agent-lcars/logging';
+import type { OrchestratorStore } from '@agent-lcars/orchestrator';
 import { isActiveLiveness, SESSION_AGENTS } from '@agent-lcars/telemetry';
 import { type ConsoleView, PIPELINES } from '@agent-lcars/work';
 
 import { deriveAgentStates } from '../app/agents/agent-state';
 import { parseCostsQuery } from '../app/costs/costs-query';
+import { inboxCardAgent, inboxCardMetadata } from '../app/inbox-card';
 import {
   matchesCliSessionView,
   matchesFind,
@@ -25,11 +28,12 @@ import {
   LIVE_RUNS_UNAVAILABLE,
 } from './agent-activity';
 import { getCliSessions } from './cli-sessions';
-import { getCachedAgentActivity, getCachedQueueItems } from './dashboard-data';
+import { getCachedAgentActivity } from './dashboard-data';
 import { recentFactory } from './factory-store';
 import { parseRepoFilterParam, repoKey } from './github-client';
+import { inboxItem } from './inbox-item';
+import { loadInbox } from './inbox-view';
 import { createOrchestratorRuntime } from './orchestrator-runtime';
-import { buildQueueView } from './queue-view';
 import { readTimings } from './read-timings';
 import { readEffectiveReviewPolicy } from './review-policy';
 import { getRunnerSessionsByRunId } from './runner-sessions';
@@ -46,6 +50,7 @@ import {
 import { getTaskDetail } from './task-detail';
 import { fleetTokenRate, TOKEN_RATE_READ_FAILED } from './token-rate';
 import { getTokenRateSnapshot } from './token-rate-data';
+import type { WorkPrincipal } from './work-auth';
 
 /** The data behind each Console view (docs/console-api.md). A page whose
  * reads need more than one call renders from the loader here, so the page and
@@ -171,27 +176,23 @@ function listedItem({
   return item;
 }
 
-export async function bridgeView({
-  repo,
-  ...filters
-}: RunViewFilters & { repo?: string }): Promise<ConsoleView> {
+export async function bridgeView(
+  { repo, ...filters }: RunViewFilters & { repo?: string },
+  context: { store: OrchestratorStore; principal: WorkPrincipal | undefined },
+): Promise<ConsoleView> {
   const watched = watchedRepository(repo);
-  const activityRead = getCachedAgentActivity();
-  const [queue, { data: activity, fetchedAt }, cli, runner, spendToday] =
-    await Promise.all([
-      getCachedQueueItems(),
-      activityRead,
-      getCliSessions(),
-      activityRead.then(({ data }) =>
-        getRunnerSessionsByRunId([...data.liveRuns, ...data.recentRuns]),
-      ),
-      getArchiveSpendToday(repo).catch(() => undefined),
-    ]);
-  const queueView = buildQueueView(
-    queue.data.items,
-    activity,
-    runner.sessionsByRunId,
-  );
+  const [inbox, cli, spendToday] = await Promise.all([
+    loadInbox(async () => context).catch((error: unknown) => {
+      logger.error('agent-lcars: Bridge API read failed: %s', String(error));
+      throw new ConsoleViewError(
+        'SERVICE_UNAVAILABLE',
+        'The Bridge could not be read',
+      );
+    }),
+    getCliSessions(),
+    getArchiveSpendToday(repo).catch(() => undefined),
+  ]);
+  const { activity, queueView } = inbox;
   const inRepo = (candidate?: { owner: string; name: string }) =>
     !watched ||
     (candidate !== undefined && repoKey(candidate) === repoKey(watched));
@@ -226,7 +227,23 @@ export async function bridgeView({
           inRepo(session.repo) &&
           matchesCliSessionView(session, filters),
       ),
-      decisions: items(queueView.yourQueue),
+      // As the page counts them: a finished report is not a decision.
+      decisions: inbox.queuedCards
+        .filter((card) => {
+          const { repo: owner, search } = inboxCardMetadata(card);
+          return (
+            !('work' in card && card.kind === 'report') &&
+            inRepo(owner) &&
+            (!filters.agent || inboxCardAgent(card) === filters.agent) &&
+            matchesFind([search], filters.q)
+          );
+        })
+        .map((card) =>
+          inboxItem(card, {
+            principal: context.principal,
+            parkedRunIds: inbox.parkedRunIds,
+          }),
+        ),
       waitingOnDeploy: items(queueView.waitingOnDeploy),
       blocked: items(queueView.blocked),
       other: items(queueView.rest),
@@ -235,16 +252,15 @@ export async function bridgeView({
       spendToday,
     },
     new Set([
-      ...activity.warnings,
+      ...inbox.warnings,
       ...cli.warnings,
-      ...runner.warnings,
       ...(spendToday === undefined
         ? ['Spend today unavailable (session archive read failed).']
         : []),
     ])
       .values()
       .toArray(),
-    fetchedAt,
+    inbox.activityFetchedAt,
   );
 }
 
@@ -345,6 +361,7 @@ export async function sessionView(id: string) {
 }
 
 export async function shuttlebayView(filters: ShuttlebayFilters) {
+  watchedRepository(filters.repo);
   const [status, snapshot] = await Promise.all([
     getShuttlebayStatus(),
     getTokenRateSnapshot(),
@@ -392,13 +409,26 @@ export async function performanceView() {
 }
 
 export async function settingsView() {
-  const [reviewPolicy, reviewBudget] = await Promise.all([
+  const [policy, budget] = await Promise.all([
     readEffectiveReviewPolicy(),
-    createOrchestratorRuntime().store.readReviewBudget?.(
-      new Date().toISOString(),
-    ),
+    // Undefined when no limit is configured.
+    createOrchestratorRuntime()
+      .store.readReviewBudget?.(new Date().toISOString())
+      .catch(() => null),
   ]);
-  return answer('settings', { reviewPolicy, reviewBudget });
+  const budgetUnread = budget === null || budget?.remaining === null;
+  return answer(
+    'settings',
+    {
+      ...(policy.available && { reviewPolicy: policy }),
+      ...(budget && !budgetUnread && { reviewBudget: budget }),
+    },
+    [
+      // An unread policy reads as every control off, which it may not be.
+      ...(policy.available ? [] : ['Review policy could not be read.']),
+      ...(budgetUnread ? ['Review budget could not be read.'] : []),
+    ],
+  );
 }
 
 export async function taskView(owner: string, repo: string, issue: number) {

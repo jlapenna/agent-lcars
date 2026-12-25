@@ -77,10 +77,11 @@ reports), `all`, or one reason such as `needs-human` or `report-ready`. `repo`,
 `agent`, `window` (`1h`, `24h`, `7d`), `q` and `sort` (`priority`, `newest`,
 `oldest`) match the page's controls. `snoozed` is `exclude` (default), `include`
 or `only`. `complete: false` means a source could not be read in full: an empty
-list is then unknown, not empty.
+list is then unknown, not empty. Reading or changing an item whose source could
+not be read answers 503, never 404.
 
 Each item carries `signature`, which changes whenever the item does, `runId`
-when a run asked the question, and `actions`, the changes this caller can make
+when a parked run asked the question or wrote the report, and `actions`, the changes this caller can make
 to it.
 
 **Answer.** Send `runId` from the item and either `text` or `choice`, the label
