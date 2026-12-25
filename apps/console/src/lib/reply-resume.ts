@@ -72,6 +72,7 @@ export interface ReplyResumeDeps {
   readonly orchestrator: Pick<Orchestrator, 'request'>;
   readonly sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
   readonly expireItemSessions?: WorkEventResumeDeps['expireItemSessions'];
+  readonly awaitingForm?: (workId: string, runId: string) => Promise<boolean>;
 }
 
 /** Starts the run for the oldest reply that a settled run never accepted. The
@@ -79,7 +80,7 @@ export interface ReplyResumeDeps {
 export async function admitWaitingReply(
   deps: ReplyResumeDeps,
   taskId: TaskId,
-): Promise<AdmitOutcome> {
+): Promise<AdmitOutcome | 'awaiting-form'> {
   const task = (await deps.store.readTask(taskId))?.task;
   const reply = task?.waitingReplies?.[0];
   if (task === undefined || reply === undefined) return 'nothing';
@@ -87,6 +88,15 @@ export async function admitWaitingReply(
   if (runs.some((run) => run.runId === task.activeRunId && isLive(run.state)))
     return 'busy';
   const before = deriveItemState(task, runs);
+  const latest = latestRun(runs);
+  // The answer to an open form starts a run, and that run takes this reply.
+  if (
+    before === 'parked' &&
+    latest !== undefined &&
+    isWorkAnchor(taskId) &&
+    (await deps.awaitingForm?.(taskId.workId, latest.runId))
+  )
+    return 'awaiting-form';
   const { continuation, native } = await replySession({
     task,
     runs,

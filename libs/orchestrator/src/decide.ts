@@ -336,6 +336,21 @@ export function requestRun(input: RequestRunInput): Decision | Refusal {
   if (input.task?.closedAt !== undefined) {
     return refused('task-closed');
   }
+  // This id already belongs to a reply that waits for its own run. Only that
+  // reply may start it.
+  const waiting =
+    (input.requestSource ?? 'caller') === 'caller'
+      ? input.task?.waitingReplies?.find(
+          (reply) => reply.requestId === requestId,
+        )
+      : undefined;
+  if (
+    waiting !== undefined &&
+    Object.entries(waiting.params).some(
+      ([key, value]) => input.params?.[key] !== value,
+    )
+  )
+    return refused('duplicate-request');
   if (
     input.task !== undefined &&
     deliveryWaiting(input.task) &&
@@ -1874,6 +1889,8 @@ export function admitEventResume(input: {
     return refused('stale-lease');
   if (activeRun !== undefined && isLive(activeRun.state))
     return refused('task-busy', activeRun);
+  // A waiting reply goes first; the run it starts hands the events on.
+  if (task.waitingReplies !== undefined) return refused('task-busy');
   if (state.admitted >= MAX_EVENT_RESUMES) return refused('event-resume-limit');
   const params = {
     ...input.params,

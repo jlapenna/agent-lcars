@@ -51,7 +51,6 @@ import {
   type Task,
   type TaskId,
   taskKey,
-  type WaitingReply,
   type WorkAnchor,
   type WorkPayload,
   type WorkRevision,
@@ -69,7 +68,7 @@ import {
   settleProviderFallback,
 } from './provider-fallback';
 import { decideLabelProviderRequest } from './provider-routing';
-import { acceptSteers, queueReply } from './run-control';
+import { acceptSteers, type NewWaitingReply, queueReply } from './run-control';
 import {
   availableQueuePipelines,
   type OrchestratorStore,
@@ -504,7 +503,7 @@ export class Orchestrator {
   /** Keeps a reply for the live run; see `queueReply`. */
   async queueReply(
     taskId: TaskId,
-    reply: Omit<WaitingReply, 'receivedAt'>,
+    reply: NewWaitingReply,
   ): Promise<Decision | Refusal> {
     return this.transact(taskId, (task, activeRun) =>
       queueReply({

@@ -661,6 +661,8 @@ const STEER_ID_MAX = 400;
 /** An authorized human reply waiting for the live run, or for the run it
  * starts if none takes it: that run's request, without its session. */
 export const waitingReplySchema = z.strictObject({
+  /** The run that was working when the reply arrived; its receipt names it. */
+  runId: z.string().min(1),
   /** The caller request id of the run it starts. */
   requestId: z.string().min(1).max(STEER_ID_MAX),
   /** The provider the reply was authorized for. */

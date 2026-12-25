@@ -80,11 +80,13 @@ function offered(task: Task, run: Run): WaitingSteer[] {
  * settled first (the reply is then an ordinary request), and
  * `duplicate-request` when this reply is already waiting or accepted.
  */
+export type NewWaitingReply = Omit<WaitingReply, 'receivedAt' | 'runId'>;
+
 export function queueReply(input: {
   now: string;
   task: Task | undefined;
   activeRun: Run | undefined;
-  reply: Omit<WaitingReply, 'receivedAt'>;
+  reply: NewWaitingReply;
 }): Decision | Refusal {
   const { now, task, activeRun, reply } = input;
   if (task === undefined) return refused('unknown-task');
@@ -104,7 +106,10 @@ export function queueReply(input: {
   return {
     task: {
       ...task,
-      waitingReplies: [...waiting, { ...reply, receivedAt: now }],
+      waitingReplies: [
+        ...waiting,
+        { ...reply, runId: activeRun.runId, receivedAt: now },
+      ],
       updatedAt: now,
     },
     run: activeRun,
@@ -117,15 +122,14 @@ export function findSteeredReply(
   task: Task,
   runs: readonly Run[],
   requestId: string,
-): { reply: WaitingReply; runId: string | undefined } | undefined {
+): WaitingReply | undefined {
   for (const run of runs)
     for (const steer of run.acceptedSteers ?? [])
       if (steer.kind === 'reply' && steer.reply.requestId === requestId)
-        return { reply: steer.reply, runId: run.runId };
-  const reply = task.waitingReplies?.find(
+        return steer.reply;
+  return task.waitingReplies?.find(
     (waiting) => waiting.requestId === requestId,
   );
-  return reply && { reply, runId: task.activeRunId };
 }
 
 /** What the worker holding `claimFingerprint` should do now. Derived from the
