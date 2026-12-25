@@ -174,8 +174,9 @@ export function LocalTranscript({
   }
   return (
     <>
+      {children}
       {supported && isRenderableTranscriptAgent(agent) && (
-        <Group>
+        <Group mt="md">
           <Button variant="default" onClick={() => void choose()}>
             Follow local file
           </Button>
@@ -187,7 +188,6 @@ export function LocalTranscript({
           {failed && <Text role="alert">Could not open the file.</Text>}
         </Group>
       )}
-      {children}
     </>
   );
 }

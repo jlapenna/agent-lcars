@@ -109,12 +109,12 @@ test.describe('/sessions workspace @smoke', () => {
   }) => {
     await page.goto(`/sessions/${E2E_CLI_SESSION_IDS.live}`);
 
-    const sessionHeader = page.getByTestId('session-header');
+    const results = page.getByTestId('session-results');
     await expect(
-      sessionHeader.getByRole('button', { name: 'Preview report.md' }),
+      results.getByRole('button', { name: 'Preview report.md' }),
     ).toBeVisible();
     await expect(
-      sessionHeader.getByRole('button', { name: 'Preview chart.png' }),
+      results.getByRole('button', { name: 'Preview chart.png' }),
     ).toBeVisible();
   });
 
