@@ -53,13 +53,25 @@ records what each harness offers.
 | Claude Code | Attached mod: `$.prompt.submit`, working or idle                                | The call resolves when the prompt enters   | `PostToolUse` hook, then terminal |
 | OpenCode    | Attached plugin: `ctx.session.synthetic`, working or idle                       | `session.inbox.delivered` with the same ID | Terminal at a prompt              |
 | Pi          | Attached extension: `pi.sendMessage`, working or idle                           | `message_start` carrying the notice ID     | Terminal at a prompt              |
-| Codex       | `PostToolUse` hook while working; app-server queue at a visible terminal prompt | Client message ID in thread history        | None: a thread must be visible    |
+| Codex       | `PostToolUse` hook while working; app-server queue at a visible terminal prompt | Client message ID in thread history        | Queue without a terminal          |
 | Antigravity | `PreInvocation` hook while working                                              | The hook confirms after it writes          | Terminal at a prompt              |
 
-Antigravity's `agentapi send-message` can wake an idle conversation, but only
-from a process holding the credentials Antigravity gives its tool commands.
-Codex can queue for a thread that has no herdr-core terminal. LCARS uses
-neither yet, so both are open gaps, not harness limits.
+### Sessions without a terminal
+
+LCARS records when it finds a session in no herdr-core terminal. An attached
+session does not need one. For the others, the session's own hooks say whether a
+turn is running, and a turn with no hook event for an hour no longer counts as
+running.
+
+| Harness                 | Turn running         | Idle                                           |
+| ----------------------- | -------------------- | ---------------------------------------------- |
+| Codex                   | `PostToolUse` hook   | App-server queue, which Codex drains when idle |
+| Antigravity             | `PreInvocation` hook | Not delivered: `not-addressable`               |
+| Claude Code, unattached | `PostToolUse` hook   | Not delivered: `not-addressable`               |
+
+**Open gap:** nothing LCARS may use wakes an idle Antigravity session outside a
+terminal. `agentapi send-message` can, but only with a token that Antigravity
+gives its own tool commands. LCARS does not copy that token into a service.
 
 ### Attached sessions
 
