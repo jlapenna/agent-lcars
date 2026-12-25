@@ -47,11 +47,15 @@ const DISPOSE_WAIT_MS = 5000;
 // copy the events of every session. The first copy in this list reports them;
 // the others only keep up, and the next one takes over when it is disposed.
 const COPIES = Symbol.for('agent-lcars.telemetry-copies');
-// A copy leaves its attached sessions here for the one that takes over: the
+// A copy leaves the sessions it knows here for the one that takes over: the
 // next in the list, or a changed plugin that OpenCode sets up again in the same
 // process. That copy may not know an idle session until its next turn.
 const HANDOFF = Symbol.for('agent-lcars.notice-sessions');
 const HANDOFF_MS = 10000;
+// Settles, per session, once the client has recorded its first report. The
+// client drops a wait for a session it has no state for. Copies share it: the
+// client of one that was disposed may still be running.
+const FIRST_REPORTS = Symbol.for('agent-lcars.first-reports');
 // Lifecycle events outrank tool events when a report is queued behind one
 // already in flight.
 const PRIORITY = {
@@ -138,9 +142,7 @@ function createTelemetryReporter({
   const deletedInfo = new Map();
   // Where each session works. The deleted event does not say.
   const directories = new Map();
-  // Settles, per session, once the client has recorded its first report. The
-  // client drops a wait for a session it has no state for.
-  const firstReports = new Map();
+  const firstReports = (globalThis[FIRST_REPORTS] ??= new Map());
 
   /** Whether a client took the report; `onExit` runs once it is done. */
   async function snapshotAndReport(
@@ -418,7 +420,6 @@ export default {
 
     // Notices OpenCode holds in a session's inbox, by inbox item.
     const queuedNotices = new Map();
-    const attachedSessions = new Set();
 
     async function submitNotice(sessionID, { ids, text }) {
       const item = await ctx.session.synthetic({
@@ -442,7 +443,6 @@ export default {
         if (!info || info.parentID) return;
         // Deleted, or the plugin was disposed, during the lookup.
         if (!sessionStates.has(sessionID) || ac.signal.aborted) return;
-        attachedSessions.add(sessionID);
         // An idle session has no other event to tell it.
         const directory = info.directory ?? info.location?.directory;
         if (directory) directories.set(sessionID, directory);
@@ -643,15 +643,13 @@ export default {
       })();
     }
 
-    /** Starts reporting, with the sessions the last reporting copy attached. */
+    /** Starts reporting, with the sessions the last reporting copy knew. */
     function takeOver() {
       const left = globalThis[HANDOFF];
       if (!left) return;
       delete globalThis[HANDOFF];
       for (const [sessionID, was] of left) {
         if (Date.now() - was.at >= HANDOFF_MS) continue;
-        // Kept for the next copy even if this one is disposed right away.
-        attachedSessions.add(sessionID);
         trackState(sessionID, sessionStates.get(sessionID) ?? was.state);
       }
     }
@@ -666,15 +664,15 @@ export default {
       ac.abort();
       const led = leads();
       copies.splice(copies.indexOf(takeOver), 1);
-      const left = (globalThis[HANDOFF] ??= new Map());
-      for (const sessionID of attachedSessions) {
-        detachNotices(sessionID);
-        // Deleted sessions have no state.
-        const state = sessionStates.get(sessionID);
-        if (!state) continue;
-        left.set(sessionID, { state, at: Date.now() });
+      if (led) {
+        const left = (globalThis[HANDOFF] ??= new Map());
+        // Also those whose lookup is still running, so not attached yet.
+        for (const [sessionID, state] of sessionStates) {
+          detachNotices(sessionID);
+          left.set(sessionID, { state, at: Date.now() });
+        }
+        copies[0]?.();
       }
-      if (led) copies[0]?.();
       if (eventLoop) await eventLoop.catch(() => undefined);
       await drain();
     };

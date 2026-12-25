@@ -1076,7 +1076,7 @@ same hook names and hands each to a detached `lcars hook opencode`:
 OpenCode 2.6.7 sets the plugin up once per directory it has open, in one
 process, and sends every copy the events of every session. The first copy
 reports and attaches all of them; the others only keep up. When OpenCode
-disposes the first copy, the next one takes over with its attached sessions, so
+disposes the first copy, the next one takes over with the sessions it knew, so
 each event is reported once and each notice arrives once, whatever number of
 directories is open. `session.deleted` names no directory, so the plugin
 remembers where each session works from its other events, or from looking it up

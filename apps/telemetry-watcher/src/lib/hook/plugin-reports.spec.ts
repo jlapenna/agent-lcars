@@ -17,6 +17,7 @@ import { PI_EXTENSION } from './pi-extension-source';
 let home: string;
 let events: http.Server;
 let states: string[];
+let attachedIds: string[];
 beforeEach(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-plugin-'));
   const bin = path.join(home, '.local/bin');
@@ -32,12 +33,17 @@ beforeEach(async () => {
   // Never the host's own events agent.
   vi.stubEnv('LCARS_EVENTS_SOCKET', path.join(home, 'events.sock'));
   states = [];
+  attachedIds = [];
   events = http.createServer((request, response) => {
     let body = '';
     request.on('data', (chunk) => (body += chunk));
     request.on('end', () => {
-      const { state } = JSON.parse(body) as { state?: string };
+      const { state, sessionId } = JSON.parse(body) as {
+        state?: string;
+        sessionId: string;
+      };
       if (state) states.push(state);
+      if (request.url === '/attach') attachedIds.push(sessionId);
       // An attached session's stream stays open.
       if (request.url === '/attach') response.write('');
       else response.end();
@@ -50,7 +56,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   // What OpenCode plugin copies in one process share.
-  for (const name of ['telemetry-copies', 'notice-sessions'])
+  for (const name of ['telemetry-copies', 'notice-sessions', 'first-reports'])
     Reflect.deleteProperty(globalThis, Symbol.for(`agent-lcars.${name}`));
   events.closeAllConnections();
   await new Promise((resolve) => events.close(resolve));
@@ -78,7 +84,9 @@ const names = () => payloads().map((p) => p['hook_event_name']);
 
 describe('OpenCode plugin', () => {
   let childDirectory = '/child';
+  let lookup: Promise<void> | undefined;
   beforeEach(() => {
+    lookup = undefined;
     childDirectory = '/child';
   });
 
@@ -101,6 +109,7 @@ describe('OpenCode plugin', () => {
       event: { subscribe },
       session: {
         get: async ({ sessionID }: { sessionID: string }) => {
+          await lookup;
           if (sessionID === 'unreadable') throw new Error('no such session');
           return {
             id: sessionID,
@@ -199,6 +208,46 @@ describe('OpenCode plugin', () => {
     ]);
     // The new plugin saw no other event of the session: it looked it up.
     expect(payloads().at(-1)).toMatchObject({ cwd: '/own' });
+  });
+
+  it('takes over while the first report and the session lookup still run', async () => {
+    const hold = path.join(home, 'hold');
+    fs.writeFileSync(hold, '');
+    let release = () => undefined as void;
+    lookup = new Promise((resolve) => (release = resolve));
+    const copies = [await start('/a'), await start('/b')];
+    const emit = (type: string, data: object) => {
+      for (const { queue, wake } of copies) {
+        queue.push({ type, data });
+        wake();
+      }
+    };
+    emit('session.created', { sessionID: 'one' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Looked up for the report, not yet for the notices.
+    release();
+    const started = path.join(home, 'started');
+    lookup = new Promise((resolve) => (release = resolve));
+    emit('session.created', { sessionID: 'two' });
+    await vi.waitFor(() => expect(fs.existsSync(started)).toBe(true), 5_000);
+    const disposed = copies.shift()?.dispose();
+    release();
+    fs.rmSync(started);
+    emit('permission.asked', { id: 'p1', sessionID: 'one' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(names()).toEqual([]);
+    fs.rmSync(hold);
+    await disposed;
+    const own = () =>
+      payloads()
+        .filter((p) => p['session_id'] === 'one')
+        .map((p) => p['hook_event_name']);
+    await vi.waitFor(
+      () => expect(own()).toEqual(['SessionStart', 'PermissionRequest']),
+      5_000,
+    );
+    await vi.waitFor(() => expect(attachedIds).toContain('two'), 5_000);
+    await copies[0].dispose();
   });
 
   it('names the subagent that asks and where it works, also when it asks again', async () => {
