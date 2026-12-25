@@ -71,6 +71,36 @@ test('renders an archived OpenCode detail with collapsed long turns and safe too
   expect(await page.evaluate(() => 'archiveInjected' in window)).toBe(false);
 });
 
+test("reads a session in a developer's order, on a phone @session-page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/sessions/e2e-opencode-full');
+  await expect(page.getByTestId('session-standing')).toBeVisible();
+  // The closing message is open, each speaker linking to its turn.
+  await expect(
+    page
+      .getByTestId('session-latest')
+      .locator('.decision-turn:not(details *)')
+      .getByRole('link', { name: 'Agent' }),
+  ).toHaveAttribute('href', /^\/sessions\/e2e-opencode-full#turn=/);
+  const headings = await page.locator('.ops-panel__title').allTextContents();
+  expect(
+    headings.filter((heading) =>
+      ['Standing', 'Latest', 'Transcript', 'Session details'].includes(heading),
+    ),
+  ).toEqual(['Standing', 'Latest', 'Transcript', 'Session details']);
+  await expect(page.getByTestId('session-details')).not.toHaveAttribute(
+    'open',
+    '',
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
 test('opens a tool failure from the loaded outline and returns to the transcript', async ({
   page,
 }) => {
@@ -357,7 +387,11 @@ test('shows and revokes a live CLI window without reloading the detail page', as
     'Live updates connected',
     { timeout: 20_000 },
   );
-  const shared = page.getByText('Shared from the foreground CLI.');
+  // The shared window also supplies Latest; this follows the recording.
+  const shared = page
+    .locator('#transcript')
+    .getByText('Shared from the foreground CLI.');
+  await expect(page.getByTestId('session-latest')).toHaveCount(0);
   await expect(shared).toHaveCount(0);
   expect(
     (
@@ -365,6 +399,11 @@ test('shows and revokes a live CLI window without reloading the detail page', as
     ).ok(),
   ).toBe(true);
   await expect(shared).toBeVisible({ timeout: 20000 });
+  await expect(
+    page
+      .getByTestId('session-latest')
+      .getByText('Shared from the foreground CLI.'),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Follow latest' }).click();
   expect(
     (

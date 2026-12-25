@@ -521,11 +521,11 @@ and recorded result. The liveness mark beside it keeps the word the lists use.
 | Session                            | Sentence                                           |
 | ---------------------------------- | -------------------------------------------------- |
 | live                               | Working · active \<age\>                           |
-| idle                               | Idle · no activity for \<age\>                     |
+| idle                               | Idle · last active \<age\>                         |
+| stale                              | Stale · last active \<age\>                        |
 | ended, result recorded as success  | Finished \<age\> after \<duration\>                |
 | ended, result recorded as an error | Failed \<age\> after \<duration\>, with the reason |
 | ended, no result recorded          | Ended \<age\> after \<duration\>                   |
-| stale                              | Not seen since \<age\>                             |
 
 A turn-limit result reads "stopped at the turn limit" and an execution error
 "failed during execution"; any other error subtype is shown as recorded.
@@ -548,6 +548,9 @@ Latest reads the same bounded tail as the Inbox preview and draws it with the
 Inbox's conversation component. It is omitted when no readable archive
 exists, and a failed read never takes the page down. A shared live window
 supplies it for a session being followed.
+
+Follow local file, a second way to read the recording, sits below the
+Transcript.
 
 Session details is a disclosure, closed on arrival. It carries every figure
 the page showed before this order existed, unchanged: none is removed.

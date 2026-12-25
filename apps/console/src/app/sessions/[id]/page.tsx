@@ -9,12 +9,17 @@ import { readSessionHandoffs } from '../../../lib/handoffs';
 import type { QuickTaskSourceIdentity } from '../../../lib/quick-task-evidence';
 import { getSessionDetail } from '../../../lib/session-detail';
 import {
+  sessionLatest,
+  type SessionLatestMessage,
+} from '../../../lib/session-latest';
+import {
   type SessionMessagePanel,
   sessionMessagePanel,
 } from '../../../lib/session-messages';
 import type { SessionTranscriptResult } from '../../../lib/session-transcript';
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
+import { ConversationPreview } from '../../decision-trajectory';
 import { LiveDashboard } from '../../live-dashboard';
 import { OpsPanel } from '../../ops-primitives';
 import { SessionHandoffs } from '../session-handoffs';
@@ -22,8 +27,13 @@ import { SessionMessages } from '../session-messages';
 import { LocalTranscript } from './local-transcript';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
 import { RemoteTranscript } from './remote-transcript';
-import { SessionHeader } from './session-header';
+import {
+  SessionDetails,
+  SessionResults,
+  SessionStanding,
+} from './session-header';
 import { SessionPlanPanel } from './session-plan-panel';
+import { sessionSubtitle } from './session-standing';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -119,6 +129,7 @@ interface SessionDetailViewProps {
   generatedAt: string;
   messages?: SessionMessagePanel;
   handoffs?: HandoffRecord[];
+  latest?: SessionLatestMessage[];
 }
 
 /** The session's repository: the quick task's initial repository and the
@@ -163,6 +174,7 @@ function SessionDetailViewContent({
   generatedAt,
   messages,
   handoffs = [],
+  latest = [],
 }: SessionDetailViewProps) {
   return (
     <ConsoleWorkspace
@@ -177,20 +189,29 @@ function SessionDetailViewContent({
       )}
       {detail.status === 'ok' && (
         <Stack gap={28}>
-          <OpsPanel title="Session">
-            <Stack gap="md">
-              <SessionHeader doc={detail.doc} now={generatedAt} />
-              <SessionHandoffs handoffs={handoffs} />
-              {messages && (
-                <SessionMessages
-                  key={detail.doc.sessionId}
-                  sessionId={detail.doc.sessionId}
-                  target={messages.target}
-                  initial={messages.recent}
-                />
-              )}
-            </Stack>
-          </OpsPanel>
+          <SessionStanding doc={detail.doc} now={generatedAt}>
+            {messages && (
+              <SessionMessages
+                key={detail.doc.sessionId}
+                sessionId={detail.doc.sessionId}
+                target={messages.target}
+                initial={messages.recent}
+              />
+            )}
+          </SessionStanding>
+
+          {latest.length > 0 && (
+            <OpsPanel title="Latest" data-testid="session-latest">
+              <ConversationPreview
+                messages={latest}
+                sessionHref={`/sessions/${encodeURIComponent(detail.doc.sessionId)}`}
+              />
+            </OpsPanel>
+          )}
+
+          <SessionResults doc={detail.doc}>
+            {handoffs.length > 0 && <SessionHandoffs handoffs={handoffs} />}
+          </SessionResults>
 
           {detail.doc.plan && (
             <div id="plan">
@@ -217,6 +238,10 @@ function SessionDetailViewContent({
               />
             </LocalTranscript>
           </div>
+
+          <div id="details">
+            <SessionDetails doc={detail.doc} />
+          </div>
         </Stack>
       )}
     </ConsoleWorkspace>
@@ -224,11 +249,13 @@ function SessionDetailViewContent({
 }
 
 /**
- * A single session's detail view: full header (identity, cost/token totals,
- * source-specific fields, deliverables, artifacts) plus - for a
- * session whose transcript was archived to GCS - the turn-by-
- * turn transcript timeline (or, for an unsupported agent's archive-first
- * stub, a note that it exists). A missing doc is a real 404; every other
+ * A single session's page, in a developer's reading order
+ * (docs/console-information-architecture.md, "Session page"): where it
+ * stands and what can be done, what it said last, what it produced, its
+ * plan, then - for a session whose transcript was archived to GCS - the
+ * turn-by-turn transcript timeline (or, for an unsupported agent's
+ * archive-first stub, a note that it exists), and last its identity, usage
+ * and environment. A missing doc is a real 404; every other
  * failure mode (store read failure, GCS fetch/parse failure) fails soft to
  * a warning rather than a 500 - see session-detail.ts/session-transcript.ts
  * for where each of those is absorbed.
@@ -248,7 +275,7 @@ export default consolePage<PageProps>({
 
     const repoFilter = sessionRepoKey(detail);
     const now = new Date();
-    const [messages, handoffs] =
+    const [messages, handoffs, latest] =
       detail.status === 'ok'
         ? await Promise.all([
             sessionMessagePanel(detail.doc, now),
@@ -264,8 +291,9 @@ export default consolePage<PageProps>({
                     ),
                 )
               : [],
+            sessionLatest(detail),
           ])
-        : [undefined, []];
+        : [undefined, [], []];
     return {
       title:
         detail.status === 'ok'
@@ -273,7 +301,7 @@ export default consolePage<PageProps>({
           : 'Session unavailable',
       subtitle:
         detail.status === 'ok'
-          ? `${detail.doc.source === 'issue-agent' ? 'Automation' : 'CLI'} session · ${detail.doc.sessionId}`
+          ? sessionSubtitle(detail.doc)
           : 'The session archive could not be read.',
       scope: { repoFilter },
       utilities: {
@@ -286,6 +314,7 @@ export default consolePage<PageProps>({
           generatedAt={now.toISOString()}
           messages={messages}
           handoffs={handoffs}
+          latest={latest}
         />
       ),
     };

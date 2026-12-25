@@ -223,10 +223,19 @@ async function prepareContrastState(page: Page, name: string) {
   } else if (name === 'Session detail') {
     await expect(
       page
-        .getByTestId('session-header')
+        .getByTestId('session-results')
         .getByRole('button', { name: 'Preview report.md' }),
     ).toBeVisible();
     await expect(page.getByTestId('session-plan-panel')).toBeVisible();
+    // Session details is closed on arrival. Open it so its figures are
+    // measured as rendered text in both schemes.
+    await page
+      .getByTestId('session-details')
+      .getByText('Identity, usage and environment')
+      .click();
+    await expect(
+      page.getByTestId('session-details').getByText('Cost-weighted tokens'),
+    ).toBeVisible();
   } else if (name === 'Shuttlebay') {
     await expect(
       page.getByTestId('arc-lane-e2e-fixture-runners'),
