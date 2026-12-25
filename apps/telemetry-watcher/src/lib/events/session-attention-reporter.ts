@@ -259,6 +259,8 @@ export class SessionAttentionReporter {
     | undefined
   > {
     if (!state || state.lastKind === 'end') return { attention: 'none' };
+    // The host's allowlist covers what a terminal shows too.
+    if (state.outsideAt) return { attention: 'none' };
     // A subagent shares its parent's terminal: the dialog is the parent's.
     if (isClaudeSubagentSessionId(state.sessionId))
       return { attention: 'none' };
