@@ -205,10 +205,14 @@ terminal Work records and missing session identity never earn a correction.
 Claude resumes its preallocated session ID, Codex the CLI's `thread.started`
 thread, and OpenCode and Antigravity their discovered session.
 
-The [provider drive](../../docs/lifecycle-systems.md#provider-drive) specifies
-how a round moves from the one-shot CLI to the harness's programmatic mode, one
-harness at a time. It changes the command inside a round and adds steering and
-native interrupt. This executor, the Job shape and its limits do not change, and
+The [provider drive](../../docs/lifecycle-systems.md#provider-drive) moves a
+round from the one-shot CLI to the harness's programmatic mode, one harness at a
+time. When the brief says `drive: driver`, `runtime/provider-drive.mjs` runs the
+round with the harness's module in `runtime/drive/`; Claude is the only harness
+with one so far. It changes the command inside a round and adds steering and
+native interrupt. A worker Pod has 240 seconds after `SIGTERM` to interrupt the
+harness, drain telemetry and finalize. This executor and its limits do not
+change, and
 the driver and any harness server count toward the same 2 CPU / 6 GiB lane.
 
 For a requested resume, the direct runner checks the restored file is

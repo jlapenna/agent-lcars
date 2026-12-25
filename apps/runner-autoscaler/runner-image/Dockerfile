@@ -892,6 +892,7 @@ COPY --from=telemetry-watcher-build \
     /repo/apps/runner-autoscaler/runner-image/pace-hook-events.sh \
     /repo/apps/runner-autoscaler/runner-image/opencode-continuation.test.sh \
     /repo/apps/runner-autoscaler/runner-image/opencode-continuation.test.py \
+    /repo/apps/runner-autoscaler/runner-image/provider-drive.image-test.mjs \
     /usr/local/lib/agent-lcars/
 
 USER runner
@@ -941,6 +942,12 @@ RUN --network=none python3 /usr/local/lib/agent-lcars/drain-hook-test-clients.te
     case "$(uname -m)" in \
       aarch64 | arm64) claude --version && codex --version && agy --version && pi --version && opencode --version ;; \
       *) bash /usr/local/lib/agent-lcars/hook-telemetry.test.sh ;; \
+    esac
+# The pinned harness CLIs take a message mid-turn and stop on an interrupt.
+# Its timing assertions need native speed, so arm64 is left to the amd64 build.
+RUN --network=none case "$(uname -m)" in \
+      aarch64 | arm64) ;; \
+      *) node /usr/local/lib/agent-lcars/provider-drive.image-test.mjs ;; \
     esac
 
 # Register the shared source checkout in each provider's own runner-user
