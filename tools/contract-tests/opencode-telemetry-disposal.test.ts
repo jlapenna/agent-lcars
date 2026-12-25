@@ -156,13 +156,27 @@ it('adds notice context for a completed tool to the running turn', async () => {
   const cleanup = await telemetry.setup({
     location: { directory: '/owned/work' },
     session: {
-      get: vi.fn(async () => ({ id: sessionID })),
+      get: vi.fn(async ({ sessionID: id }: { sessionID: string }) =>
+        id === sessionID
+          ? { id, location: { directory: '/session/work' } }
+          : { id },
+      ),
       context: vi.fn(async () => []),
       synthetic,
     },
     event: {
       // The event shapes OpenCode 2.6.7 sends.
       subscribe: async function* () {
+        // A session whose directory is unknown cannot be admitted.
+        const unknown = { sessionID: 'no-directory', id: 'call-0' };
+        yield {
+          type: 'session.tool.input.started',
+          data: { ...unknown, name: 'outline_create_document' },
+        };
+        yield {
+          type: 'session.tool.success',
+          data: { ...unknown, content: [] },
+        };
         yield {
           type: 'session.tool.input.started',
           data: { sessionID, id: 'call-1', name: 'outline_create_document' },
@@ -189,8 +203,10 @@ it('adds notice context for a completed tool to the running turn', async () => {
     description: 'LCARS notice',
     delivery: 'steer',
   });
+  expect(notices).toHaveLength(1);
   expect(JSON.parse(notices[0])).toMatchObject({
     session_id: sessionID,
+    cwd: '/session/work',
     tool_name: 'outline_create_document',
     tool_input: { title: 'Plan' },
     tool_response: '{"id":"doc"}',

@@ -777,7 +777,9 @@ replies.
   `create_document` or `update_document` (e.g. `mcp__outline__*`) whose JSON
   response contains a verified `https://outline.lan.jlapenna.net/doc/...` URL
   and `id`/`title`, spawning detached `lcars artifact register --source hook-passive --provider outline --external-id <id> --title <title> <url>`
-  (isolated from `lcars-hook-flush.cjs`).
+  (isolated from `lcars-hook-flush.cjs`). Both values are repeated to the model,
+  so the URL is cut to its document slug and an `id` that is not a UUID is
+  refused.
 
 **Verification:** execution tests of generated hook-wrapper scripts inspecting
 `stdout` across all 4 harnesses, Codex `hooks.json` command-string invariance

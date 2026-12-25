@@ -695,6 +695,8 @@ which the model reads before its next request. OpenCode 2.6.7 puts the tool's
 name on `session.tool.input.started` and its input on `session.tool.called`, not
 on `session.tool.success`, so the plugin keeps both by tool call ID until the
 call ends.
+The client admits a session by its directory, so the plugin sends the
+session's own directory and skips a session whose directory it cannot read.
 
 `setup()` also returns a cleanup function, the only point where a final
 report can hold `opencode run` open: event delivery is not awaited. It

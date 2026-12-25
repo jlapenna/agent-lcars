@@ -254,13 +254,17 @@ export default {
     const toolCalls = new Map();
 
     /** Adds what `lcars hook notice` prints for a completed tool to the
-     *  running turn. */
-    function addToolContext(sessionID, call, content) {
+     *  running turn. The client admits a session by its directory, so one
+     *  whose own directory is unknown gets nothing. */
+    async function addToolContext(sessionID, call, content) {
       if (process.env.LCARS_RUN_ID || childSessions.has(sessionID)) return;
+      const info = await ctx.session.get({ sessionID });
+      const cwd = info?.directory ?? info?.location?.directory;
+      if (!cwd || info.parentID) return;
       const payload = JSON.stringify({
         hook_event_name: 'PostToolUse',
         session_id: sessionID,
-        cwd: fallbackDirectory,
+        cwd,
         tool_name: call.name,
         tool_input: call.input,
         tool_response: (Array.isArray(content) ? content : [])
@@ -335,7 +339,11 @@ export default {
           toolCalls.delete(data.id);
           ensureStarted(sessionID);
           track('PostToolUse', sessionID);
-          if (call) addToolContext(sessionID, call, data.content);
+          if (call) {
+            addToolContext(sessionID, call, data.content).catch(
+              () => undefined,
+            );
+          }
           return;
         }
         case 'session.idle':
