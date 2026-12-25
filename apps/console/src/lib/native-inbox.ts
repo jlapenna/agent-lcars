@@ -186,13 +186,11 @@ async function cardFor(
   )
     return undefined;
   // LCARS reads a verification's report itself; only a failure is for people.
-  if (
+  const handledReport =
     freshReport &&
-    work.id !== selectedItemKey &&
     isVerificationWork(work) &&
-    reportsNoFailure((await readFullRunMessage(store, report)) ?? '')
-  )
-    return undefined;
+    reportsNoFailure((await readFullRunMessage(store, report)) ?? '');
+  if (handledReport && work.id !== selectedItemKey) return undefined;
   const latest = work.runs.at(-1);
   let waitingOnEvent;
   try {
@@ -238,7 +236,7 @@ async function cardFor(
     queued:
       !closedSource &&
       !waitingOnEvent &&
-      (work.state === 'parked' || freshReport),
+      (work.state === 'parked' || (freshReport && !handledReport)),
     // A follow-up on a report starts a new round, as a reply to a park does.
     canReply:
       !closedSource &&

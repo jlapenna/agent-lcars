@@ -473,30 +473,33 @@ describe('verification reports', () => {
       selected || undefined,
       Date.parse(at),
     );
-    return cards.map((card) => card.kind);
+    return cards.map(({ kind, queued }) => ({ kind, queued }));
   };
 
   it.each([
     ['every test passed', results('passed', 'passed')],
     ['no test was found', results()],
-  ])('leaves out a finished report when %s', async (_case, message) => {
-    expect(await listed(message)).toEqual([]);
-    expect(await listed(message, { selected: `work:${ID}` })).toEqual([
-      'report',
-    ]);
-  });
+  ])(
+    'leaves out a finished report when %s, and only opens it by link',
+    async (_case, message) => {
+      expect(await listed(message)).toEqual([]);
+      expect(await listed(message, { selected: `work:${ID}` })).toEqual([
+        { kind: 'report', queued: false },
+      ]);
+    },
+  );
 
   it.each([
     ['names a failed test', results('passed', 'failed')],
     ['cannot be read', 'The checkout was unavailable.'],
   ])('lists a report that %s', async (_case, message) => {
-    expect(await listed(message)).toEqual(['report']);
+    expect(await listed(message)).toEqual([{ kind: 'report', queued: true }]);
   });
 
   it('lists a verification that stops for a person', async () => {
     expect(
       await listed('Which environment should I use?', { summary: 'park' }),
-    ).toEqual(['decision']);
+    ).toEqual([{ kind: 'decision', queued: true }]);
   });
 
   it('lists the same report from any other work', async () => {
@@ -506,7 +509,7 @@ describe('verification reports', () => {
       'nightly-fixture',
     ])
       expect(await listed(message, { work: scheduled(title) })).toEqual([
-        'report',
+        { kind: 'report', queued: true },
       ]);
     // A person's own work with the same title is not LCARS's follow-up.
     expect(
@@ -516,6 +519,6 @@ describe('verification reports', () => {
           spec: { ...payload.spec, title: 'Verify PR #7' },
         } as never,
       }),
-    ).toEqual(['report']);
+    ).toEqual([{ kind: 'report', queued: true }]);
   });
 });
