@@ -290,6 +290,7 @@ export function readHookSessionState(
     const lastDeliveredAt = record['lastDeliveredAt'];
     const lastKind = record['lastKind'];
     const answeredAt = record['answeredAt'];
+    const outside = record['outside'] === true;
     const repoScoped = record['repoScoped'] === true;
     const herdrPaneId = record['herdrPaneId'];
     const herdrForeground = parseForeground(record['herdrForeground']);
@@ -312,6 +313,7 @@ export function readHookSessionState(
         blocked: parseBlock(record['blocked']) ?? { at: updatedAt },
       }),
       ...(typeof answeredAt === 'string' && { answeredAt }),
+      ...(outside && { outside: true }),
       ...(repoScoped && { repoScoped }),
       ...(typeof herdrPaneId === 'string' &&
         isHerdrPaneId(herdrPaneId) && { herdrPaneId }),
