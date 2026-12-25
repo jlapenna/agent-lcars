@@ -5743,6 +5743,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 .desk-bar h1,
 .desk-list h2,
+.desk-linked summary,
 .desk-side h2,
 .desk-task h3 {
   font-family: var(--font-display), sans-serif;
@@ -5913,21 +5914,45 @@ a.lcars-readout .lcars-readout__detail {
 .desk-list section[data-group='finished'] {
   --mark: var(--lcars-teal);
 }
-.desk-list h2,
 .desk-task h3 {
   font-size: var(--lcars-text-xl);
   line-height: 1.4;
 }
-.desk-list h2 {
-  padding: 4px 12px;
-  background: var(--desk-panel);
+/* Two weights. A list heading is quiet unless something is waiting: only
+   Needs you with rows raises its heading and fills its count. */
+.desk-list h2,
+.desk-linked summary {
+  font-size: var(--lcars-text-lg);
+  line-height: 1.4;
+  padding: 2px 12px;
+  color: var(--lcars-ink-dim);
   border-left: var(--lcars-spine-width) solid var(--mark);
 }
-.desk-list h2 span {
+.desk-list h2 span,
+.desk-linked summary span {
   font:
-    500 var(--lcars-text-md)/1.6 var(--font-mono),
+    500 var(--lcars-text-md) / 1.6 var(--font-mono),
     monospace;
-  color: var(--lcars-ink-dim);
+}
+.desk-list section[data-group='review']:not([data-empty]) h2 {
+  font-size: var(--lcars-text-2xl);
+  line-height: 1.2;
+  padding-block: 6px;
+  color: var(--lcars-ink);
+  background: var(--desk-panel);
+}
+.desk-list section[data-group='review']:not([data-empty]) h2 span {
+  padding: 0 10px;
+  font-size: var(--lcars-text-lg);
+  background: var(--lcars-gold);
+  color: var(--lcars-ink-on-accent);
+}
+.desk-linked summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+.desk-linked summary span {
+  margin-inline-start: 12px;
 }
 .desk-failures summary {
   cursor: pointer;
@@ -5941,62 +5966,56 @@ a.lcars-readout .lcars-readout__detail {
   color: var(--lcars-ink-dim);
 }
 
+/* A row reads state, then title. Quiet rows stay on one line and carry no
+   control. A Needs you row leads with the question or failure, takes the
+   gold spine and is the only row with an action. */
 .desk-row {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px 16px;
   border-bottom: 1px solid var(--desk-edge);
-  padding: 14px 8px;
+  padding: 10px 8px 10px calc(var(--lcars-spine-width) + 12px);
 }
 .desk-row:hover,
 .desk-row:focus-visible {
   background: var(--desk-panel);
 }
-.desk-marker {
-  border: 2px solid var(--mark);
-  width: 14px;
-  height: 14px;
-  align-self: start;
-  margin-top: 5px;
-  border-radius: 50%;
+.desk-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-size: var(--lcars-text-md);
 }
-[data-group='review'] .desk-marker {
-  border-radius: 4px 4px 4px 0;
-  width: 16px;
-  height: 13px;
-}
-[data-group='active'] .desk-marker {
-  border-right-style: dotted;
-}
-[data-group='finished'] .desk-marker {
-  background: var(--mark);
-  box-shadow: inset 0 0 0 2px var(--desk-ground);
-}
-.desk-copy {
-  display: grid;
-  gap: 5px;
-}
-.desk-copy strong {
-  font-weight: 600;
-  font-size: var(--lcars-text-lg);
-  line-height: 1.4;
-}
-.desk-copy small,
+.desk-meta,
 .desk-excerpt,
 .desk-list p,
 .desk-task small,
 .thread-meta {
   color: var(--lcars-ink-dim);
 }
-.desk-copy small,
 .desk-task small,
 .thread-meta {
   font-size: var(--lcars-text-md);
 }
-.desk-copy small b {
+.desk-meta b {
   font-weight: 500;
   color: var(--lcars-ink);
+}
+.desk-meta b::after {
+  content: '·';
+  margin-inline-start: 8px;
+  font-weight: 400;
+  color: var(--lcars-ink-dim);
+}
+.desk-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.desk-copy strong {
+  font-weight: 400;
+  font-size: var(--lcars-text-lg);
+  line-height: 1.4;
 }
 .desk-excerpt,
 .desk-copy strong {
@@ -6005,18 +6024,87 @@ a.lcars-readout .lcars-readout__detail {
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.desk-verb {
-  font-size: var(--lcars-text-md);
-  color: var(--desk-accent);
-  min-width: 88px;
-  text-align: center;
+.desk-excerpt {
+  -webkit-line-clamp: 1;
 }
-[data-group='review'] .desk-verb {
-  border: 1px solid var(--lcars-control-border);
-  padding: 7px;
+.desk-row[data-tier='review'] {
+  gap: 6px 20px;
+  margin-top: 10px;
+  padding: 14px 12px 16px;
+  border-left: var(--lcars-spine-width) solid var(--lcars-gold);
+}
+.desk-row[data-tier='review'] .desk-meta b {
+  text-transform: uppercase;
+  letter-spacing: var(--lcars-tracking-eyebrow);
+}
+.desk-row[data-tier='review'] .desk-copy {
+  gap: 4px;
+}
+.desk-row[data-tier='review'] .desk-copy strong {
+  font-weight: 600;
+  font-size: var(--lcars-text-xl);
+  line-height: 1.3;
+  -webkit-line-clamp: 3;
+}
+.desk-row[data-tier='review'] .desk-excerpt {
+  font-size: var(--lcars-text-base);
+  -webkit-line-clamp: 2;
+}
+.desk-verb {
+  justify-self: start;
+  min-width: 104px;
+  min-height: var(--lcars-control-h-lg);
+  margin-top: 6px;
+  padding: 8px 18px;
+  display: grid;
+  place-items: center;
+  font:
+    600 var(--lcars-text-lg) / 1 var(--font-display),
+    sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--lcars-gold) 52%, var(--desk-ground));
+  color: var(--lcars-ink-on-muted);
 }
 .desk-row:hover .desk-verb {
-  background: var(--desk-hover);
+  background: var(--lcars-gold);
+  color: var(--lcars-ink-on-accent);
+}
+@media (min-width: 48em) {
+  .desk-row:not([data-tier='review']) {
+    grid-template-columns: 8rem minmax(0, 1fr) auto;
+    align-items: baseline;
+  }
+  .desk-row:not([data-tier='review']) .desk-meta {
+    display: contents;
+  }
+  .desk-row:not([data-tier='review']) .desk-meta b {
+    grid-area: 1 / 1;
+  }
+  .desk-row:not([data-tier='review']) .desk-meta b::after {
+    content: none;
+  }
+  .desk-row:not([data-tier='review']) .desk-meta > span {
+    grid-area: 1 / 3;
+    white-space: nowrap;
+  }
+  .desk-row:not([data-tier='review']) .desk-copy {
+    grid-area: 1 / 2;
+  }
+  .desk-row:not([data-tier='review']) .desk-copy strong {
+    -webkit-line-clamp: 1;
+  }
+  .desk-row[data-tier='review'] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .desk-row[data-tier='review'] .desk-meta {
+    grid-column: 1 / -1;
+  }
+  .desk-verb {
+    grid-area: 2 / 2;
+    margin-top: 0;
+  }
 }
 .desk a:is(.desk-back, .desk-search, .thread-output),
 .desk-task a {
@@ -6145,25 +6233,22 @@ a.lcars-readout .lcars-readout__detail {
 .desk-body > .desk-line {
   margin-bottom: 24px;
 }
-.desk-project-work section {
-  margin-bottom: 24px;
-}
-.desk-project-work section[aria-label='Open pull requests'] a {
+.desk-pulls a {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: baseline;
   gap: 12px;
-  padding: 12px 4px;
+  padding: 10px 8px 10px calc(var(--lcars-spine-width) + 12px);
   border-bottom: 1px solid var(--desk-edge);
 }
-.desk-project-work a:hover {
+.desk-pulls a:hover {
   background: var(--desk-panel);
 }
-.desk-project-work b {
+.desk-pulls b {
   color: var(--desk-accent);
   font-family: var(--font-mono), monospace;
 }
-.desk-project-work small {
+.desk-pulls small {
   color: var(--lcars-ink-dim);
 }
 
@@ -6293,23 +6378,8 @@ a.lcars-readout .lcars-readout__detail {
   .desk-project {
     font-size: var(--lcars-text-xl);
   }
-  .desk-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 10px;
-    padding: 14px 4px;
-  }
-  .desk-copy {
-    display: contents;
-  }
-  .desk-copy strong,
-  .desk-excerpt {
-    grid-column: 1 / -1;
-  }
-  .desk-marker {
-    display: none;
-  }
   .desk-verb {
-    min-width: 0;
+    min-height: var(--lcars-target-min);
   }
   .desk-task .desk-line {
     gap: 4px;
