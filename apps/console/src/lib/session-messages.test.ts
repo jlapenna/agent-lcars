@@ -333,6 +333,47 @@ describe('sendSessionMessage', () => {
     });
   });
 
+  it.each([
+    ['its acceptance cannot be recorded', 'recordPublication'],
+    ['the messages cannot be read back', 'list'],
+  ] as const)(
+    'answers a published message as sent when %s',
+    async (_name, method) => {
+      const t = setup();
+      vi.spyOn(t.store, method).mockRejectedValue(new Error('timed out'));
+      const result = await t.send('hello');
+      // Its host may already be typing it: never a failure.
+      expect(result).toMatchObject({
+        ok: true,
+        messages: [{ messageId: FIRST, text: 'hello', status: 'sending' }],
+      });
+      expect(t.published).toHaveLength(1);
+      vi.restoreAllMocks();
+      // It holds the session's slot like any other sent message.
+      expect(await t.send('edited', SECOND)).toMatchObject({
+        ok: false,
+        error: 'An earlier message to this session is still on its way.',
+      });
+      expect(t.published).toHaveLength(1);
+    },
+  );
+
+  it('never says nothing left when a failed publication could not be recorded', async () => {
+    const t = setup();
+    t.failPublishing('rejected');
+    vi.spyOn(t.store, 'recordPublication').mockRejectedValue(
+      new Error('timed out'),
+    );
+    const result = await t.send('hello');
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('could not confirm'),
+    });
+    expect((await readSessionMessages(t.deps, SESSION))[0]?.status).toBe(
+      'sending',
+    );
+  });
+
   it('does not confirm a retry whose message was refused by its host meanwhile', async () => {
     const t = setup();
     await t.send('hello');

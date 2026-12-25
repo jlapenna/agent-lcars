@@ -189,28 +189,61 @@ export async function sendSessionMessage(
     logger.error('agent-lcars: failed to publish a session message:', error);
     // The store decides what one failure means: a rejection proves that
     // nothing left only when no other publication of the message is under
-    // way, was accepted or failed some other way.
-    const unsent = await deps.store.recordPublication(
-      sessionId,
-      messageId,
-      publicationRejected(error) ? 'rejected' : 'uncertain',
-      deps.now(),
-    );
+    // way, was accepted or failed some other way. A failure it could not
+    // record proves nothing either.
+    const unsent = await deps.store
+      .recordPublication(
+        sessionId,
+        messageId,
+        publicationRejected(error) ? 'rejected' : 'uncertain',
+        deps.now(),
+      )
+      .catch((recording: unknown) => {
+        logger.error(
+          'agent-lcars: failed to record a failed session message publication:',
+          recording,
+        );
+        return false;
+      });
+    const messages = await listed(deps, sessionId);
     return {
       ok: false,
       error: unsent
         ? 'The message could not be sent. Nothing left the Console.'
         : 'The Console could not confirm that the message left. It may still reach the session, so it is listed until its host answers or it expires. Send it again unchanged to retry.',
-      messages: await readSessionMessages(deps, sessionId),
+      ...(messages && { messages }),
     };
   }
-  await deps.store.recordPublication(
-    sessionId,
-    messageId,
-    'accepted',
-    deps.now(),
-  );
-  return { ok: true, messages: await readSessionMessages(deps, sessionId) };
+  // The topic has it, so its host may type it: from here on the send has
+  // succeeded, whatever becomes of the Console's own record of that.
+  await deps.store
+    .recordPublication(sessionId, messageId, 'accepted', deps.now())
+    .catch((recording: unknown) =>
+      logger.error(
+        'agent-lcars: failed to record an accepted session message publication:',
+        recording,
+      ),
+    );
+  return {
+    ok: true,
+    messages:
+      (await listed(deps, sessionId)) ??
+      // At least the message just sent, so its page starts following it.
+      sessionMessageViews([wire], deps.now()),
+  };
+}
+
+/** The session's messages, or undefined when they cannot be read now. */
+async function listed(
+  deps: Pick<SessionMessageDeps, 'store' | 'now'>,
+  sessionId: string,
+): Promise<SessionMessageView[] | undefined> {
+  try {
+    return await readSessionMessages(deps, sessionId);
+  } catch (error) {
+    logger.error('agent-lcars: failed to read session messages:', error);
+    return undefined;
+  }
 }
 
 /** A session's most recent messages for its page, newest first. */
