@@ -273,9 +273,12 @@ the line below the list counts the items it left out and links to the same
 view with all work. The hidden items still count toward the tasks that line
 says it examined, and the list reads on past pages they empty. The item
 pages, Inbox decisions and every link to a hidden item are unaffected: only
-the list omits them. Failed automated work stays in Work Home's automation
-failure groups. The stopped and idle sections are drawn under "All work" as
-they are under the default.
+the list omits them. The stopped section follows the same rule: it leaves
+out internal and automated work under the default and lists it under "All
+work", and Bridge's stopped count leaves it out too, so the number matches
+what its link opens. Failed automated work stays in Work Home's automation
+failure groups. The idle section is drawn under "All work" as it is under
+the default.
 
 1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
