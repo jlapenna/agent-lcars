@@ -25,7 +25,6 @@ import { OpsPanel } from '../../ops-primitives';
 import { SessionHandoffs } from '../session-handoffs';
 import { SessionMessages } from '../session-messages';
 import { UntilLiveExpiry } from './live-expiry';
-import { LocalTranscript } from './local-transcript';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
 import { RemoteTranscript } from './remote-transcript';
 import {
@@ -230,23 +229,18 @@ function SessionDetailViewContent({
           )}
 
           <div id="transcript">
-            <LocalTranscript
-              key={detail.doc.sessionId}
-              agent={detail.doc.agent}
-            >
-              <LiveDashboard sessionId={detail.doc.sessionId} />
-              {detail.live && (
-                <RemoteTranscript
-                  window={detail.live}
-                  sessionId={detail.doc.sessionId}
-                  agent={detail.doc.agent}
-                />
-              )}
-              <ArchivedSessionTranscript
-                doc={detail.doc}
-                transcript={detail.transcript}
+            <LiveDashboard sessionId={detail.doc.sessionId} />
+            {detail.live && (
+              <RemoteTranscript
+                window={detail.live}
+                sessionId={detail.doc.sessionId}
+                agent={detail.doc.agent}
               />
-            </LocalTranscript>
+            )}
+            <ArchivedSessionTranscript
+              doc={detail.doc}
+              transcript={detail.transcript}
+            />
           </div>
 
           <div id="details">
