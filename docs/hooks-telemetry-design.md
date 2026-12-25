@@ -74,7 +74,7 @@ export-shaped `{info, messages}` snapshot to a private temp file, and hands it
 to a detached `lcars hook opencode` as `transcript_path`, so the same reducer
 that reads `opencode session export` output produces the summary. `session.deleted`
 fires after OpenCode has removed the session, so its `SessionEnd` is
-lifecycle-only: no snapshot and no summary, with `cwd` taken from the event.
+lifecycle-only: no snapshot and no summary, with `cwd` as section 5.3 says.
 The client deletes the snapshot after reading it, which lets the final report
 survive `opencode run` exiting on its last idle. OpenCode never awaits plugin
 event handlers, so `opencode run` can exit while the idle report is still
@@ -1072,6 +1072,16 @@ same hook names and hands each to a detached `lcars hook opencode`:
 | `permission.asked`, `form.created`                                 | `PermissionRequest`, `Elicitation` (no snapshot) |
 | `permission.replied`, `form.replied`, `form.cancelled`             | `ElicitationResult` (no snapshot)                |
 | `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`                                     |
+
+OpenCode 2.6.7 sets the plugin up once per directory it has open, in one
+process, and sends every copy the events of every session. The first copy
+reports and attaches all of them; the others only keep up. When OpenCode
+disposes the first copy, the next one takes over with its attached sessions, so
+each event is reported once and each notice arrives once, whatever number of
+directories is open. `session.deleted` names no directory, so the plugin
+remembers where each session works from its other events, or from looking it up
+when it attaches it. For a session it knows neither way, it falls back to the
+reporting copy's directory.
 
 A permission or form in a subagent session is reported for its root session,
 with the subagent's session ID as `agent_id` and the subagent's own directory,
