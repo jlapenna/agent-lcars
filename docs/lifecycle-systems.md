@@ -634,10 +634,16 @@ session the telemetry attributes to that host and has not recorded as ended.
 there is none. The Console keeps one `sessionAttention/<sessionId>` document
 per waiting session in the dispatch database, with when the wait began and
 when its host last confirmed it, and deletes it on `none`; a report older
-than the stored one is ignored. A refusal is not retried until the session's
-attention changes.
+than the stored one is ignored. A wait the Console refuses for the session
+itself (403 or 400) is not sent again until the session waits on something
+else; any other failure is retried with backoff. A report that got no answer
+may have been taken, so the agent then sends the session's current state
+whatever it is, and a later status time from herdr-core with the same
+attention is reported as a new wait.
 `lcars_events_agent_session_attention_reports_total{attention,outcome}`
-counts the reports, confirmations included.
+counts the reports, confirmations included, and
+`lcars_events_agent_session_attention_waiting{attention}` is how many of the
+host's sessions LCARS currently holds as waiting; zero is nobody waiting.
 
 The Inbox reads the waiting documents with each session's own telemetry
 document and lists a session only while that document is a CLI session of
