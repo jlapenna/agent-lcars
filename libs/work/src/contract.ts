@@ -1565,6 +1565,9 @@ const runBriefSharedSchema = {
    *  runner fetches `GET /runs/{runId}/job-secrets` before starting the
    *  provider process and cleans up materialized secret files on exit. */
   jobSecrets: z.literal(true).optional(),
+  /** Run each provider round through the harness's driver
+   * (docs/lifecycle-systems.md#provider-drive). Absent means the CLI. */
+  drive: z.literal('driver').optional(),
 };
 
 /** Native Work preserves its existing top-level `id`/`spec` fields so an
@@ -1961,6 +1964,8 @@ export const runsContract = {
         providerProcessStarted: z.literal(true).optional(),
         /** Archive restore result only. Provider activity is separate. */
         sessionRestore: z.enum(['restored', 'failed']).optional(),
+        /** How the provider was started; read with `providerProcessStarted`. */
+        drive: z.enum(['driver', 'cli']).optional(),
       }),
     )
     .output(
@@ -1973,6 +1978,24 @@ export const runsContract = {
         reviewSuperseded: z.literal(true).optional(),
       }),
     ),
+  acceptSteers: runBase
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/runs/{runId}/control/ack',
+        operationId: 'acceptRunSteers',
+        summary: 'Report the waiting messages the harness accepted',
+        spec: withRunToken,
+      }),
+    )
+    .errors({ UNAUTHORIZED: { message: 'Invalid or expired run token' } })
+    .input(
+      z.strictObject({
+        runId: runIdSchema,
+        ids: z.array(z.string().min(1).max(400)).min(1).max(32),
+      }),
+    )
+    .output(z.strictObject({ runId: runIdSchema })),
   placement: runBase
     .meta(
       openapi({

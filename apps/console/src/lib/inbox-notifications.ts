@@ -234,6 +234,14 @@ function previewLine(text: string | undefined, limit: number): string {
     : `${first.slice(0, limit - 1).trimEnd()}…`;
 }
 
+/** One line of a coalesced notification: which item or session it is, then
+ * what it asks. */
+function coalescedLine(decision: NotificationDecisionSnapshot): string {
+  const title = previewLine(decision.title, 140);
+  const summary = previewLine(decision.decision, 140);
+  return title && summary ? `${title} — ${summary}` : title || summary;
+}
+
 /** Formats the OS notification title and body so the human decision itself is
  * visible without opening the Inbox first. */
 export function formatInboxNotification(
@@ -250,7 +258,7 @@ export function formatInboxNotification(
     const title = `${NOTIFICATION_DEFAULT_TITLE} — ${decisions.length} human decisions`;
     const lines = decisions
       .slice(0, 3)
-      .map((d) => previewLine(d.decision, 140) || previewLine(d.title, 140))
+      .map((d) => coalescedLine(d))
       .filter(Boolean)
       .map((line) => `• ${line}`);
     if (lines.length === 0)

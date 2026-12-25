@@ -161,7 +161,7 @@ describe('closed-tab push receiver', () => {
     expect(showNotification).toHaveBeenCalledWith(
       'Agent LCARS — 2 human decisions',
       {
-        body: '• Approve deploy?\n• Firestore or GitHub?',
+        body: '• repo #1: First — Approve deploy?\n• Choose storage — Firestore or GitHub?',
         tag: 'lcars-inbox-push',
         data: { href: '/inbox' },
       },

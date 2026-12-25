@@ -20,6 +20,7 @@ import type {
   RequestSource,
   Run,
   RunMessageOverflow,
+  Task,
   TaskDerived,
   TaskId,
   WorkRevision,
@@ -305,6 +306,15 @@ export class MemoryStore implements OrchestratorStore {
 
   async readRun(runId: string): Promise<Run | undefined> {
     return structuredClone(this.#runs.get(runId));
+  }
+
+  async readRunWithTask(
+    runId: string,
+  ): Promise<{ run: Run; task: Task | undefined } | undefined> {
+    const run = this.#runs.get(runId);
+    if (run === undefined) return undefined;
+    const task = this.#tasks.get(taskKey(run.task))?.task;
+    return structuredClone({ run, task });
   }
 
   readonly #refusedApprovalLabels = new Set<string>();

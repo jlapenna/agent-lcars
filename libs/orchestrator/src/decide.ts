@@ -29,6 +29,7 @@ import {
   requestHistoryKey,
   type RequestSource,
   type Run,
+  type RunDrive,
   runParamsSchema,
   runRecoveryDeadline,
   runRequestHistoryKey,
@@ -812,6 +813,7 @@ export function renewLease(input: {
   providerProcessStarted?: boolean;
   firstHeartbeatNote?: string;
   sessionRestore?: 'restored' | 'failed';
+  drive?: RunDrive;
 }): Decision | Refusal {
   const { now, task, run } = input;
   if (
@@ -851,7 +853,12 @@ export function renewLease(input: {
               ...(input.providerProcessStarted === true &&
               input.claimFingerprint !== undefined &&
               run.queue.providerProcessStartedAt === undefined
-                ? { providerProcessStartedAt: now }
+                ? {
+                    providerProcessStartedAt: now,
+                    ...(input.drive === undefined
+                      ? {}
+                      : { drive: input.drive }),
+                  }
                 : {}),
             },
           }
@@ -1325,6 +1332,24 @@ export function lostBeforePlacement(run: Run, now: string): boolean {
   );
 }
 
+/** For a run whose session is not continued (lost, or replaced by a fresh
+ * fallback attempt): the messages it accepted wait on the task again, for the
+ * successor or the next resume. */
+export function returnAcceptedSteers(task: Task, run: Run): Task {
+  if (task.eventResumes === undefined || run.acceptedSteers === undefined)
+    return task;
+  return {
+    ...task,
+    eventResumes: {
+      ...task.eventResumes,
+      pending: [
+        ...run.acceptedSteers.map((steer) => steer.event),
+        ...task.eventResumes.pending,
+      ].sort((a, b) => a.seq - b.seq),
+    },
+  };
+}
+
 function settleLost(
   input: { now: string; task: Task; run: Run },
   by: 'expiry' | 'executor',
@@ -1363,7 +1388,7 @@ function settleLost(
     ],
     updatedAt: now,
   };
-  const released = releaseLock(task, run.runId, now);
+  const released = returnAcceptedSteers(releaseLock(task, run.runId, now), run);
   return settle(
     {
       ...released,

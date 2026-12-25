@@ -41,11 +41,14 @@ which has no side effects. The
 server rechecks admin identity and current Work grants and uses the same queue
 classification as the rendered Inbox. Only explicit GitHub `needs-human`
 handoffs, grant-eligible native parks and
-[local sessions that need their operator](console-information-architecture.md#local-sessions-that-need-you)
+[local sessions blocked on an approval or question dialog](console-information-architecture.md#local-sessions-that-need-you)
 notify. Metadata edits and failed
-checks alone do not. An observed disappearance followed by reappearance is a
+checks alone do not. Neither does a local session that only finished a turn
+(**Session waiting**): it is listed and counted in the Inbox, but turns finish
+all day across a workstation's sessions and none of them is a decision. An
+observed disappearance followed by reappearance is a
 new decision; a new native parked run is a new generation, and so is each
-new wait of a local session (its reason and the time it began). A disappearance that
+new block of a local session (the time it began). A disappearance that
 was never observed cannot be reconstructed from a current snapshot.
 
 Snapshots retain separate queue/activity fetch times and the native read start,
@@ -80,14 +83,19 @@ cookie identity, current grants and snoozes. For a single decision, the
 notification title is the item title (falling back to `Agent LCARS`) and the
 body is the structured `Human ask:` (with any `Approve:` or `Options:` choices),
 falling back to a bounded excerpt of a parked native handoff or a generic
-prompt when no decision text is available. A local session's title is the
-title it declared (`lcars session title`), and `Session on <host>` when it
-declared none: a title its harness inferred or generated comes from the
-conversation (Codex uses the first user message), so it stays in the Inbox
-and never reaches a notification. Its body names the reason and host
-(`Finished a turn on pike`, `Waiting on an approval or question on pike`).
+prompt when no decision text is available. A blocked local session's title is
+the title it declared (`lcars session title`). When it declared none, the
+title is `<repository> session on <host>`, or `Session on <host>` when its
+repository is unknown: a title its harness inferred or generated comes from
+the conversation (Codex uses the first user message), and a branch name can
+carry a private topic, so both stay in the Inbox and never reach a
+notification. Its body names the reason and host
+(`Waiting on an approval or question on pike`).
 Neither field carries message text. For multiple coalesced decisions,
-the notification shows the decision count and up to three decision summaries.
+the notification shows the decision count and up to three lines. Each line
+leads with the decision's title, so it says which item or session it is,
+followed by its summary: `<title> — <summary>`, or whichever of the two
+exists.
 Credentials, transcripts and principal names never enter previews, and browser
 `localStorage`, Firestore ledgers and third-party Web Push payloads remain
 identifier-only. One decision links to its encoded Inbox selection; a coalesced

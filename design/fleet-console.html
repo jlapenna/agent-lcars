@@ -1487,7 +1487,7 @@ const VIEWS = {
     body: (filter) => recentWorkPanel('Review next', ['parked','failed'], filter)
       + (!filter || filter === 'running' ? queuePanel() : '')
       + recentWorkPanel('Finished', ['done','canceled'], filter)
-      + '<p class="dim" data-od-id="work-scan-extent">Showing 2 pages of up to 200 native tasks · 336 internal items hidden · <a href="#work/items">Show all work</a></p>'
+      + '<p class="dim" data-od-id="work-scan-extent">Showing 2 pages of up to 200 native tasks · 344 internal items hidden · <a href="#work/items">Show all work</a></p>'
       + stoppedPanel()+claimedPanel()+workDetailPanel() },
   /* Work sub-pages: render() picks these for #work/schedules and #work/issues;
      Jobs (#work/jobs) is VIEWS.jobs below. */

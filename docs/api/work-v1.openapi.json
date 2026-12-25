@@ -23295,6 +23295,10 @@
                         "jobSecrets": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "drive": {
+                          "type": "string",
+                          "const": "driver"
                         }
                       },
                       "required": [
@@ -23683,6 +23687,10 @@
                         "jobSecrets": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "drive": {
+                          "type": "string",
+                          "const": "driver"
                         }
                       },
                       "required": [
@@ -24042,6 +24050,10 @@
                         "jobSecrets": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "drive": {
+                          "type": "string",
+                          "const": "driver"
                         },
                         "claw": {
                           "anyOf": [
@@ -24425,6 +24437,10 @@
                   "sessionRestore": {
                     "type": "string",
                     "enum": ["restored", "failed"]
+                  },
+                  "drive": {
+                    "type": "string",
+                    "enum": ["driver", "cli"]
                   }
                 },
                 "additionalProperties": false
@@ -24487,6 +24503,92 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "runToken": []
+          }
+        ]
+      }
+    },
+    "/runs/{runId}/control/ack": {
+      "post": {
+        "operationId": "acceptRunSteers",
+        "summary": "Report the waiting messages the harness accepted",
+        "tags": ["runs"],
+        "parameters": [
+          {
+            "in": "path",
+            "required": true,
+            "name": "runId",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 175
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                },
+                "required": ["ids"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "runId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 175
+                    }
+                  },
+                  "required": ["runId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired run token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Unauthorized"
                     },
                     {
                       "$ref": "#/components/schemas/UndefinedError"

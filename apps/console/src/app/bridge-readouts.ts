@@ -193,7 +193,7 @@ export interface BridgeWorkSummaryInput {
   /** The first page of Work's Stopped work section, in the same repository
    *  scope; `undefined` when that read failed. */
   stopped?: {
-    items: readonly Pick<WorkSummary, 'id' | 'spec'>[];
+    items: readonly Pick<WorkSummary, 'id' | 'spec' | 'origin'>[];
     hasMore: boolean;
   };
   /** The same Bridge toolbar filters forwarded onto the Work destination link. */
