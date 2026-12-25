@@ -9,6 +9,7 @@ import {
   type ArtifactUpsertInput,
   type CommentReceipt,
   type OutlineSourceReport,
+  type SessionAttention,
 } from '@agent-lcars/work';
 import {
   COMMON_ERROR_STATUSES,
@@ -73,6 +74,14 @@ export interface SubscriptionForwarder {
     kind: SessionReportKind,
     occurredAt: string,
   ): Promise<ForwardResult<SessionReportResult>>;
+  /** Reports whether a session on this host waits on its operator. */
+  reportSessionAttention?(
+    sessionId: string,
+    attention: SessionAttention,
+    occurredAt: string,
+    /** The herdr-core terminal the session was found in. */
+    terminal?: string,
+  ): Promise<ForwardResult<{ readonly recorded: boolean }>>;
   artifactUpsert?(
     sessionId: string,
     artifact: ArtifactUpsertInput,
@@ -304,6 +313,18 @@ export function workApiSubscriptionForwarder(
     reportSession: (sessionId, kind, occurredAt) =>
       call((signal) =>
         client.reportSession({ sessionId, kind, occurredAt }, { signal }),
+      ),
+    reportSessionAttention: (sessionId, attention, occurredAt, terminal) =>
+      call((signal) =>
+        client.reportSessionAttention(
+          {
+            sessionId,
+            attention,
+            occurredAt,
+            ...(terminal !== undefined && { terminal }),
+          },
+          { signal },
+        ),
       ),
     artifactUpsert: (sessionId, artifact) =>
       call(

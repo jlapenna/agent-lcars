@@ -1,5 +1,9 @@
 import * as http from 'node:http';
 
+import {
+  SESSION_ATTENTION_STATES,
+  type SessionAttention,
+} from '@agent-lcars/work';
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
 
 import type { SessionReportKind } from './subscribe-forwarder';
@@ -37,6 +41,17 @@ export const SESSION_REPORT_OUTCOMES = [
   'failed',
 ] as const;
 export type SessionReportOutcome = (typeof SESSION_REPORT_OUTCOMES)[number];
+
+export const SESSION_ATTENTION_OUTCOMES = [
+  'reported',
+  /** Will be tried again. */
+  'retried',
+  /** LCARS refused the wait; not sent again until the session waits on
+   * something else. */
+  'rejected',
+] as const;
+export type SessionAttentionOutcome =
+  (typeof SESSION_ATTENTION_OUTCOMES)[number];
 
 /** Seconds from the router publishing a delivery to its turn starting. */
 const LATENCY_BUCKETS = [1, 5, 15, 30, 60, 300, 900, 3_600, 21_600] as const;
@@ -86,11 +101,15 @@ export class DeliveryMetrics {
   transcriptSharing: TranscriptSharingState = 'off';
   transcriptSharingSessions = { following: 0, retrying: 0 };
 
+  /** Waits LCARS holds for this host's sessions, as last reported. */
+  sessionAttentionWaiting = { blocked: 0, waiting: 0 };
+
   private readonly registry = new Registry();
   private readonly deliveriesCounter: Counter<'outcome'>;
   private readonly undeliverableCounter: Counter<'reason'>;
   private readonly localRequestsCounter: Counter<'op' | 'outcome'>;
   private readonly sessionReportsCounter: Counter<'kind' | 'outcome'>;
+  private readonly sessionAttentionCounter: Counter<'attention' | 'outcome'>;
   private readonly latencyHistogram: Histogram;
   private readonly snapshotsCounter: Counter<'outcome'>;
 
@@ -293,6 +312,29 @@ export class DeliveryMetrics {
     for (const outcome of SNAPSHOT_OUTCOMES)
       this.snapshotsCounter.inc({ outcome }, 0);
 
+    this.sessionAttentionCounter = new Counter({
+      name: `${PREFIX}_session_attention_reports_total`,
+      help: "Reports of whether this host's sessions wait on their operator, by attention (blocked, waiting, none) and outcome: reported; retried (will try again); rejected (LCARS refused it).",
+      labelNames: ['attention', 'outcome'] as const,
+      registers,
+    });
+    for (const attention of SESSION_ATTENTION_STATES) {
+      for (const outcome of SESSION_ATTENTION_OUTCOMES) {
+        this.sessionAttentionCounter.inc({ attention, outcome }, 0);
+      }
+    }
+    const waiting = () => this.sessionAttentionWaiting;
+    new Gauge({
+      name: `${PREFIX}_session_attention_waiting`,
+      help: "This host's sessions LCARS lists as waiting on their operator, by attention: blocked (an approval or question dialog) or waiting (a finished turn nobody has looked at). Zero is nobody waiting.",
+      labelNames: ['attention'] as const,
+      registers,
+      collect() {
+        this.set({ attention: 'blocked' }, waiting().blocked);
+        this.set({ attention: 'waiting' }, waiting().waiting);
+      },
+    });
+
     this.latencyHistogram = new Histogram({
       name: `${PREFIX}_delivery_latency_seconds`,
       help: 'Seconds from publication to a started turn.',
@@ -330,6 +372,13 @@ export class DeliveryMetrics {
 
   countTranscriptSnapshot(outcome: (typeof SNAPSHOT_OUTCOMES)[number]): void {
     this.snapshotsCounter.inc({ outcome });
+  }
+
+  countSessionAttention(
+    attention: SessionAttention,
+    outcome: SessionAttentionOutcome,
+  ): void {
+    this.sessionAttentionCounter.inc({ attention, outcome });
   }
 
   observeLatency(seconds: number): void {

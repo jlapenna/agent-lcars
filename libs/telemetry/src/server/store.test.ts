@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CliSessionDoc, IssueAgentSessionDoc } from '../lib/types';
 import {
   getSessionDoc,
+  getSessionDocsByIds,
   listSessionDocs,
   listSessionDocsByRunIds,
   SESSIONS_COLLECTION,
@@ -457,6 +458,22 @@ describe('listSessionDocs', () => {
         ),
       ),
     ).rejects.toThrow('stream interrupted');
+  });
+});
+
+describe('getSessionDocsByIds', () => {
+  it('reads the docs that exist in one batch and leaves out the rest', async () => {
+    const firestore = new FakeFirestore({
+      [SESSIONS_COLLECTION]: [{ id: cliSession.sessionId, ...cliSession }],
+    }) as unknown as Firestore;
+
+    const docs = await getSessionDocsByIds(firestore, [
+      cliSession.sessionId,
+      'missing-session',
+    ]);
+
+    expect(docs.map((doc) => doc.sessionId)).toEqual([cliSession.sessionId]);
+    expect(await getSessionDocsByIds(firestore, [])).toEqual([]);
   });
 });
 

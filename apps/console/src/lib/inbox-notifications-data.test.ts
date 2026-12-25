@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   activity: vi.fn(),
   sessions: vi.fn(),
   native: vi.fn(),
+  attention: vi.fn(),
   context: vi.fn(),
   snoozes: vi.fn(),
 }));
@@ -20,6 +21,9 @@ vi.mock('./runner-sessions', () => ({
   getRunnerSessionsByRunId: mocks.sessions,
 }));
 vi.mock('./native-inbox', () => ({ getNativeInboxCards: mocks.native }));
+vi.mock('./session-attention-inbox', () => ({
+  getSessionAttentionCards: mocks.attention,
+}));
 vi.mock('../app/work/context', () => ({ context: mocks.context }));
 import type { InboxCard } from '../app/inbox-card';
 import { inboxCardSignature } from '../app/inbox-card';
@@ -70,6 +74,25 @@ const native = (
     canReply,
   }) as InboxCard;
 
+const waitingSession = (
+  attention: 'blocked' | 'waiting',
+  sessionId = 's1',
+  title: { text?: string; declared?: boolean } = {},
+): InboxCard =>
+  ({
+    session: {
+      sessionId,
+      title: title.text ?? 'Fix the importer',
+      status: 'SESSION_STATUS_TEXT',
+      agent: 'claude-code',
+      liveness: 'idle',
+    },
+    host: 'pike',
+    attention,
+    since: '2026-10-10T01:00:00.000Z',
+    ...(title.declared !== false && { titleDeclared: true }),
+  }) as InboxCard;
+
 describe('notification authorization and privacy', () => {
   afterEach(() => vi.useRealTimers());
   beforeEach(() => {
@@ -92,6 +115,101 @@ describe('notification authorization and privacy', () => {
     });
     mocks.context.mockResolvedValue({ runtime: { store: {} }, principal: {} });
     mocks.native.mockResolvedValue([native(true)]);
+    mocks.attention.mockResolvedValue({
+      cards: [],
+      available: true,
+      warnings: [],
+    });
+  });
+  it('notifies for a local session that needs its operator, naming the reason and host only', async () => {
+    mocks.native.mockResolvedValue([]);
+    mocks.attention.mockResolvedValue({
+      cards: [waitingSession('waiting'), waitingSession('blocked', 's2')],
+      available: true,
+      warnings: [],
+    });
+    const snapshot = await loadInboxNotificationSnapshot();
+    expect(snapshot.available).toBe(true);
+    expect(snapshot.decisions).toEqual([
+      {
+        id: 'session:s1',
+        generation: 'waiting|2026-10-10T01:00:00.000Z',
+        title: 'Fix the importer',
+        decision: 'Finished a turn on pike',
+      },
+      {
+        id: 'session:s2',
+        generation: 'blocked|2026-10-10T01:00:00.000Z',
+        title: 'Fix the importer',
+        decision: 'Waiting on an approval or question on pike',
+      },
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain('SESSION_STATUS_TEXT');
+  });
+  it('never puts a title taken from the conversation in a notification', async () => {
+    mocks.native.mockResolvedValue([]);
+    // Codex titles a session with its first user message.
+    mocks.attention.mockResolvedValue({
+      cards: [
+        waitingSession('waiting', 's1', {
+          text: 'FIRST_USER_MESSAGE with a customer name',
+          declared: false,
+        }),
+        waitingSession('blocked', 's2', {
+          text: 'FIRST_USER_MESSAGE with a customer name',
+          declared: false,
+        }),
+      ],
+      available: true,
+      warnings: [],
+    });
+    const snapshot = await loadInboxNotificationSnapshot();
+    expect(snapshot.decisions).toEqual([
+      {
+        id: 'session:s1',
+        generation: 'waiting|2026-10-10T01:00:00.000Z',
+        title: 'Session on pike',
+        decision: 'Finished a turn on pike',
+      },
+      {
+        id: 'session:s2',
+        generation: 'blocked|2026-10-10T01:00:00.000Z',
+        title: 'Session on pike',
+        decision: 'Waiting on an approval or question on pike',
+      },
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain('FIRST_USER_MESSAGE');
+  });
+
+  it('snoozes one wait of a session and notifies again for its next one', async () => {
+    mocks.native.mockResolvedValue([]);
+    const card = waitingSession('waiting');
+    mocks.attention.mockResolvedValue({
+      cards: [card],
+      available: true,
+      warnings: [],
+    });
+    mocks.snoozes.mockResolvedValue({
+      'session:s1': { signature: inboxCardSignature(card) },
+    });
+    expect((await loadInboxNotificationSnapshot()).decisions).toEqual([]);
+    mocks.attention.mockResolvedValue({
+      cards: [{ ...card, since: '2026-10-10T02:00:00.000Z' }],
+      available: true,
+      warnings: [],
+    });
+    expect((await loadInboxNotificationSnapshot()).decisions).toHaveLength(1);
+  });
+  it('pauses accounting when the waiting sessions could not be read', async () => {
+    mocks.attention.mockResolvedValue({
+      cards: [],
+      available: false,
+      warnings: ['unreadable'],
+    });
+    const snapshot = await loadInboxNotificationSnapshot();
+    expect(snapshot.available).toBe(false);
+    const state = { ...emptyNotificationState(), enabled: true };
+    expect(advanceNotificationState(state, snapshot, 150_000)).toBe(state);
   });
   it('requires a currently authenticated admin before any data read', async () => {
     for (const user of [

@@ -57,6 +57,11 @@ import { openOutlineJobInbox } from './outline-job-inbox';
 import { OutlineSource } from './outline-source';
 import { fileOutlineTextHashes } from './outline-source-state';
 import {
+  fileSessionAttentionStore,
+  SESSION_ATTENTION_FILE,
+  SessionAttentionReporter,
+} from './session-attention-reporter';
+import {
   listRecentHookSessions,
   SESSION_REPORT_TICK_MS,
   SESSION_REPORTS_FILE,
@@ -695,10 +700,39 @@ export async function executeEventsAgentCommand(
         return () => clearTimeout(handle);
       },
     });
+    // Both reporters look at the same sessions in one tick; each terminal
+    // is checked once.
+    const tickChecks = new Map<string, ReturnType<typeof checkTarget>>();
+    const checkOncePerTick = (id: string) => {
+      let check = tickChecks.get(id);
+      if (!check) {
+        check = checkTarget(id, reporterCodex);
+        tickChecks.set(id, check);
+      }
+      return check;
+    };
+    const reportAttention = forwarder.reportSessionAttention;
+    const attention =
+      reportAttention &&
+      new SessionAttentionReporter({
+        listSessions: () =>
+          listRecentHookSessions(config.stateDirectory, Date.now()),
+        readSession,
+        checkTarget: checkOncePerTick,
+        getTerminal: (address) =>
+          callHerdrCore(socketPath, 'terminal.get', { terminal: address }),
+        report: reportAttention,
+        store: fileSessionAttentionStore(
+          path.join(eventsState, SESSION_ATTENTION_FILE),
+        ),
+        metrics,
+        log,
+        now: Date.now,
+      });
     const reporter = new SessionReporter({
       listSessions: () =>
         listRecentHookSessions(config.stateDirectory, Date.now()),
-      checkTarget: (id) => checkTarget(id, reporterCodex),
+      checkTarget: checkOncePerTick,
       report: (sessionId, kind, occurredAt) =>
         forwarder.reportSession(sessionId, kind, occurredAt),
       reported: fileDeliveredStore(eventsState, Date.now, SESSION_REPORTS_FILE),
@@ -707,13 +741,16 @@ export async function executeEventsAgentCommand(
       now: Date.now,
     });
     const reportTimer = setInterval(() => {
-      void reporter.tick().catch((error: unknown) => {
+      tickChecks.clear();
+      const crashed = (msg: string) => (error: unknown) => {
         log({
           level: 'error',
-          msg: 'session report tick crashed',
+          msg,
           error: error instanceof Error ? error.name : 'error',
         });
-      });
+      };
+      void reporter.tick().catch(crashed('session report tick crashed'));
+      void attention?.tick().catch(crashed('session attention tick crashed'));
     }, SESSION_REPORT_TICK_MS);
     stopReporting = () => clearInterval(reportTimer);
   } else {

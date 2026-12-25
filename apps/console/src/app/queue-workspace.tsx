@@ -37,11 +37,15 @@ import {
   inboxDecisionRunId,
   nativeCardText,
   REPORT_DISMISS_MINUTES,
+  SESSION_CARD_KEY_PREFIX,
+  sessionCardReason,
+  sessionCardTitle,
 } from './inbox-card';
 import { InboxMobileCommandDeck } from './inbox-mobile-command-deck';
 import { NativeDecisionDetail } from './native-decision';
 import { PersistedDetails } from './persisted-details';
-import { INBOX_FILTER_REASONS } from './queue-reason';
+import { actionTypeMeta, INBOX_FILTER_REASONS } from './queue-reason';
+import { RelativeTime } from './relative-time';
 import { useDecisionSnoozes } from './use-decision-snoozes';
 import type { ReplyAction } from './work/work-actions';
 
@@ -322,9 +326,10 @@ export function QueueWorkspace({
   // outlives its Inbox window), so its snooze has nothing left to restore.
   const snoozedItems = Object.entries(entries).filter(([key, entry]) => {
     const card = cardsByKey.get(key);
+    // Nor has a session absent from `cards`: it no longer waits.
     return card
       ? entry.signature === inboxCardSignature(card)
-      : !key.startsWith('work:');
+      : !key.startsWith('work:') && !key.startsWith(SESSION_CARD_KEY_PREFIX);
   });
   const currentCard = selectedItemKey
     ? resolvedSelectedCard &&
@@ -346,20 +351,22 @@ export function QueueWorkspace({
       cards.find((card) => inboxCardKey(card) === inboxCardKey(draftCard)) ??
       draftCard)
     : currentCard;
-  const trajectoryRunId = selectedCard && inboxDecisionRunId(selectedCard);
-  const trajectory = trajectoryRunId && selectedCard?.trajectorySessionId && (
+  const trajectoryCard =
+    selectedCard && !('session' in selectedCard) ? selectedCard : undefined;
+  const trajectoryRunId = trajectoryCard && inboxDecisionRunId(trajectoryCard);
+  const trajectory = trajectoryRunId && trajectoryCard?.trajectorySessionId && (
     <DecisionTrajectory
       key={JSON.stringify([
         trajectoryRunId,
-        selectedCard.trajectorySessionId,
-        selectedCard.trajectorySnapshotId,
+        trajectoryCard.trajectorySessionId,
+        trajectoryCard.trajectorySnapshotId,
       ])}
       runId={trajectoryRunId}
-      sessionId={selectedCard.trajectorySessionId}
+      sessionId={trajectoryCard.trajectorySessionId}
       displayedText={
-        'work' in selectedCard
-          ? nativeCardText(selectedCard)
-          : selectedCard.item.lastCommentBody
+        'work' in trajectoryCard
+          ? nativeCardText(trajectoryCard)
+          : trajectoryCard.item.lastCommentBody
       }
     />
   );
@@ -622,14 +629,16 @@ export function QueueWorkspace({
         <InboxMobileCommandDeck
           view={explicitDetail ? 'detail' : 'list'}
           selectedItem={
-            selectedCard && !('work' in selectedCard)
+            selectedCard && 'item' in selectedCard
               ? selectedCard.item
               : undefined
           }
           selectedIdentity={
-            selectedCard && 'work' in selectedCard
-              ? `${workRepository(selectedCard.work.spec)} / ${selectedCard.work.id}`
-              : undefined
+            selectedCard && 'session' in selectedCard
+              ? `${sessionCardTitle(selectedCard)} / ${selectedCard.host}`
+              : selectedCard && 'work' in selectedCard
+                ? `${workRepository(selectedCard.work.spec)} / ${selectedCard.work.id}`
+                : undefined
           }
           backHref={backHref}
           scopeLabel={mobileScopeLabel}
@@ -739,6 +748,20 @@ export function QueueWorkspace({
             ) : (
               visibleCards.map((card) => {
                 const key = inboxCardKey(card);
+                if ('session' in card)
+                  return (
+                    <DecisionRow
+                      key={key}
+                      card={card}
+                      href={queueSelectionHref(currentSearch, key)}
+                      selected={
+                        selectedCard !== undefined &&
+                        inboxCardKey(selectedCard) === key
+                      }
+                      onNavigate={() => setLoadingItemKey(key)}
+                      onSnooze={() => setSnoozeCard(card)}
+                    />
+                  );
                 if ('work' in card)
                   return (
                     <DecisionRow
@@ -782,9 +805,11 @@ export function QueueWorkspace({
                 {snoozedItems.map(([key, entry]) => {
                   const card = cardsByKey.get(key);
                   const title = card
-                    ? 'work' in card
-                      ? card.work.spec.title
-                      : `#${card.item.number} ${card.item.title}`
+                    ? 'session' in card
+                      ? sessionCardTitle(card)
+                      : 'work' in card
+                        ? card.work.spec.title
+                        : `#${card.item.number} ${card.item.title}`
                     : key;
                   return (
                     <Group key={key} justify="space-between" wrap="nowrap">
@@ -848,7 +873,49 @@ export function QueueWorkspace({
               </Anchor>
             </Stack>
           )}
-          {selectedCard && 'work' in selectedCard ? (
+          {selectedCard && 'session' in selectedCard ? (
+            <Stack
+              gap="sm"
+              p="md"
+              data-testid={`session-attention-${selectedCard.session.sessionId}`}
+            >
+              <Group justify="space-between" wrap="nowrap">
+                <Text size="xs" fw={700} tt="uppercase">
+                  {actionTypeMeta(sessionCardReason(selectedCard)).label} ·
+                  waiting <RelativeTime iso={selectedCard.since} />
+                </Text>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  disabled={pending}
+                  onClick={() => setSnoozeCard(selectedCard)}
+                >
+                  Snooze
+                </Button>
+              </Group>
+              {selectedCard.detail ?? (
+                <Text fw={600}>{sessionCardTitle(selectedCard)}</Text>
+              )}
+              <Group gap="sm">
+                <Button
+                  component={Link}
+                  href={`/sessions/${encodeURIComponent(selectedCard.session.sessionId)}`}
+                  variant="default"
+                  size="compact-sm"
+                  data-testid="session-attention-open"
+                >
+                  Open session
+                </Button>
+              </Group>
+              <Text size="sm" c="dimmed">
+                {selectedCard.attention === 'blocked'
+                  ? `Its terminal on ${selectedCard.host} shows an approval or question. Answer it there.`
+                  : `It finished a turn on ${selectedCard.host} and waits at its prompt.`}{' '}
+                Leaves the Inbox when you look at its terminal, it resumes or it
+                ends.
+              </Text>
+            </Stack>
+          ) : selectedCard && 'work' in selectedCard ? (
             <Stack gap="xs">
               {selectedCard.queued && !draftLeftQueue && (
                 <Button

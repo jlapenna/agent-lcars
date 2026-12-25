@@ -12,6 +12,7 @@ import {
   upsertSession,
 } from '@agent-lcars/telemetry/server';
 import { isE2eTesting } from '@agent-lcars/util-server';
+import type { SessionAttention } from '@agent-lcars/work';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { E2E_FIXTURE_BRANCH } from '../../../../lib/e2e-fixtures';
@@ -32,8 +33,10 @@ import {
   E2E_OPENCODE_SESSION_IDS,
   E2E_PAGINATED_SESSION_ID,
 } from '../../../../lib/e2e-transcript-fixtures';
+import { sessionAttentionStore } from '../../../../lib/session-attention-store';
 
 const RUNNER_STATUS_COLLECTION = 'runner-status';
+const E2E_IDLE_SESSION_HOST = 'e2e-fixture-host-2';
 const E2E_RUNNER_STATUS_ID = 'e2e-fixture-arc-lane';
 const E2E_EXECUTOR_STATUS_ID = 'e2e-fixture-queue-executor';
 const E2E_HOSTS_STATUS_ID = 'e2e-fixture-hosts';
@@ -167,7 +170,7 @@ function fixtureSessions(): CliSessionDoc[] {
         cacheCreationTokens: 0,
         cacheReadTokens: 0,
       },
-      host: 'e2e-fixture-host-2',
+      host: E2E_IDLE_SESSION_HOST,
       branch: 'e2e-idle-fixture-branch',
       model: 'claude-opus-4-8',
       title: 'E2E fixture: idle CLI session',
@@ -308,7 +311,11 @@ interface SeedRequest {
     | 'seed-populated'
     | 'seed-inbox'
     | 'seed-inbox-only'
+    | 'session-attention'
     | 'reset';
+  /** With `session-attention`: what the idle fixture session's host reports
+   * (`none` clears it), as its events agent would. */
+  attention?: SessionAttention;
   resume?: boolean;
   transcripts?: boolean;
 }
@@ -445,6 +452,16 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json({ success: true });
     }
+    if (body.action === 'session-attention') {
+      await sessionAttentionStore.report({
+        sessionId: E2E_CLI_SESSION_IDS.idle,
+        host: E2E_IDLE_SESSION_HOST,
+        attention: body.attention ?? 'none',
+        occurredAt: new Date().toISOString(),
+        now: new Date(),
+      });
+      return NextResponse.json({ success: true });
+    }
     if (body.action === 'reset') {
       setPopulatedFixtures(false);
       resetIssueContentEdits();
@@ -466,6 +483,13 @@ export async function POST(req: NextRequest) {
           .doc(E2E_HOSTS_STATUS_ID)
           .delete(),
         resetE2eOrchestratorFixtures(),
+        sessionAttentionStore.report({
+          sessionId: E2E_CLI_SESSION_IDS.idle,
+          host: E2E_IDLE_SESSION_HOST,
+          attention: 'none',
+          occurredAt: new Date().toISOString(),
+          now: new Date(),
+        }),
       ]);
       return NextResponse.json({ success: true });
     }

@@ -56,6 +56,8 @@ vi.mock('@/lib/cli-sessions', () => ({ getCliSessions }));
 vi.mock('@/lib/work-sessions', () => ({
   sessionsForRuns,
   sessionForResume,
+  // The strict read the attention route uses: the same answer here.
+  readSessionDoc: sessionForResume,
   sessionDocsForRuns,
 }));
 

@@ -54,6 +54,10 @@ import {
 import { outlineSourceReportSchema } from './outline-events';
 import { repositoryAgentObservationSchema } from './repository-agents';
 import {
+  sessionAttentionSchema,
+  sessionAttentionTerminalSchema,
+} from './session-attention';
+import {
   clawWorkSpecSchema,
   fallbackPipelinesSchema,
   PIPELINES,
@@ -2541,6 +2545,45 @@ export const agentEventsContract = {
         eventId: z.string(),
         /** Subscriptions the event was published to now. */
         delivered: z.number().int().nonnegative(),
+      }),
+    ),
+  reportSessionAttention: eventsBase
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/events/session/attention',
+        operationId: 'reportAgentSessionAttention',
+        summary:
+          'Report whether a session on the calling host waits on its operator',
+        description:
+          'Requires events.deliver. blocked and waiting are accepted for a ' +
+          'CLI session the telemetry attributes to the calling host and has ' +
+          'not recorded as ended; sending the same report again confirms ' +
+          'the wait, and terminal names the herdr-core terminal the session ' +
+          'was found in. Telemetry that cannot be read answers 5xx, to be ' +
+          'retried. none clears only a wait the calling host reported. ' +
+          'This is a state the Inbox lists, not an event: nothing is routed ' +
+          'to subscribers. A report older than the stored one is ignored.',
+      }),
+    )
+    .errors({
+      BAD_REQUEST: { message: 'Malformed report' },
+      FORBIDDEN: { message: 'No such unended session on the calling host' },
+    })
+    .input(
+      z.strictObject({
+        sessionId: agentEventSessionIdSchema,
+        attention: sessionAttentionSchema,
+        /** When the session entered this state. */
+        occurredAt: z.iso.datetime(),
+        /** The herdr-core terminal the host just found the session in. */
+        terminal: sessionAttentionTerminalSchema.optional(),
+      }),
+    )
+    .output(
+      z.strictObject({
+        /** False when a newer report, or another host's, already stands. */
+        recorded: z.boolean(),
       }),
     ),
   unsubscribe: eventsBase

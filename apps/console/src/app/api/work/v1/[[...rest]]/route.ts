@@ -43,6 +43,7 @@ import { publishOutlineSourceJob } from '@/lib/outline-event-source';
 import { outlineEventStore } from '@/lib/outline-event-store';
 import { repositoryJobsHttp } from '@/lib/repository-jobs-http';
 import { createRunsHandler } from '@/lib/runs-router';
+import { sessionAttentionStore } from '@/lib/session-attention-store';
 import {
   authenticateWorkRequest,
   googleIdTokenVerifier,
@@ -58,6 +59,7 @@ import {
 } from '@/lib/work-interactions-router';
 import { createWorkHandler } from '@/lib/work-router';
 import {
+  readSessionDoc,
   sessionDocsForRuns,
   sessionForResume,
   sessionsForRuns,
@@ -189,7 +191,9 @@ async function handle(request: Request): Promise<Response> {
           : {}),
         readRun: (runId) => runtime.store.readRun(runId),
         store: agentEventSubscriptionStore,
+        attention: sessionAttentionStore,
         getSessionDoc: sessionForResume,
+        readSessionDoc,
         now: () => new Date(),
         routeGithubEvent: async (event, host) =>
           routeAgentEventToSubscriptions(

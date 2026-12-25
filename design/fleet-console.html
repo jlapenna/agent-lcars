@@ -904,6 +904,8 @@ const INBOX = [
   { kind: 'Plan approval', summary: 'Decide whether to approve the proposed capacity policy and identity trust changes before implementation.', title: 'Plan changes production capacity policy and identity trust roots', repo: 'homelab', ref: '#2245', agent: 'claude', age: '3h 12m', late: true, by: 'jlapenna', notes: 2 },
   { kind: 'Takeover requested', summary: 'Decide how to provide the missing GHCR publishing permission so this run can continue.', title: 'Run paused: needs GHCR packages:write, which its grant cannot request', repo: 'messages-control', ref: '#117', agent: 'codex', age: '2h 20m', late: true, by: 'agent-lcars-bot', notes: 1 },
   { kind: 'Review requested', summary: 'Review the token sync changes and decide whether to approve the pull request.', title: 'members app: adopt the .ss-* token sync layer', repo: 'sprinkles', ref: 'PR #6036', agent: 'opencode', age: '1h 05m', by: 'agent-lcars-bot' },
+  { kind: 'Session blocked', summary: 'Its terminal shows an approval dialog. Open it to answer.', title: 'Migrate the artifact viewer to the shared trajectory renderer', repo: 'agent-lcars', ref: 'feat/artifact-viewer', agent: 'claude', age: '4m', by: 'pike', session: 'pike' },
+  { kind: 'Session waiting', summary: 'It finished a turn and nobody has looked at it yet.', title: 'Tune Spark memory alert hysteresis', repo: 'homelab', ref: 'fix/spark-alerts', agent: 'codex', age: '26m', by: 'pike', session: 'pike' },
   { kind: 'Budget extension', summary: 'Decide whether to raise the run budget from $8 to $12 to finish review fixes.', title: 'At 89% of its $8.00 cap with review fixes outstanding; asks for +$4.00', repo: 'agent-lcars', ref: '#2473', agent: 'claude', age: '14m', by: 'agent-lcars-bot', notes: 1 },
 ];
 
@@ -1051,12 +1053,12 @@ function inboxWorkspace() {
         <div class="decision-bar"><button type="button" class="btn btn-secondary" id="decision-back">← Decisions</button><span class="eyebrow">${selectedDecision+1} of ${INBOX.length}</span></div>
         <span class="eyebrow">${d.kind}</span><h3 id="decision-title" tabindex="-1">${d.title}</h3>
         <div class="decision-meta"><span>${d.repo} ${d.ref} · ${d.agent}</span>${d.late ? '<strong class="sla">Over SLA</strong>' : ''}</div>
-        <p>${d.summary}</p><p class="dim">Requested by ${d.by} · waiting ${d.age}</p>
-        <details class="handoff"><summary>Full handoff</summary><p>${selectedDecision === 0 ? 'Inspect the deployment with <code>kubectl rollout status deployment/console -n agent-lcars</code> and reply with the result.' : d.title}</p></details>
+        <p>${d.summary}</p><p class="dim">${d.session ? 'Local session on' : 'Requested by'} ${d.by} · waiting ${d.age}</p>
+        ${d.session ? `<div class="decision-actions"><a class="btn btn-primary" href="#" data-od-id="session-open-live">Open live ↗</a><a class="btn btn-secondary" href="#" data-od-id="session-open">Open session</a><button class="btn btn-secondary" type="button">Snooze</button></div><p class="dim">Leaves the Inbox when you look at its terminal, it resumes or it ends.</p></article></div></div></section>` : `<details class="handoff"><summary>Full handoff</summary><p>${selectedDecision === 0 ? 'Inspect the deployment with <code>kubectl rollout status deployment/console -n agent-lcars</code> and reply with the result.' : d.title}</p></details>
         <form id="decision-form"><label for="decision-reply">Response for ${d.agent}</label><textarea class="field" id="decision-reply" rows="3" required>${esc(drafts.get(selectedDecision) || '')}</textarea>
         ${sessionChoice()}<div class="decision-actions"><button class="btn btn-secondary" type="submit">Record response</button><span class="dim">Simulated</span></div></form>
         <p role="status" id="decision-result">${replies.has(selectedDecision) ? 'Response recorded locally · simulated' : ''}</p>
-      </article></div></div></section>`;
+      </article></div></div></section>`}`;
 }
 function openDecision(index) {
   selectedDecision = index;

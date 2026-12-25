@@ -511,8 +511,10 @@ launcher sends `lcars events ...` to its own bundle
 - **Scope:** besides delivering Pub/Sub notices, the agent runs `gh event`
   PR streams, runs Outline API jobs on pike (`LCARS_OUTLINE_API_KEY`,
   `LCARS_OUTLINE_AGENT_USER_ID`), reports this host's sessions going idle or
-  ending as `lcars:session` events, runs the transcript sharer while the
-  operator's [standing consent](#standing-consent) is in force, and serves
+  ending as `lcars:session` events, reports which of them wait on their
+  operator ([session attention](../../docs/lifecycle-systems.md#session-attention)),
+  runs the transcript sharer while the operator's
+  [standing consent](#standing-consent) is in force, and serves
   `lcars watch|watches|unwatch` on the socket at `LCARS_EVENTS_SOCKET`. `lcars events agent --help`
   (`EVENTS_AGENT_USAGE`) lists every environment variable;
   [`docs/lifecycle-systems.md`](../../docs/lifecycle-systems.md) owns the
