@@ -646,11 +646,9 @@ test('Developer workspace retains delivery evidence and links repository output'
   await page
     .getByRole('combobox', { name: 'Repository', exact: true })
     .selectOption('supersprinklesracing/sprinkles');
-  await expect(
-    page
-      .getByRole('region', { name: 'Linked pull requests' })
-      .getByRole('link'),
-  ).toHaveAttribute('href', ref);
+  const linked = page.getByRole('region', { name: 'Linked pull requests' });
+  await linked.getByText('Linked pull requests').click();
+  await expect(linked.getByRole('link')).toHaveAttribute('href', ref);
   await expect(page.getByText('Other repository native decision')).toHaveCount(
     0,
   );
