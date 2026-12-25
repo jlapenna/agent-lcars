@@ -198,11 +198,10 @@ Codex's approval and sandbox policy is not set in that file: it comes from
   launcher's turn deadline. Codex's adapter
   does the same when its provider fails, and reports the failure only to a
   client that asks for it, so the launcher asks and fails the attempt on a
-  failure Codex reports as an error. Codex's adapter
-  sometimes leaves a command its sandbox blocked at once out of the session
-  (3 of 8 runs on 2.1.1), so that failure can go unseen; a Codex agent whose
-  answer must rest on a tool sets
-  `requireToolEvidence`.
+  failure Codex reports as an error. A command Codex's
+  sandbox cannot run counts as a failed call like any other (2.18.0 reported it
+  in 8 of 8 runs; 2.16.1 left it out in 8 of 8). A Codex agent whose answer must
+  rest on a tool sets `requireToolEvidence`.
 
 A change to the launcher, a harness or a pinned harness version is checked
 by running the launcher with the harnesses installed from the image's
