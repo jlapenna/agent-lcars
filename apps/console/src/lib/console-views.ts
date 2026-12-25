@@ -1,0 +1,414 @@
+import 'server-only';
+
+import { isActiveLiveness, SESSION_AGENTS } from '@agent-lcars/telemetry';
+import { type ConsoleView, PIPELINES } from '@agent-lcars/work';
+
+import { deriveAgentStates } from '../app/agents/agent-state';
+import { parseCostsQuery } from '../app/costs/costs-query';
+import {
+  matchesCliSessionView,
+  matchesFind,
+  matchesRunView,
+  type RunViewFilters,
+} from '../app/run-view-filters';
+import {
+  executorMatches,
+  laneMatches,
+  runnerMatches,
+  type ShuttlebayFilters,
+} from '../app/shuttlebay/shuttlebay-view-filters';
+import { metrics, week } from '../app/work/performance/metrics';
+import type { ActionItem } from './action-items';
+import {
+  AGENT_DAY_UNAVAILABLE,
+  getAgentRunDay,
+  LIVE_RUNS_UNAVAILABLE,
+} from './agent-activity';
+import { getCliSessions } from './cli-sessions';
+import { getCachedAgentActivity, getCachedQueueItems } from './dashboard-data';
+import { recentFactory } from './factory-store';
+import { parseRepoFilterParam, repoKey } from './github-client';
+import { createOrchestratorRuntime } from './orchestrator-runtime';
+import { buildQueueView } from './queue-view';
+import { readTimings } from './read-timings';
+import { readEffectiveReviewPolicy } from './review-policy';
+import { getRunnerSessionsByRunId } from './runner-sessions';
+import {
+  getArchiveSpendToday,
+  getSessionArchive,
+  toSessionRow,
+} from './session-archive';
+import { getSessionDetail } from './session-detail';
+import {
+  getShuttlebayStatus,
+  withProviderAdmission,
+} from './shuttlebay-status';
+import { getTaskDetail } from './task-detail';
+import { fleetTokenRate, TOKEN_RATE_READ_FAILED } from './token-rate';
+import { getTokenRateSnapshot } from './token-rate-data';
+
+/** The data behind each Console view (docs/console-api.md). A page whose
+ * reads need more than one call renders from the loader here, so the page and
+ * its API path cannot disagree. */
+
+export class ConsoleViewError extends Error {
+  constructor(
+    readonly code: 'BAD_REQUEST' | 'NOT_FOUND' | 'SERVICE_UNAVAILABLE',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ConsoleViewError';
+  }
+}
+
+export async function loadAgents(filters: RunViewFilters) {
+  const timings = readTimings('agents');
+  const activityRead = timings.time('activity', getCachedAgentActivity());
+  const [
+    { data: activity, fetchedAt },
+    { sessions: cliSessions, warnings: cliSessionWarnings },
+    { sessionsByRunId, warnings: runnerSessionWarnings },
+    { providerAdmission, warnings: admissionWarnings },
+    day,
+  ] = await Promise.all([
+    activityRead,
+    timings.time('cliSessions', getCliSessions()),
+    activityRead.then(({ data }) =>
+      timings.time('runnerSessions', getRunnerSessionsByRunId(data.liveRuns)),
+    ),
+    timings.time('admission', withProviderAdmission({ warnings: [] })),
+    timings.time('day', getAgentRunDay()),
+  ]);
+  timings.log();
+  // A session read that stopped at its limit still returns the sessions it
+  // read: they count towards an agent's state, not towards a total.
+  const sessionsComplete = cliSessionWarnings.length === 0;
+  const now = Date.now();
+  return {
+    fetchedAt,
+    warnings: Array.from(
+      new Set([
+        ...activity.warnings,
+        ...cliSessionWarnings,
+        ...runnerSessionWarnings,
+        ...admissionWarnings,
+        ...(day === undefined ? [AGENT_DAY_UNAVAILABLE] : []),
+      ]),
+    ),
+    agents: deriveAgentStates({
+      pipelines: filters.agent ? [filters.agent] : PIPELINES,
+      live: activity.liveByPipeline,
+      day,
+      cliSessions,
+      sessionsComplete,
+      admission: providerAdmission,
+      now,
+    }),
+    /** Undefined when the live-run read failed: unknown, not idle. */
+    liveRuns: activity.warnings.includes(LIVE_RUNS_UNAVAILABLE)
+      ? undefined
+      : activity.liveRuns.filter((run) =>
+          matchesRunView(run, filters, { finished: false, now }),
+        ),
+    allLiveRuns: activity.liveRuns,
+    sessionsByRunId,
+    activeSessions: cliSessions.filter(
+      (session) =>
+        isActiveLiveness(session.liveness) &&
+        matchesCliSessionView(session, filters),
+    ),
+    sessionsComplete,
+  };
+}
+
+/** Undefined when the factory records could not be read. */
+export async function loadPerformance(now: number) {
+  const sample = await recentFactory(now).catch(() => undefined);
+  if (!sample) return undefined;
+  const rows = sample.rows.filter(
+    (row) => row.kind === 'delivery' || row.members.length > 1,
+  );
+  const archive = rows.length
+    ? await getSessionArchive({ days: 14 }, { includeSpend: true }).catch(
+        () => undefined,
+      )
+    : undefined;
+  const spend = archive?.spend?.deliverables ?? [];
+  return {
+    rows,
+    limited: sample.limited,
+    costIncomplete:
+      rows.length > 0 &&
+      (!archive?.spend ||
+        archive.spend.coverageLimited ||
+        archive.warnings.length > 0),
+    current: metrics(rows, spend, now),
+    previous: metrics(rows, spend, now - week),
+  };
+}
+
+const answer = (
+  view: string,
+  data: Record<string, unknown>,
+  warnings: readonly string[] = [],
+  observedAt = new Date().toISOString(),
+): ConsoleView => ({ view, observedAt, warnings: [...warnings], data });
+
+function watchedRepository(repo: string | undefined) {
+  if (repo === undefined) return undefined;
+  const watched = parseRepoFilterParam(repo);
+  if (!watched)
+    throw new ConsoleViewError('BAD_REQUEST', 'Repository is not watched');
+  return watched;
+}
+
+/** A list row: the long text belongs to the item's own page. */
+function listedItem({
+  body: _body,
+  lastCommentBody: _comment,
+  ...item
+}: ActionItem) {
+  return item;
+}
+
+export async function bridgeView({
+  repo,
+  ...filters
+}: RunViewFilters & { repo?: string }): Promise<ConsoleView> {
+  const watched = watchedRepository(repo);
+  const activityRead = getCachedAgentActivity();
+  const [queue, { data: activity, fetchedAt }, cli, runner, spendToday] =
+    await Promise.all([
+      getCachedQueueItems(),
+      activityRead,
+      getCliSessions(),
+      activityRead.then(({ data }) =>
+        getRunnerSessionsByRunId([...data.liveRuns, ...data.recentRuns]),
+      ),
+      getArchiveSpendToday(repo).catch(() => undefined),
+    ]);
+  const queueView = buildQueueView(
+    queue.data.items,
+    activity,
+    runner.sessionsByRunId,
+  );
+  const inRepo = (candidate?: { owner: string; name: string }) =>
+    !watched ||
+    (candidate !== undefined && repoKey(candidate) === repoKey(watched));
+  const now = Date.now();
+  const runs = (list: typeof activity.liveRuns, finished: boolean) =>
+    list.filter(
+      (run) =>
+        inRepo(run.repo) && matchesRunView(run, filters, { finished, now }),
+    );
+  const items = (list: ActionItem[]) =>
+    list
+      .filter(
+        (item) =>
+          inRepo(item.repo) &&
+          (!filters.agent || item.labels.includes(`agent:${filters.agent}`)) &&
+          matchesFind(
+            [item.title, `${repoKey(item.repo)}#${item.number}`],
+            filters.q,
+          ),
+      )
+      .map(listedItem);
+  return answer(
+    'bridge',
+    {
+      ...(!activity.warnings.includes(LIVE_RUNS_UNAVAILABLE) && {
+        liveRuns: runs(activity.liveRuns, false),
+      }),
+      recentRuns: runs(activity.recentRuns, true),
+      cliSessions: cli.sessions.filter(
+        (session) =>
+          isActiveLiveness(session.liveness) &&
+          inRepo(session.repo) &&
+          matchesCliSessionView(session, filters),
+      ),
+      decisions: items(queueView.yourQueue),
+      waitingOnDeploy: items(queueView.waitingOnDeploy),
+      blocked: items(queueView.blocked),
+      other: items(queueView.rest),
+      queue: activity.queue,
+      fleet: activity.fleet,
+      spendToday,
+    },
+    new Set([
+      ...activity.warnings,
+      ...cli.warnings,
+      ...runner.warnings,
+      ...(spendToday === undefined
+        ? ['Spend today unavailable (session archive read failed).']
+        : []),
+    ])
+      .values()
+      .toArray(),
+    fetchedAt,
+  );
+}
+
+export async function agentsView(filters: RunViewFilters) {
+  const { agents, liveRuns, activeSessions, warnings, fetchedAt } =
+    await loadAgents(filters);
+  return answer(
+    'agents',
+    { agents, liveRuns, cliSessions: activeSessions },
+    warnings,
+    fetchedAt,
+  );
+}
+
+interface ArchiveFilters {
+  days?: string;
+  source?: string;
+  repo?: string;
+  agent?: string;
+  issue?: number;
+  q?: string;
+}
+
+/** The pages' own parser, after refusing what it would silently ignore. */
+function archiveQuery({ issue, ...filters }: ArchiveFilters) {
+  watchedRepository(filters.repo);
+  if (
+    filters.agent !== undefined &&
+    !SESSION_AGENTS.some((agent) => agent === filters.agent)
+  )
+    throw new ConsoleViewError(
+      'BAD_REQUEST',
+      `Agent must be one of ${SESSION_AGENTS.join(', ')}`,
+    );
+  return parseCostsQuery({
+    ...filters,
+    ...(issue !== undefined && { issue: String(issue) }),
+  });
+}
+
+function requireArchive(archive: { available?: boolean }) {
+  if (archive.available === false)
+    throw new ConsoleViewError(
+      'SERVICE_UNAVAILABLE',
+      'The session archive could not be read',
+    );
+}
+
+export async function sessionsView({
+  limit,
+  ...filters
+}: ArchiveFilters & { limit: number }) {
+  const archive = await getSessionArchive(archiveQuery(filters));
+  requireArchive(archive);
+  return answer(
+    'sessions',
+    { total: archive.rows.length, sessions: archive.rows.slice(0, limit) },
+    archive.warnings,
+  );
+}
+
+export async function costsView(filters: ArchiveFilters) {
+  const archive = await getSessionArchive(archiveQuery(filters), {
+    includeSpend: true,
+    includeCodexSessionUsage: true,
+  });
+  requireArchive(archive);
+  const { ledger, spend, spendByRepository, codexSessionUsage } = archive;
+  return answer(
+    'costs',
+    {
+      sessions: archive.rows.length,
+      ledger,
+      spend,
+      spendByRepository,
+      codexSessionUsage,
+    },
+    archive.warnings,
+  );
+}
+
+export async function sessionView(id: string) {
+  const detail = await getSessionDetail(id);
+  if (detail.status === 'not-found')
+    throw new ConsoleViewError('NOT_FOUND', 'No such session');
+  if (detail.status === 'error')
+    throw new ConsoleViewError('SERVICE_UNAVAILABLE', detail.warning);
+  const { doc, transcript, live } = detail;
+  return answer(
+    'session',
+    {
+      session: toSessionRow(doc, new Date().toISOString()),
+      transcript,
+      live,
+    },
+    [transcript?.warning, live?.warning].filter((note) => note !== undefined),
+  );
+}
+
+export async function shuttlebayView(filters: ShuttlebayFilters) {
+  const [status, snapshot] = await Promise.all([
+    getShuttlebayStatus(),
+    getTokenRateSnapshot(),
+  ]);
+  const lanes = status.lanes ?? [];
+  const { hostInventory: inventory } = status;
+  return answer(
+    'shuttlebay',
+    {
+      lanes: status.lanes?.filter((lane) => laneMatches(lane, filters)),
+      lanesIncomplete: status.lanesIncomplete ?? false,
+      hostInventory: inventory && {
+        ...inventory,
+        runners: inventory.runners?.filter((runner) =>
+          runnerMatches(runner, lanes, filters),
+        ),
+      },
+      queueExecutor: executorMatches(filters)
+        ? status.queueExecutor
+        : undefined,
+      providerAdmission: status.providerAdmission,
+      tokenRate: fleetTokenRate(snapshot, {
+        repo: filters.repo,
+        agent: filters.agent,
+      }),
+    },
+    [...status.warnings, ...(snapshot ? [] : [TOKEN_RATE_READ_FAILED])],
+  );
+}
+
+export async function performanceView() {
+  const performance = await loadPerformance(Date.now());
+  if (!performance)
+    throw new ConsoleViewError(
+      'SERVICE_UNAVAILABLE',
+      'Factory records could not be read',
+    );
+  const { limited, costIncomplete, ...data } = performance;
+  return answer('performance', data, [
+    ...(limited
+      ? ['Partial sample: the latest 500 records, including single failures.']
+      : []),
+    ...(costIncomplete ? ['Cost data is incomplete.'] : []),
+  ]);
+}
+
+export async function settingsView() {
+  const [reviewPolicy, reviewBudget] = await Promise.all([
+    readEffectiveReviewPolicy(),
+    createOrchestratorRuntime().store.readReviewBudget?.(
+      new Date().toISOString(),
+    ),
+  ]);
+  return answer('settings', { reviewPolicy, reviewBudget });
+}
+
+export async function taskView(owner: string, repo: string, issue: number) {
+  const detail = await getTaskDetail(owner, repo, issue);
+  if (detail.status === 'not-found')
+    throw new ConsoleViewError('NOT_FOUND', 'No such item');
+  if (detail.status === 'error')
+    throw new ConsoleViewError('SERVICE_UNAVAILABLE', detail.warning);
+  // `runs` holds the store's own records, run-token hashes included; the
+  // `history` projection carries what the page shows of them.
+  const { status: _status, runs: _runs, generatedAt, ...data } = detail;
+  return answer('task', data, [], generatedAt);
+}

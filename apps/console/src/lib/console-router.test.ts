@@ -1,0 +1,445 @@
+import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { InboxCard } from '../app/inbox-card';
+import { inboxCardSignature } from '../app/inbox-card';
+
+const mocks = vi.hoisted(() => ({
+  loadInbox: vi.fn(),
+  clearNeedsHumanLabel: vi.fn(),
+  getTaskDetail: vi.fn(),
+  getSessionArchive: vi.fn(),
+}));
+
+vi.mock('./inbox-view', () => ({ loadInbox: mocks.loadInbox }));
+vi.mock('./backend-actions', () => ({
+  clearNeedsHumanLabel: mocks.clearNeedsHumanLabel,
+}));
+vi.mock('./task-detail', () => ({ getTaskDetail: mocks.getTaskDetail }));
+vi.mock('./session-archive', async (original) => ({
+  ...(await original<typeof import('./session-archive')>()),
+  getSessionArchive: mocks.getSessionArchive,
+}));
+
+import { type ConsoleContext, createConsoleHandler } from './console-router';
+import type { DecisionSnoozes } from './decision-snooze-contract';
+import { getWatchedRepos } from './github-client';
+import type { WorkPrincipal } from './work-auth';
+import type { WorkContext } from './work-mint';
+
+const WORK_ID = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+const NOW = '2026-12-25T12:00:00.000Z';
+const [repo] = getWatchedRepos();
+const REPO = `${repo!.owner}/${repo!.name}`;
+
+const principal: WorkPrincipal = {
+  principal: 'svc:work-reader',
+  subject: 'work-reader@example.com',
+  scopes: new Set(['work.operator', 'console.admin']),
+  pipelines: ['claude', 'codex'],
+  via: 'google',
+};
+
+let snoozes: DecisionSnoozes;
+let store: MemoryStore;
+let orchestrator: Orchestrator;
+
+function context(
+  overrides: Partial<ConsoleContext> = {},
+  caller: WorkPrincipal | undefined = principal,
+): ConsoleContext {
+  return {
+    viewer: { userId: async () => '42' },
+    work: {
+      principal: caller,
+      runtime: { store, orchestrator, drain: async () => undefined },
+      sessionDocsForRuns: async () => [],
+      awaitingForm: async () => false,
+      now: () => new Date(NOW),
+    } as unknown as WorkContext,
+    snoozes: () => ({
+      read: async () => ({ ...snoozes }),
+      change: async (_user, anchors, minutes) => {
+        for (const { anchor, signature } of anchors)
+          if (minutes === undefined) delete snoozes[anchor];
+          else
+            snoozes[anchor] = {
+              signature,
+              snoozedAt: NOW,
+              expiresAt: '2026-12-25T13:00:00.000Z',
+            };
+        return snoozes;
+      },
+    }),
+    ...overrides,
+  };
+}
+
+async function call(
+  path: string,
+  body?: unknown,
+  ctx: ConsoleContext = context(),
+) {
+  const { response } = await createConsoleHandler().handle(
+    new Request(`https://lcars.test/api/work/v1${path}`, {
+      ...(body !== undefined && {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    }),
+    { prefix: '/api/work/v1', context: ctx },
+  );
+  return { status: response?.status, body: await response?.json() };
+}
+
+const githubCard = {
+  item: {
+    kind: 'issue',
+    repo,
+    number: 7,
+    title: 'Pick a region',
+    url: `https://github.com/${REPO}/issues/7`,
+    updatedAt: '2026-12-25T10:00:00.000Z',
+    actionTypes: ['needs-human'],
+    labels: ['agent:claude', 'status:needs-human'],
+    assigneeLogins: [],
+    body: 'The whole description',
+    lastCommentBody: 'Which region?',
+    decisionRunId: `${REPO}#7/r1`,
+    humanDecision: {
+      ask: 'Which region?',
+      choices: [
+        { kind: 'option', label: 'East' },
+        { kind: 'option', label: 'West' },
+      ],
+      runId: `${REPO}#7/r1`,
+    },
+  },
+} as unknown as InboxCard;
+
+const sessionCard = {
+  session: {
+    sessionId: 'abc',
+    agent: 'claude-code',
+    title: 'Local work',
+    liveness: 'idle',
+  },
+  host: 'pike',
+  attention: 'waiting',
+  since: '2026-12-25T09:00:00.000Z',
+} as unknown as InboxCard;
+
+function inbox(cards: InboxCard[], warnings: string[] = []) {
+  mocks.loadInbox.mockResolvedValue({
+    allCards: cards,
+    queuedCards: cards,
+    sessionsByRunId: new Map(),
+    warnings,
+    snapshotStartedAt: NOW,
+    itemsFetchedAt: '2026-12-25T11:59:59.000Z',
+    activityFetchedAt: NOW,
+  });
+}
+
+/** A native item whose first run ended as `summary` with `message`. */
+async function settled(summary: 'park' | 'report', message: string) {
+  await orchestrator.request({
+    taskId: { workId: WORK_ID },
+    requestId: 'first',
+    pipeline: 'claude',
+    params: { mode: 'implement' },
+    work: {
+      origin: { channel: 'api', principal: 'svc:work-reader' },
+      spec: {
+        title: 'Pick a region',
+        description: 'Choose',
+        pipeline: 'claude',
+        target: { repo: REPO },
+      },
+    },
+  });
+  const [run] = await store.listRuns({ workId: WORK_ID });
+  await orchestrator.report(run!.runId, { ok: true, summary, message });
+  return run!.runId;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  snoozes = {};
+  store = new MemoryStore();
+  orchestrator = new Orchestrator(store, { now: () => NOW });
+  inbox([githubCard, sessionCard]);
+});
+
+describe('access', () => {
+  it.each(['/inbox', '/views', '/views/bridge', '/views/sessions/abc'])(
+    'refuses %s to a caller that may not see the Console',
+    async (path) => {
+      const known = { ...context(), viewer: undefined };
+      const anonymous = {
+        ...known,
+        work: { ...known.work, principal: undefined },
+      };
+      expect((await call(path, undefined, known)).status).toBe(403);
+      expect((await call(path, undefined, anonymous)).status).toBe(401);
+      expect(mocks.loadInbox).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['/inbox/snooze', { minutes: 60 }],
+    ['/inbox/unsnooze', {}],
+    ['/inbox/resolve', {}],
+  ])('refuses %s without a Work grant', async (path, extra) => {
+    const ctx = context();
+    ctx.work = { ...ctx.work, principal: undefined };
+    const { status } = await call(
+      path,
+      { item: 'session:abc', signature: 's', ...extra },
+      ctx,
+    );
+    expect(status).toBe(403);
+    expect(snoozes).toEqual({});
+  });
+});
+
+describe('GET /inbox', () => {
+  it('lists each item with what the caller can do to it', async () => {
+    const { status, body } = await call('/inbox');
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      observedAt: '2026-12-25T11:59:59.000Z',
+      complete: true,
+      items: [
+        {
+          item: `${REPO}#7`,
+          source: 'github',
+          runId: `${REPO}#7/r1`,
+          question: { ask: 'Which region?', choices: ['East', 'West'] },
+          actions: ['answer', 'snooze', 'resolve'],
+        },
+        { item: 'session:abc', source: 'session', actions: ['snooze'] },
+      ],
+    });
+  });
+
+  it('hides a snoozed item until it is asked for', async () => {
+    snoozes['session:abc'] = {
+      signature: inboxCardSignature(sessionCard),
+      snoozedAt: NOW,
+      expiresAt: '2026-12-25T13:00:00.000Z',
+    };
+    const listed = async (query: string) =>
+      (await call(`/inbox${query}`)).body.items.map(
+        (item: { item: string }) => item.item,
+      );
+    expect(await listed('')).toEqual([`${REPO}#7`]);
+    expect(await listed('?snoozed=only')).toEqual(['session:abc']);
+    expect(await listed('?snoozed=include')).toHaveLength(2);
+  });
+
+  it('says the list is incomplete when a source or the snoozes fail', async () => {
+    inbox([], ['Activity unavailable']);
+    expect((await call('/inbox')).body).toMatchObject({
+      complete: false,
+      items: [],
+    });
+    inbox([sessionCard]);
+    const { body } = await call(
+      '/inbox',
+      undefined,
+      context({
+        viewer: {
+          userId: async () => {
+            throw new Error('GitHub down');
+          },
+        },
+      }),
+    );
+    expect(body.complete).toBe(false);
+    expect(body.items).toHaveLength(1);
+  });
+
+  it('refuses a filter the page would ignore', async () => {
+    expect((await call('/inbox?repo=nobody/nothing')).status).toBe(400);
+    expect((await call('/inbox?reason=typo')).status).toBe(400);
+    expect((await call('/inbox?repository=x')).status).toBe(400);
+  });
+});
+
+describe('GET /inbox/item', () => {
+  it('returns the whole question', async () => {
+    const { body } = await call(
+      `/inbox/item?item=${encodeURIComponent(`${REPO}#7`)}`,
+    );
+    expect(body).toMatchObject({
+      queued: true,
+      text: 'Which region?',
+      body: 'The whole description',
+    });
+    expect((await call('/inbox/item?item=session:gone')).status).toBe(404);
+  });
+});
+
+describe('POST /inbox/snooze', () => {
+  const signature = inboxCardSignature(sessionCard);
+
+  it('snoozes the observation the caller read, and undoes it', async () => {
+    const item = 'session:abc';
+    expect(
+      await call('/inbox/snooze', { item, signature, minutes: 60 }),
+    ).toEqual({
+      status: 200,
+      body: { item, snoozedUntil: '2026-12-25T13:00:00.000Z' },
+    });
+    expect((await call('/inbox/unsnooze', { item, signature })).body).toEqual({
+      item,
+      removed: true,
+    });
+    expect(snoozes).toEqual({});
+  });
+
+  it('refuses an item that changed or left', async () => {
+    const stale = { signature: 'old', minutes: 60 };
+    expect(
+      (await call('/inbox/snooze', { item: 'session:abc', ...stale })).status,
+    ).toBe(409);
+    expect(
+      (await call('/inbox/snooze', { item: 'session:gone', ...stale })).status,
+    ).toBe(404);
+    expect(snoozes).toEqual({});
+  });
+});
+
+describe('POST /inbox/answer', () => {
+  const item = `work:${WORK_ID}`;
+  const question =
+    'Human ask: Which region?\nHuman option: East\nHuman option: West';
+
+  it('admits an offered choice once, however often it is sent', async () => {
+    const runId = await settled('park', question);
+    const first = await call('/inbox/answer', { item, runId, choice: 'East' });
+    expect(first.status).toBe(200);
+    const runs = await store.listRuns({ workId: WORK_ID });
+    expect(runs).toHaveLength(2);
+    expect(runs.at(-1)?.params).toMatchObject({
+      reply: 'Selected: East\n\nFor this request: Which region?',
+      replyChannel: 'api',
+      replyPrincipal: 'svc:work-reader',
+    });
+    expect(
+      (await call('/inbox/answer', { item, runId, choice: 'East' })).body,
+    ).toEqual(first.body);
+    expect(
+      (await call('/inbox/answer', { item, runId, choice: 'West' })).status,
+    ).toBe(409);
+    expect(await store.listRuns({ workId: WORK_ID })).toHaveLength(2);
+  });
+
+  it('follows up on a report', async () => {
+    const runId = await settled('report', 'All green');
+    const { status } = await call('/inbox/answer', {
+      item,
+      runId,
+      text: 'Check staging too',
+    });
+    expect(status).toBe(200);
+    expect(
+      (await call('/inbox/answer', { item, runId, text: 'Other' })).status,
+    ).toBe(409);
+  });
+
+  it('refuses a choice nobody offered, a session and an ambiguous body', async () => {
+    const runId = await settled('park', question);
+    const status = async (body: object) =>
+      (await call('/inbox/answer', { item, runId, ...body })).status;
+    expect(await status({ choice: 'North' })).toBe(400);
+    expect(await status({ item: 'session:abc', text: 'hi' })).toBe(400);
+    expect(await status({ text: 'a', choice: 'East' })).toBe(400);
+    expect(await status({})).toBe(400);
+    expect(await store.listRuns({ workId: WORK_ID })).toHaveLength(1);
+  });
+
+  it("stays within the caller's pipelines", async () => {
+    const runId = await settled('park', question);
+    const { status } = await call(
+      '/inbox/answer',
+      { item, runId, text: 'Go' },
+      context({}, { ...principal, pipelines: ['codex'] }),
+    );
+    expect(status).toBe(403);
+  });
+});
+
+describe('POST /inbox/resolve', () => {
+  const input = {
+    item: `${REPO}#7`,
+    signature: inboxCardSignature(githubCard),
+  };
+  const labels = (values: string[]) =>
+    vi
+      .spyOn(store, 'readGithubAnchorProjection')
+      .mockResolvedValue({ labels: values } as never);
+
+  it('clears the label and reports a write that did not land', async () => {
+    labels([]);
+    expect((await call('/inbox/resolve', input)).status).toBe(200);
+    expect(mocks.clearNeedsHumanLabel).toHaveBeenCalledWith(repo, 7);
+    labels(['status:needs-human']);
+    expect((await call('/inbox/resolve', input)).status).toBe(503);
+  });
+
+  it('refuses a local session', async () => {
+    expect(
+      (
+        await call('/inbox/resolve', {
+          item: 'session:abc',
+          signature: inboxCardSignature(sessionCard),
+        })
+      ).status,
+    ).toBe(400);
+  });
+});
+
+describe('views', () => {
+  it('never serves stored run records', async () => {
+    mocks.getTaskDetail.mockResolvedValue({
+      status: 'ok',
+      generatedAt: NOW,
+      runs: [{ queue: { tokenHash: 'secret-hash' } }],
+      item: { title: 'Task' },
+    });
+    const { status, body } = await call(`/views/tasks/${REPO}/7`);
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      view: 'task',
+      observedAt: NOW,
+      warnings: [],
+      data: { item: { title: 'Task' } },
+    });
+  });
+
+  it('bounds the session list and says how many matched', async () => {
+    mocks.getSessionArchive.mockResolvedValue({
+      rows: Array.from({ length: 150 }, (_, i) => ({ sessionId: String(i) })),
+      warnings: [],
+    });
+    const { body } = await call('/views/sessions');
+    expect(body.data.total).toBe(150);
+    expect(body.data.sessions).toHaveLength(100);
+  });
+
+  it('refuses unknown filters and reports an unreadable archive', async () => {
+    expect((await call('/views/sessions?repo=nobody/nothing')).status).toBe(
+      400,
+    );
+    expect((await call('/views/costs?agent=hal')).status).toBe(400);
+    mocks.getSessionArchive.mockResolvedValue({
+      rows: [],
+      warnings: ['down'],
+      available: false,
+    });
+    expect((await call('/views/costs')).status).toBe(503);
+  });
+});

@@ -161,7 +161,7 @@ describe('grant scopes', () => {
       principal: 'svc:work-reader',
       subjects: [subject],
       pipelines: ['claude', 'codex', 'opencode', 'agy', 'pi', 'goose'],
-      scopes: ['work.reader', 'costs.reader', 'work.operator'],
+      scopes: ['work.reader', 'costs.reader', 'work.operator', 'console.admin'],
     });
     // No other grant names the reader, and no other grant uses its scope.
     expect(

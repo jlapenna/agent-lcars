@@ -22,6 +22,8 @@ session transcripts and spend.
   impersonate, holds it.
 - Run tokens and repository-bound identities (GitHub Actions) are refused.
 
+A caller without credentials gets 401; an authenticated one without access gets 403.
+
 Every Inbox change also needs `work.operator`, and an answer is admitted under
 the caller's own pipeline grants. A cookie caller must send the Console's
 `Origin`.
