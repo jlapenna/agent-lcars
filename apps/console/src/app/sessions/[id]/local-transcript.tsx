@@ -152,6 +152,17 @@ export function LocalTranscript({
   const [handle, setHandle] = useState<FileSystemFileHandle>();
   const [failed, setFailed] = useState(false);
   useEffect(() => setSupported(Boolean(picker())), []);
+  // A turn link (Latest, the Inbox) names a place in the archive, and the
+  // archive's own listener is unmounted while a local file is followed.
+  // Return to the archive, which reads the link as it mounts.
+  useEffect(() => {
+    if (!handle) return;
+    const onHash = () => {
+      if (window.location.hash.startsWith('#turn=')) setHandle(undefined);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [handle]);
   if (handle)
     return (
       <FollowFile

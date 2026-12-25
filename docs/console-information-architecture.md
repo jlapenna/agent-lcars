@@ -619,7 +619,8 @@ Show tool errors and explicit turn outcomes separately, so a failed tool
 can be followed by a successful turn.
 Label the chosen file separately from the session archive. Never merge its
 events with the archive, upload them or persist the handle. Stop returns to
-the archive. Local reads show up to 250 recent events from the last 2 MiB
+the archive. Opening a turn link also returns to the archive, where the
+turn is. Local reads show up to 250 recent events from the last 2 MiB
 of a JSONL file or a complete OpenCode export up to 2 MiB. This local view is independent of remote terminal access and
 does not change archive consent or turn metadata-only hooks into a content
 stream.
