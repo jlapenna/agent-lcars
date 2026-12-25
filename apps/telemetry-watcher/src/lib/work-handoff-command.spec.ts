@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { executeWorkCommand } from './work-command';
+import { defaultWorkCommandDeps, executeWorkCommand } from './work-command';
 import type { WorkCommandDeps } from './work-command-deps';
 
 const SESSION = '0b6f3c1e-58a3-4a0e-9d7c-2f4e5a6b7c8d';
@@ -563,6 +563,25 @@ describe('lcars work release', () => {
       ).toEqual({ ok: false });
       expect(refused.calls).toEqual([]);
     }
+  });
+
+  it('sends no release when an empty session override masks a valid Codex thread', async () => {
+    const h = harness({ [RELEASE]: () => ({ released: true }) });
+    const result = await executeWorkCommand(['release', 'acme/widget#12'], {
+      ...defaultWorkCommandDeps({
+        LCARS_SESSION_ID: '',
+        CODEX_THREAD_ID: SESSION,
+      }),
+      origin: h.deps.origin,
+      token: h.deps.token,
+      fetchImpl: h.deps.fetchImpl,
+      stdout: h.deps.stdout,
+      stderr: h.deps.stderr,
+    });
+
+    expect(h.calls).toEqual([]);
+    expect(result).toEqual({ ok: false });
+    expect(h.err[0]).toContain('session id is set but unusable');
   });
 
   it('removes only its own session’s record unless forced', async () => {
