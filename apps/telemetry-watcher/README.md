@@ -402,6 +402,13 @@ always exits 0. Every decision is one line in
    hook. Review new or changed Codex handlers with `/hooks`. Until the
    notice hook is trusted, a watch waits for the prompt.
 
+   Codex's `PermissionRequest` handler is not installed here, because Codex
+   would stop every interactive start until someone reviewed it. Homelab
+   installs it in `/etc/codex/hooks.json` from the output of
+   `lcars integration managed codex`, and `lcars integration status codex`
+   says whether that file is current
+   ([why](../../docs/hooks-telemetry-design.md#46-workstation-distribution-homegit)).
+
 `lcars hook flush` drains the spool by hand (`~/.local/state/agent-lcars/spool/`),
 and `lcars hook <runtime> --inline` posts synchronously for debugging.
 

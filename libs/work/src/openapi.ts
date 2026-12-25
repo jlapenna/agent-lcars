@@ -1,6 +1,7 @@
 import { OpenAPIGenerator } from '@orpc/openapi';
 import { ZodToJsonSchemaConverter } from '@orpc/zod';
 
+import { consoleContract } from './console';
 import {
   agentEventsContract,
   artifactsContract,
@@ -27,6 +28,7 @@ export async function generateWorkOpenApi(): Promise<object> {
       runs: runsContract,
       events: agentEventsContract,
       artifacts: artifactsContract,
+      console: consoleContract,
     },
     {
       base: {

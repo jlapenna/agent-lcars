@@ -1,4 +1,5 @@
 import type { QueueAdmissionStatus } from '@agent-lcars/orchestrator';
+import { isActiveLiveness } from '@agent-lcars/telemetry';
 
 import type {
   AgentDaySummary,
@@ -6,7 +7,6 @@ import type {
   LivePipelineCount,
 } from '../../lib/agent-activity';
 import type { CliSession } from '../../lib/cli-sessions';
-import { isActiveCliSession } from '../agent-activity-panel';
 import { sessionAgentForPipeline } from '../run-view-filters';
 
 /** What an agent is doing now (docs/console-information-architecture.md,
@@ -72,7 +72,8 @@ export function deriveAgentStates({
     const queued = live && (live[pipeline]?.queued ?? 0);
     const agent = sessionAgentForPipeline(pipeline);
     const knownSessions = cliSessions.filter(
-      (session) => session.agent === agent && isActiveCliSession(session),
+      (session) =>
+        session.agent === agent && isActiveLiveness(session.liveness),
     ).length;
     const admitted = admission?.providers.find(
       (value) => value.pipeline === pipeline,

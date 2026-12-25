@@ -16,6 +16,8 @@ export interface SettingsHooksIntegration extends HarnessConfigDirectory {
   readonly settingsKey: string;
   /** Launcher stub, relative to the config directory. */
   readonly stubFile: string;
+  /** Absolute path of the root-owned file that registers `managed` events. */
+  readonly managedSettingsFile?: string;
 }
 
 /** Code the harness loads in its own process. */
@@ -45,6 +47,7 @@ export const HARNESS_INTEGRATION = {
     settingsFile: 'hooks.json',
     settingsKey: 'hooks',
     stubFile: 'lcars-hook.sh',
+    managedSettingsFile: '/etc/codex/hooks.json',
   },
   opencode: {
     mechanism: 'plugin',

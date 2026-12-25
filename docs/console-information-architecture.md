@@ -1,7 +1,9 @@
 # Console information architecture
 
 This document owns what each Console destination shows and where a thing can be
-opened. [`design/DESIGN.md`](../design/DESIGN.md) owns how it looks.
+opened. [`design/DESIGN.md`](../design/DESIGN.md) owns how it looks, and
+[`console-api.md`](console-api.md) owns the HTTP interface to each view. A new
+destination ships with its API path.
 
 The rule: **each thing has one list and one detail page. Every other screen
 links to it with a count.** A second rendering of a list, or a second page for
@@ -290,7 +292,11 @@ the list counts the internal items it left out and links to the same view
 with all work. The hidden items still count toward the tasks that line says
 it examined, and the list reads on past pages they empty. The item pages,
 Inbox decisions and every link to an internal item are unaffected: only the
-lists omit them. The stopped section follows the same rule: it leaves out
+lists omit them. The Inbox makes one exception: it leaves out the finished
+report of a merged pull request's verification when the report names no failed
+test. It still lists a report that names one, a report LCARS cannot read, and
+a verification that stops for a person. The reports left out stay readable
+from All work. The stopped section follows the same rule: it leaves out
 internal work under the default and lists it under "All work", and Bridge's
 stopped count leaves it out too, so the number matches what its link opens.
 The idle section is drawn under "All work" as it is under the default.

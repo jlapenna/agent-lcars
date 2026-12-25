@@ -1,11 +1,6 @@
 import { Anchor } from '@mantine/core';
 
-import type { ActionItem } from '../../lib/action-items';
-import {
-  getCachedAgentActivity,
-  getCachedQueueItems,
-  oldestFetchedAt,
-} from '../../lib/dashboard-data';
+import { oldestFetchedAt } from '../../lib/dashboard-data';
 import {
   getWatchedRepos,
   parseRepoFilterParam,
@@ -13,13 +8,9 @@ import {
   repoKey,
   type WatchedRepo,
 } from '../../lib/github-client';
-import { getNativeInboxCards } from '../../lib/native-inbox';
-import { derivePrimaryAction } from '../../lib/primary-action';
-import { buildQueueView } from '../../lib/queue-view';
+import { loadInbox } from '../../lib/inbox-view';
 import { getRunnerSessionsByRunId } from '../../lib/runner-sessions';
-import { getSessionAttentionCards } from '../../lib/session-attention-inbox';
 import { resolveSessionTranscriptTarget } from '../../lib/session-transcript';
-import type { BoardCard } from '../board-card';
 import { DataWarnings } from '../console-header';
 import { consolePage } from '../console-page';
 import { ConsoleWorkspace } from '../console-workspace';
@@ -31,7 +22,6 @@ import {
   inboxCardKey,
   inboxCardMetadata,
   inboxDecisionRunId,
-  SESSION_CARD_KEY_PREFIX,
 } from '../inbox-card';
 import { InboxNotificationsWatch } from '../inbox-notifications';
 import { LiveDashboard } from '../live-dashboard';
@@ -45,13 +35,6 @@ interface PageProps {
   searchParams: Promise<{ repo?: string; item?: string }>;
 }
 
-function toCard(item: ActionItem): BoardCard {
-  return {
-    item,
-    primaryAction: derivePrimaryAction(item),
-  };
-}
-
 async function InboxBody({
   repoFilter,
   selectedItemKey,
@@ -63,54 +46,23 @@ async function InboxBody({
   mobileScopeLabel: string;
   watchedRepos: WatchedRepo[];
 }) {
-  const snapshotStartedAt = new Date().toISOString();
-  const activityRead = getCachedAgentActivity();
-  const [
-    {
-      data: { items },
-      fetchedAt: itemsFetchedAt,
-    },
-    { data: activity, fetchedAt: activityFetchedAt },
-    { sessionsByRunId, warnings: runnerSessionWarnings },
-    nativeCards,
-    sessionAttention,
-  ] = await Promise.all([
-    getCachedQueueItems(),
-    activityRead,
-    activityRead.then(({ data }) =>
-      getRunnerSessionsByRunId([...data.liveRuns, ...data.recentRuns]),
-    ),
-    workContext().then((context) =>
-      getNativeInboxCards(
-        context.runtime.store,
-        context.principal,
-        // A selected session is never native work: keep the shared, bounded
-        // read instead of scanning every task for it.
-        selectedItemKey?.startsWith(SESSION_CARD_KEY_PREFIX)
-          ? undefined
-          : selectedItemKey,
-      ),
-    ),
-    getSessionAttentionCards(),
-  ]);
-  const warnings = Array.from(
-    new Set([
-      ...activity.warnings,
-      ...runnerSessionWarnings,
-      ...sessionAttention.warnings,
-    ]),
-  );
-  const queueView = buildQueueView(items, activity, sessionsByRunId);
+  const {
+    allCards,
+    queuedCards,
+    sessionsByRunId,
+    warnings,
+    snapshotStartedAt,
+    itemsFetchedAt,
+    activityFetchedAt,
+  } = await loadInbox(async () => {
+    const { runtime, principal } = await workContext();
+    return { store: runtime.store, principal };
+  }, selectedItemKey);
   // A selected repository hides other repositories' cards and the sessions
   // that run outside any watched repository.
   const matchesFilter = (repo: { owner: string; name: string } | undefined) =>
     !repoFilter ||
     (repo !== undefined && repoKey(repo) === repoKey(repoFilter));
-  const allCards: InboxCard[] = [
-    ...queueView.items.map(toCard),
-    ...nativeCards,
-    ...sessionAttention.cards,
-  ];
   const selectedCard = selectedItemKey
     ? allCards.find(
         (card) =>
@@ -118,11 +70,9 @@ async function InboxBody({
           inboxCardKey(card) === selectedItemKey,
       )
     : undefined;
-  const decisionCards = [
-    ...queueView.yourQueue.map(toCard),
-    ...nativeCards.filter((card) => card.queued),
-    ...sessionAttention.cards,
-  ].filter((card) => matchesFilter(inboxCardMetadata(card).repo));
+  const decisionCards = queuedCards.filter((card) =>
+    matchesFilter(inboxCardMetadata(card).repo),
+  );
 
   const trajectoryRunIds = new Set(
     (selectedCard ? [selectedCard] : selectedItemKey ? [] : decisionCards)

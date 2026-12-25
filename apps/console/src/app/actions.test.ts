@@ -159,6 +159,7 @@ describe('agent-lcars Server Actions', () => {
         principal: {
           principal: 'user:operator',
           scopes: new Set(['work.operator']),
+          via: 'session',
         },
       });
     });
@@ -211,6 +212,7 @@ describe('agent-lcars Server Actions', () => {
         principal: {
           principal: 'user:operator',
           scopes: new Set(['work.operator']),
+          via: 'session',
         },
       });
       expect(
