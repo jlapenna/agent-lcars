@@ -165,6 +165,13 @@ joins it, because separate passes would only contend for the same claims. The
 queue's live-claim ceilings are 3 for `inbox-summary` and 1 for
 `handoff-summary` (`QUEUE_PIPELINE_MAX_LIVE_CLAIMS`).
 
+A `console-model-call` claim leases its run for the 120-second call cap plus
+60 seconds to settle (`MODEL_CALL_LEASE_MS`), not the ordinary two hours. A
+Console instance that stops mid-call therefore holds its slot for at most
+three minutes before the claim expires; the existing maintenance tick then
+settles it `lost` with the usual bounded retry. A call that uses its whole cap
+still holds a live lease, so no other pass can claim it.
+
 An `upstream-unavailable` failure (network error, HTTP 5xx or 429) does not
 settle the attempt. Console releases its claim with a 10-minute queue
 deferral (`queue.deferredUntil`), the attempt does not count toward the
