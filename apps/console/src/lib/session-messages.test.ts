@@ -58,7 +58,7 @@ function setup(doc: SessionDoc | 'unknown' = cliSession()) {
     store,
     published,
     send,
-    failPublishing: () => (publishFails = true),
+    failPublishing: (fails = true) => (publishFails = fails),
     advance: (ms: number) => (now = new Date(now.getTime() + ms)),
   };
 }
@@ -193,6 +193,46 @@ describe('sendSessionMessage', () => {
     expect(message?.status).toBe('unsent');
     // It does not hold the session's one slot.
     expect(await sessionMessageInFlight(t.deps, SESSION)).toBe(false);
+  });
+
+  it('publishes a message it could not publish when the same message is sent again', async () => {
+    const t = setup();
+    t.failPublishing();
+    expect((await t.send('hello')).ok).toBe(false);
+    expect(t.published).toEqual([]);
+    t.failPublishing(false);
+    t.advance(20_000);
+    const result = await t.send('hello');
+    expect(result.ok).toBe(true);
+    // Under the same id, which the host types at most once, and counted
+    // from the retry, not from the failed attempt.
+    expect(t.published).toHaveLength(1);
+    expect(t.published[0]?.attributes['delivery_id']).toBe(FIRST);
+    expect(t.published[0]?.body).toMatchObject({
+      messageId: FIRST,
+      text: 'hello',
+      createdAt: '2026-12-25T12:00:20.000Z',
+    });
+    const messages = await readSessionMessages(t.deps, SESSION);
+    expect(messages.map((message) => message.status)).toEqual(['sending']);
+    // Now it is an ordinary repeat.
+    expect((await t.send('hello')).ok).toBe(true);
+    expect(t.published).toHaveLength(1);
+  });
+
+  it('refuses an id that is stored with other text, and publishes nothing', async () => {
+    const t = setup();
+    t.failPublishing();
+    await t.send('hello');
+    t.failPublishing(false);
+    expect(await t.send('hello, edited')).toEqual({
+      ok: false,
+      error:
+        'This message was already sent with other text. Write it as a new message.',
+    });
+    expect(t.published).toEqual([]);
+    const [message] = await readSessionMessages(t.deps, SESSION);
+    expect(message?.status).toBe('unsent');
   });
 
   it('shows a message with no outcome as unanswered a minute after it expires', async () => {

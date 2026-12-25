@@ -49,7 +49,9 @@ export function SessionMessageButton({
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
   const [sent, setSent] = useState(false);
-  // One id per draft, so a send repeated after a lost answer is stored once.
+  // One id per text: the same text sent again after a failure or a lost
+  // answer is stored and published once, and an edited draft is a new
+  // message.
   const messageId = useRef<string | undefined>(undefined);
 
   const send = useCallback(async () => {
@@ -115,7 +117,10 @@ export function SessionMessageButton({
         opened={opened}
         pending={pending}
         text={text}
-        onChange={setText}
+        onChange={(next) => {
+          if (next !== text) messageId.current = undefined;
+          setText(next);
+        }}
         onClose={() => setOpened(false)}
         onSend={() => void send()}
       >

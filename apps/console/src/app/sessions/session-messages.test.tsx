@@ -167,4 +167,31 @@ describe('SessionMessages', () => {
       .mock.calls.map(([input]) => (input as { messageId: string }).messageId);
     expect(second).toBe(first);
   });
+
+  it('sends an edited draft as a new message after a failed send', async () => {
+    vi.mocked(sendSessionMessageAction).mockResolvedValue({
+      ok: false,
+      error: 'The message could not be sent. Nothing left the Console.',
+    });
+    show([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Message session' }));
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'First wording.' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await within(dialog).findByRole('alert');
+    expect(field).toHaveValue('First wording.');
+    fireEvent.change(field, { target: { value: 'Second wording.' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await waitFor(() =>
+      expect(sendSessionMessageAction).toHaveBeenCalledTimes(2),
+    );
+    const [first, second] = vi
+      .mocked(sendSessionMessageAction)
+      .mock.calls.map(
+        ([input]) => input as { messageId: string; text: string },
+      );
+    expect(second?.text).toBe('Second wording.');
+    expect(second?.messageId).not.toBe(first?.messageId);
+  });
 });

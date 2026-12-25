@@ -54,13 +54,12 @@ export interface SessionMessageSettlement {
   now: Date;
 }
 
+export type SessionMessageCreated =
+  'created' | 'duplicate' | 'conflict' | 'pending';
+
 export interface SessionMessageStore {
-  /** Adds a message. `duplicate` when this id is already stored, `pending`
-   * when an earlier message to the session still awaits its outcome. */
-  create(
-    message: SessionMessage,
-    now: Date,
-  ): Promise<'created' | 'duplicate' | 'pending'>;
+  /** Adds a message; see {@link addSessionMessage} for the refusals. */
+  create(message: SessionMessage, now: Date): Promise<SessionMessageCreated>;
   /** Records a message's outcome. The first outcome stands. `missing` when
    * there is no such message for that host. */
   settle(
@@ -97,17 +96,30 @@ function storedMessages(data: unknown): StoredSessionMessage[] {
   return Array.isArray(messages) ? messages.filter(isStored) : [];
 }
 
-/** The document after adding `message`, or why it was not added. */
+/**
+ * The document after adding `message`, or why it was not added:
+ *
+ * - `duplicate`: this message is already stored and was published; nothing
+ *   is to be done again.
+ * - `conflict`: its id is stored with other text. An id names one text.
+ * - `pending`: an earlier message to the session still awaits its outcome.
+ *
+ * A stored message the Console could not publish (`unsent`) is no
+ * duplicate: the same message replaces it, to be published under the same
+ * id, which its host types at most once.
+ */
 export function addSessionMessage(
   current: readonly StoredSessionMessage[],
   message: SessionMessage,
   now: Date,
-): StoredSessionMessage[] | 'duplicate' | 'pending' {
-  if (current.some((entry) => entry.messageId === message.messageId))
-    return 'duplicate';
-  if (current.some((entry) => sessionMessagePending(entry, now)))
+): StoredSessionMessage[] | Exclude<SessionMessageCreated, 'created'> {
+  const stored = current.find((entry) => entry.messageId === message.messageId);
+  if (stored && stored.text !== message.text) return 'conflict';
+  if (stored && stored.outcome !== 'unsent') return 'duplicate';
+  const others = current.filter((entry) => entry !== stored);
+  if (others.some((entry) => sessionMessagePending(entry, now)))
     return 'pending';
-  return [...current, message].slice(-SESSION_MESSAGES_KEPT);
+  return [...others, message].slice(-SESSION_MESSAGES_KEPT);
 }
 
 /** The document after settling one message, or why nothing changed. */
@@ -137,7 +149,7 @@ export class FirestoreSessionMessageStore implements SessionMessageStore {
   async create(
     message: SessionMessage,
     now: Date,
-  ): Promise<'created' | 'duplicate' | 'pending'> {
+  ): Promise<SessionMessageCreated> {
     const db = this.firestore();
     const ref = db.collection(SESSION_MESSAGES).doc(message.sessionId);
     return db.runTransaction(async (transaction) => {
@@ -188,7 +200,7 @@ export class MemorySessionMessageStore implements SessionMessageStore {
   async create(
     message: SessionMessage,
     now: Date,
-  ): Promise<'created' | 'duplicate' | 'pending'> {
+  ): Promise<SessionMessageCreated> {
     const next = addSessionMessage(
       this.documents.get(message.sessionId) ?? [],
       message,

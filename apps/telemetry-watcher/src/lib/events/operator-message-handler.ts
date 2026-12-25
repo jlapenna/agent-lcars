@@ -235,25 +235,29 @@ export class OperatorMessageHandler {
     const deadline = Date.parse(message.expiresAt);
     if (deps.now() >= deadline) return { outcome: 'expired' };
     const text = renderSessionMessage(message);
+    // What the wait came to if the message expires during it.
+    let lapsed: Settlement = { outcome: 'expired' };
     for (;;) {
-      // The operator can turn messages off while one waits.
-      if (!deps.accepted()) return { outcome: 'refused' };
       const check = await deps.checkTarget(message.sessionId);
+      // Read again after every look, immediately before anything is typed:
+      // the operator can turn messages off while one waits, and a host that
+      // slept through the wait wakes past the deadline.
+      if (!deps.accepted()) return { outcome: 'refused' };
       if (check.kind === 'gone')
         return { outcome: 'undeliverable', reason: check.reason };
+      if (deps.now() >= deadline) return lapsed;
       let busy = check.kind === 'busy';
       if (check.kind === 'ready') {
         const typed = check.codex
-          ? await this.queueCodex(message, text, check)
+          ? await this.queueCodex(message, text, check, deadline)
           : await this.sendAtPrompt(message, text, check);
         if (typed) return typed;
         busy = true;
       }
-      if (deps.now() + OPERATOR_MESSAGE_POLL_MS >= deadline) {
-        return busy
-          ? { outcome: 'busy' }
-          : { outcome: 'failed', reason: 'terminal-unavailable' };
-      }
+      lapsed = busy
+        ? { outcome: 'busy' }
+        : { outcome: 'failed', reason: 'terminal-unavailable' };
+      if (deps.now() + OPERATOR_MESSAGE_POLL_MS >= deadline) return lapsed;
       await deps.sleep(OPERATOR_MESSAGE_POLL_MS);
     }
   }
@@ -290,24 +294,34 @@ export class OperatorMessageHandler {
     message: SessionMessage,
     text: string,
     check: Extract<TargetCheck, { kind: 'ready' }>,
+    deadline: number,
   ): Promise<Settlement | undefined> {
     const { deps } = this;
     if (!deps.sendCodex)
       return { outcome: 'failed', reason: 'codex-unavailable' };
     let submitted = false;
+    let stopped: Settlement | undefined;
     const confirmed = await deps.sendCodex(
       message.sessionId,
       [message.messageId],
       Date.parse(message.createdAt),
       async () => {
-        // The queue lookup takes seconds: submit only to the same prompt.
+        // The queue lookup takes seconds: submit only to the same prompt,
+        // and only while the message is still wanted.
         const current = await deps.checkTarget(message.sessionId);
+        if (!deps.accepted()) {
+          stopped = { outcome: 'refused' };
+          return undefined;
+        }
+        if (deps.now() >= deadline) {
+          stopped = { outcome: 'expired' };
+          return undefined;
+        }
         if (
           current.kind !== 'ready' ||
           !current.codex ||
           current.address !== check.address ||
-          current.turn !== check.turn ||
-          !deps.accepted()
+          current.turn !== check.turn
         )
           return undefined;
         submitted = true;
@@ -315,7 +329,7 @@ export class OperatorMessageHandler {
       },
     );
     if (confirmed) return { outcome: 'delivered' };
-    return submitted ? { outcome: 'unconfirmed' } : undefined;
+    return submitted ? { outcome: 'unconfirmed' } : stopped;
   }
 
   private settle(

@@ -76,7 +76,8 @@ export function renderSessionMessage(
  * - `unconfirmed`: typed, but no turn was seen to start.
  * - `busy`: the session was working or on a dialog until the message
  *   expired; not typed.
- * - `expired`: it reached the host after its expiry; not typed.
+ * - `expired`: it expired before the host could type it, and the session
+ *   was not seen busy; not typed.
  * - `undeliverable`: the session cannot be typed into; `reason` says why.
  * - `refused`: the host has operator messages turned off; not typed.
  * - `failed`: the host could not type it, or could not tell whether it did.

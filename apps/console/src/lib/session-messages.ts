@@ -110,6 +110,12 @@ export async function sendSessionMessage(
       ok: false,
       error: 'An earlier message to this session is still on its way.',
     };
+  if (created === 'conflict')
+    return {
+      ok: false,
+      error:
+        'This message was already sent with other text. Write it as a new message.',
+    };
   if (created === 'created') {
     try {
       await deps.publisher.publish(Buffer.from(JSON.stringify(message)), {
@@ -131,8 +137,9 @@ export async function sendSessionMessage(
       };
     }
   }
-  // `duplicate`: the same request sent twice. It was stored and published
-  // once; answer with the session's messages as they stand.
+  // `duplicate`: the same message sent twice. It was stored and published
+  // once; answer with the session's messages as they stand. One the Console
+  // could not publish is not a duplicate: it was stored again above.
   return { ok: true, messages: await readSessionMessages(deps, sessionId) };
 }
 

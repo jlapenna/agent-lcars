@@ -58,6 +58,24 @@ describe('session message store', () => {
     ).toHaveLength(2);
   });
 
+  it('stores an unpublished message again under its id, and refuses an id with other text', () => {
+    const unsent = { ...message(1), outcome: 'unsent' as const };
+    const later = new Date('2026-12-25T12:01:00.000Z');
+    const retry = message(1, {
+      createdAt: later.toISOString(),
+      expiresAt: '2026-12-25T12:06:00.000Z',
+    });
+    // The retry replaces the record, so the session's page shows it once.
+    expect(addSessionMessage([unsent], retry, later)).toEqual([retry]);
+    // Another message that is still on its way keeps the session's slot.
+    expect(addSessionMessage([unsent, message(2)], retry, later)).toBe(
+      'pending',
+    );
+    const edited = message(1, { text: 'edited' });
+    expect(addSessionMessage([unsent], edited, later)).toBe('conflict');
+    expect(addSessionMessage([message(1)], edited, later)).toBe('conflict');
+  });
+
   it('records the first outcome only, and only from the message host', () => {
     const base = {
       sessionId: SESSION,

@@ -29,6 +29,7 @@ const MESSAGE: SessionMessage = {
   expiresAt: '2026-12-25T12:05:00.000Z',
 };
 const READY: TargetCheck = { kind: 'ready', address: 't1', turn: 3 };
+const CODEX_READY: TargetCheck = { ...READY, codex: true };
 const WORKING: TargetCheck = {
   kind: 'busy',
   address: 't1',
@@ -58,6 +59,8 @@ function harness(
   options: {
     entries?: [string, OperatorMessageEntry][];
     accepted?: boolean;
+    /** Runs while the Codex queue looks the message up, before it renders. */
+    codexLookup?: () => void;
   } = {},
 ) {
   let now = START;
@@ -83,6 +86,13 @@ function harness(
     send: async (_address, text) => {
       if (sent.kind === 'sent' || sent.kind === 'failed') typed.push(text);
       return sent;
+    },
+    sendCodex: async (_sessionId, ids, _since, render) => {
+      options.codexLookup?.();
+      const text = await render(ids);
+      if (text === undefined) return false;
+      typed.push(text);
+      return true;
     },
     report: async (report) => {
       reports.push(report);
@@ -228,6 +238,67 @@ describe('OperatorMessageHandler', () => {
     await t.handler.handle(inbound());
     expect(t.typed).toEqual([]);
     expect(t.outcome()).toBe('expired');
+  });
+
+  it('types nothing when the host sleeps past the expiry and wakes to a ready prompt', async () => {
+    const t = harness();
+    let looks = 0;
+    t.setCheck(() => {
+      if (++looks === 1) return WORKING;
+      // The two-second wait took hours.
+      t.advance(3 * 60 * 60_000);
+      return READY;
+    });
+    await t.handler.handle(inbound());
+    expect(looks).toBe(2);
+    expect(t.typed).toEqual([]);
+    expect(t.outcome()).toBe('busy');
+  });
+
+  it('types nothing when the first look at the terminal outlasts the expiry', async () => {
+    const t = harness();
+    t.setCheck(() => {
+      t.advance(5 * 60_000);
+      return READY;
+    });
+    await t.handler.handle(inbound());
+    expect(t.typed).toEqual([]);
+    expect(t.outcome()).toBe('expired');
+  });
+
+  it('types nothing when messages are turned off during the look at the terminal', async () => {
+    const t = harness();
+    t.setCheck(() => {
+      t.setAccepted(false);
+      return READY;
+    });
+    await t.handler.handle(inbound());
+    expect(t.typed).toEqual([]);
+    expect(t.outcome()).toBe('refused');
+  });
+
+  it('queues a Codex message through its own queue', async () => {
+    const t = harness();
+    t.setCheck(CODEX_READY);
+    await t.handler.handle(inbound());
+    expect(t.typed).toHaveLength(1);
+    expect(t.outcome()).toBe('delivered');
+  });
+
+  it('submits nothing to Codex when its queue lookup outlasts the expiry', async () => {
+    const t = harness({ codexLookup: () => t.advance(5 * 60_000) });
+    t.setCheck(CODEX_READY);
+    await t.handler.handle(inbound());
+    expect(t.typed).toEqual([]);
+    expect(t.outcome()).toBe('expired');
+  });
+
+  it('submits nothing to Codex when messages are turned off during its queue lookup', async () => {
+    const t = harness({ codexLookup: () => t.setAccepted(false) });
+    t.setCheck(CODEX_READY);
+    await t.handler.handle(inbound());
+    expect(t.typed).toEqual([]);
+    expect(t.outcome()).toBe('refused');
   });
 
   it('waits for a working session, and types when it reaches its prompt', async () => {
