@@ -1,7 +1,5 @@
 import type { WorkSpec } from '@agent-lcars/work';
 
-export const REGRESSION_TITLE = 'Capture regression case for PR #';
-
 // Keep review text, user input and transcripts out of the dispatched request.
 export function regressionSpec(
   repo: string,
@@ -9,7 +7,7 @@ export function regressionSpec(
   head: string,
 ): WorkSpec {
   return {
-    title: REGRESSION_TITLE + pr,
+    title: 'Capture regression case for PR #' + pr,
     target: { repo },
     pipeline: 'codex',
     priority: 'background',

@@ -271,6 +271,17 @@ for its own operation:
 Work a developer defined or started is never internal: scheduled jobs and
 schedules, job invocations, quick tasks, and Slack, GitHub and agent work.
 
+Internal work is a stored fact, not an inference. LCARS marks each such item
+when it admits it (`origin.internal`, see
+[`libs/work/README.md`](../libs/work/README.md#work-origin)), and every list
+reads that marker. Nothing decides it from a title, a pipeline or a
+principal, so a new kind of built-in maintenance is hidden as soon as its
+admitter sets the marker, with no change to the lists. The one exception is
+temporary: items stored before the marker existed are recognised by the
+earlier rule until the
+[backfill](../libs/orchestrator/README.md#backfill-the-internal-work-marker)
+has marked them, and that rule is then removed.
+
 Items hides internal work until the reader asks for it. The Activity control
 reads "Hide internal work" (the default), "Event-driven work"
 (`activity=events`) and "All work" (`activity=all`). Event-driven work

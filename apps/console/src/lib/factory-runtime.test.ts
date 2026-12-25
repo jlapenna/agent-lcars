@@ -217,8 +217,10 @@ it('requests one observation per criterion even when multiple tests exercise it'
   await tick();
   if (!row.verification) throw new Error('Missing report');
   const task = await store.readTask({ workId: row.verification });
-  const request = storedWorkPayloadSchema.parse(task?.task.work).spec
-    .description;
+  const stored = storedWorkPayloadSchema.parse(task?.task.work);
+  // The factory marks its own follow-ups as internal work at admission.
+  expect(stored.origin).toMatchObject({ channel: 'cron', internal: true });
+  const request = stored.spec.description;
   expect(request).toContain('at most one test per criterion index');
   expect(request).toContain('a reproducible failure takes precedence');
 });
