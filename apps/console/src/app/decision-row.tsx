@@ -16,6 +16,7 @@ import {
   nativeCardTime,
   type NativeDecisionCard,
   type SessionAttentionCard,
+  sessionCardAsk,
   sessionCardReason,
   sessionCardTitle,
 } from './inbox-card';
@@ -40,7 +41,7 @@ import { RelativeTime } from './relative-time';
  *   reason, ask, reference, pipeline and wait or settle time, with Snooze
  *   (Dismiss for a report).
  * - a local session waiting on its operator (`SessionAttentionCard`): its
- *   reason, title, status line, repository or host, harness, host and wait,
+ *   reason, title, question or status line, repository or host, harness, host and wait,
  *   with Snooze. It is answered in its terminal, so its action is Open.
  *
  * A client component: the Inbox's keyboard selection, `/` and live refresh
@@ -281,6 +282,7 @@ function SessionDecision({
   const { session } = card;
   const reason = sessionCardReason(card);
   const title = sessionCardTitle(card);
+  const preview = sessionCardAsk(card) ?? session.status;
   const agent = inboxCardAgent(card);
   return (
     <div
@@ -301,9 +303,7 @@ function SessionDecision({
           <span className="ops-inbox__title decision-row__title" title={title}>
             {title}
           </span>
-          {session.status && (
-            <span className="decision-row__question">{session.status}</span>
-          )}
+          {preview && <span className="decision-row__question">{preview}</span>}
           <div className="ops-inbox__meta">
             <span className="ops-ref">
               {session.repo ? repoDisplayName(session.repo) : card.host}

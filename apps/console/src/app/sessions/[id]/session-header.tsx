@@ -21,6 +21,7 @@ import { Eyebrow } from '../../eyebrow';
 import { formatCost, formatDuration } from '../../format';
 import { OpsPanel } from '../../ops-primitives';
 import { RelativeTime } from '../../relative-time';
+import { SessionAsk } from '../../session-ask';
 import { SessionLivenessMark } from '../../session-liveness-mark';
 import { SessionStatusLine } from '../../session-status-line';
 import { TakeoverCommand } from '../../takeover-command';
@@ -121,6 +122,8 @@ export function SessionStanding({
             ` after ${formatDuration(sessionDurationSeconds(doc.startedAt, doc.lastActivityAt))}`}
           {standing.reason && `: ${standing.reason}`}
         </Text>
+
+        <SessionAsk blocked={doc.blocked} />
 
         <SessionStatusLine
           status={doc.status}

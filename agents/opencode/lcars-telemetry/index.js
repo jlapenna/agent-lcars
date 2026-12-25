@@ -10,7 +10,7 @@
  * removed the session, so its SessionEnd is lifecycle-only (no snapshot, no
  * summary). A permission request or a question, and its answer, are
  * lifecycle-only too, and are reported for the root session, whose terminal
- * shows them; only the event's name leaves this process.
+ * shows them; the client reads what is asked from the request's own fields.
  *
  * Work happens off the session's critical path: every report is
  * fire-and-forget, writes are asynchronous, and any failure is swallowed.
@@ -23,7 +23,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=7
+ * LCARS_INTEGRATION_VERSION=8
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -266,7 +266,7 @@ function createTelemetryReporter({
     hold(report(hookEventName, sessionID));
   }
 
-  function reportWait(hookEventName, sessionID) {
+  function reportWait(hookEventName, sessionID, asked = {}) {
     const occurredAt = new Date().toISOString();
     const send = async () => {
       await firstReports.get(sessionID);
@@ -280,6 +280,7 @@ function createTelemetryReporter({
           session_id: sessionID,
           cwd,
           occurred_at: occurredAt,
+          ...asked,
         }),
       );
     };
@@ -340,8 +341,8 @@ export default {
     }
 
     const parents = new Map();
-    // Requests waiting on a person, by root session. The session works again
-    // only once none is left.
+    // Requests waiting on a person, by root session, oldest first. The session
+    // works again only once none is left.
     const waiting = new Map();
 
     function rootOf(sessionID) {
@@ -351,20 +352,28 @@ export default {
       return root;
     }
 
-    function openWait(hookEventName, sessionID, requestID) {
+    function openWait(hookEventName, sessionID, requestID, asked) {
       if (typeof sessionID !== 'string' || !requestID) return;
       const root = rootOf(sessionID);
-      const open = waiting.get(root) ?? new Set();
-      open.add(requestID);
+      const open = waiting.get(root) ?? new Map();
+      open.set(requestID, { hookEventName, asked });
       waiting.set(root, open);
-      reportWait(hookEventName, root);
+      reportWait(hookEventName, root, asked);
     }
 
     function closeWait(sessionID, requestID) {
       if (typeof sessionID !== 'string') return;
       const root = rootOf(sessionID);
       const open = waiting.get(root);
-      if (!open?.delete(requestID) || open.size > 0) return;
+      const shown = [...(open?.keys() ?? [])].at(-1);
+      if (!open?.delete(requestID)) return;
+      const next = [...open.values()].at(-1);
+      if (next) {
+        // The request reported last was answered; show one that still waits.
+        if (shown === requestID)
+          reportWait(next.hookEventName, root, next.asked);
+        return;
+      }
       waiting.delete(root);
       reportWait('ElicitationResult', root);
     }
@@ -519,14 +528,20 @@ export default {
           return;
         }
         case 'permission.asked':
-          openWait('PermissionRequest', data.sessionID, data.id);
+          openWait('PermissionRequest', data.sessionID, data.id, {
+            tool_name: data.action,
+            tool_input: { resources: data.resources },
+            message: data.message,
+          });
           return;
         case 'permission.replied':
           closeWait(data.sessionID, data.requestID);
           return;
         // The question tool asks through a form.
         case 'form.created':
-          openWait('Elicitation', data.form?.sessionID, data.form?.id);
+          openWait('Elicitation', data.form?.sessionID, data.form?.id, {
+            form: { title: data.form?.title, fields: data.form?.fields },
+          });
           return;
         case 'form.replied':
         case 'form.cancelled':

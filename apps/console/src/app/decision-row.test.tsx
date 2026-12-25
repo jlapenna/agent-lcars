@@ -150,4 +150,36 @@ describe('DecisionRow', () => {
     );
     expect(onSnooze).toHaveBeenCalledOnce();
   });
+
+  it('shows what a blocked session asks instead of its status line', () => {
+    const since = '2026-07-30T00:00:00Z';
+    render(
+      <MantineProvider>
+        <DecisionRow
+          card={{
+            session: {
+              sessionId: 's1',
+              liveness: 'idle',
+              agent: 'claude-code',
+              status: 'Waiting for review',
+              turns: 4,
+              totalTokens: 0,
+              startedAt: since,
+              lastActivityAt: since,
+              blocked: { reason: 'question', since, ask: 'Which database?' },
+            },
+            host: 'pike',
+            attention: 'blocked',
+            since,
+          }}
+          href="/inbox?item=session%3As1"
+          selected={false}
+          onNavigate={() => undefined}
+        />
+      </MantineProvider>,
+    );
+    const row = screen.getByTestId('queue-row-session-s1');
+    expect(row).toHaveTextContent('Which database?');
+    expect(row).not.toHaveTextContent('Waiting for review');
+  });
 });

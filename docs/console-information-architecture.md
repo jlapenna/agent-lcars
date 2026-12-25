@@ -508,6 +508,12 @@ as "needs approval", "needs answer", "needs sign-in" or "blocked". Bridge lists
 blocked sessions first. A session whose last turn failed also shows "turn
 failed" with the reason, until its next turn.
 
+Beside the state they show what the session asks, with its choices, when its
+harness reported it: in full on the session page, under the standing sentence,
+and in previews; at most three lines in a list row. An approval shows the
+command, path or other input that waits for it. The text is plain, never
+rendered as Markdown. Answering still happens in the session's terminal.
+
 ### Session page
 
 `/sessions/<id>` is read by a developer steering or finishing work, so it
@@ -1253,7 +1259,8 @@ same session is listed again. A wait its host has not confirmed for
 forty-five minutes is not listed, so a workstation that went offline leaves
 nothing behind.
 
-- **Row.** The reason, the session's title, its status line when it set one,
+- **Row.** The reason, the session's title, what a blocked session asks, or
+  the status line a session set when there is no question to show,
   then the repository (the host for a session outside every repository), the
   harness, the host and how long it has waited. Blocked sorts with human
   decisions; waiting sorts after them.

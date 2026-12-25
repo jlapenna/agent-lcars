@@ -43,13 +43,17 @@ export function hookEventPayload(write: SessionWrite): Record<string, unknown> {
   return {
     ...doc,
     // A merged map must not retain an old identity after a contradictory
-    // bridge observation, or old checkout credit after bounded overflow.
+    // bridge observation, old checkout credit after bounded overflow, or
+    // what an earlier prompt asked once another replaced it.
     deliverables: {
       ...doc.deliverables,
       claudeSessionId: doc.deliverables.claudeSessionId ?? FieldValue.delete(),
       publicationCheckouts:
         doc.deliverables.publicationCheckouts ?? FieldValue.delete(),
     },
+    ...(doc.blocked && {
+      blocked: { ...doc.blocked, ask: doc.blocked.ask ?? FieldValue.delete() },
+    }),
     ...(doc.expireAt && {
       expireAt: Timestamp.fromDate(new Date(doc.expireAt)),
     }),
