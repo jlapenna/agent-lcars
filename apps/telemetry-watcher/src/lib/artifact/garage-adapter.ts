@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -9,6 +8,7 @@ import {
   MAX_ARTIFACT_FILES,
 } from '@agent-lcars/work';
 
+import { type ProgramResult, runProgram } from './run-program';
 import type { ArtifactTransport } from './transport';
 
 const DEFAULT_GARAGE_BUCKET = 'lcars-job-artifacts';
@@ -25,10 +25,7 @@ export interface GaragePublishOptions {
 export interface GarageAdapterDeps {
   readonly env: NodeJS.ProcessEnv;
   readonly transport: ArtifactTransport;
-  readonly runRclone?: (args: readonly string[]) => {
-    readonly status: number | null;
-    readonly stderr: string;
-  };
+  readonly runRclone?: (args: readonly string[]) => Promise<ProgramResult>;
 }
 
 export interface GaragePublishResult {
@@ -135,16 +132,10 @@ export async function publishGarage(
   const remoteTarget = `garage:${bucket}/${rawPrefix}`;
   const runRclone =
     deps.runRclone ??
-    ((args: readonly string[]) => {
-      const res = spawnSync('rclone', [...args], {
-        encoding: 'utf8',
-        timeout: 300_000,
-      });
-      return { status: res.status, stderr: res.stderr ?? '' };
-    });
+    ((args: readonly string[]) => runProgram('rclone', args, 300_000));
 
   for (const src of options.sources) {
-    const res = runRclone([
+    const res = await runRclone([
       '--config',
       rcloneConfig,
       'copy',

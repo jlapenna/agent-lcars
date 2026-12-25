@@ -868,7 +868,7 @@ body[data-work-page="home"] .subnav {margin-bottom:0}
    console renders. */
 const DEST = [
   { key: 'deck', label: 'Bridge', accent: 'amber', w: 168, count: 7, live: true, title: 'Bridge', sub: 'Fleet overview · 4 repos' },
-  { key: 'inbox', label: 'Inbox', accent: 'blue', w: 132, count: 5, live: true, title: 'Decision Inbox', sub: 'Pending decisions and completed reports · 4 repos' },
+  { key: 'inbox', label: 'Inbox', accent: 'blue', w: 132, count: 4, live: true, title: 'Decision Inbox', sub: 'Pending decisions and completed reports · 4 repos' },
   { key: 'shuttlebay', label: 'Shuttlebay', accent: 'blue', w: 156, title: 'Shuttlebay', sub: 'Runner fleet · live runners and queue status' },
   { key: 'agents', label: 'Agents', accent: 'teal', w: 124, title: 'Agents', sub: 'Each coding agent’s state now' },
   { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Start a task or follow up on existing work' },
@@ -904,8 +904,9 @@ const INBOX = [
   { kind: 'Plan approval', summary: 'Decide whether to approve the proposed capacity policy and identity trust changes before implementation.', title: 'Plan changes production capacity policy and identity trust roots', repo: 'homelab', ref: '#2245', agent: 'claude', age: '3h 12m', late: true, by: 'jlapenna', notes: 2 },
   { kind: 'Takeover requested', summary: 'Decide how to provide the missing GHCR publishing permission so this run can continue.', title: 'Run paused: needs GHCR packages:write, which its grant cannot request', repo: 'messages-control', ref: '#117', agent: 'codex', age: '2h 20m', late: true, by: 'agent-lcars-bot', notes: 1 },
   { kind: 'Review requested', summary: 'Review the token sync changes and decide whether to approve the pull request.', title: 'members app: adopt the .ss-* token sync layer', repo: 'sprinkles', ref: 'PR #6036', agent: 'opencode', age: '1h 05m', by: 'agent-lcars-bot' },
+  { kind: 'Session blocked', summary: 'Its terminal shows an approval dialog. Open it to answer.', title: 'Migrate the artifact viewer to the shared trajectory renderer', repo: 'agent-lcars', ref: 'feat/artifact-viewer', agent: 'claude', age: '4m', by: 'pike', session: 'pike' },
+  { kind: 'Session waiting', summary: 'It finished a turn and nobody has looked at it yet.', title: 'Tune Spark memory alert hysteresis', repo: 'homelab', ref: 'fix/spark-alerts', agent: 'codex', age: '26m', by: 'pike', session: 'pike' },
   { kind: 'Budget extension', summary: 'Decide whether to raise the run budget from $8 to $12 to finish review fixes.', title: 'At 89% of its $8.00 cap with review fixes outstanding; asks for +$4.00', repo: 'agent-lcars', ref: '#2473', agent: 'claude', age: '14m', by: 'agent-lcars-bot', notes: 1 },
-  { kind: 'Session blocked', summary: 'Needs approval. Answer it in the session\u2019s terminal; the prompt itself is not shown here.', title: 'Wedding invite delivery verification', repo: 'jlapenna/wedding', ref: 'laforge', agent: 'claude', age: '6m', session: true },
 ];
 
 const DONE = [
@@ -1052,12 +1053,12 @@ function inboxWorkspace() {
         <div class="decision-bar"><button type="button" class="btn btn-secondary" id="decision-back">← Decisions</button><span class="eyebrow">${selectedDecision+1} of ${INBOX.length}</span></div>
         <span class="eyebrow">${d.kind}</span><h3 id="decision-title" tabindex="-1">${d.title}</h3>
         <div class="decision-meta"><span>${d.repo} ${d.ref} · ${d.agent}</span>${d.late ? '<strong class="sla">Over SLA</strong>' : ''}</div>
-        <p>${d.summary}</p><p class="dim">${d.session ? "" : `Requested by ${d.by} · `}waiting ${d.age}</p>
-        ${d.session ? `<div class="decision-actions"><a class="btn btn-primary" href="#inbox">Open live</a><a class="btn btn-secondary" href="#inbox">Open session</a></div>` : `<details class="handoff"><summary>Full handoff</summary><p>${selectedDecision === 0 ? 'Inspect the deployment with <code>kubectl rollout status deployment/console -n agent-lcars</code> and reply with the result.' : d.title}</p></details>
+        <p>${d.summary}</p><p class="dim">${d.session ? 'Local session on' : 'Requested by'} ${d.by} · waiting ${d.age}</p>
+        ${d.session ? `<div class="decision-actions"><a class="btn btn-primary" href="#" data-od-id="session-open-live">Open live ↗</a><a class="btn btn-secondary" href="#" data-od-id="session-open">Open session</a>${d.kind === 'Session waiting' ? '<button class="btn btn-secondary" type="button" data-od-id="session-reply">Reply</button>' : ''}<button class="btn btn-secondary" type="button">Snooze</button></div><p class="dim">Leaves the Inbox when you look at its terminal, it resumes or it ends.</p></article></div></div></section>` : `<details class="handoff"><summary>Full handoff</summary><p>${selectedDecision === 0 ? 'Inspect the deployment with <code>kubectl rollout status deployment/console -n agent-lcars</code> and reply with the result.' : d.title}</p></details>
         <form id="decision-form"><label for="decision-reply">Response for ${d.agent}</label><textarea class="field" id="decision-reply" rows="3" required>${esc(drafts.get(selectedDecision) || '')}</textarea>
-        ${sessionChoice()}<div class="decision-actions"><button class="btn btn-secondary" type="submit">Record response</button><span class="dim">Simulated</span></div></form>`}
+        ${sessionChoice()}<div class="decision-actions"><button class="btn btn-secondary" type="submit">Record response</button><span class="dim">Simulated</span></div></form>
         <p role="status" id="decision-result">${replies.has(selectedDecision) ? 'Response recorded locally · simulated' : ''}</p>
-      </article></div></div></section>`;
+      </article></div></div></section>`}`;
 }
 function openDecision(index) {
   selectedDecision = index;
@@ -1389,6 +1390,7 @@ function developerHome(focus) {
   </aside>
   ${selected?`<section style="${mark(selected)}" data-task="${selected[0]}"><div class="desk-route"><a class="${queueRepo?'':'desk-back'}" href="#work">← Back to work</a><a href="#work/items">Full details ↗</a>${next&&next!==selected?`<a href="#work/${next[0]}">Next item →</a>`:''}</div>
   <div class="desk-meta">${esc(selected[4])} · ${selected[5]}</div><h2>${esc(selected[1])}</h2>
+  ${selected[3]==='Failed'?'<p class="dim" data-od-id="work-handoff">Taken over by <a href="#sessions">Fix the importer</a> on pike · 5m ago</p>':selected[3]==='Parked'?'<p class="dim" data-od-id="work-takeover">Continue it in a local session: <code>lcars work takeover '+esc(selected[0])+'</code></p>':''}
   <div class="desk-filters" style="max-width:16rem"><button data-latest aria-pressed="true">Latest</button><button data-conversation aria-pressed="false">Conversation</button></div>
   <div class="desk-history" hidden>${(rounds.get(selected[0])||[selected[6]]).filter(Boolean).map((message,i)=>`<p><b>${i%2?'Agent':'Request'}</b><br>${esc(message)}</p>`).join('')}</div>
   <div class="desk-answer"><span class="desk-signal">${labels[selected[3]]}</span><p>${esc(selected[2])}</p></div>
@@ -1466,7 +1468,7 @@ document.addEventListener('click', e => {
 const VIEWS = {
   home: { create: false, folded: [], tools: [], body: developerHome },
   /* No repository select on the Bridge: its panels summarise the whole fleet. */
-  deck: { warn: true, folded: [agentSelect(PIPES)], tools: [find('issue, PR, session id'), asof], primary: '<a class="btn btn-primary push" href="#inbox" data-od-id="primary-action">Review 5 decisions</a>',
+  deck: { warn: true, folded: [agentSelect(PIPES)], tools: [find('issue, PR, session id'), asof], primary: '<a class="btn btn-primary push" href="#inbox" data-od-id="primary-action">Review 4 decisions</a>',
     /* What is in flight: runs, then the deploy waits and blocked items beneath
        them, CLI sessions beside. Stopped and claimed-idle work live on Work,
        finished runs on Sessions; the summaries link each with a count. */

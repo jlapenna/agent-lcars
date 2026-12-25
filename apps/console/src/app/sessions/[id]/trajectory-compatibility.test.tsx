@@ -167,3 +167,27 @@ it('folds adjacent successes while leaving failures and pending calls visible', 
   fireEvent.click(summary);
   expect(await screen.findByText(/first.txt/)).toBeVisible();
 });
+
+it('exposes commands, recorded file changes and a visible failure outside tool groups', () => {
+  show([
+    { kind: 'tool_use', name: 'Bash', inputJson: '{"command":"npm test"}' },
+    { kind: 'tool_result', isError: true, content: 'assertion failed' },
+    {
+      kind: 'tool_use',
+      name: 'Edit',
+      inputJson:
+        '{"file_path":"README.md","old_string":"before","new_string":"after"}',
+    },
+    { kind: 'tool_result', content: 'saved' },
+  ]);
+  expect(
+    screen.getByRole('button', { name: /npm test.*response/i }),
+  ).toBeVisible();
+  expect(screen.getByText('Bash failed')).toBeVisible();
+  const diff = document.querySelector(
+    '[data-slot="trajectory-transcript-diff"]',
+  );
+  // The renderer inserts word joiners between code characters.
+  expect(diff).toBeVisible();
+  expect(diff?.textContent?.replaceAll('\u2060', '')).toContain('beforeafter');
+});

@@ -27,6 +27,7 @@ vi.mock('./lifecycle-cost-metrics', () => ({
   ),
 }));
 import { controlPlaneRepository } from './deployment';
+import { MemoryHandoffStore } from './handoff-store';
 import { drainOutbox } from './orchestrator-dispatch';
 import { applyControl, type SlackControl } from './slack-control';
 import { createWorkHandler, type WorkContext } from './work-router';
@@ -3676,6 +3677,487 @@ describe('GET /anchors/github/owner', () => {
       verdict: 'none',
       complete: false,
       warnings: ['CLI sessions unavailable (agent-telemetry store failed).'],
+    });
+  });
+
+  describe('handoff records', () => {
+    const SESSION = '0b6f3c1e-58a3-4a0e-9d7c-2f4e5a6b7c8d';
+    const github = { kind: 'github', ...anchor };
+    const SHA = 'a'.repeat(40);
+
+    function handoffContext(over: Partial<WorkContext> = {}) {
+      const handoffs = new MemoryHandoffStore();
+      const session = cliSession({
+        sessionId: SESSION,
+        branch: 'main',
+        title: 'Fix the importer',
+      });
+      const ctx = context({
+        handoffs,
+        cliSession: async (id) => (id === SESSION ? session : undefined),
+        cliSessions: async () => ({ sessions: [session], warnings: [] }),
+        ...over,
+      });
+      return { ctx, handoffs, session };
+    }
+    const put = (ctx: WorkContext, body: object) =>
+      call(ctx, 'PUT', '/handoffs', {
+        anchor: github,
+        to: 'fleet',
+        sessionId: SESSION,
+        ...body,
+      });
+
+    it('records a handoff to the fleet with the session’s own host and agent', async () => {
+      const { ctx, handoffs } = handoffContext();
+      await admit(ctx);
+      const result = await put(ctx, { branch: 'fix/importer', sha: SHA });
+      expect(result.status).toBe(200);
+      const record = {
+        anchor: github,
+        to: 'fleet',
+        sessionId: SESSION,
+        host: 'laforge',
+        agent: 'claude-code',
+        branch: 'fix/importer',
+        sha: SHA,
+        by: 'user:jlapenna',
+        at: '2026-08-26T10:00:00.000Z',
+      };
+      expect(result.json).toEqual({
+        handoff: {
+          ...record,
+          liveness: 'live',
+          title: 'Fix the importer',
+          standing: true,
+        },
+      });
+      expect(await handoffs.get({ kind: 'github', ...anchor })).toEqual(record);
+    });
+
+    it('stores the repository in the spelling its task uses', async () => {
+      const { ctx, handoffs } = handoffContext();
+      await admit(ctx);
+      const result = await put(ctx, {
+        anchor: { ...github, repo: 'JLAPENNA/Agent-LCARS' },
+      });
+      expect(result.status).toBe(200);
+      expect([...handoffs.documents.values()][0]?.anchor).toEqual(github);
+    });
+
+    it('requires work.operator and a repository the principal may act on', async () => {
+      const { ctx, handoffs } = handoffContext();
+      await admit(ctx);
+      for (const principal of [undefined, readerOnly, executorOnly, cronTick])
+        expect((await put({ ...ctx, principal }, {})).status).toBe(401);
+      expect(
+        (await put(ctx, { anchor: { ...github, repo: 'octo/example' } }))
+          .status,
+      ).toBe(403);
+      expect(
+        (
+          await put(
+            {
+              ...ctx,
+              principal: {
+                ...githubActionsOperator,
+                sourceRepository: 'jlapenna/homelab',
+              },
+            },
+            {},
+          )
+        ).status,
+      ).toBe(403);
+      expect(handoffs.documents.size).toBe(0);
+      expect(
+        (await put({ ...ctx, principal: githubActionsOperator }, {})).status,
+      ).toBe(200);
+    });
+
+    it('refuses an anchor Console has not admitted', async () => {
+      const { ctx, handoffs } = handoffContext();
+      expect((await put(ctx, {})).status).toBe(404);
+      expect((await put(ctx, { to: 'session' })).status).toBe(404);
+      expect(
+        (await put(ctx, { anchor: { kind: 'work', id: ID } })).status,
+      ).toBe(404);
+      expect(handoffs.documents.size).toBe(0);
+    });
+
+    it('refuses a session that is not a live or idle local session', async () => {
+      const { ctx, handoffs, session } = handoffContext();
+      await admit(ctx);
+      expect(
+        (await put(ctx, { sessionId: '11111111-2222-4333-8444-555555555555' }))
+          .status,
+      ).toBe(400);
+      for (const liveness of ['ended', 'stale'] as const)
+        expect(
+          (
+            await put(
+              { ...ctx, cliSession: async () => ({ ...session, liveness }) },
+              {},
+            )
+          ).status,
+        ).toBe(400);
+      expect(handoffs.documents.size).toBe(0);
+      expect(
+        (
+          await put(
+            {
+              ...ctx,
+              cliSession: async () => ({ ...session, liveness: 'idle' }),
+            },
+            {},
+          )
+        ).status,
+      ).toBe(200);
+    });
+
+    it('refuses a host, an agent or a time from the caller', async () => {
+      const { ctx } = handoffContext();
+      await admit(ctx);
+      for (const extra of [{ host: 'pike' }, { agent: 'codex' }, { at: 'now' }])
+        expect((await put(ctx, extra)).status).toBe(400);
+    });
+
+    it('refuses a takeover while a run is live and accepts it once the run parks', async () => {
+      const { ctx, handoffs } = handoffContext();
+      const runId = await admit(ctx);
+      const refused = await put(ctx, { to: 'session' });
+      expect(refused.status).toBe(409);
+      expect(refused.json.data).toEqual({ reason: 'running' });
+      expect(handoffs.documents.size).toBe(0);
+      // Giving work to the fleet is never refused by a live run.
+      expect((await put(ctx, {})).status).toBe(200);
+      await ctx.runtime.orchestrator.report(runId, {
+        ok: true,
+        summary: 'park',
+      });
+      const taken = await put(ctx, { to: 'session' });
+      expect(taken.status).toBe(200);
+      expect(taken.json.handoff).toMatchObject({
+        to: 'session',
+        standing: true,
+      });
+      // The newest record replaced the one before it.
+      expect(handoffs.documents.size).toBe(1);
+    });
+
+    it.each([
+      ['leaving no record', false],
+      ['putting back the record it replaced', true],
+    ])(
+      'withdraws a takeover when a run was admitted while it was being recorded, %s',
+      async (_name, handedOff) => {
+        const { ctx, handoffs } = handoffContext();
+        const runId = await admit(ctx);
+        if (handedOff) await put(ctx, {});
+        const before = [...handoffs.documents.values()];
+        expect(before).toHaveLength(handedOff ? 1 : 0);
+        await ctx.runtime.orchestrator.report(runId, {
+          ok: true,
+          summary: 'park',
+        });
+        const write = handoffs.put.bind(handoffs);
+        // Once: putting the earlier record back is a write too.
+        vi.spyOn(handoffs, 'put').mockImplementationOnce(async (...given) => {
+          const written = await write(...given);
+          // Admission wins the race: it never reads the record.
+          const outcome = await ctx.runtime.orchestrator.request({
+            taskId: anchor,
+            requestId: 'second',
+            pipeline: 'claude',
+            work: {
+              origin: { principal: 'github:jlapenna', channel: 'github' },
+              spec: { ...spec, target: { repo: REPO } },
+            },
+          });
+          if (isRefusal(outcome)) throw new Error('unexpected refusal');
+          return written;
+        });
+        const refused = await put(ctx, { to: 'session' });
+        expect(refused.status).toBe(409);
+        expect(refused.json.data).toEqual({ reason: 'running' });
+        expect([...handoffs.documents.values()]).toEqual(before);
+      },
+    );
+
+    it('never displaces a session that holds the anchor unless asked to', async () => {
+      const OTHER = '11111111-2222-4333-8444-555555555555';
+      const { ctx, handoffs, session } = handoffContext();
+      const holder = { ...session, sessionId: OTHER, host: 'pike' };
+      let holderLiveness: CliSession['liveness'] = 'live';
+      const both: WorkContext = {
+        ...ctx,
+        cliSession: async (id) =>
+          id === SESSION
+            ? session
+            : id === OTHER
+              ? { ...holder, liveness: holderLiveness }
+              : undefined,
+      };
+      const runId = await admit(both);
+      await both.runtime.orchestrator.report(runId, {
+        ok: true,
+        summary: 'park',
+      });
+      expect(
+        (await put(both, { to: 'session', sessionId: OTHER })).status,
+      ).toBe(200);
+      // Neither a takeover nor a handoff to the fleet replaces its record.
+      for (const to of ['session', 'fleet']) {
+        const refused = await put(both, { to });
+        expect(refused.status).toBe(409);
+        expect(refused.json.data).toEqual({ reason: 'held', sessionId: OTHER });
+      }
+      expect([...handoffs.documents.values()][0]?.sessionId).toBe(OTHER);
+      // The holder replaces its own record freely.
+      expect(
+        (await put(both, { sessionId: OTHER, to: 'session' })).status,
+      ).toBe(200);
+      // A holder whose telemetry cannot be read may still be working.
+      expect(
+        (
+          await put(
+            {
+              ...both,
+              cliSession: async (id) => {
+                if (id === OTHER) throw new Error('unavailable');
+                return session;
+              },
+            },
+            { to: 'session' },
+          )
+        ).status,
+      ).toBe(500);
+      expect([...handoffs.documents.values()][0]?.sessionId).toBe(OTHER);
+      // Asked to, it takes the anchor from that session.
+      const replaced = await put(both, { to: 'session', replace: true });
+      expect(replaced.status).toBe(200);
+      expect([...handoffs.documents.values()][0]?.sessionId).toBe(SESSION);
+      // A holder that has ended holds nothing.
+      await put(both, { to: 'session', sessionId: OTHER, replace: true });
+      holderLiveness = 'ended';
+      expect((await put(both, { to: 'session' })).status).toBe(200);
+      expect([...handoffs.documents.values()][0]?.sessionId).toBe(SESSION);
+    });
+
+    it('refuses a record that changed while it was being written, and one it could not store', async () => {
+      const { ctx, handoffs, session } = handoffContext();
+      await admit(ctx);
+      vi.spyOn(handoffs, 'put').mockResolvedValueOnce(false);
+      const changed = await put(ctx, {});
+      expect(changed.status).toBe(409);
+      expect(changed.json.data).toEqual({ reason: 'changed' });
+      // Telemetry the record cannot hold is refused instead of stored
+      // unreadable.
+      const long = await put(
+        {
+          ...ctx,
+          cliSession: async () => ({ ...session, host: 'h'.repeat(200) }),
+        },
+        {},
+      );
+      expect(long.status).toBe(400);
+      expect(handoffs.documents.size).toBe(0);
+    });
+
+    it('releases a session’s own record, another’s only when asked, and says when there was none', async () => {
+      const OTHER = '11111111-2222-4333-8444-555555555555';
+      const { ctx, handoffs } = handoffContext();
+      await admit(ctx);
+      await put(ctx, {});
+      const release = (
+        principal = ctx.principal,
+        target: object = github,
+        sessionId?: string,
+      ) =>
+        call({ ...ctx, principal }, 'POST', '/handoffs/release', {
+          anchor: target,
+          ...(sessionId !== undefined && { sessionId }),
+        });
+      expect((await release(readerOnly)).status).toBe(401);
+      expect(
+        (await release(ctx.principal, { ...github, repo: 'octo/example' }))
+          .status,
+      ).toBe(403);
+      const foreign = await release(ctx.principal, github, OTHER);
+      expect(foreign.status).toBe(409);
+      expect(foreign.json.data).toEqual({ reason: 'held', sessionId: SESSION });
+      expect(handoffs.documents.size).toBe(1);
+      expect((await release(ctx.principal, github, SESSION)).json).toEqual({
+        released: true,
+      });
+      expect((await release(ctx.principal, github, SESSION)).json).toEqual({
+        released: false,
+      });
+      // Without a session it removes the record whoever holds it.
+      await put(ctx, {});
+      expect((await release()).json).toEqual({ released: true });
+      expect((await release()).json).toEqual({ released: false });
+    });
+
+    it('answers the owner query from the record: a session that gave the anchor away no longer owns it', async () => {
+      const { ctx, session } = handoffContext({
+        cliSessions: async () => ({
+          sessions: [
+            cliSession({
+              sessionId: SESSION,
+              pr: { number: 2502, url: 'https://github.com/x/pull/2502' },
+            }),
+          ],
+          warnings: [],
+        }),
+      });
+      const runId = await admit(ctx);
+      await ctx.runtime.orchestrator.report(runId, {
+        ok: true,
+        summary: 'park',
+      });
+      expect((await call(ctx, 'GET', path)).json).toMatchObject({
+        verdict: 'interactive-session',
+      });
+      await put(ctx, {});
+      const released = (await call(ctx, 'GET', path)).json;
+      expect(released).toMatchObject({
+        verdict: 'none',
+        cliSessions: [],
+        handoff: { to: 'fleet', sessionId: SESSION, standing: true },
+      });
+
+      // Taking it over counts the session again, whatever it references.
+      const elsewhere = { ...session, branch: 'unrelated' };
+      const taker = {
+        ...ctx,
+        cliSessions: async () => ({ sessions: [], warnings: [] }),
+        cliSession: async () => elsewhere,
+      };
+      await put(taker, { to: 'session' });
+      expect((await call(taker, 'GET', path)).json).toMatchObject({
+        verdict: 'interactive-session',
+        cliSessions: [{ sessionId: SESSION }],
+        handoff: { to: 'session', standing: true },
+      });
+
+      // An ended session's takeover is kept and no longer stands.
+      const ended = {
+        ...taker,
+        cliSession: async () => ({ ...elsewhere, liveness: 'ended' as const }),
+      };
+      expect((await call(ended, 'GET', path)).json).toMatchObject({
+        verdict: 'none',
+        handoff: { to: 'session', liveness: 'ended', standing: false },
+      });
+    });
+
+    it('leaves a session’s host, title, branch and commit out for a session outside the anchor’s repository', async () => {
+      // The session took over from another repository's checkout.
+      const elsewhere = cliSession({
+        sessionId: SESSION,
+        title: 'Private work',
+        repo: { owner: 'jlapenna', name: 'homelab' },
+      });
+      const { ctx } = handoffContext({
+        cliSession: async () => elsewhere,
+        cliSessions: async () => ({ sessions: [], warnings: [] }),
+      });
+      const runId = await admit(ctx);
+      await ctx.runtime.orchestrator.report(runId, {
+        ok: true,
+        summary: 'park',
+      });
+      const hidden = {
+        anchor: github,
+        to: 'session',
+        sessionId: SESSION,
+        agent: 'claude-code',
+        by: 'user:jlapenna',
+        at: '2026-08-26T10:00:00.000Z',
+        liveness: 'live',
+        standing: true,
+      };
+      const recorded = await put(ctx, {
+        to: 'session',
+        branch: 'private/branch',
+        sha: SHA,
+      });
+      expect(recorded.json).toEqual({ handoff: hidden });
+      const owner = (await call(ctx, 'GET', path)).json;
+      expect(owner.handoff).toEqual(hidden);
+      // The session counts, and is listed as redacted as any other.
+      expect(owner.verdict).toBe('interactive-session');
+      expect(owner.cliSessions).toEqual([
+        expect.not.objectContaining({ host: expect.anything() }),
+      ]);
+      expect(JSON.stringify(owner)).not.toContain('Private work');
+      expect(JSON.stringify(owner)).not.toContain('private/branch');
+
+      // Native Work reads its record against its own repository.
+      await call(ctx, 'PUT', `/items/${ID}`, { spec });
+      await put(ctx, {
+        anchor: { kind: 'work', id: ID },
+        branch: 'private/branch',
+      });
+      const item = (await call(ctx, 'GET', `/items/${ID}`)).json;
+      expect(item.handoff).toMatchObject({ sessionId: SESSION, to: 'fleet' });
+      expect(item.handoff.host).toBeUndefined();
+      expect(JSON.stringify(item.handoff)).not.toContain('private/branch');
+      expect(JSON.stringify(item.handoff)).not.toContain('Private work');
+    });
+
+    it('carries a native item’s record on its own read, and serves the item when the record cannot be read', async () => {
+      const { ctx, handoffs } = handoffContext();
+      await call(ctx, 'PUT', `/items/${ID}`, { spec });
+      expect((await call(ctx, 'GET', `/items/${ID}`)).json.handoff).toBe(
+        undefined,
+      );
+      const work = { kind: 'work', id: ID };
+      expect((await put(ctx, { anchor: work, sha: SHA })).status).toBe(200);
+      expect(
+        (await call(ctx, 'GET', `/items/${ID}`)).json.handoff,
+      ).toMatchObject({ anchor: work, to: 'fleet', sha: SHA, standing: true });
+      // A listing carries none.
+      expect(
+        (await call(ctx, 'GET', '/items')).json.items[0].handoff,
+      ).toBeUndefined();
+      // Neither does the reaper's read of the same item: the record names
+      // a session and who recorded it.
+      const reaper = await call(
+        { ...ctx, principal: reaperOnly },
+        'GET',
+        `/items/${ID}`,
+      );
+      expect(reaper.status).toBe(200);
+      expect(reaper.json.handoff).toBeUndefined();
+      vi.spyOn(handoffs, 'get').mockRejectedValue(new Error('unavailable'));
+      const degraded = await call(ctx, 'GET', `/items/${ID}`);
+      expect(degraded.status).toBe(200);
+      expect(degraded.json.handoff).toBeUndefined();
+    });
+
+    it('answers without the records, and says so, when they cannot be read', async () => {
+      const { ctx, handoffs } = handoffContext({
+        cliSessions: async () => ({
+          sessions: [
+            cliSession({
+              sessionId: SESSION,
+              pr: { number: 2502, url: 'https://github.com/x/pull/2502' },
+            }),
+          ],
+          warnings: [],
+        }),
+      });
+      vi.spyOn(handoffs, 'get').mockRejectedValue(new Error('unavailable'));
+      const result = await call(ctx, 'GET', path);
+      expect(result.status).toBe(200);
+      // The live session still counts; the answer is not one to act on.
+      expect(result.json).toMatchObject({
+        verdict: 'interactive-session',
+        complete: false,
+        warnings: ['Handoff records unavailable (unavailable).'],
+      });
+      expect(result.json.handoff).toBeUndefined();
     });
   });
 });

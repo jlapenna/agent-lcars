@@ -701,6 +701,18 @@ export function parseTranscriptTimelineChunk(
     usable = chunk.subarray(0, lastNewline + 1);
   }
 
+  return parseRecords(usable, options);
+}
+
+// Already-decoded whole logs need no cursor. Avoid a second log-sized UTF-8
+// buffer and a decode per line. Byte pages and Antigravity (which uses byte
+// positions to identify calls) always take the Uint8Array path.
+function parseRecords(
+  usable: Uint8Array | string,
+  options: ParseTranscriptTimelineChunkOptions,
+): ParsedTranscriptTimelineChunk {
+  const { startOffset, eof, agent = 'claude-code', initialState } = options;
+  const text = typeof usable === 'string';
   const events: TranscriptTimelineEvent[] = [];
   let currentSidechain: TranscriptTimelineEvent[] | undefined =
     agent === 'claude-code' && initialState?.inSidechain ? [] : undefined;
@@ -739,11 +751,15 @@ export function parseTranscriptTimelineChunk(
     agent === 'antigravity' ? antigravityReader() : undefined;
   let lineStart = 0;
   while (lineStart < usable.length) {
-    const nl = usable.indexOf(0x0a, lineStart);
+    const nl = text
+      ? usable.indexOf('\n', lineStart)
+      : usable.indexOf(0x0a, lineStart);
     const lineEnd = nl === -1 ? usable.length : nl;
     const nextByteOffset =
       nl === -1 ? startOffset + usable.length : startOffset + nl + 1;
-    const line = utf8Decoder.decode(usable.subarray(lineStart, lineEnd));
+    const line = text
+      ? usable.slice(lineStart, lineEnd)
+      : utf8Decoder.decode(usable.subarray(lineStart, lineEnd));
     lineStart = nl === -1 ? usable.length : nl + 1;
 
     const trimmed = line.trim();
@@ -854,6 +870,7 @@ export function parseTranscriptTimelineChunk(
     }
 
     if (
+      !eof &&
       currentSidechain === undefined &&
       pendingToolResults === 0 &&
       !awaitingCodexDuplicate &&
@@ -972,8 +989,8 @@ export function parseTranscriptTimeline(
   agent: SessionAgent = 'claude-code',
 ): ParsedTranscriptTimeline {
   if (agent === 'opencode') return parseOpenCodeTimeline(rawContent);
-  const { events, hadUnparseableLines } = parseTranscriptTimelineChunk(
-    utf8Encoder.encode(rawContent),
+  const { events, hadUnparseableLines } = parseRecords(
+    agent === 'antigravity' ? utf8Encoder.encode(rawContent) : rawContent,
     { startOffset: 0, eof: true, agent },
   );
   return { events, hadUnparseableLines };

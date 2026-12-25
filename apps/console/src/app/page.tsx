@@ -39,6 +39,7 @@ import { readTimings } from '../lib/read-timings';
 import { indexSessionsByRunId } from '../lib/run-classification';
 import { getRunnerSessionsByRunId } from '../lib/runner-sessions';
 import { getArchiveSpendToday } from '../lib/session-archive';
+import { getSessionAttentionCards } from '../lib/session-attention-inbox';
 import {
   countHiddenHostSessions,
   filterSessionsForRepo,
@@ -282,6 +283,7 @@ async function IndexBody({
       stopped: stoppedWork,
     },
     nativeInbox,
+    sessionAttention,
     spend,
     jobRegistry,
     cooldowns,
@@ -305,6 +307,7 @@ async function IndexBody({
         return { store: context.runtime.store, principal: context.principal };
       }),
     ),
+    timings.time('sessionAttention', getSessionAttentionCards()),
     timings.time(
       'spendToday',
       getArchiveSpendToday(repoFilterKey).catch((error: unknown) => {
@@ -327,6 +330,7 @@ async function IndexBody({
       ...cliSessionWarnings,
       ...runnerSessionWarnings,
       ...nativeInbox.warnings,
+      ...sessionAttention.warnings,
       ...(workSummaryError
         ? ['Work summary unavailable (admitted native work read failed).']
         : []),
@@ -365,8 +369,11 @@ async function IndexBody({
   // and scoped navigation share this same `?repo=` state.
   // The toolbar's agent and find narrow the same rows after it; find also
   // narrows the item lists by title and reference.
-  const matchesFilter = (repo: { owner: string; name: string }) =>
-    !repoFilter || repoKey(repo) === repoKey(repoFilter);
+  // A card with no repository (a session outside every watched one) shows
+  // only when no repository is selected.
+  const matchesFilter = (repo: { owner: string; name: string } | undefined) =>
+    !repoFilter ||
+    (repo !== undefined && repoKey(repo) === repoKey(repoFilter));
   const now = Date.now();
   const liveRuns = activity.liveRuns.filter(
     (run) =>
@@ -403,8 +410,13 @@ async function IndexBody({
   const agentScopedCliSessions = cliSessions.filter((session) =>
     matchesCliSessionView(session, view),
   );
-  const activeAgentScopedCliSessions =
-    agentScopedCliSessions.filter(isActiveCliSession);
+  // A session waiting on a person leads; the sort is stable.
+  const activeAgentScopedCliSessions = agentScopedCliSessions
+    .filter(isActiveCliSession)
+    .sort(
+      (a, b) =>
+        Number(b.liveness === 'blocked') - Number(a.liveness === 'blocked'),
+    );
   const activeCliSessions = filterSessionsForRepo(
     activeAgentScopedCliSessions,
     repoFilter,
@@ -462,6 +474,9 @@ async function IndexBody({
     ...nativeInbox.cards.filter(
       (card) =>
         card.kind === 'decision' && matchesFilter(inboxCardMetadata(card).repo),
+    ),
+    ...sessionAttention.cards.filter((card) =>
+      matchesFilter(card.session.repo),
     ),
   ].filter(
     (card) =>

@@ -40,6 +40,7 @@ export function summaryFromSessionDoc(doc: SessionDoc): SessionSummary {
     ...(doc.resolvedModel && { resolvedModel: doc.resolvedModel }),
     ...(doc.permissionMode && { permissionMode: doc.permissionMode }),
     ...(doc.title && { title: doc.title }),
+    ...(doc.title && doc.titleSource && { titleSource: doc.titleSource }),
     ...(doc.status &&
       doc.statusUpdatedAt && {
         status: doc.status,
@@ -148,7 +149,7 @@ export function sessionWriteForEvent(
           event.occurredAt,
       },
     }),
-    ...(event.kind === 'stop-failed' && {
+    ...((event.kind === 'stop-failed' || event.stopFailure) && {
       stopFailure: {
         reason: event.stopFailure?.reason ?? 'unknown',
         at: event.occurredAt,

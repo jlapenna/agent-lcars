@@ -45,7 +45,7 @@ login sees Work alone. Settings stays in the menu and uses Developer navigation.
 | Destination | Owns                                                                                                                                     | Route         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | Bridge      | The overview: a summary of every other destination and LCARS system, and runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
-| Inbox       | Decisions waiting on a person, blocked sessions, and finished reports                                                                    | `/inbox`      |
+| Inbox       | Decisions waiting on a person, local sessions waiting on their operator, and finished reports                                            | `/inbox`      |
 | Shuttlebay  | Runner lanes, hosts, admission and capacity                                                                                              | `/shuttlebay` |
 | Agents      | Each coding agent's state now (see "Agents" below)                                                                                       | `/agents`     |
 | Work        | Work items in every state, and what creates them                                                                                         | `/work`       |
@@ -203,6 +203,31 @@ scheduled automation, internal summaries and job invocations out of recent
 developer work. Use bounded recent reads with an escape to all Items.
 Show missing data explicitly. Never use a GitHub key for native mutations.
 
+**Reading order.** A Work Home list answers three questions in this order,
+each with less visual weight than the one before: what needs you, what is
+moving without you, and what finished. Reference material comes last: linked
+pull requests, automation failure groups and the link to Items.
+
+- **Needs you** leads every list that includes it, the repository overview
+  included. A row leads with the agent's question or the name of the check
+  that failed and gives the task's title as context. A failed run leads
+  with its task, because its last message is rarely a reason. These are
+  the only rows with an action control, named for the action (Answer,
+  Retry, Review). When nothing is waiting, say so in one line.
+- **In progress** and **Results** rows are compact: the state first, then
+  the title. A pull request names its own state (Agent working, Checks
+  failed, Draft, Checks running, Open); native work says Queued or Running,
+  then Completed, Report or Canceled. They have no action control: the row
+  opens the task. A task with an agent running sorts above idle pull requests.
+- **Previews are the agent's words or nothing.** Preview a question, a
+  failure or a completed outcome as plain text on one line. Never preview a
+  slash command, a bare link, a raw GitHub comment on work that is only in
+  progress, or a report's opening heading.
+- **Overview is a summary.** Overview and the repository overview show the
+  five most recent In progress entries and the five most recent Results, each
+  followed by a link to its full queue with the total. Needs you is never
+  shortened. A focused queue lists everything.
+
 **Working through Needs you.** In the explicit review queue, show the
 position, previous and next task, and support J/K navigation outside
 dialogs and text input. Preserve repository scope and place on return.
@@ -213,8 +238,10 @@ stay focused even after a successful reply.
 
 **Repository overview.** Choosing a repository (`?repo=owner/name`)
 brings its questions, open pull requests, active work and recent results
-together. Preserve repository scope in New work, group links and the
-return path from a conversation.
+together, in that order. Pull requests linked from its tasks' results are
+reference: collapse them behind their count below Results. Preserve
+repository scope in New work, group links and the return path from a
+conversation.
 
 **Actions.** Open creation, edits, replies and follow-ups in dialogs.
 Let the developer start a separate task from a previous task, issue, pull
@@ -298,19 +325,20 @@ admission read and the day read, concurrently; it refreshes live.
 
 ## One home per list
 
-| List                        | Home                   |
-| --------------------------- | ---------------------- |
-| Live runs                   | Bridge                 |
-| Active CLI sessions         | Bridge                 |
-| Deploy waits, blocked items | Bridge                 |
-| Decisions                   | Inbox                  |
-| Runner fleet                | Shuttlebay             |
-| Admitted work items         | Work                   |
-| Stopped work                | Work                   |
-| Claimed, idle work          | Work                   |
-| Recurring work              | Work › Schedules, Jobs |
-| Finished runs and outcomes  | Sessions               |
-| Spend                       | Costs                  |
+| List                         | Home                   |
+| ---------------------------- | ---------------------- |
+| Live runs                    | Bridge                 |
+| Active CLI sessions          | Bridge                 |
+| Deploy waits, blocked items  | Bridge                 |
+| Decisions                    | Inbox                  |
+| Local sessions that need you | Inbox                  |
+| Runner fleet                 | Shuttlebay             |
+| Admitted work items          | Work                   |
+| Stopped work                 | Work                   |
+| Claimed, idle work           | Work                   |
+| Recurring work               | Work › Schedules, Jobs |
+| Finished runs and outcomes   | Sessions               |
+| Spend                        | Costs                  |
 
 A destination that does not own a list may show its count as a link to the
 home, never its rows. Bridge does this through its destination summaries.
@@ -439,27 +467,14 @@ values. Keep the original transcript available in Sessions. A selected
 native item that has resumed follows its latest run. An old question and
 its snooze action must not appear as a current decision.
 
-### Blocked sessions
+### Blocked sessions in session lists
 
-A CLI session waiting on a permission prompt or a question
-([hooks-telemetry-design.md](hooks-telemetry-design.md#48-blocked-sessions-and-failed-stops))
-is a decision, and the Inbox lists it with the others.
+A session waiting on a permission prompt or a question is `blocked`
+([hooks-telemetry-design.md](hooks-telemetry-design.md#48-blocked-sessions-and-failed-stops)).
+The Inbox lists the ones its host reports, as
+[Local sessions that need you](#local-sessions-that-need-you) describes.
 
-- The row and its preview show "Session blocked", the session's title, what it
-  needs, its repository or host, its agent and how long it has waited. What it
-  needs is one of "Needs approval", "Needs an answer", "Needs sign-in" or
-  "Needs you". The question itself is not on the server and is not shown.
-- Its action is **Open live**, which opens the session's pane in its host's
-  Ovis. A session with no reachable pane offers **Open session** and names the
-  host to go to. The Inbox cannot answer the prompt.
-- It has the Inbox's Snooze, bound to that block: a new block returns.
-- It counts as a decision in the Inbox's count, Bridge's summary, the frame's
-  Inbox pill and notifications. A notification names the session and what it
-  needs.
-- It leaves the Inbox when the session is no longer shown as blocked.
-- A session with no repository appears when no repository is selected.
-
-Session lists, Bridge's CLI sessions and the session page show the same state
+Session lists, Bridge's CLI sessions and the session page show the state
 as "needs approval", "needs answer", "needs sign-in" or "blocked". Bridge lists
 blocked sessions first. A session whose last turn failed also shows "turn
 failed" with the reason, until its next turn.
@@ -490,6 +505,15 @@ Show the source host's explicitly shared live window separately from the
 archive. Sessions without live sharing receive metadata updates and any
 authorized archive upon publication. A revoked, superseded or expired window
 must disappear. No browser action may turn on source-host uploads.
+
+Provide a compact outline of the loaded recording, including collapsed
+events. List user prompts, closing replies, failures and the start of each
+subagent group. Jump by position to the selected event with nearby context.
+Duplicate text must remain distinguishable. Show earlier entries on demand.
+The outline must never request more history or start following a session.
+Keep commands and file changes readable, distinguish failed output and
+offer exact recorded input and output on demand. Limit the initial number
+of search results rendered while keeping the full match count.
 
 Search loaded events, including collapsed and nested content, filter by tool,
 and jump between failures. Follow latest scrolls to new activity until paused.
@@ -763,7 +787,7 @@ needs no `card` form there.
 | Session      | `SessionRow` (`session-row.tsx`)                   | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge and Agents CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                                            |
 | Work item    | `ItemRow` (`item-row.tsx`)                         | `table`, `card`                         | Work admitted and recent (`item`: `table`, `card` on a phone); Work stopped (`stopped`: `card`); Work claimed-idle (`claimed`: `card`); Bridge post-deploy and blocked (`waiting`: `card`) |
 | Item run     | `RunRow` (`task/runs-section.tsx`)                 | `table`, `card`                         | Item page Runs (`itemRun`: `table`); a GitHub anchor's run timeline and its Runs without native history (`run`: `card`)                                                                    |
-| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard`, a native `NativeDecisionCard` or a blocked session's `SessionBlockedCard`)                                                                             |
+| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard`, a native `NativeDecisionCard` or a local session's `SessionAttentionCard`)                                                                             |
 | Runner       | `RunnerRow` (`runner-rows.tsx`)                    | `card`                                  | Shuttlebay Runners                                                                                                                                                                         |
 | Schedule     | `ScheduleRow` (`work/schedules/schedule-list.tsx`) | `table`, `card`                         | Work › Schedules (`table`, `card` on a phone)                                                                                                                                              |
 | Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)   | `card`                                  | Work › Jobs                                                                                                                                                                                |
@@ -1106,6 +1130,118 @@ list, detail route, figure or Bridge summary is specified in this document
 (and drawn in the design prototype, `design/README.md`) first, then built to
 match. State the thing it owns and check the tables above: if the thing
 already has a home, extend that home instead.
+
+## Local sessions that need you
+
+A workstation (CLI) session that waits on its operator is an Inbox decision.
+It is listed with the GitHub and native decisions, drawn by `DecisionRow`, and
+counted in the Inbox pill, the Bridge's decisions waiting and Inbox
+notifications. Bridge keeps the list of active CLI sessions; the Inbox shows
+only the ones that need a person.
+
+The session's own host reports the state
+([session attention](lifecycle-systems.md#session-attention)); the Console
+never infers it from telemetry liveness, which cannot tell a finished turn
+from one nobody has read. Two reasons exist:
+
+| Reason          | Meaning                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Session blocked | Its terminal shows an approval or question dialog. Listed for a worker's terminal too.                                                                 |
+| Session waiting | It finished or failed a turn, sits at its prompt, and nobody has looked at it. A worker's terminal is not listed: its parent session reads the result. |
+
+A session leaves the Inbox when its operator looks at its terminal, it starts
+working again, it ends or its terminal closes. Nothing is dismissed from the
+Console except by Snooze, which binds to that one wait: a later wait on the
+same session is listed again. A wait its host has not confirmed for
+forty-five minutes is not listed, so a workstation that went offline leaves
+nothing behind.
+
+- **Row.** The reason, the session's title, its status line when it set one,
+  then the repository (the host for a session outside every repository), the
+  harness, the host and how long it has waited. Blocked sorts with human
+  decisions; waiting sorts after them.
+- **Preview** (`?item=session:<id>`). The session through `SessionRow`'s
+  `preview` form, the same component the lists use, with **Open live ↗**
+  when the host's viewer can show its terminal and **Open session** for the
+  timeline. Open live opens the terminal the host reported the wait from. A
+  waiting session also offers **Reply**, which opens the
+  [message dialog](#message-a-local-session). A blocked session does not: a
+  dialog takes a choice, not text, so it is answered in its terminal.
+- **Filters.** Reason offers both reasons. Agent matches the session's
+  harness. A selected repository hides sessions of other repositories and
+  sessions outside every repository. Find matches title, status, repository,
+  host and branch.
+- **Unavailable.** When the attention read fails the Inbox says so in its
+  data warnings and notification accounting pauses; a failed read is never
+  shown as no sessions waiting.
+
+## Message a local session
+
+An admin can type a message to a live workstation session without opening
+its terminal. `/sessions/<id>` offers **Message session** in the Session
+panel, under the session header, for a CLI session the telemetry shows as
+live or idle; an Inbox **Session waiting** decision offers the same dialog
+as **Reply**, beside **Open session**. A session blocked on a dialog offers
+no **Reply**: a dialog takes a choice, not text. A reply being written in
+the Inbox stays with its session, like every other Inbox reply: while the
+dialog is open, holds text or is sending, a live update that reorders the
+list, changes the session's state or removes it leaves that session's
+preview and dialog in place, and the reply is never moved to another row. Ended sessions, fleet
+sessions and sessions on other sources offer neither.
+
+The dialog is the shared reply dialog: one text field and **Send**. It
+names the session and says that its host types the message into the
+session's terminal as its next turn. It keeps the draft when sending fails
+or the dialog is closed. A draft sent again unchanged is stored once, and
+after a send the Console could not publish, sending it again publishes it.
+An edited draft is a new message. When the earlier send expired or was not
+typed, the dialog says so, keeps the draft and sends it as a new message the
+next time.
+
+The session page lists the last five messages sent to the session under
+**Message session**, newest first, each with its sender, time, text and
+outcome
+([operator messages](lifecycle-systems.md#operator-messages-to-local-sessions)).
+A message the Console could not confirm it sent says so until its host
+answers or it expires. The list follows the page's own refresh as well as
+its own sends. It keeps listing them after the session ends.
+
+| Shown                                                                              | When                                                              |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Sending…                                                                           | No outcome yet. The list refreshes itself until one arrives.      |
+| Typed into the session                                                             | `delivered`.                                                      |
+| Typed; no turn seen. Open the session to check.                                    | `unconfirmed`.                                                    |
+| Not typed: the session was busy until the message expired                          | `busy`.                                                           |
+| Not typed: it reached the workstation too late                                     | `expired`.                                                        |
+| Not typed: `<reason in words>`                                                     | `undeliverable`.                                                  |
+| Messages are off on `<host>`. Turn them on there with: `lcars session messages on` | `refused`.                                                        |
+| Delivery failed: `<reason in words>`. Open the session to check.                   | `failed`. The host cannot always tell whether the text was typed. |
+| Not sent: nothing left the Console                                                 | The Console could not publish it.                                 |
+| No answer from `<host>`: its agent is offline or out of date                       | No outcome a minute after expiry.                                 |
+
+While a message is sending, **Message session** is disabled and says why.
+The Inbox **Reply** does not read the session's messages: it confirms that
+the message went to the host and points to the session for its outcome, and
+a **Reply** sent while an earlier message is on its way is refused with that
+reason and keeps its draft. Nothing here changes the Inbox: a waiting session
+leaves it when it starts working, as before.
+
+## Local and fleet handoff
+
+A Work item's detail page shows its
+[handoff record](lifecycle-systems.md#local-and-fleet-handoff) as one line
+under the item's summary: **Taken over by** or **Handed to the fleet by**,
+the session's title (its id when it has none), its host and when. An admin
+gets the title as a link to `/sessions/<id>`. Anyone else sees the title and
+host only for a session running in the item's repository. A takeover whose session has
+ended says so: the record no longer holds the work. An admitted item no run
+is working also shows the takeover command, `lcars work takeover <anchor>`,
+with **Copy takeover command**; a running item offers none.
+
+A CLI session's page lists the Work it took over or handed to the fleet
+under the session header, newest first, each linked to its item. Nothing
+here starts or stops a run, and the Console writes no handoff record: a
+handoff is made from the session it speaks for.
 
 ## Shared Work questions
 

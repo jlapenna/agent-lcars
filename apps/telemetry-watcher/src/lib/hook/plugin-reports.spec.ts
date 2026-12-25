@@ -66,6 +66,7 @@ describe('OpenCode plugin', () => {
       session: {
         get: async ({ sessionID }: { sessionID: string }) => ({
           id: sessionID,
+          directory: '/own',
         }),
         context: async () => [],
       },
@@ -108,6 +109,8 @@ describe('OpenCode plugin', () => {
     expect(new Set(payloads().map((p) => p['session_id']))).toEqual(
       new Set(['root']),
     );
+    // The client places the session by it, not by where OpenCode serves from.
+    expect(new Set(payloads().map((p) => p['cwd']))).toEqual(new Set(['/own']));
     expect(JSON.stringify(payloads())).not.toContain('secret');
   });
 });

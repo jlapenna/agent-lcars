@@ -52,7 +52,7 @@ import {
 } from './herdr-pane';
 import { loadHookClientConfig } from './hook-config';
 import { appendHookLog } from './hook-log';
-import { emitHookNotice } from './hook-notice-output';
+import { emitHookNotice, injectStepsOutput } from './hook-notice-output';
 import {
   HOOK_EVENT_KINDS,
   type HookPayload,
@@ -66,11 +66,14 @@ import {
   isCurrentEvent,
   isHookFenced,
   readHookSessionState,
+  recordSessionScope,
   SESSION_ITSELF,
+  type SessionSeen,
   shouldShipEvent,
   shouldShipSubagentLiveness,
   writeHookSessionState,
 } from './hook-state';
+import { addPendingContext, takePendingContext } from './pending-context';
 import {
   matchesRepoAllowlist,
   matchesWorkspaceAllowlist,
@@ -138,6 +141,8 @@ export interface HookCommandDependencies {
   processStart?: (pid: number) => string | undefined;
   /** Starts the flusher detached from the hook process. */
   spawnFlusher: () => void;
+  /** Replaces the detached `lcars artifact register` of a tool nudge. */
+  spawnDetachedRegister?: (args: readonly string[]) => void;
   /** Runs the flusher to completion (`lcars hook flush`, `--inline`). */
   runFlusher: () => Promise<void>;
   randomId: () => string;
@@ -371,6 +376,17 @@ export function spawnFlusher(env: NodeJS.ProcessEnv): void {
   // An async spawn failure would otherwise be an uncaught exception.
   child.on('error', () => undefined);
   child.unref();
+}
+
+/** Whether a named transcript holds nothing yet: missing or zero bytes.
+ * An unnamed or unreadable one is not evidence of a new conversation. */
+function transcriptIsEmpty(transcriptPath: string | undefined): boolean {
+  if (!transcriptPath) return false;
+  try {
+    return fs.statSync(transcriptPath).size === 0;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
 }
 
 function stateDirectoryFor(deps: HookCommandDependencies): string {
@@ -608,6 +624,44 @@ async function handleRuntimeHook(
     return { action: 'ignored', detail: 'unparseable payload' };
   }
   now = eventTime(payload.occurredAt, startedAt);
+  const config = loadHookClientConfig({
+    homeDirectory: deps.homeDirectory,
+    env: deps.env,
+    hostname: deps.hostname,
+  });
+  // Where this event found the session working, for standing transcript
+  // consent. Recorded first, before anything below can ignore, skip or
+  // throttle the event, and against the session the harness named: a
+  // subagent's hooks name its parent, whose transcript holds its work.
+  const seenRepo =
+    !config.runner && payload.cwd
+      ? await deps.resolveGitRepo(payload.cwd, config.repos)
+      : undefined;
+  if (!config.runner && isSafeIdentifier(payload.sessionId)) {
+    const seen: SessionSeen[] = [];
+    for (const directory of payload.directories) {
+      const found =
+        directory === payload.cwd
+          ? seenRepo
+          : await deps.resolveGitRepo(directory, config.repos);
+      seen.push(
+        found && matchesRepoAllowlist(found, config.repos) ? found : 'outside',
+      );
+    }
+    // An event that names no directory, or too many, cannot be placed.
+    if (seen.length === 0 || payload.directoriesTruncated) seen.push('outside');
+    // Only a start the harness calls a new conversation begins a record.
+    // One that names no source must show an empty transcript instead.
+    const begins =
+      payload.hookEventName === 'SessionStart' &&
+      !payload.isSubagent &&
+      (payload.source === 'startup' ||
+        payload.source === 'clear' ||
+        (payload.source === undefined &&
+          transcriptIsEmpty(payload.transcriptPath)));
+    if (!recordSessionScope(stateDirectory, payload.sessionId, seen, begins))
+      log('scope-unrecorded', `session=${payload.sessionId.slice(0, 8)}`);
+  }
   const kind: SessionEventKind | undefined =
     (runtime === 'codex' || runtime === 'claude') &&
     payload.hookEventName === 'SubagentStop'
@@ -709,12 +763,6 @@ async function handleRuntimeHook(
   }
   const sessionTag = payload.sessionId.slice(0, 8);
 
-  const config = loadHookClientConfig({
-    homeDirectory: deps.homeDirectory,
-    env: deps.env,
-    hostname: deps.hostname,
-  });
-
   let repo: { owner: string; name: string } | undefined;
   if (config.runner) {
     repo = config.runner.repo;
@@ -723,9 +771,7 @@ async function handleRuntimeHook(
     // subagent may work in a checkout its parent never named. The parent's
     // own hook state, checked under the lock, is the admission.
   } else {
-    repo = payload.cwd
-      ? await deps.resolveGitRepo(payload.cwd, config.repos)
-      : undefined;
+    repo = seenRepo;
     // A session outside every checkout (one started in `~/p`, say) has no
     // repository to allowlist; a configured workspace root admits it.
     const admitted = repo
@@ -742,32 +788,36 @@ async function handleRuntimeHook(
     }
   }
 
-  // Antigravity PostToolUse runs synchronously and forwards JSON stdout as
-  // additionalContext; claim pending LCARS event notices and evaluate artifact
-  // hooks outside the telemetry throttle.
-  if (
-    runtime === 'agy' &&
-    payload.hookEventName === 'PostToolUse' &&
-    !payload.isSubagent &&
-    !config.runner &&
-    (deps.stdout !== undefined || !process.stdout.isTTY)
-  ) {
-    const artifactResult = await evaluateArtifactHook(rawStdin, {
-      env: deps.env,
-      homeDir: deps.homeDirectory,
-      isAllowedCwd: () => true,
-    });
-    const writeOutput = deps.stdout
-      ? async (line: string) => {
-          deps.stdout?.(line.trimEnd());
-        }
-      : undefined;
-    await emitHookNotice(
-      payload.sessionId,
-      deps.env,
-      writeOutput,
-      artifactResult.additionalContext,
-    );
+  // Antigravity takes model context only from PreInvocation, which precedes
+  // every model request. Runs outside the telemetry throttle.
+  if (runtime === 'agy' && !payload.isSubagent && !config.runner) {
+    if (payload.hookEventName === 'PostToolUse') {
+      const { additionalContext } = await evaluateArtifactHook(rawStdin, {
+        env: deps.env,
+        homeDir: deps.homeDirectory,
+        isAllowedCwd: () => true,
+        spawnDetachedRegister: deps.spawnDetachedRegister,
+      });
+      if (additionalContext) {
+        addPendingContext(stateDirectory, payload.sessionId, additionalContext);
+      }
+    } else if (
+      payload.hookEventName === 'PreInvocation' &&
+      (deps.stdout !== undefined || !process.stdout.isTTY)
+    ) {
+      const writeOutput = deps.stdout
+        ? async (line: string) => {
+            deps.stdout?.(line.trimEnd());
+          }
+        : undefined;
+      await emitHookNotice(
+        payload.sessionId,
+        deps.env,
+        writeOutput,
+        takePendingContext(stateDirectory, payload.sessionId),
+        injectStepsOutput,
+      );
+    }
   }
 
   // Platform-level delivered-artifact auto-publishing on Stop: when an
@@ -879,6 +929,7 @@ async function handleRuntimeHook(
         ...(state?.blocked && { blocked: state.blocked }),
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
+        ...(state?.transcriptPath && { transcriptPath: state.transcriptPath }),
         updatedAt: now,
       });
       log('throttled', `session=${sessionTag}`);
@@ -886,6 +937,12 @@ async function handleRuntimeHook(
     }
 
     const transcriptPath = resolveTranscriptPath(deps, runtime, payload);
+    // A subagent's event names its own file or says nothing about its
+    // parent's, so only the session's own events set the path to follow.
+    const ownTranscriptPath =
+      !payload.isSubagent && !parentLiveness && transcriptPath
+        ? path.resolve(transcriptPath)
+        : state?.transcriptPath;
     const reduced = livenessOnly
       ? undefined
       : payload.isSubagent
@@ -1013,6 +1070,11 @@ async function handleRuntimeHook(
       });
     }
 
+    // Claude Code runs a failed turn's hook beside its SessionEnd hook, so
+    // either can be recorded first. A failure that comes second is added to
+    // the end: the session must not read as idle again.
+    const recordedKind =
+      kind === 'stop-failed' && state?.lastKind === 'end' ? 'end' : kind;
     const seq = (state?.seq ?? 0) + 1;
     const event: SessionEventV1 = {
       version: 1,
@@ -1022,7 +1084,7 @@ async function handleRuntimeHook(
       host: config.host,
       agent: profile.agent,
       sessionId: payload.sessionId,
-      kind,
+      kind: recordedKind,
       runtime: {
         name: profile.agent,
         hookEvent: payload.hookEventName,
@@ -1061,18 +1123,19 @@ async function handleRuntimeHook(
           }
         : { lastShippedAt: now }),
       runtime,
-      lastKind: kind,
+      lastKind: recordedKind,
       ...(kind === 'blocked' && { blocked: { at: now, by: observed.by } }),
       // A child's checkout says nothing about where its parent shipped.
       ...(((repo && !parentLiveness) || state?.repoScoped) && {
         repoScoped: true,
       }),
       ...herdrPane,
+      ...(ownTranscriptPath && { transcriptPath: ownTranscriptPath }),
       updatedAt: now,
     });
     log(
       'spooled',
-      `session=${sessionTag} kind=${kind} seq=${seq}${livenessOnly ? ' liveness-only' : ''}`,
+      `session=${sessionTag} kind=${recordedKind} seq=${seq}${livenessOnly ? ' liveness-only' : ''}`,
     );
     // The flusher marks delivery under this same lock; release it first so
     // an inline flush cannot wait on its own hook.
@@ -1088,7 +1151,7 @@ async function handleRuntimeHook(
         log('flusher-spawn-failed');
       }
     }
-    return { action: 'spooled', detail: `${kind} seq=${seq}` };
+    return { action: 'spooled', detail: `${recordedKind} seq=${seq}` };
   } finally {
     if (lockHeld) releaseFileLock(lockPath);
   }

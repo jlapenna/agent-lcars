@@ -15,6 +15,9 @@ import {
   nativeCardText,
   nativeCardTime,
   type NativeDecisionCard,
+  type SessionAttentionCard,
+  sessionCardReason,
+  sessionCardTitle,
 } from './inbox-card';
 import { ItemOverflowMenu } from './item-overflow-menu';
 import {
@@ -36,6 +39,9 @@ import { RelativeTime } from './relative-time';
  * - a native work item's decision or report (`NativeDecisionCard`): its
  *   reason, ask, reference, pipeline and wait or settle time, with Snooze
  *   (Dismiss for a report).
+ * - a local session waiting on its operator (`SessionAttentionCard`): its
+ *   reason, title, status line, repository or host, harness, host and wait,
+ *   with Snooze. It is answered in its terminal, so its action is Open.
  *
  * A client component: the Inbox's keyboard selection, `/` and live refresh
  * live in `queue-workspace.tsx`, which drives `selected`, `loading` and the
@@ -57,9 +63,25 @@ export type DecisionRowProps =
       selected: boolean;
       onNavigate: () => void;
       onSnooze?: () => void;
+    }
+  | {
+      card: SessionAttentionCard;
+      href: string;
+      selected: boolean;
+      onNavigate: () => void;
+      onSnooze?: () => void;
     };
 
 export function DecisionRow(props: DecisionRowProps) {
+  if ('session' in props.card)
+    return (
+      <SessionDecision
+        {...(props as Extract<
+          DecisionRowProps,
+          { card: SessionAttentionCard }
+        >)}
+      />
+    );
   return 'work' in props.card ? (
     <NativeDecision
       {...(props as Extract<DecisionRowProps, { card: NativeDecisionCard }>)}
@@ -242,6 +264,69 @@ function NativeDecision({
           onClick={onSnooze}
         >
           {report ? 'Dismiss' : 'Snooze'}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function SessionDecision({
+  card,
+  href,
+  selected,
+  onNavigate,
+  onSnooze,
+}: Extract<DecisionRowProps, { card: SessionAttentionCard }>) {
+  const { session } = card;
+  const reason = sessionCardReason(card);
+  const title = sessionCardTitle(card);
+  const agent = inboxCardAgent(card);
+  return (
+    <div
+      className="decision-row decision-row--native"
+      data-selected={selected ? '' : undefined}
+      data-reason={reason}
+      data-testid={`queue-row-session-${session.sessionId}`}
+    >
+      <Link
+        href={href}
+        scroll={false}
+        className="decision-row__link"
+        aria-current={selected ? 'true' : undefined}
+        onClick={onNavigate}
+      >
+        <div className="decision-row__text">
+          <div className="ops-inbox__kind">{actionTypeMeta(reason).label}</div>
+          <span className="ops-inbox__title decision-row__title" title={title}>
+            {title}
+          </span>
+          {session.status && (
+            <span className="decision-row__question">{session.status}</span>
+          )}
+          <div className="ops-inbox__meta">
+            <span className="ops-ref">
+              {session.repo ? repoDisplayName(session.repo) : card.host}
+            </span>
+            {agent && <span>{agent}</span>}
+            {session.repo && <span>{card.host}</span>}
+            <DecisionWaiting since={card.since} />
+          </div>
+        </div>
+        <span
+          className="ops-row-action decision-row__respond"
+          aria-hidden="true"
+        >
+          Open
+        </span>
+      </Link>
+      {onSnooze && (
+        <Button
+          variant="subtle"
+          size="compact-xs"
+          aria-label={`Snooze ${title}`}
+          onClick={onSnooze}
+        >
+          Snooze
         </Button>
       )}
     </div>

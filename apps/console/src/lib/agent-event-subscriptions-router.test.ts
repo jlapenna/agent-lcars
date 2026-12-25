@@ -22,6 +22,8 @@ import type {
   OutlineEventStore,
 } from './outline-event-store';
 import { hashRunToken } from './run-token';
+import { MemorySessionAttentionStore } from './session-attention-store';
+import { MemorySessionMessageStore } from './session-message-store';
 import type { WorkPrincipal } from './work-auth';
 
 const NOW = new Date('2026-11-25T12:00:00.000Z');
@@ -257,8 +259,11 @@ function context(
     githubRepositories: ['jlapenna/homelab', 'jlapenna/agent-lcars'],
     principal: deliveryPrincipal('pike'),
     store: new MemoryAgentEventSubscriptionStore(),
+    attention: new MemorySessionAttentionStore(),
+    messages: new MemorySessionMessageStore(),
     readRun: async () => undefined,
     getSessionDoc: async (id) => sessions.get(id),
+    readSessionDoc: async (id) => sessions.get(id),
     now: () => NOW,
     ...overrides,
   } as AgentEventsContext & { store: MemoryAgentEventSubscriptionStore };
@@ -1523,5 +1528,275 @@ describe('hook sources', () => {
       { sessionId: 'session-a', key: 'hook:bambu' },
     );
     expect(status).toBe(503);
+  });
+});
+
+describe('POST /events/session/message', () => {
+  const MESSAGE = {
+    messageId: '3f2c1b7e-6a55-4d1e-9c0a-8f1f6f1f2a10',
+    sessionId: 'session-a',
+    host: 'pike',
+    author: 'octocat',
+    text: 'Rebase onto main.',
+    createdAt: '2026-11-25T11:59:00.000Z',
+    expiresAt: '2026-11-25T12:04:00.000Z',
+  };
+  const report = (ctx: AgentEventsContext, body: Record<string, unknown>) =>
+    call(ctx, 'POST', '/events/session/message', body);
+  const outcome = {
+    sessionId: 'session-a',
+    messageId: MESSAGE.messageId,
+    outcome: 'delivered',
+    occurredAt: '2026-11-25T11:59:30.000Z',
+  };
+  async function withMessage() {
+    const ctx = context();
+    await ctx.messages.create(MESSAGE, NOW);
+    return ctx;
+  }
+
+  it('records the first outcome its host reports, and keeps it', async () => {
+    const ctx = await withMessage();
+    expect(await report(ctx, outcome)).toEqual({
+      status: 200,
+      json: { recorded: true },
+    });
+    expect(
+      await report(ctx, {
+        ...outcome,
+        outcome: 'undeliverable',
+        reason: 'terminal-gone',
+      }),
+    ).toEqual({ status: 200, json: { recorded: false } });
+    expect(await ctx.messages.list('session-a')).toEqual([
+      { ...MESSAGE, outcome: 'delivered', settledAt: NOW.toISOString() },
+    ]);
+  });
+
+  it('answers the same for an unknown message and one sent to another host', async () => {
+    const ctx = await withMessage();
+    const unknown = await report(ctx, {
+      ...outcome,
+      messageId: '9a2c1b7e-6a55-4d1e-9c0a-8f1f6f1f2a11',
+    });
+    const other = context({ principal: deliveryPrincipal('laforge') });
+    await other.messages.create(MESSAGE, NOW);
+    const foreign = await report(other, outcome);
+    expect(unknown.status).toBe(403);
+    expect(foreign.status).toBe(403);
+    expect(
+      (await other.messages.list('session-a'))[0]?.outcome,
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ['an outcome that is not one', { outcome: 'typed' }],
+    ['a reason that is not a short word', { reason: 'Because I said so' }],
+    ['a time in the future', { occurredAt: '2026-11-25T13:00:00.000Z' }],
+    ['message text', { text: 'nope' }],
+  ])('refuses a report with %s', async (_name, fields) => {
+    const ctx = await withMessage();
+    expect((await report(ctx, { ...outcome, ...fields })).status).toBe(400);
+  });
+
+  it('is for host identities only', async () => {
+    const ctx = context({ principal: undefined as never });
+    expect((await report(ctx, outcome)).status).toBeGreaterThanOrEqual(401);
+  });
+});
+
+describe('POST /events/session/attention', () => {
+  const report = (ctx: AgentEventsContext, body: Record<string, unknown>) =>
+    call(ctx, 'POST', '/events/session/attention', body);
+  const stored = (ctx: AgentEventsContext) =>
+    (ctx.attention as MemorySessionAttentionStore).documents;
+  const at = '2026-11-25T11:59:30.000Z';
+
+  it('records a wait for a session of the calling host and clears it on none', async () => {
+    const ctx = context();
+    expect(
+      await report(ctx, {
+        sessionId: 'session-a',
+        attention: 'waiting',
+        occurredAt: at,
+      }),
+    ).toEqual({ status: 200, json: { recorded: true } });
+    expect(stored(ctx).get('session-a')).toEqual({
+      sessionId: 'session-a',
+      host: 'pike',
+      attention: 'waiting',
+      since: at,
+      reportedAt: NOW.toISOString(),
+    });
+    await report(ctx, {
+      sessionId: 'session-a',
+      attention: 'none',
+      occurredAt: '2026-11-25T11:59:40.000Z',
+    });
+    expect(stored(ctx).size).toBe(0);
+  });
+
+  it('accepts a wait from a session telemetry no longer shows as live', async () => {
+    // No hook event arrives while a session waits, so its display liveness
+    // ages out long before its operator answers.
+    const ctx = context({
+      sessions: [
+        cliSession('session-a', {
+          liveness: 'idle',
+          lastActivityAt: '2026-11-25T08:00:00.000Z',
+          observedAt: '2026-11-25T08:00:00.000Z',
+        }),
+      ],
+    });
+    const { status } = await report(ctx, {
+      sessionId: 'session-a',
+      attention: 'blocked',
+      occurredAt: at,
+    });
+    expect(status).toBe(200);
+    expect(stored(ctx).get('session-a')?.attention).toBe('blocked');
+  });
+
+  it('ignores a report older than the one that stands', async () => {
+    const ctx = context();
+    await report(ctx, {
+      sessionId: 'session-a',
+      attention: 'blocked',
+      occurredAt: at,
+    });
+    const late = await report(ctx, {
+      sessionId: 'session-a',
+      attention: 'none',
+      occurredAt: '2026-11-25T11:58:00.000Z',
+    });
+    expect(late.json).toEqual({ recorded: false });
+    expect(stored(ctx).get('session-a')?.attention).toBe('blocked');
+  });
+
+  it('refuses a session of another host, an ended one and an unknown one', async () => {
+    const ctx = context({
+      sessions: [
+        cliSession('elsewhere', { host: 'laforge' }),
+        cliSession('over', { liveness: 'ended' }),
+      ],
+    });
+    for (const sessionId of ['elsewhere', 'over', 'missing']) {
+      const { status } = await report(ctx, {
+        sessionId,
+        attention: 'waiting',
+        occurredAt: at,
+      });
+      expect(status).toBe(403);
+    }
+    expect(stored(ctx).size).toBe(0);
+  });
+
+  it('fails as retryable, and keeps the wait, when telemetry cannot be read', async () => {
+    const ctx = context();
+    await report(ctx, {
+      sessionId: 'session-a',
+      attention: 'waiting',
+      occurredAt: at,
+      terminal: 't1',
+    });
+    const held = stored(ctx).get('session-a');
+    expect(held).toMatchObject({ terminal: 't1' });
+    // The lookup the other routes use reads a failure as "no session";
+    // a refusal here would have the host clear a wait that still stands.
+    ctx.getSessionDoc = async () => undefined;
+    ctx.readSessionDoc = async () => {
+      throw new Error('firestore unavailable');
+    };
+    for (const attention of ['waiting', 'blocked'] as const) {
+      const failed = await report(ctx, {
+        sessionId: 'session-a',
+        attention,
+        occurredAt: at,
+        terminal: 't1',
+      });
+      expect(failed.status).toBe(500);
+    }
+    expect(stored(ctx).get('session-a')).toEqual(held);
+    // Telemetry is back: the same confirmation is taken, where it is now.
+    ctx.readSessionDoc = async (id) =>
+      id === 'session-a' ? cliSession('session-a') : undefined;
+    expect(
+      await report(ctx, {
+        sessionId: 'session-a',
+        attention: 'waiting',
+        occurredAt: at,
+        terminal: 't2',
+      }),
+    ).toEqual({ status: 200, json: { recorded: true } });
+    expect(stored(ctx).get('session-a')).toMatchObject({
+      since: at,
+      terminal: 't2',
+    });
+  });
+
+  it('refuses a terminal that is not one of the host’s own', async () => {
+    const ctx = context();
+    for (const terminal of ['laptop/t7', '', 'a'.repeat(65)]) {
+      const { status } = await report(ctx, {
+        sessionId: 'session-a',
+        attention: 'waiting',
+        occurredAt: at,
+        terminal,
+      });
+      expect(status).toBe(400);
+    }
+    expect(stored(ctx).size).toBe(0);
+  });
+
+  it('lets a host clear its own wait without telemetry, and no other host', async () => {
+    const ctx = context();
+    await report(ctx, {
+      sessionId: 'session-a',
+      attention: 'waiting',
+      occurredAt: at,
+    });
+    // The session's telemetry document has since expired.
+    ctx.getSessionDoc = async () => undefined;
+    ctx.readSessionDoc = async () => undefined;
+    const other = { ...ctx, principal: deliveryPrincipal('laforge') };
+    expect(
+      await report(other, {
+        sessionId: 'session-a',
+        attention: 'none',
+        occurredAt: '2026-11-25T11:59:40.000Z',
+      }),
+    ).toEqual({ status: 200, json: { recorded: false } });
+    expect(stored(ctx).size).toBe(1);
+    expect(
+      await report(ctx, {
+        sessionId: 'session-a',
+        attention: 'none',
+        occurredAt: '2026-11-25T11:59:40.000Z',
+      }),
+    ).toEqual({ status: 200, json: { recorded: true } });
+    expect(stored(ctx).size).toBe(0);
+  });
+
+  it('refuses a report from the future and a caller that is not a host', async () => {
+    const ctx = context();
+    expect(
+      (
+        await report(ctx, {
+          sessionId: 'session-a',
+          attention: 'waiting',
+          occurredAt: '2026-11-26T12:00:00.000Z',
+        })
+      ).status,
+    ).toBe(400);
+    const unscoped = context({ principal: undefined });
+    expect(
+      (
+        await report(unscoped, {
+          sessionId: 'session-a',
+          attention: 'waiting',
+          occurredAt: at,
+        })
+      ).status,
+    ).toBe(401);
   });
 });

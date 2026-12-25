@@ -18,6 +18,9 @@ This app ships:
 - the hook spool flusher (`hook-flush-cli` target);
 - the event delivery agent (`events-agent-cli` target, `lcars events agent`),
   workstations only; see [Event delivery agent](#event-delivery-agent-lcars-events-agent);
+- the stdio MCP server (`mcp-cli` target, `lcars mcp <runtime>`), installed on
+  workstations and baked into the runner image; see
+  [LCARS MCP server](../../docs/mcp-server.md);
 - the runner bundle (`bundle` target, `sidecar.cjs`): QueueExecutor's
   `runner finalize` and `runner resume` passes.
 
@@ -30,7 +33,7 @@ including the retired `runner sidecar`, is a usage error.
 
 Both installed launchers (the workstation one from `bin/lcars-launcher.sh` and the runner
 image's `lcars.sh`) send `lcars hook ...` to a separate bundle built from
-`src/hook-cli.ts`; the workstation launcher also routes `lcars events ...` to
+`src/hook-cli.ts` and `lcars mcp ...` to one built from `src/mcp-cli.ts`; the workstation launcher also routes `lcars events ...` to
 `lcars-events-agent.cjs` (`src/events-agent-cli.ts`), and every remaining
 command goes to the operator CLI dispatched by `src/session-title-cli.ts`. The hook bundle prints usage to stderr for a
 missing or unknown hook subcommand and always exits 0, even then; its other
@@ -43,6 +46,14 @@ printed only for `--help`.
   ([Session titles](#session-titles-issue-1212)).
 - `lcars session archive --consent <path>` / `--revoke`: consented transcript
   snapshot ([Archived CLI transcripts](#archived-cli-transcripts)).
+- `lcars session share on [<owner>/<name> ...]` / `off` / `status`: standing
+  consent to share this host's session transcripts
+  ([Standing consent](#standing-consent)).
+- `lcars session messages on|off|status`: whether this host types messages
+  an admin sends from the Console into its sessions' terminals
+  ([operator messages](../../docs/lifecycle-systems.md#operator-messages-to-local-sessions)).
+  Off by default. The switch is the owner-only file
+  `~/.config/agent-lcars/session-messages.json`, which is never uploaded.
 - `lcars watch` / `lcars watches` / `lcars unwatch`: subscribe the current
   session (or dispatched Work) to event notices, list active watches, or
   remove one (`src/lib/session-events-command.ts`). The retired
@@ -178,6 +189,108 @@ Rollout acceptance requires the deployed lifecycle/IAM receipt, the installed
 CLI/flusher bundle identities, one explicitly consented real session rendered
 in Console, and revocation verified through the same reader. Source tests do
 not establish those production outcomes.
+
+### Standing consent
+
+An operator can consent once for a host instead of once per session:
+
+- `lcars session share on` shares every session in a repository on the
+  telemetry allowlist. `lcars session share on <owner>/<name> ...` shares
+  only the named repositories; each must be on the allowlist.
+- `lcars session share off` withdraws it. Every live window this host
+  publishes under it is removed within about ten seconds. Snapshots already
+  archived keep their seven-day access; `lcars session archive --revoke`
+  removes one.
+- `lcars session share status` prints the scope and when it was granted.
+
+The consent is the owner-only file
+`~/.config/agent-lcars/transcript-sharing.json`
+(`{ "version": 1, "repos": ["*"] | ["<owner>/<name>", ...], "grantedAt" }`).
+Only this command writes it. It is read on this host and never uploaded. A
+missing, unreadable or malformed file is no consent.
+
+A transcript holds everything the session printed, tool output included, and
+it is not redacted. Consent is by where a session works, as its hooks see
+it: a session can still read or print any file on the host. Name
+repositories instead of sharing all of them when that matters.
+
+While the file grants consent, the [events agent](#event-delivery-agent-lcars-events-agent)
+runs one sharer process from the flusher bundle
+(`lcars-hook-flush.cjs share`), so the agent itself still loads no Firestore
+or Storage client. Every ten seconds the sharer looks at the sessions whose
+hooks reported in the last 24 hours. It follows one when all of these hold:
+
+- the harness is Claude Code, Codex or Antigravity, and the session is not a
+  subagent;
+- its hook recorded a transcript path;
+- it has not recorded its end;
+- it exists in telemetry as a CLI session of this host, in a repository the
+  consent covers and the allowlist lists. A session without a repository is
+  never shared;
+- this host recorded where it worked from its beginning, and the consent
+  and the allowlist cover every repository on that record. The record
+  starts only at a `SessionStart` the harness reports as `startup` or
+  `clear`, or, when it names no source, one whose transcript is still
+  empty. It counts every directory an event names, a subagent's against
+  its parent.
+  A session is never shared again once a hook event places it in a checkout
+  the allowlist does not list, outside every checkout, or in more than
+  eight repositories. Neither is one that resumed, forked or compacted
+  from earlier history without a record, one first seen part-way through,
+  or one with no record at all;
+- the operator has not revoked it. `lcars session archive --revoke` keeps
+  that session unshared until the operator runs `lcars session archive
+--consent` for it again;
+- the operator is not following it with `--consent <path> --follow`. The
+  sharer leaves that window alone and takes over once it has lapsed. A
+  snapshot the sharer was already uploading when that follow starts still
+  publishes, and the follow then stops at its next renewal: start it again.
+
+The hook keeps the transcript path in the session's local state file, and
+where it saw the session in two files beside it that only ever grow:
+`<session>.scope`, one repository a line, and the empty mark
+`<session>.left-scope`. It writes them first, for every hook event, before
+it decides whether to ignore, skip or send the event, and none of it is
+sent. The record appears whole or not at all, and one found empty or cut
+off mid-line, as a hook killed while writing would leave it, counts as
+outside the consent. When the hook cannot write the mark it spoils or
+removes the record instead, so the session is still never shared. The consent and the
+allowlist are read again on every look and before every upload and
+publication, so narrowing either one stops sharing within about ten
+seconds, without a snapshot.
+
+Following is the same publisher as `--consent <path> --follow`, with the
+same validation, pinning, 512 KiB window, two-minute lease and fencing. It
+uploads at most once every thirty seconds, where the foreground command
+uploads at most once every five. When a followed session records its end,
+or its hook state has not changed for 24 hours, the sharer removes the live
+window and archives one snapshot, exactly as `--consent <path>` does. A new
+hook event starts following again. Withdrawing consent or stopping the
+agent removes live windows and archives nothing. The sharer checks again
+before it claims a capture, before it uploads and before it publishes: a
+transcript is not uploaded once consent is withdrawn, an upload already under
+way is removed instead of published, and the abandoned capture is recorded as
+failed so the session is not left pending. A snapshot never overwrites a
+revocation made after the command read the session, for the per-session
+command as well.
+
+A session that cannot be followed is tried again with a delay that doubles
+from thirty seconds to ten minutes; a change to the consent or the allowlist
+looks at every session afresh. The sharer never scans for transcript files,
+and it shares nothing for a session whose hook did not name one.
+
+The agent restarts a sharer that exits while consent stands, with the same
+doubling delay, and stops it when consent is withdrawn. The delay starts
+over once a sharer has run for ten minutes. It reports:
+
+- `lcars_events_agent_transcript_sharing{state}`: 1 for the current state,
+  one of `off` (no consent), `running` and `failed` (the sharer exited and
+  is waiting to be restarted).
+- `lcars_events_agent_transcript_sharing_sessions{state}`: sessions the
+  sharer is `following`, and sessions it is `retrying` after a failure.
+  A session the consent or allowlist excludes is in neither.
+- `lcars_events_agent_transcript_sharing_snapshots_total{outcome}`:
+  snapshots `archived` and `failed`.
 
 ## Session titles (issue #1212)
 
@@ -353,7 +466,7 @@ telemetry-tool runtime path.
 The `lcars session title "..."` and `lcars hook` commands depend on a
 `lcars` launcher existing on the workstation. Homegit installs it on the
 hosts it enrolls for telemetry: `.github/workflows/publish-workstation-cli.yml`
-packs the four bundles and the launcher from each `main` revision that
+packs the five bundles and the launcher from each `main` revision that
 passes CI (`bin/package-workstation-cli.sh`, checked by
 `bin/verify-workstation-cli.sh`) and publishes them as
 `lcars-workstation-cli.tar.gz` on the `workstation-cli` release. Homegit
@@ -403,8 +516,14 @@ launcher sends `lcars events ...` to its own bundle
 - **Scope:** besides delivering Pub/Sub notices, the agent runs `gh event`
   PR streams, runs Outline API jobs on pike (`LCARS_OUTLINE_API_KEY`,
   `LCARS_OUTLINE_AGENT_USER_ID`), reports this host's sessions going idle or
-  ending as `lcars:session` events, and serves `lcars watch|watches|unwatch`
-  on the socket at `LCARS_EVENTS_SOCKET`. `lcars events agent --help`
+  ending as `lcars:session` events, reports which of them wait on their
+  operator ([session attention](../../docs/lifecycle-systems.md#session-attention)),
+  runs the transcript sharer while the operator's
+  [standing consent](#standing-consent) is in force, types messages an admin
+  sends from the Console when the host has turned them on
+  ([operator messages](../../docs/lifecycle-systems.md#operator-messages-to-local-sessions)),
+  and serves `lcars watch|watches|unwatch` on the socket at
+  `LCARS_EVENTS_SOCKET`. `lcars events agent --help`
   (`EVENTS_AGENT_USAGE`) lists every environment variable;
   [`docs/lifecycle-systems.md`](../../docs/lifecycle-systems.md) owns the
   event contract.
@@ -434,7 +553,8 @@ launcher sends `lcars events ...` to its own bundle
   The agent holds a busy receipt for up to ten minutes before releasing it
   back to Pub/Sub.
 - **Delivery:** a running Claude Code or Codex turn receives a notice as
-  informational context from its synchronous LCARS `PostToolUse` hook. The
+  informational context from its synchronous LCARS `PostToolUse` hook, and a
+  running Antigravity turn from its `PreInvocation` hook. The
   hook claims the notice for its session (and, for Claude, its terminal) over the private local
   socket and confirms after it writes the JSON response. It retries a failed
   confirmation with the same receipt. If the host loses all confirmations,

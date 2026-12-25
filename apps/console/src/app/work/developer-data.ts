@@ -39,9 +39,9 @@ async function githubWork(repo?: string) {
       .flatMap((item) => {
         const id = repoItemKey(item.repo, item.number);
         const review = decisions.has(item);
-        if (!review && !view.liveRunByItemKey.has(id) && item.kind !== 'pr')
-          return [];
-        return [{ id, item, review }];
+        const live = view.liveRunByItemKey.has(id);
+        if (!review && !live && item.kind !== 'pr') return [];
+        return [{ id, item, review, live }];
       }),
     // Autoscaler and recovery deadline notices belong in Diagnostics.
     partial:

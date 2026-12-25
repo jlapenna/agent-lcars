@@ -71,6 +71,30 @@ test('renders an archived OpenCode detail with collapsed long turns and safe too
   expect(await page.evaluate(() => 'archiveInjected' in window)).toBe(false);
 });
 
+test('opens a tool failure from the loaded outline and returns to the transcript', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/sessions/e2e-opencode-full');
+  await expect(
+    page.getByRole('button', { name: 'Original events' }),
+  ).toBeEnabled();
+  await expect(page.getByText('read failed', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Session outline' }).click();
+  await page.getByLabel('Outline entries').selectOption('Failure');
+  await page.getByRole('button', { name: /Failure.*File not found/ }).click();
+  const selected = page
+    .getByTestId('transcript-timeline')
+    .locator('[aria-current="true"]');
+  await expect(selected).toBeFocused();
+  await expect(
+    selected.getByText('File not found', { exact: true }),
+  ).toBeVisible();
+  await expect(selected.locator('details')).toHaveAttribute('open', '');
+  await page.getByRole('button', { name: 'Show full timeline' }).click();
+  await expect(page.getByText('Audit the OpenCode archive.')).toBeVisible();
+});
+
 test('renders an archived Antigravity detail with user, assistant, and tool disclosures', async ({
   page,
 }) => {
@@ -88,7 +112,7 @@ test('renders an archived Antigravity detail with user, assistant, and tool disc
   await page.getByRole('button', { name: 'Original events' }).click();
   await timeline.getByText('tool: run_command', { exact: true }).click();
   await expect(
-    timeline.getByText('git status --short', { exact: false }),
+    timeline.locator('pre').filter({ hasText: 'git status --short' }),
   ).toBeVisible();
   await timeline.getByText('tool result', { exact: true }).first().click();
   await expect(

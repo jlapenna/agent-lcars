@@ -8,6 +8,7 @@ export const groups = [
   ['finished', 'Results'],
 ] as const;
 export type Queue = (typeof groups)[number][0];
+export type Tier = Exclude<Queue, 'all'>;
 
 export function queueName(value?: string) {
   return groups.find(([id]) => id === value)?.[0] ?? 'all';
@@ -17,7 +18,7 @@ export function queueEntry(item: ItemView) {
   const run = latestRun(item.runs);
   const managed = isSourceManagedWork({ origin: item.origin, spec: item.spec });
   const canAnswer = !managed && item.spec.pipeline !== 'goose';
-  const group =
+  const group: Tier =
     item.state === 'parked' || item.state === 'failed'
       ? 'review'
       : item.state === 'running'

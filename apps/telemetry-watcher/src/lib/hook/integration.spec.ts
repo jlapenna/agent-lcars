@@ -671,6 +671,49 @@ describe('lcars integration', () => {
     expect(fs.readdirSync(inflight)).toEqual([]);
   });
 
+  // `claude -p` exits without waiting for StopFailure hooks and kills them.
+  it('hands a Claude StopFailure to a detached client', async () => {
+    const home = tempHome();
+    installIntegration('claude', home, {});
+    const bin = path.join(home, 'bin');
+    fs.mkdirSync(bin);
+    const release = path.join(home, 'release');
+    const received = path.join(home, 'received');
+    fs.writeFileSync(
+      path.join(bin, 'lcars'),
+      `#!/bin/sh\nn=0\nwhile [ ! -e "${release}" ]; do\n  n=$((n + 1)); [ "$n" -le 200 ] || exit 1\n  sleep 0.05\ndone\ncat >"${received}"\n`,
+      { mode: 0o755 },
+    );
+    const inflight = path.join(
+      home,
+      '.local/state/agent-lcars',
+      HOOK_INFLIGHT_DIRECTORY,
+    );
+    const failure = JSON.stringify({ hook_event_name: 'StopFailure' });
+    try {
+      const { status } = spawnSync(
+        'sh',
+        ['-c', stubCommand('claude', 'StopFailure')],
+        {
+          input: failure,
+          env: { PATH: `${bin}:${process.env['PATH']}`, HOME: home },
+          timeout: 10_000,
+        },
+      );
+      expect(status).toBe(0);
+      expect(fs.existsSync(received)).toBe(false);
+      expect(fs.readdirSync(inflight)).toHaveLength(1);
+    } finally {
+      fs.writeFileSync(release, '');
+      if (fs.existsSync(inflight))
+        await vi.waitFor(() => expect(fs.readdirSync(inflight)).toEqual([]), {
+          timeout: 15_000,
+          interval: 50,
+        });
+    }
+    expect(fs.readFileSync(received, 'utf8')).toBe(failure);
+  });
+
   it.each(['claude', 'codex'] as const)(
     'replaces the %s stub process and leaves failures to the settings boundary',
     (runtime) => {
@@ -804,9 +847,7 @@ describe('lcars integration', () => {
     expect(stdout).toHaveBeenCalledWith(
       expect.stringContaining('codex: installed'),
     );
-    expect(stdout).toHaveBeenCalledWith(
-      `opencode: installed (plugin v${INTEGRATION_VERSION})`,
-    );
+    expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v4)');
     expect(stdout).toHaveBeenLastCalledWith('pi: installed (plugin v2)');
     expect(stdout).toHaveBeenCalledWith(
       `agy: installed (stub v${INTEGRATION_VERSION}, 4/4 hook entries)`,
@@ -841,7 +882,7 @@ describe('lcars integration', () => {
     expect(installIntegration('opencode', home, env)).toMatchObject({
       runtime: 'opencode',
       stubInstalled: true,
-      stubVersion: INTEGRATION_VERSION,
+      stubVersion: 4,
       installed: true,
     });
     expect(fs.readFileSync(pluginPath, 'utf8')).toBe(OPENCODE_TELEMETRY_PLUGIN);

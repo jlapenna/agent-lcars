@@ -107,6 +107,37 @@
         },
         "required": ["defined", "code", "message"]
       },
+      "Conflict2": {
+        "title": "CONFLICT",
+        "type": "object",
+        "properties": {
+          "defined": {
+            "const": true
+          },
+          "code": {
+            "const": "CONFLICT"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": ["running", "held", "changed"]
+              },
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+              }
+            },
+            "required": ["reason"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["defined", "code", "message", "data"]
+      },
       "Unauthorized": {
         "title": "UNAUTHORIZED",
         "type": "object",
@@ -1187,7 +1218,13 @@
                           },
                           "liveness": {
                             "type": "string",
-                            "enum": ["live", "idle", "ended", "stale"]
+                            "enum": [
+                              "live",
+                              "blocked",
+                              "idle",
+                              "ended",
+                              "stale"
+                            ]
                           },
                           "host": {
                             "type": "string"
@@ -1232,6 +1269,109 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
                     },
                     "pullRequest": {
                       "type": "object",
@@ -2325,11 +2465,410 @@
         ]
       }
     },
+    "/handoffs": {
+      "put": {
+        "operationId": "recordHandoff",
+        "summary": "Record which side holds work: a local session or the fleet",
+        "description": "Records that a local CLI session gave an admitted anchor to the fleet (`to: fleet`) or took it over (`to: session`). The newest record replaces the one before it, except that the standing record of another session that took the anchor over is replaced only with `replace`. It starts, stops and refuses no run. Requires work.operator; the session must be a live or idle CLI session, and a GitHub anchor must be in a control-plane repository. Not available to a repository-bound identity.",
+        "tags": ["items"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "anchor": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "work"
+                          },
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                          }
+                        },
+                        "required": ["kind", "id"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "github"
+                          },
+                          "repo": {
+                            "type": "string",
+                            "maxLength": 140,
+                            "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                          },
+                          "issue": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["kind", "repo", "issue"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "to": {
+                    "type": "string",
+                    "enum": ["fleet", "session"]
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "branch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255,
+                    "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                  },
+                  "sha": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{40}$"
+                  },
+                  "replace": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["anchor", "to", "sessionId"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["handoff"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Session is not a live local session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Principal may not hand off this anchor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Anchor is not admitted Work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The anchor cannot be handed off as asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict2"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/handoffs/release": {
+      "post": {
+        "operationId": "releaseHandoff",
+        "summary": "Remove an anchor's handoff record",
+        "description": "With `sessionId`, removes the record only when it is that session's, and refuses another session's. Without it, removes the record whoever holds it. Requires work.operator. Not available to a repository-bound identity.",
+        "tags": ["items"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "anchor": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "work"
+                          },
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                          }
+                        },
+                        "required": ["kind", "id"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "github"
+                          },
+                          "repo": {
+                            "type": "string",
+                            "maxLength": 140,
+                            "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                          },
+                          "issue": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["kind", "repo", "issue"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  }
+                },
+                "required": ["anchor"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "released": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["released"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Principal may not hand off this anchor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The record is another session's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict2"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/anchors/github/owner": {
       "get": {
         "operationId": "getGithubAnchorOwner",
         "summary": "Who Console says is working a GitHub issue or pull request",
-        "description": "Read-only. Answers from the orchestrator task and runs for the anchor and from recent CLI session telemetry; it records no claim. Call it before starting work on an issue. Requires work.operator or work.reader; the repository must be a control-plane repository, and a GitHub Actions principal may read only its own repository.",
+        "description": "Read-only. Answers from the orchestrator task and runs for the anchor, from recent CLI session telemetry and from its handoff record; it records no claim. Call it before starting work on an issue. Requires work.operator or work.reader; the repository must be a control-plane repository, and a GitHub Actions principal may read only its own repository.",
         "tags": ["items"],
         "parameters": [
           {
@@ -3308,7 +3847,13 @@
                           },
                           "liveness": {
                             "type": "string",
-                            "enum": ["live", "idle", "ended", "stale"]
+                            "enum": [
+                              "live",
+                              "blocked",
+                              "idle",
+                              "ended",
+                              "stale"
+                            ]
                           },
                           "host": {
                             "type": "string"
@@ -3353,6 +3898,109 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
                     },
                     "pullRequest": {
                       "type": "object",
@@ -5536,6 +6184,109 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -6905,6 +7656,109 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
                     },
                     "timeline": {
                       "type": "array",
@@ -8295,6 +9149,109 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -9699,6 +10656,109 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -11063,6 +12123,115 @@
                               ],
                               "additionalProperties": false
                             }
+                          },
+                          "handoff": {
+                            "type": "object",
+                            "properties": {
+                              "anchor": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "work"
+                                      },
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                      }
+                                    },
+                                    "required": ["kind", "id"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "github"
+                                      },
+                                      "repo": {
+                                        "type": "string",
+                                        "maxLength": 140,
+                                        "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                      },
+                                      "issue": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": ["kind", "repo", "issue"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "to": {
+                                "type": "string",
+                                "enum": ["fleet", "session"]
+                              },
+                              "sessionId": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                              },
+                              "host": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128
+                              },
+                              "agent": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "branch": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 255,
+                                "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                              },
+                              "sha": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{40}$"
+                              },
+                              "by": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "liveness": {
+                                "type": "string",
+                                "enum": [
+                                  "live",
+                                  "blocked",
+                                  "idle",
+                                  "ended",
+                                  "stale"
+                                ]
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "standing": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "anchor",
+                              "to",
+                              "sessionId",
+                              "agent",
+                              "by",
+                              "at",
+                              "standing"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -12398,6 +13567,109 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -13802,6 +15074,109 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -15239,6 +16614,109 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
                     },
                     "admittedRunId": {
                       "type": "string",
@@ -25997,6 +27475,213 @@
           },
           "403": {
             "description": "No such session on the calling host",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/events/session/attention": {
+      "post": {
+        "operationId": "reportAgentSessionAttention",
+        "summary": "Report whether a session on the calling host waits on its operator",
+        "description": "Requires events.deliver. blocked and waiting are accepted for a CLI session the telemetry attributes to the calling host and has not recorded as ended; sending the same report again confirms the wait, and terminal names the herdr-core terminal the session was found in. Telemetry that cannot be read answers 5xx, to be retried. none clears only a wait the calling host reported. This is a state the Inbox lists, not an event: nothing is routed to subscribers. A report older than the stored one is ignored.",
+        "tags": ["events"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "attention": {
+                    "type": "string",
+                    "enum": ["blocked", "waiting", "none"]
+                  },
+                  "occurredAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "terminal": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                  }
+                },
+                "required": ["sessionId", "attention", "occurredAt"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "recorded": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["recorded"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No such unended session on the calling host",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/events/session/message": {
+      "post": {
+        "operationId": "reportAgentSessionMessage",
+        "summary": "Report what became of a message an admin sent to a session on the calling host",
+        "description": "Requires events.deliver. The message must have been addressed to the calling host. The first outcome stands: a later report for the same message is accepted and changes nothing. Messages are sent from the Console by an admin; no Work API procedure sends one.",
+        "tags": ["events"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "messageId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "delivered",
+                      "unconfirmed",
+                      "busy",
+                      "expired",
+                      "undeliverable",
+                      "refused",
+                      "failed"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,47}$"
+                  },
+                  "occurredAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["sessionId", "messageId", "outcome", "occurredAt"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "recorded": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["recorded"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No such message for the calling host",
             "content": {
               "application/json": {
                 "schema": {

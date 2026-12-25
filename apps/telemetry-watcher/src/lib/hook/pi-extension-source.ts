@@ -46,11 +46,15 @@ export default function (pi) {
   });
   // Only the prompt's kind is read; its title and options stay here.
   pi.on('ui_prompt_start', (event, ctx) => {
-    submit(event.kind === 'confirm' ? 'PermissionRequest' : 'Elicitation', ctx);
+    if (event.kind === 'confirm') submit('PermissionRequest', ctx);
+    else submit('Elicitation', ctx);
   });
   pi.on('ui_prompt_end', (_, ctx) => { submit('ElicitationResult', ctx); });
   pi.on('agent_before_settle', (event) => { failed = event.outcome === 'error'; });
-  pi.on('agent_settled', (_, ctx) => { submit(failed ? 'StopFailure' : 'Stop', ctx); });
+  pi.on('agent_settled', (_, ctx) => {
+    if (failed) submit('StopFailure', ctx);
+    else submit('Stop', ctx);
+  });
   pi.on('session_shutdown', async (event, ctx) => {
     submit('SessionEnd', ctx, {reason: event.reason});
     let timer;

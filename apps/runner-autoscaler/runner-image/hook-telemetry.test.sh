@@ -186,7 +186,18 @@ if (
 ) > "$tmp/claude.out" 2>&1; then
   fail "claude -p succeeded against a failing provider"
 fi
-await_kinds "$failed_home" claude-code start stop-failed end
+await_kinds "$failed_home" claude-code start end
+# The CLI does not wait for this hook and runs SessionEnd beside it, so the
+# failure is its own event or is added to the end.
+deadline=$((SECONDS + event_timeout_seconds))
+until spooled "$failed_home" |
+  jq -se 'any(.[]; .stopFailure.reason == "model_not_found") and .[-1].kind == "end"' > /dev/null; do
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    spooled "$failed_home" | jq -c '{seq, kind, stopFailure}' >&2
+    fail "claude-code did not record its failed turn"
+  fi
+  sleep 0.5
+done
 check_events "$failed_home" claude-code
 
 # --- Codex ------------------------------------------------------------------

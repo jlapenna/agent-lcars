@@ -202,7 +202,7 @@ describe('captureOpenCodeExports', () => {
       timeout: OPENCODE_CAPTURE_LIMITS.timeoutMs,
     });
     expect(calls[1]).toEqual({
-      args: ['session', 'export', '--standalone', 'ses_current', '--sanitize'],
+      args: ['session', 'export', '--standalone', 'ses_current'],
       cwd: workspace,
       maxBytes: OPENCODE_CAPTURE_LIMITS.exportBytes,
       timeout: OPENCODE_CAPTURE_LIMITS.timeoutMs,
@@ -247,7 +247,7 @@ describe('captureOpenCodeExports', () => {
     );
   });
 
-  it('normalizes an OpenCode 2 export to the metadata-only archive shape', async () => {
+  it('normalizes an OpenCode 2 export to the metadata-only summary shape', async () => {
     const runOpenCode: RunOpenCode = () =>
       JSON.stringify([{ id: 'ses_v2', directory: workspace, updated: 200 }]);
     const runOpenCodeToFile: RunOpenCodeToFile = (_args, output) => {
@@ -371,7 +371,7 @@ describe('captureOpenCodeExports', () => {
     expect(materialized).not.toContain('writer-secret');
   });
 
-  it('captures a raw export beside the sanitized one', async () => {
+  it('derives the summary and full archive from one export', async () => {
     const runOpenCode: RunOpenCode = () =>
       JSON.stringify([{ id: 'ses_1', directory: workspace, updated: 100 }]);
     const calls: string[][] = [];
@@ -390,21 +390,7 @@ describe('captureOpenCodeExports', () => {
       runOpenCodeToFile,
     });
 
-    // Two invocations per session: one --sanitize (the rendered artifact),
-    // one without (the resumable one).
-    expect(calls).toContainEqual([
-      'session',
-      'export',
-      '--standalone',
-      'ses_1',
-      '--sanitize',
-    ]);
-    expect(calls).toContainEqual([
-      'session',
-      'export',
-      '--standalone',
-      'ses_1',
-    ]);
+    expect(calls).toEqual([['session', 'export', '--standalone', 'ses_1']]);
     expect(fs.existsSync(path.join(root, 'sessions', 'ses_1.jsonl'))).toBe(
       true,
     );
@@ -587,7 +573,8 @@ describe('captureOpenCodeExports', () => {
   });
 
   it('keeps the sanitized artifact when the raw export fails', async () => {
-    // A raw-export failure must not cost us the rendered timeline.
+    fs.mkdirSync(path.join(root, 'sessions'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'sessions', 'ses_1.export.json'), 'stale');
     const runOpenCode: RunOpenCode = () =>
       JSON.stringify([{ id: 'ses_1', directory: workspace, updated: 100 }]);
     const runOpenCodeToFile: RunOpenCodeToFile = (args, output) => {
@@ -633,15 +620,10 @@ describe('captureOpenCodeExports', () => {
     const workspaceSessions = sessions.filter(
       (session) => session.directory === workspace,
     );
-    // Each selected session now produces two runOpenCodeToFile calls (the
-    // sanitized artifact this test cares about, plus the raw resumable
-    // export) -- track them separately rather than asserting on every call.
     const exports: string[] = [];
     const runOpenCode: RunOpenCode = () => JSON.stringify(sessions);
     const runOpenCodeToFile: RunOpenCodeToFile = (args, output) => {
-      if (args.includes('--sanitize')) {
-        exports.push(args[3] as string);
-      }
+      exports.push(args[3] as string);
       fs.writeFileSync(
         output,
         JSON.stringify({ info: { id: args[3] }, messages: [] }),
@@ -747,7 +729,7 @@ describe('captureOpenCodeExports', () => {
     expect(isTrustedOpenCodePath(symlink, currentUid)).toBe(false);
   });
 
-  it('isolates configuration for standalone listing and both exports', async () => {
+  it('isolates configuration for standalone listing and full export', async () => {
     const realWorkspace = path.join(root, 'checkout');
     fs.mkdirSync(realWorkspace, { recursive: true });
     const config = path.join(root, 'user-config');
@@ -802,21 +784,18 @@ describe('captureOpenCodeExports', () => {
     expect(cwds).toEqual([
       fs.realpathSync(realWorkspace),
       fs.realpathSync(realWorkspace),
-      fs.realpathSync(process.cwd()),
     ]);
     const args = fs.readFileSync(argsLog, 'utf8');
     expect(args).toContain(
       '---\nsession\nlist\n--standalone\n--max-count\n10000\n--format\njson\n---',
     );
-    expect(args).toContain(
-      '---\nsession\nexport\n--standalone\nses_env\n--sanitize\n',
-    );
+    expect(args).toContain('---\nsession\nexport\n--standalone\nses_env\n');
     const env = fs.readFileSync(envLog, 'utf8');
     const configRoots = Array.from(
       env.matchAll(/^XDG_CONFIG_HOME=(.*)$/gm),
       (match) => match[1],
     );
-    expect(new Set(configRoots).size).toBe(3);
+    expect(new Set(configRoots).size).toBe(2);
     for (const configRoot of configRoots) {
       expect(path.dirname(configRoot)).toBe(root);
       expect(configRoot).not.toBe(config);
@@ -829,7 +808,7 @@ describe('captureOpenCodeExports', () => {
       'OPENCODE_DISABLE_AUTOUPDATE=true',
       'OPENCODE_DISABLE_MODELS_FETCH=true',
     ]) {
-      expect(env.split('\n').filter((line) => line === entry)).toHaveLength(3);
+      expect(env.split('\n').filter((line) => line === entry)).toHaveLength(2);
     }
     expect(env).not.toMatch(/^OPENCODE_CONFIG(?:_DIR|_CONTENT)?=/m);
     expect(process.env.XDG_CONFIG_HOME).toBe(config);

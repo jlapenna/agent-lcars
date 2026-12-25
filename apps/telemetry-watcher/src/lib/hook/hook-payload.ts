@@ -37,6 +37,10 @@ export interface HookPayload {
   /** Claude always sets it; Codex documents it as nullable. */
   readonly transcriptPath?: string;
   readonly cwd?: string;
+  /** Every directory the event names: `cwd`, and each Antigravity
+   * workspace root. `truncated` when it named more than are kept. */
+  readonly directories: readonly string[];
+  readonly directoriesTruncated?: true;
   /** `SessionStart.source`: startup | resume | clear | compact | fork. */
   readonly source?: string;
   /** `SessionEnd.reason`. */
@@ -91,6 +95,9 @@ function blockReasonOf(
   return toolName === QUESTION_TOOL ? 'question' : 'permission';
 }
 
+/** Directories kept from one event; an event naming more is out of scope. */
+export const MAX_EVENT_DIRECTORIES = 8;
+
 function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
@@ -125,6 +132,15 @@ export function parseHookPayload(
     : undefined;
   const cwd =
     optionalString(record['cwd']) ?? optionalString(workspacePaths?.[0]);
+  const named = [
+    ...new Set(
+      [record['cwd'], ...(workspacePaths ?? [])].filter(
+        (entry): entry is string =>
+          typeof entry === 'string' && entry.length > 0,
+      ),
+    ),
+  ];
+  const directories = named.slice(0, MAX_EVENT_DIRECTORIES);
   const source = optionalString(record['source']);
   const reason =
     optionalString(record['reason']) ??
@@ -141,6 +157,10 @@ export function parseHookPayload(
     sessionId,
     ...(transcriptPath && { transcriptPath }),
     ...(cwd && { cwd }),
+    directories,
+    ...(named.length > directories.length && {
+      directoriesTruncated: true as const,
+    }),
     ...(source && { source }),
     ...(reason && { reason }),
     ...(model && { model }),

@@ -223,6 +223,17 @@ it('refuses an older capture after a newer consent and fences a changed host', a
     ),
   ).toBe(false);
 });
+it('refuses a capture when the session was revoked after the command read it', async () => {
+  const store = deps();
+  const session = (await store.getSession('session-1'))!;
+  await store.revoke(session);
+  await expect(store.claim(session, 'capture-1')).rejects.toThrow(
+    'session-changed',
+  );
+  // Consenting again, having read the revoked session, is a new decision.
+  const revoked = (await store.getSession('session-1'))!;
+  await expect(store.claim(revoked, 'capture-2')).resolves.toBeUndefined();
+});
 it('streams uploads via createWriteStream with bounded-chunk resumable uploads above 5 MiB and destroys stream on missing retention', async () => {
   const store = deps();
   await store.upload(

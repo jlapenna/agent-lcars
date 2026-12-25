@@ -365,6 +365,34 @@ describe('buildSessionDoc', () => {
     });
   });
 
+  it('stores where a title came from, and clears a source it no longer knows', () => {
+    const declared = buildSessionWrite(
+      baseSummary({ title: 'Fix flaky test', titleSource: 'declared' }),
+      'live',
+    );
+    expect(declared.doc).toMatchObject({
+      title: 'Fix flaky test',
+      titleSource: 'declared',
+    });
+    expect(declared.clearFields).not.toContain('titleSource');
+    // The declaration was withdrawn: the first prompt is the title again.
+    const inferred = buildSessionWrite(
+      baseSummary({ title: 'please fix the test', titleSource: 'inferred' }),
+      'live',
+    );
+    expect(inferred.doc.titleSource).toBe('inferred');
+    // A title of unknown source, or none, leaves no stored `declared`.
+    for (const summary of [
+      baseSummary({ title: 'Fix flaky test' }),
+      baseSummary({ titleSource: 'declared' }),
+      baseSummary(),
+    ]) {
+      const write = buildSessionWrite(summary, 'live');
+      expect(write.doc).not.toHaveProperty('titleSource');
+      expect(write.clearFields).toContain('titleSource');
+    }
+  });
+
   it('carries totalCostUsd/result through when present, on either source', () => {
     const cliDoc = buildSessionDoc(
       baseSummary({

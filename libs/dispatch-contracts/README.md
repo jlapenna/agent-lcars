@@ -89,7 +89,9 @@ workflow manifests and actionlint own their YAML surfaces. See the
 
 Add an entry to `PIPELINE_CONTRACTS` in `src/pipelines.ts`, update its public
 `AgentPipeline` type and registry tests, and implement provider execution and
-telemetry support in the direct runner. Update `AGENT_BOT_LOGINS` configuration
+telemetry support in the direct runner. Add the harness to every facet of the
+[capability record](../../docs/hooks-telemetry-design.md#31-harness-capability-record)
+in `libs/telemetry`; its contract test fails until you do. Update `AGENT_BOT_LOGINS` configuration
 if the pipeline uses a new login, through its authorized configuration owner.
 Labels, reply commands, discovery, author exclusion, and console integrations
 derive from the registry. Do not add a hosted worker workflow.

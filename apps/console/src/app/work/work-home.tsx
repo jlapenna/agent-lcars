@@ -20,9 +20,17 @@ import { homeLink } from './home-link';
 import { RepositoryScope } from './queue-controls';
 import { resultRefs } from './result-refs';
 import { TaskThread } from './task-thread';
-import { OutputLinks, requestText, uniquePullRequests } from './thread-history';
+import { OutputLinks, uniquePullRequests } from './thread-history';
 import { RestorePlace, Triage } from './triage';
-import { groups, type Queue, workQueue } from './work-queue';
+import { groups, type Queue, type Tier, workQueue } from './work-queue';
+import {
+  anchorRow,
+  byActivity,
+  nativeRow,
+  OVERVIEW_ROWS,
+  pullState,
+  type WorkRow,
+} from './work-rows';
 import { WorkSubnav } from './work-subnav';
 
 interface HomeProps {
@@ -115,40 +123,29 @@ type Scope = Pick<HomeProps, 'repo' | 'queue' | 'isAdmin'>;
 
 function TaskRow({
   href,
-  title,
-  project,
-  label,
-  excerpt,
-  updated,
-  action,
+  row: { tier, state, title, lead, preview, project, updated, action },
+  note,
 }: {
   href: string;
-  title: string;
-  project: string;
-  label: string;
-  excerpt?: string;
-  updated: string;
-  action: string;
+  row: WorkRow;
+  note?: string;
 }) {
-  const question = action === 'Answer' && excerpt?.trim().slice(0, 240);
-  const detail = question ? title : excerpt;
+  const detail = lead ? title : preview;
   return (
-    <Link className="desk-row" href={href} prefetch={false}>
-      <span className="desk-marker" aria-hidden="true" />
-      <span className="desk-copy">
-        <strong>{question || title}</strong>
-        {detail && (
-          <span className="desk-excerpt">{detail.trim().slice(0, 240)}</span>
-        )}
-        <small>
-          <b>{label}</b> ·{' '}
-          <span title={project}>{project.split('/').at(-1)}</span> ·{' '}
+    <Link className="desk-row" data-tier={tier} href={href} prefetch={false}>
+      <small className="desk-meta">
+        <b>{state}</b>
+        <span>
+          <span title={project}>{project.split('/').at(-1)}</span>
+          {note && <> · {note}</>} ·{' '}
           <RelativeTime iso={updated} variant="compact" />
-        </small>
+        </span>
+      </small>
+      <span className="desk-copy">
+        <strong>{lead ?? title}</strong>
+        {detail && <span className="desk-excerpt">{detail}</span>}
       </span>
-      <span className="desk-verb">
-        {action} <span aria-hidden="true">→</span>
-      </span>
+      {action && <span className="desk-verb">{action}</span>}
     </Link>
   );
 }
@@ -191,26 +188,87 @@ async function FocusedTask({
 }
 
 async function TaskList({ repo, queue, isAdmin }: Scope) {
-  const { native, github, warnings, automation } = await developerData(
-    repo,
-    isAdmin,
-    queue === 'all' || queue === 'review',
-  );
+  // Every queue reads the same sample, so a total that Overview links to
+  // is the number of rows its queue lists.
+  const data = await developerData(repo, isAdmin, true);
+  const { native, github, warnings } = data;
+  const overview = queue === 'all';
+  const automation =
+    overview || queue === 'review' ? data.automation : undefined;
+  const projectView = !!repo && overview;
   const sections = workQueue(native, queue);
+  const tiers = groups.slice(1).flatMap(([key, label]) => {
+    if (!overview && queue !== key) return [];
+    const anchors = github.filter(
+      (row) => key === (row.review ? 'review' : 'active'),
+    );
+    // A repository overview lists its idle pull requests in their own
+    // group. The queue lists them with the rest, so the total counts them.
+    const listed = projectView
+      ? anchors.filter((row) => row.review || row.item.kind !== 'pr')
+      : anchors;
+    const rows = [
+      ...(sections.find((g) => g.key === key)?.rows ?? []).map(nativeRow),
+      ...listed.map(anchorRow),
+    ];
+    if (key !== 'review') rows.sort(byActivity);
+    const shown =
+      overview && key !== 'review' ? rows.slice(0, OVERVIEW_ROWS) : rows;
+    const total = rows.length + anchors.length - listed.length;
+    return [{ key, label, rows, shown, total }];
+  });
+  const visible = new Set(tiers.flatMap((t) => t.shown.map((row) => row.id)));
   const summaries = isAdmin
-    ? await deploySummaries(sections.flatMap((s) => s.rows.map((r) => r.item)))
+    ? await deploySummaries(native.filter((item) => visible.has(item.id)))
     : undefined;
-  const pulls =
-    repo && queue === 'all'
-      ? uniquePullRequests(
-          native.flatMap((item) =>
-            item.runs.flatMap((run) => resultRefs(run.result)),
-          ),
-        )
-      : [];
+  const pulls = projectView
+    ? uniquePullRequests(
+        native.flatMap((item) =>
+          item.runs.flatMap((run) => resultRefs(run.result)),
+        ),
+      )
+    : [];
   const items = repoScopedConsoleHrefs(repo);
-  const projectView = !!repo && queue === 'all';
   const changes = github.filter((row) => row.item.kind === 'pr');
+
+  function group(tier: Tier) {
+    const found = tiers.find((t) => t.key === tier);
+    if (!found) return null;
+    const { key, label, rows, shown, total } = found;
+    if (!rows.length && overview && key !== 'review') return null;
+    return (
+      <section data-group={key} data-empty={rows.length ? undefined : ''}>
+        <h2>
+          {label}
+          <span>{rows.length}</span>
+        </h2>
+        {!rows.length && (
+          <p>
+            {key === 'review'
+              ? 'Nothing needs you.'
+              : 'No recent tasks in this view.'}
+          </p>
+        )}
+        {shown.map((row) => (
+          <TaskRow
+            key={row.id}
+            href={homeLink(repo, queue, row.id)}
+            row={row}
+            note={summaries?.get(row.id)}
+          />
+        ))}
+        {shown.length < total && (
+          <Link
+            className="desk-search"
+            href={homeLink(repo, key)}
+            prefetch={false}
+          >
+            All {total} {label.toLowerCase()} →
+          </Link>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section aria-label="Continue work" className="desk-list">
@@ -220,125 +278,37 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
           {warning}
         </p>
       ))}
-      {projectView && (
-        <div className="desk-project-work">
-          {changes.length > 0 && (
-            <section aria-label="Open pull requests">
-              <h2>
-                Open pull requests <span>{changes.length}</span>
-              </h2>
-              {changes.map(({ item, id, review }) => (
-                <Link
-                  key={id}
-                  href={homeLink(repo, queue, id)}
-                  prefetch={false}
-                >
-                  <b>#{item.number}</b>
-                  <span>{item.title}</span>
-                  <small>
-                    {item.failingChecks?.length
-                      ? 'Checks failed'
-                      : item.draft
-                        ? 'Draft'
-                        : item.ciRunning
-                          ? 'Checks running'
-                          : review
-                            ? queueReasonFor(item)?.label
-                            : 'Open'}
-                  </small>
-                </Link>
-              ))}
-            </section>
-          )}
-          {pulls.length > 0 && (
-            <section aria-label="Linked pull requests">
-              <h2>Linked pull requests</h2>
-              <OutputLinks refs={pulls} />
-            </section>
-          )}
-        </div>
+      {group('review')}
+      {projectView && changes.length > 0 && (
+        <section aria-label="Open pull requests" className="desk-pulls">
+          <h2>
+            Open pull requests <span>{changes.length}</span>
+          </h2>
+          {changes.map(({ item, id, review }) => (
+            <Link key={id} href={homeLink(repo, queue, id)} prefetch={false}>
+              <b>#{item.number}</b>
+              <span>{item.title}</span>
+              <small>
+                {(review && pullState(item) === 'Open'
+                  ? queueReasonFor(item)?.label
+                  : undefined) ?? pullState(item)}
+              </small>
+            </Link>
+          ))}
+        </section>
       )}
-      {groups.slice(1).map(([key, label]) => {
-        if (queue !== 'all' && queue !== key) return null;
-        const rows = sections.find((group) => group.key === key)?.rows ?? [];
-        const anchors = github.filter(
-          (row) =>
-            key === (row.review ? 'review' : 'active') &&
-            !(projectView && !row.review && row.item.kind === 'pr'),
-        );
-        const count = rows.length + anchors.length;
-        if (!count && queue === 'all' && key !== 'review') return null;
-        return (
-          <section key={key} data-group={key}>
-            <h2>
-              {label}
-              <span>{count}</span>
-            </h2>
-            {!count && (
-              <p>
-                {key === 'review'
-                  ? 'No decisions waiting here.'
-                  : 'No recent tasks in this view.'}
-              </p>
-            )}
-            {rows.map(({ item, run, label }) => (
-              <TaskRow
-                key={item.id}
-                href={homeLink(repo, queue, item.id)}
-                title={workTitle(item)}
-                label={[label, summaries?.get(item.id)]
-                  .filter(Boolean)
-                  .join(' · ')}
-                updated={item.updatedAt}
-                project={workRepository(item.spec) || item.spec.pipeline}
-                excerpt={
-                  item.state === 'running'
-                    ? (run?.reply ?? requestText(item.spec.description))
-                    : run?.result?.message
-                }
-                action={
-                  item.state === 'parked'
-                    ? 'Answer'
-                    : item.state === 'failed'
-                      ? 'Retry'
-                      : item.state === 'done'
-                        ? 'Read'
-                        : 'Open'
-                }
-              />
-            ))}
-            {anchors.map(({ item, id, review }) => (
-              <TaskRow
-                key={id}
-                href={homeLink(repo, queue, id)}
-                title={item.title}
-                project={id}
-                updated={item.updatedAt}
-                label={
-                  review
-                    ? (queueReasonFor(item)?.label ?? 'Review')
-                    : item.kind === 'pr'
-                      ? 'Open pull request'
-                      : 'In progress'
-                }
-                excerpt={
-                  item.humanDecision?.ask ??
-                  item.silentErrorDiagnosis ??
-                  item.failingChecks?.[0]?.name ??
-                  item.lastCommentBody
-                }
-                action={
-                  review
-                    ? item.actionTypes.includes('needs-human')
-                      ? 'Answer'
-                      : 'Review'
-                    : 'Open'
-                }
-              />
-            ))}
-          </section>
-        );
-      })}
+      {group('active')}
+      {group('finished')}
+      {projectView && pulls.length > 0 && (
+        <section aria-label="Linked pull requests" className="desk-linked">
+          <details>
+            <summary>
+              Linked pull requests <span>{pulls.length}</span>
+            </summary>
+            <OutputLinks refs={pulls} />
+          </details>
+        </section>
+      )}
       {automation && automation.groups.length > 0 && (
         <section aria-label="Automation" className="desk-failures">
           <h2>
@@ -381,11 +351,15 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
                   <TaskRow
                     key={item.id}
                     href={'/work/' + item.id}
-                    title={workTitle(item)}
-                    project={workRepository(item.spec)}
-                    label="Run failed"
-                    updated={item.updatedAt}
-                    action="Inspect"
+                    row={{
+                      id: item.id,
+                      tier: 'finished',
+                      state: 'Run failed',
+                      title: workTitle(item),
+                      project: workRepository(item.spec),
+                      updated: item.updatedAt,
+                      live: false,
+                    }}
                   />
                 ))}
               </details>

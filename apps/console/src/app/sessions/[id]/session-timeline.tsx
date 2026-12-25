@@ -16,6 +16,7 @@ import {
 } from '@mantine/core';
 import {
   Component,
+  memo,
   type ReactNode,
   type Ref,
   useEffect,
@@ -24,6 +25,7 @@ import {
   useState,
 } from 'react';
 
+import { SessionOutline } from './session-outline';
 import { createTreeBuilder, sessionTrajectory } from './session-trajectory';
 import {
   downloadAtif,
@@ -37,6 +39,8 @@ import {
   TranscriptEventView,
   TranscriptTimelineView,
 } from './transcript-timeline-view';
+
+const MATCH_PAGE_SIZE = 12;
 
 type Props = {
   events: (TranscriptTimelineEvent | TranscriptElisionDivider)[];
@@ -76,7 +80,7 @@ function Conversation({ events }: { events: TranscriptTimelineEvent[] }) {
   return <TrajectorySections tree={tree} />;
 }
 
-function TimelineContent({ events }: Props) {
+const TimelineContent = memo(function TimelineContent({ events }: Props) {
   const parts: ReactNode[] = [];
   let batch: TranscriptTimelineEvent[] = [];
   function flush() {
@@ -94,7 +98,7 @@ function TimelineContent({ events }: Props) {
   }
   flush();
   return parts;
-}
+});
 
 export function SessionTimeline(props: Props) {
   const [hydrated, setHydrated] = useState(false);
@@ -117,22 +121,45 @@ export function SessionTimeline(props: Props) {
   );
   const query = search.trim().toLowerCase();
   const filtered = useMemo(
-    () => rows.filter((row) => matchesRow(row, query, tool)),
+    () =>
+      query || tool ? rows.filter((row) => matchesRow(row, query, tool)) : rows,
     [rows, query, tool],
   );
   const failures = filtered.filter((row) => row.failure);
+  const [jump, setJump] = useState<{
+    index: number;
+    windowStart?: string;
+    depth: number;
+    event: TranscriptTimelineEvent;
+  }>();
+  // Live updates reparse the file. Keep the selected position only while
+  // both the window and the record at that position remain unchanged.
+  const current = jump && rows[jump.index];
+  const validJump =
+    jump &&
+    current &&
+    jump.windowStart === props.windowStart &&
+    jump.depth === current.depth &&
+    (current.event === jump.event ||
+      JSON.stringify(current.event) === JSON.stringify(jump.event));
+  if (jump && (!validJump || props.linkedTurn)) setJump(undefined);
   const linkedIndex = props.linkedTurn
     ? rows.findIndex((row) => row.event === props.linkedTurn)
-    : -1;
+    : validJump
+      ? jump.index
+      : -1;
   const linked = rows[linkedIndex];
   const selected =
     linked ?? (failure === undefined ? undefined : failures[failure]);
-  const [limit, setLimit] = useState(50);
+  const [limit, setLimit] = useState(MATCH_PAGE_SIZE);
   const [context, setContext] = useState<{
     event: TranscriptTimelineEvent;
     radius: number;
   }>();
-  const radius = linked && context?.event === linked.event ? context.radius : 2;
+  const focusedEvent =
+    props.linkedTurn ?? (linked ? jump?.event : selected?.event);
+  const radius =
+    focusedEvent && context?.event === focusedEvent ? context.radius : 2;
   const start = Math.max(0, linkedIndex - radius);
   const visible = linked
     ? rows.slice(start, linkedIndex + radius + 1)
@@ -153,16 +180,17 @@ export function SessionTimeline(props: Props) {
     };
   }, [following, events]);
   useEffect(() => {
-    if (!selected || !target.current) return;
+    if (!focusedEvent || !target.current) return;
     target.current.querySelectorAll('details').forEach((detail) => {
       detail.open = true;
     });
     target.current.focus({ preventScroll: true });
     target.current.scrollIntoView?.({ block: 'center' });
-  }, [selected, radius]);
+  }, [focusedEvent, radius]);
   function clearSelection() {
     props.onClearTurn?.();
-    setLimit(50);
+    setLimit(MATCH_PAGE_SIZE);
+    setJump(undefined);
     setContext(undefined);
     setFailure(undefined);
     setFollowing(false);
@@ -205,6 +233,7 @@ export function SessionTimeline(props: Props) {
             size="xs"
             disabled={!failures.length}
             onClick={() => {
+              setJump(undefined);
               props.onClearTurn?.();
               setFollowing(false);
               setFailure(((failure ?? -1) + 1) % failures.length);
@@ -252,6 +281,20 @@ export function SessionTimeline(props: Props) {
           </Button>
         </Group>
       )}
+      {!props.linkedWindow && (
+        <SessionOutline
+          rows={rows}
+          onJump={(row) => {
+            reset();
+            setJump({
+              index: rows.indexOf(row),
+              event: row.event,
+              depth: row.depth,
+              windowStart: props.windowStart,
+            });
+          }}
+        />
+      )}
       {(partial || props.live) && (
         <Text size="xs" c="dimmed">
           {props.linkedWindow
@@ -271,7 +314,8 @@ export function SessionTimeline(props: Props) {
               {linked
                 ? props.linkedWindow
                   ? 'Linked message · Recent context'
-                  : 'Linked message · Event ' +
+                  : (props.linkedTurn ? 'Linked message' : 'Outline') +
+                    ' · Event ' +
                     (linkedIndex + 1) +
                     ' of ' +
                     rows.length
@@ -284,7 +328,10 @@ export function SessionTimeline(props: Props) {
                 variant="default"
                 size="xs"
                 onClick={() =>
-                  setContext({ event: linked.event, radius: radius + 10 })
+                  setContext({
+                    event: focusedEvent ?? linked.event,
+                    radius: radius + 10,
+                  })
                 }
               >
                 Show more context
@@ -333,7 +380,10 @@ export function SessionTimeline(props: Props) {
             </div>
           ))}
           {!selected && filtered.length > limit && (
-            <Button variant="default" onClick={() => setLimit(limit + 50)}>
+            <Button
+              variant="default"
+              onClick={() => setLimit(limit + MATCH_PAGE_SIZE)}
+            >
               Show more matches
             </Button>
           )}

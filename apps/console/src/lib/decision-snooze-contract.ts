@@ -10,7 +10,9 @@ export const decisionSnoozeAnchorSchema = z.strictObject({
     .string()
     .max(256)
     .regex(
-      /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]*|work:[0-9A-Z]{26})$/,
+      // A GitHub item, a native work item, or a local session waiting on its
+      // operator (a telemetry session id).
+      /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]*|work:[0-9A-Z]{26}|session:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127})$/,
     ),
   signature: z.string().min(1).max(1024),
 });

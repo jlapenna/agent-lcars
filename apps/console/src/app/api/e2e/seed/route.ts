@@ -12,6 +12,11 @@ import {
   upsertSession,
 } from '@agent-lcars/telemetry/server';
 import { isE2eTesting } from '@agent-lcars/util-server';
+import {
+  SESSION_MESSAGE_TTL_MS,
+  type SessionAttention,
+  type SessionMessageOutcome,
+} from '@agent-lcars/work';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { E2E_FIXTURE_BRANCH } from '../../../../lib/e2e-fixtures';
@@ -32,8 +37,12 @@ import {
   E2E_OPENCODE_SESSION_IDS,
   E2E_PAGINATED_SESSION_ID,
 } from '../../../../lib/e2e-transcript-fixtures';
+import { handoffStore } from '../../../../lib/handoff-store';
+import { sessionAttentionStore } from '../../../../lib/session-attention-store';
+import { sessionMessageStore } from '../../../../lib/session-message-store';
 
 const RUNNER_STATUS_COLLECTION = 'runner-status';
+const E2E_IDLE_SESSION_HOST = 'e2e-fixture-host-2';
 const E2E_RUNNER_STATUS_ID = 'e2e-fixture-arc-lane';
 const E2E_EXECUTOR_STATUS_ID = 'e2e-fixture-queue-executor';
 const E2E_HOSTS_STATUS_ID = 'e2e-fixture-hosts';
@@ -167,7 +176,7 @@ function fixtureSessions(): CliSessionDoc[] {
         cacheCreationTokens: 0,
         cacheReadTokens: 0,
       },
-      host: 'e2e-fixture-host-2',
+      host: E2E_IDLE_SESSION_HOST,
       branch: 'e2e-idle-fixture-branch',
       model: 'claude-opus-4-8',
       title: 'E2E fixture: idle CLI session',
@@ -308,7 +317,17 @@ interface SeedRequest {
     | 'seed-populated'
     | 'seed-inbox'
     | 'seed-inbox-only'
+    | 'session-attention'
+    | 'session-message'
     | 'reset';
+  /** With `session-attention`: what the idle fixture session's host reports
+   * (`none` clears it), as its events agent would. */
+  attention?: SessionAttention;
+  /** With `session-message`: an admin's message to the idle fixture session
+   * and the outcome its host reports for it, as its events agent would. */
+  text?: string;
+  outcome?: SessionMessageOutcome;
+  reason?: string;
   resume?: boolean;
   transcripts?: boolean;
 }
@@ -445,6 +464,44 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json({ success: true });
     }
+    if (body.action === 'session-attention') {
+      await sessionAttentionStore.report({
+        sessionId: E2E_CLI_SESSION_IDS.idle,
+        host: E2E_IDLE_SESSION_HOST,
+        attention: body.attention ?? 'none',
+        occurredAt: new Date().toISOString(),
+        now: new Date(),
+      });
+      return NextResponse.json({ success: true });
+    }
+    if (body.action === 'session-message') {
+      const now = new Date();
+      const messageId = crypto.randomUUID();
+      await sessionMessageStore.create(
+        {
+          messageId,
+          sessionId: E2E_CLI_SESSION_IDS.idle,
+          host: E2E_IDLE_SESSION_HOST,
+          author: 'e2e-admin',
+          text: body.text ?? 'E2E fixture: operator message',
+          createdAt: now.toISOString(),
+          expiresAt: new Date(
+            now.getTime() + SESSION_MESSAGE_TTL_MS,
+          ).toISOString(),
+        },
+        now,
+      );
+      if (body.outcome)
+        await sessionMessageStore.settle({
+          sessionId: E2E_CLI_SESSION_IDS.idle,
+          messageId,
+          host: E2E_IDLE_SESSION_HOST,
+          outcome: body.outcome,
+          ...(body.reason && { reason: body.reason }),
+          now,
+        });
+      return NextResponse.json({ success: true });
+    }
     if (body.action === 'reset') {
       setPopulatedFixtures(false);
       resetIssueContentEdits();
@@ -466,6 +523,19 @@ export async function POST(req: NextRequest) {
           .doc(E2E_HOSTS_STATUS_ID)
           .delete(),
         resetE2eOrchestratorFixtures(),
+        sessionAttentionStore.report({
+          sessionId: E2E_CLI_SESSION_IDS.idle,
+          host: E2E_IDLE_SESSION_HOST,
+          attention: 'none',
+          occurredAt: new Date().toISOString(),
+          now: new Date(),
+        }),
+        sessionMessageStore.clear(E2E_CLI_SESSION_IDS.idle),
+        // Handoff records the fixture sessions made through the Work API.
+        ...Object.values(E2E_CLI_SESSION_IDS).map(async (sessionId) => {
+          for (const { anchor } of await handoffStore.forSession(sessionId))
+            await handoffStore.remove(anchor);
+        }),
       ]);
       return NextResponse.json({ success: true });
     }

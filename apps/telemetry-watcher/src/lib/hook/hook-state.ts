@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -61,7 +62,175 @@ export interface HookSessionState {
   readonly herdrPaneResolved?: true;
   /** When herdr-core last failed to answer, ISO, so retries back off. */
   readonly herdrPaneCheckedAt?: string;
+  /** The session's own transcript file, as its hook last named it. Kept in
+   * this local file only, never sent: the transcript sharer follows it when
+   * the operator's standing consent covers the session. */
+  readonly transcriptPath?: string;
   readonly updatedAt: string;
+}
+
+/** A session seen in more repositories than this has left scope. */
+export const MAX_OBSERVED_REPOS = 8;
+const OBSERVED_REPO = /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/;
+const SCOPE_SUFFIX = '.scope';
+const LEFT_SCOPE_SUFFIX = '.left-scope';
+const SPOILED = '!';
+
+/**
+ * The repositories in a scope record, or `spoiled` for one that cannot be
+ * trusted to be complete: every entry ends its own line, so an empty file or
+ * an unfinished last line is a write that was cut off.
+ */
+function parseScopeRecord(text: string): string[] | 'spoiled' {
+  if (!text.endsWith('\n')) return 'spoiled';
+  return text.split('\n').filter(Boolean);
+}
+
+/** Where a hook event found a session or one of its subagents working: an
+ * allowlisted repository, or `outside` every one (an unlisted checkout, or
+ * no checkout at all). */
+export type SessionSeen = { owner: string; name: string } | 'outside';
+
+/** Where this host saw a session work, from its first hook event on. */
+export interface SessionScope {
+  /** Seen outside every allowlisted repository, in too many of them, or
+   * tracked only from part-way through. Never cleared. */
+  readonly leftScope: boolean;
+  /** Lower-case `owner/name`, in the order first seen. */
+  readonly repos: readonly string[];
+}
+
+/**
+ * Record where one hook event found a session, for standing transcript
+ * consent. Two files beside its state, never sent: `<id>.scope`, one
+ * repository a line, and the empty marker `<id>.left-scope`. Both only ever
+ * grow, so a write needs no lock, survives every state write, and two hooks
+ * at once cannot lose a record.
+ *
+ * A record starts only when `begins` says this event is the session's
+ * first: one first seen later, or already holding state, has a history this
+ * host did not see, so it is marked. The record appears whole or not at
+ * all, and one found empty or cut off mid-line is marked too: a hook killed
+ * while writing must not leave a record that reads as a clean start.
+ * Returns false when the event could not be recorded at all. It first tries
+ * to spoil the record so the session is still never shared.
+ */
+export function recordSessionScope(
+  stateDirectory: string,
+  sessionId: string,
+  seen: readonly SessionSeen[],
+  begins: boolean,
+): boolean {
+  const directory = hookSessionStateDirectory(stateDirectory);
+  const marker = path.join(directory, `${sessionId}${LEFT_SCOPE_SUFFIX}`);
+  const record = path.join(directory, `${sessionId}${SCOPE_SUFFIX}`);
+  const mark = (): boolean => {
+    try {
+      fs.writeFileSync(marker, '', { flag: 'a', mode: 0o600 });
+      return true;
+    } catch {
+      // Fall through: make the record itself unusable.
+    }
+    try {
+      // Not a repository name, so the record reads as out of scope.
+      fs.writeFileSync(record, `${SPOILED}\n`, { flag: 'a', mode: 0o600 });
+      return true;
+    } catch {
+      // Fall through: no record at all is never shared either.
+    }
+    try {
+      fs.rmSync(record, { force: true });
+      return !fs.existsSync(record);
+    } catch {
+      return false;
+    }
+  };
+  try {
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const slugs = seen.map((entry) =>
+      entry === 'outside'
+        ? undefined
+        : `${entry.owner}/${entry.name}`.toLowerCase(),
+    );
+    if (
+      slugs.length === 0 ||
+      slugs.some((slug) => !slug || !OBSERVED_REPO.test(slug))
+    )
+      return mark();
+    const read = (): string[] | 'spoiled' | undefined => {
+      try {
+        return parseScopeRecord(fs.readFileSync(record, 'utf8'));
+      } catch {
+        return undefined;
+      }
+    };
+    const lines = (entries: readonly string[]) =>
+      entries.map((slug) => `${slug}\n`).join('');
+    const seenNow = [...new Set(slugs as string[])];
+    let known = read();
+    if (known === 'spoiled') return mark();
+    if (!known) {
+      if (!begins || fs.existsSync(path.join(directory, `${sessionId}.json`)))
+        return mark();
+      if (seenNow.length > MAX_OBSERVED_REPOS) return mark();
+      // Written elsewhere and linked into place, so the record is never
+      // seen empty or half-written; the link fails if another hook of this
+      // session got there first, and this one then adds to that record.
+      const draft = `${record}.${process.pid}.${randomUUID()}.tmp`;
+      try {
+        fs.writeFileSync(draft, lines(seenNow), { flag: 'wx', mode: 0o600 });
+        fs.linkSync(draft, record);
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      } finally {
+        fs.rmSync(draft, { force: true });
+      }
+      known = read();
+      if (!known || known === 'spoiled') return mark();
+    }
+    const unique = new Set(known);
+    const added = seenNow.filter((slug) => !unique.has(slug));
+    if (added.length === 0) return true;
+    if (unique.size + added.length > MAX_OBSERVED_REPOS) return mark();
+    fs.writeFileSync(record, lines(added), { flag: 'a', mode: 0o600 });
+    return true;
+  } catch {
+    return mark();
+  }
+}
+
+/** What was recorded for a session; undefined when nothing was. */
+export function readSessionScope(
+  stateDirectory: string,
+  sessionId: string,
+): SessionScope | undefined {
+  const directory = hookSessionStateDirectory(stateDirectory);
+  const leftScope = fs.existsSync(
+    path.join(directory, `${sessionId}${LEFT_SCOPE_SUFFIX}`),
+  );
+  let repos: string[] | 'spoiled' | undefined;
+  try {
+    repos = parseScopeRecord(
+      fs.readFileSync(
+        path.join(directory, `${sessionId}${SCOPE_SUFFIX}`),
+        'utf8',
+      ),
+    );
+  } catch {
+    repos = undefined;
+  }
+  if (!leftScope && !repos) return undefined;
+  const spoiled = repos === 'spoiled';
+  const unique = [...new Set(repos === 'spoiled' ? [] : (repos ?? []))];
+  return {
+    leftScope:
+      leftScope ||
+      spoiled ||
+      unique.length > MAX_OBSERVED_REPOS ||
+      !unique.every((repo) => OBSERVED_REPO.test(repo)),
+    repos: unique,
+  };
 }
 
 /** `PostToolUse` fires per tool call; a session summary rarely changes in
@@ -117,6 +286,7 @@ export function readHookSessionState(
     const herdrForeground = parseForeground(record['herdrForeground']);
     const herdrPaneResolved = record['herdrPaneResolved'] === true;
     const herdrPaneCheckedAt = record['herdrPaneCheckedAt'];
+    const transcriptPath = record['transcriptPath'];
     return {
       version: 1,
       sessionId,
@@ -140,6 +310,8 @@ export function readHookSessionState(
         herdrForeground && { herdrForeground }),
       ...(herdrPaneResolved && { herdrPaneResolved }),
       ...(typeof herdrPaneCheckedAt === 'string' && { herdrPaneCheckedAt }),
+      ...(typeof transcriptPath === 'string' &&
+        path.isAbsolute(transcriptPath) && { transcriptPath }),
     };
   } catch {
     return undefined;
