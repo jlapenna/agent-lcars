@@ -257,28 +257,30 @@ Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
 scopes Home. Both views use the same Work permissions, reads and mutations.
 
-**Developer work in Items.** Items lists developer work until the reader
-asks for more. It leaves out two kinds of work nobody requested by hand:
+**Internal work.** Internal work is the built-in maintenance LCARS admits
+for its own operation:
 
-- Internal work, which LCARS admits for its own operation: inbox and handoff
-  summaries, and issue triage.
-- Automated work, which a schedule or a job starts: scheduled work, automated
-  follow-ups such as verifying a merged pull request or capturing a
-  regression case, and job invocations.
+- inbox and handoff summaries;
+- issue triage;
+- the follow-ups it starts by itself: verifying a merged pull request,
+  capturing a regression case, correcting a verified defect and
+  investigating a scheduled failure.
 
-The Activity control reads "Developer work" (the default), "Event-driven
-work" (`activity=events`) and "All work" (`activity=all`). Event-driven work
-includes the internal and automated items that match it. Under the default,
-the line below the list counts the items it left out and links to the same
-view with all work. The hidden items still count toward the tasks that line
-says it examined, and the list reads on past pages they empty. The item
-pages, Inbox decisions and every link to a hidden item are unaffected: only
-the list omits them. The stopped section follows the same rule: it leaves
-out internal and automated work under the default and lists it under "All
-work", and Bridge's stopped count leaves it out too, so the number matches
-what its link opens. Failed automated work stays in Work Home's automation
-failure groups. The idle section is drawn under "All work" as it is under
-the default.
+Work a developer defined or started is never internal: scheduled jobs and
+schedules, job invocations, quick tasks, and Slack, GitHub and agent work.
+
+Items hides internal work until the reader asks for it. The Activity control
+reads "Hide internal work" (the default), "Event-driven work"
+(`activity=events`) and "All work" (`activity=all`). Event-driven work
+includes the internal items that match it. Under the default, the line below
+the list counts the internal items it left out and links to the same view
+with all work. The hidden items still count toward the tasks that line says
+it examined, and the list reads on past pages they empty. The item pages,
+Inbox decisions and every link to an internal item are unaffected: only the
+lists omit them. The stopped section follows the same rule: it leaves out
+internal work under the default and lists it under "All work", and Bridge's
+stopped count leaves it out too, so the number matches what its link opens.
+The idle section is drawn under "All work" as it is under the default.
 
 1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
@@ -1090,14 +1092,14 @@ repositories. The agent list is the dispatch pipelines on pages that list
 runs or work items (Bridge, Shuttlebay, Work) and the session agents on pages
 that list sessions (Sessions, Costs).
 
-| Page                 | Shared controls                 | Extras                                                                                       | Keeps on a filter change         |
-| -------------------- | ------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------- |
-| Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary                                         | `repo`, `sel`                    |
-| Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note                                  | —                                |
-| Work                 | repository, agent, window, find | activity (developer work, event-driven, all); More: state, principal; creation above filters | `sel`                            |
-| Work › Issue sources | repository                      | tracker; Refresh as primary                                                                  | —                                |
-| Sessions             | repository, agent, window, find | More: source                                                                                 | `view`, `issue`, `window`, `sel` |
-| Costs                | repository, agent, window, find | source; Export ledger as primary                                                             | `issue`                          |
+| Page                 | Shared controls                 | Extras                                                                                      | Keeps on a filter change         |
+| -------------------- | ------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------- |
+| Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary                                        | `repo`, `sel`                    |
+| Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note                                 | —                                |
+| Work                 | repository, agent, window, find | activity (hide internal, event-driven, all); More: state, principal; creation above filters | `sel`                            |
+| Work › Issue sources | repository                      | tracker; Refresh as primary                                                                 | —                                |
+| Sessions             | repository, agent, window, find | More: source                                                                                | `view`, `issue`, `window`, `sel` |
+| Costs                | repository, agent, window, find | source; Export ledger as primary                                                            | `issue`                          |
 
 No page renamed a parameter in this change, so every saved URL keeps its
 filters.
