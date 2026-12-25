@@ -5,10 +5,9 @@
  */
 export const codex = {
   args: ['app-server', '--listen', 'stdio://'],
-  connect({ write, end, onAccepted, onSession, options }) {
+  connect({ write, end, onAccepted, onFailure, onSession, options }) {
     const calls = new Map();
     const waiting = [];
-    const failures = [];
     let open = true;
     let thread;
     let turn;
@@ -28,7 +27,7 @@ export const codex = {
       end();
     };
     const fail = (error) => {
-      failures.push(error.message);
+      onFailure(error.message);
       close();
     };
     const interrupt = () =>
@@ -111,10 +110,10 @@ export const codex = {
         }
         if (method === 'item/completed' && params.item.type === 'agentMessage')
           message = params.item.text;
-        if (method === 'error') failures.push(params.error.message);
+        if (method === 'error') onFailure(params.error.message);
         if (method === 'turn/completed' && params.turn.id === turn) {
           status = params.turn.status;
-          if (params.turn.error) failures.push(params.turn.error.message);
+          if (params.turn.error) onFailure(params.turn.error.message);
           close();
         }
       },
@@ -122,10 +121,6 @@ export const codex = {
       outcome: () => ({
         completed: status === 'completed',
         message: status === 'completed' ? message : '',
-        // One line per event, so a reset is read from the event reporting it.
-        failure: failures
-          .map((line) => line.replace(/[\r\n]+/gu, ' '))
-          .join('\n'),
       }),
     };
   },

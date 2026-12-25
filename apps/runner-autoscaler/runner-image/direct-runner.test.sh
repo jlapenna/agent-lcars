@@ -720,7 +720,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (method === 'turn/interrupt') return completed('interrupted');
   if (method !== 'turn/start') return;
   send({ method: 'turn/started', params: { threadId, turn: { id: 'turn-1' } } });
-  if (process.env.FAKE_CODEX_HOLD) return console.error('fake codex is holding its turn');
+  if (process.env.FAKE_CODEX_HOLD) {
+    if (process.env.FAKE_CODEX_BURNED) send({ method: 'error', params: { threadId, turnId: 'turn-1', willRetry: false, error: { message: 'refresh token was already used' } } });
+    return console.error('fake codex is holding its turn');
+  }
   const last = `${process.env.RUNNER_TEMP}/fake-app-server-message`;
   rmSync(last, { force: true });
   const child = spawn(process.argv[2], ['exec', ...resumed, '--output-last-message', last, params.input[0].text], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -3184,6 +3187,14 @@ export FAKE_CODEX_HOLD=1 FAKE_CANCEL_AT='fake codex is holding its turn'
 run_scenario codex-driven-cancel codex
 assert_driven_termination
 [ -s "$CODEX_AUTH_PERSIST_LOG" ] || fail 'codex-driven-cancel: credential was not persisted'
+# A refresh failure before the interrupt still stops the burned credential
+# from being saved.
+export FAKE_CODEX_BURNED=1
+run_scenario codex-driven-cancel-burned codex
+unset FAKE_CODEX_BURNED
+assert_driven_termination
+jq -e '.authFailure == "refresh-token-reused"' "$CODEX_AUTH_PERSIST_LOG" >/dev/null ||
+  fail "codex-driven-cancel-burned: the refresh failure was lost ($(cat "$CODEX_AUTH_PERSIST_LOG"))"
 unset FAKE_CODEX_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH
 echo "scenario codex-driven: OK"
 

@@ -31,6 +31,16 @@ const session = driver.connect({
   write: (record) => child.stdin.write(`${JSON.stringify(record)}\n`),
   end: () => child.stdin.end(),
   onAccepted: (id) => accepted.push(control.accept(id)),
+  // Structured harness errors only, one line each, written as they arrive: the
+  // runner reads provider limits and burned credentials from this file even
+  // when the round is interrupted or killed.
+  onFailure(text) {
+    if (process.env.PROVIDER_FAILURE_FILE)
+      appendFileSync(
+        process.env.PROVIDER_FAILURE_FILE,
+        `${text.replace(/[\r\n]+/gu, ' ')}\n`,
+      );
+  },
   // For the correction round, when the harness chooses the session's id.
   onSession(id) {
     if (process.env.PROVIDER_SESSION_FILE)
@@ -103,11 +113,7 @@ createInterface({ input: child.stdout }).on('line', (line) => {
 child.on('close', async (code, signal) => {
   for (const timer of timers) clearTimeout(timer);
   control.close();
-  const { completed, message, failure } = session.outcome();
-  // Structured harness errors only: the runner classifies provider limits
-  // from this file.
-  if (failure && !interrupted && process.env.PROVIDER_FAILURE_FILE)
-    appendFileSync(process.env.PROVIDER_FAILURE_FILE, `${failure}\n`);
+  const { completed, message } = session.outcome();
   await Promise.all([
     ...accepted,
     message &&
