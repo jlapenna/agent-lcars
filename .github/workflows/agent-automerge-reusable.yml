@@ -110,7 +110,14 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          VIEW=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest)
+          VIEW=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest,labels)
+          # This run can start after the label is gone again. The unlabeled
+          # run may already have re-armed the PR, and nothing else arms it
+          # before the next sweep, so only a hold that is still there disarms.
+          if ! jq -e '[.labels[].name] | any(. == "status:needs-human" or . == "status:blocked")' <<<"$VIEW" >/dev/null; then
+            echo "PR #$PR no longer carries a hold label; leaving auto-merge as it is."
+            exit 0
+          fi
           if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
             gh pr merge "$PR" --repo "$REPO" --disable-auto
           fi
@@ -740,20 +747,26 @@ jobs:
             fi
 
             if [ "$PARKED" = true ]; then
-              VIEW=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest)
-              if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
-                if ! gh pr merge "$PR" --repo "$REPO" --disable-auto; then
-                  echo "::error::Could not disable auto-merge for parked PR #$PR."
-                  FAILED=$((FAILED + 1))
-                  continue
+              VIEW=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest,labels)
+              if jq -e "$HELD" <<<"$VIEW" >/dev/null; then
+                if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
+                  if ! gh pr merge "$PR" --repo "$REPO" --disable-auto; then
+                    echo "::error::Could not disable auto-merge for parked PR #$PR."
+                    FAILED=$((FAILED + 1))
+                    continue
+                  fi
                 fi
+                if ! gh pr view "$PR" --repo "$REPO" --json autoMergeRequest \
+                  --jq 'if .autoMergeRequest == null then . else error("auto-merge remains armed on parked PR") end' >/dev/null; then
+                  echo "::error::Auto-merge remains armed on parked PR #$PR."
+                  FAILED=$((FAILED + 1))
+                fi
+                continue
               fi
-              if ! gh pr view "$PR" --repo "$REPO" --json autoMergeRequest \
-                --jq 'if .autoMergeRequest == null then . else error("auto-merge remains armed on parked PR") end' >/dev/null; then
-                echo "::error::Auto-merge remains armed on parked PR #$PR."
-                FAILED=$((FAILED + 1))
-              fi
-              continue
+              # Its last hold was removed since the list was read. The
+              # unlabeled run may already have re-armed it, so it is admitted
+              # like any other PR instead of being disarmed.
+              echo "PR #$PR was released while reconciliation was inspecting it."
             fi
 
             CHECKED=$((CHECKED + 1))

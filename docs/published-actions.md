@@ -170,8 +170,11 @@ Adding `status:needs-human` or `status:blocked` disarms the PR; removing the
 last of them (`unlabeled`) re-arms it. `status:blocked` is the merge hold
 that asks nobody for anything: the
 [label contract](github-label-contract.md#shared-vocabulary) keeps it out of
-the Decision Inbox. A caller that does not yet subscribe to `unlabeled`
-re-arms at the PR's next push, label change, CI completion or the sweep.
+the Decision Inbox. Every disarm and every arm reads the live labels first:
+a label event or a sweep that starts from an older view neither disarms a PR
+whose last hold is gone nor arms one that gained a hold. A caller that does
+not yet subscribe to `unlabeled` re-arms at the PR's next push, label change,
+CI completion or the sweep.
 
 `reconcile-automerge` is the repair path for an arm lost to event delivery: on
 a successful PR CI run, a push to the base branch, the daily schedule or a
