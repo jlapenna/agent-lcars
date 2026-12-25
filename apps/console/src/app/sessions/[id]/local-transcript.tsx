@@ -152,6 +152,17 @@ export function LocalTranscript({
   const [handle, setHandle] = useState<FileSystemFileHandle>();
   const [failed, setFailed] = useState(false);
   useEffect(() => setSupported(Boolean(picker())), []);
+  // A turn link (Latest, the Inbox) names a place in the archive, and the
+  // archive's own listener is unmounted while a local file is followed.
+  // Return to the archive, which reads the link as it mounts.
+  useEffect(() => {
+    if (!handle) return;
+    const onHash = () => {
+      if (window.location.hash.startsWith('#turn=')) setHandle(undefined);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [handle]);
   if (handle)
     return (
       <FollowFile
@@ -167,6 +178,15 @@ export function LocalTranscript({
       if (!open) return;
       const [file] = await open.call(window);
       setHandle(file);
+      // The archive that showed a selected turn is gone. Drop the turn from
+      // the address, so that opening the same link again is a change the
+      // listener above hears.
+      if (window.location.hash.startsWith('#turn='))
+        window.history.replaceState(
+          window.history.state,
+          '',
+          window.location.pathname + window.location.search,
+        );
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError'))
         setFailed(true);
