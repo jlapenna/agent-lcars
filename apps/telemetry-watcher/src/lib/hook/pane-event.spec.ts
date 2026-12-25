@@ -53,6 +53,16 @@ const spooled = () =>
   JSON.parse(fs.readFileSync(spoolPath(stateDirectory), 'utf8').trim());
 
 describe('recordPaneChange', () => {
+  it('withholds terminal text when an outside subagent precedes the first parent event', async () => {
+    await markSubagentOutside(stateDirectory, 's1');
+    store('tool');
+    await record(
+      { kind: 'blocked', reason: 'question', ask: 'Which color?' },
+      at(1),
+    );
+    expect(spooled().blocked).toEqual({ reason: 'question' });
+  });
+
   it('spools a block after the last event', async () => {
     store('tool');
     expect(await record({ kind: 'blocked', reason: 'question' }, at(1))).toBe(
