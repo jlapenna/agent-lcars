@@ -134,7 +134,8 @@ notice for a working Codex session:
 2. The agent looks for the notice's client message ID in the thread's `full`
    history. The `summary` view omits steered messages.
 3. `turn/steer` names the turn that is running, so Codex refuses the notice if
-   that turn has ended.
+   that turn has ended. The agent reads the thread's status again just before,
+   and does not steer a turn that waits on an approval or an answer.
 4. The client message ID in history is the receipt. Without one, the next
    attempt follows [Codex queue retries](#codex-queue-retries).
 
