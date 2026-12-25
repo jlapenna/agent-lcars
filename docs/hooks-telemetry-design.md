@@ -533,23 +533,33 @@ failed stops only.
 **The pane join.** Every harness above reports its program status to its
 terminal (OSC 7501), and herdr-core publishes it. The events agent holds one
 `events.subscribe` stream on herdr-core's socket and acts on the changes it
-delivers. It does not poll. For each terminal it finds the session whose hook
-state names that pane and whose recorded foreground process is still the
-terminal's, then compares the status with the session's last event:
+delivers. It does not poll. For each terminal it finds the session of the
+harness the status names whose hook state names that pane and whose recorded
+foreground process still runs. Codex can run hooks in a shared server outside
+the terminal, so a Codex session is found by the thread its status line named
+before a dialog hid it, and the event then carries the pane. The agent compares
+the status with the session's last event:
 
-| Pane status                  | Session's last event                | Recorded as                              |
-| ---------------------------- | ----------------------------------- | ---------------------------------------- |
-| `blocked`                    | anything but `blocked` or `end`     | `blocked`, reason from the status `kind` |
-| `working`                    | `blocked`                           | `heartbeat`                              |
-| `idle` or `done`             | `blocked`                           | `stop`                                   |
-| `error`                      | anything but `stop-failed` or `end` | `stop-failed`, `unknown`                 |
-| terminal finished or removed | `blocked`                           | `end`                                    |
+| Pane status                                   | Session's last event                | Recorded as                              | Metric `kind` |
+| --------------------------------------------- | ----------------------------------- | ---------------------------------------- | ------------- |
+| `blocked` (Codex, Antigravity)                | anything but `blocked` or `end`     | `blocked`, reason from the status `kind` | `blocked`     |
+| `working`                                     | `blocked`                           | `heartbeat`                              | `answered`    |
+| `idle` or `done`                              | `blocked`                           | `stop`                                   | `stopped`     |
+| `error` (Codex, Antigravity)                  | anything but `stop-failed` or `end` | `stop-failed`, `unknown`                 | `failed`      |
+| `error` (the others)                          | `blocked`                           | `stop`                                   | `stopped`     |
+| terminal finished, removed, lost or restarted | `blocked`                           | `end`                                    | `gone`        |
+
+Only a harness whose hooks leave out some blocks or failures takes them from
+the pane. For the others the pane only ends a block, so a status that lags the
+hook cannot raise a second one.
 
 The agent appends the event to the same spool under the same per-session lock
 and `seq`, so hooks and the pane can report the same block in either order.
 The subscription opens with a snapshot of every terminal, which is reconciled
 the same way after a restart or a reconnect. A dropped stream reconnects with
 bounded backoff; a missing socket means the host has no core.
+`lcars_events_agent_terminal_stream_open` says whether the stream is open, and
+`lcars_events_agent_terminal_observations_total{kind}` counts what it recorded.
 
 **Ordering.** Hooks can run concurrently, so a slow `PostToolUse` for an
 earlier tool can finish after the next tool's `PermissionRequest`. Each event

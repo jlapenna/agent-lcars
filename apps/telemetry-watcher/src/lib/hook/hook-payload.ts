@@ -1,4 +1,9 @@
-import { type SessionEventKind } from '@agent-lcars/telemetry';
+import {
+  type SessionBlockReason,
+  type SessionEventKind,
+  type SessionStopFailureReason,
+  sessionStopFailureReason,
+} from '@agent-lcars/telemetry';
 
 /** Runtimes whose hooks the `lcars hook <runtime>` client understands. */
 export const HOOK_RUNTIMES = [
@@ -45,11 +50,21 @@ export interface HookPayload {
   readonly agentId?: string;
   /** Claude and Codex SubagentStop supply the child path separately from the parent. */
   readonly agentTranscriptPath?: string;
+  /** What a blocking event waits on. Derived here so the tool's name goes no
+   * further than this parser. */
+  readonly blockReason?: SessionBlockReason;
+  /** `StopFailure.error`, reduced to the known words. */
+  readonly stopFailureReason?: SessionStopFailureReason;
+  /** `PostToolUse.duration_ms`: the tool's own run, without any prompt. */
+  readonly durationMs?: number;
+  /** When an in-process plugin saw the event; its client starts later. */
+  readonly occurredAt?: string;
 }
 
 /** Hook event name → session event kind. Events not listed here
- * (Notification, PreCompact, ...) are accepted and ignored. Codex's
- * `Interrupt` means the turn stopped, so it maps like `Stop`. */
+ * (Notification, PreCompact, ...) are accepted and ignored. `Interrupt`
+ * means the turn stopped, so it maps like `Stop`. An answered prompt only
+ * proves the session is working again, which is what a heartbeat says. */
 export const HOOK_EVENT_KINDS: Readonly<Record<string, SessionEventKind>> = {
   SessionStart: 'start',
   UserPromptSubmit: 'prompt',
@@ -57,8 +72,24 @@ export const HOOK_EVENT_KINDS: Readonly<Record<string, SessionEventKind>> = {
   PostToolUse: 'tool',
   Stop: 'stop',
   Interrupt: 'stop',
+  StopFailure: 'stop-failed',
+  PermissionRequest: 'blocked',
+  Elicitation: 'blocked',
+  ElicitationResult: 'heartbeat',
   SessionEnd: 'end',
 };
+
+/** Claude Code asks its questions through the permission prompt of this tool. */
+const QUESTION_TOOL = 'AskUserQuestion';
+
+function blockReasonOf(
+  hookEventName: string,
+  toolName: unknown,
+): SessionBlockReason | undefined {
+  if (hookEventName === 'Elicitation') return 'question';
+  if (hookEventName !== 'PermissionRequest') return undefined;
+  return toolName === QUESTION_TOOL ? 'question' : 'permission';
+}
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
@@ -102,6 +133,9 @@ export function parseHookPayload(
     optionalString(record['model']) ?? optionalString(record['modelName']);
   const agentId = optionalString(record['agent_id']);
   const agentTranscriptPath = optionalString(record['agent_transcript_path']);
+  const blockReason = blockReasonOf(hookEventName, record['tool_name']);
+  const durationMs = record['duration_ms'];
+  const occurredAt = optionalString(record['occurred_at']);
   return {
     hookEventName,
     sessionId,
@@ -112,6 +146,14 @@ export function parseHookPayload(
     ...(model && { model }),
     ...(agentId && { agentId }),
     ...(agentTranscriptPath && { agentTranscriptPath }),
+    ...(blockReason && { blockReason }),
+    ...(hookEventName === 'StopFailure' && {
+      stopFailureReason: sessionStopFailureReason(record['error']),
+    }),
+    ...(typeof durationMs === 'number' &&
+      Number.isFinite(durationMs) &&
+      durationMs >= 0 && { durationMs }),
+    ...(occurredAt && { occurredAt }),
     isSubagent: agentId !== undefined,
   };
 }

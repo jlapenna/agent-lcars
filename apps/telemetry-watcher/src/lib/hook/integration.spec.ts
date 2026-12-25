@@ -78,7 +78,7 @@ describe('lcars integration', () => {
     expect(status).toMatchObject({
       installed: true,
       stubVersion: INTEGRATION_VERSION,
-      entriesPresent: 6,
+      entriesPresent: 11,
     });
 
     const stub = fs.readFileSync(
@@ -171,7 +171,7 @@ describe('lcars integration', () => {
     expect(integrationStatus('codex', home, env)).toMatchObject({
       stubCurrent: true,
       stubVersion: INTEGRATION_VERSION,
-      entriesPresent: 7,
+      entriesPresent: 8,
       installed: false,
     });
     const stdout = vi.fn();
@@ -339,7 +339,7 @@ describe('lcars integration', () => {
       }
       fs.writeFileSync(settingsPath, JSON.stringify(settings));
       const stopDuplicates = runtime === 'codex' ? 4 : 3;
-      const entriesExpected = runtime === 'codex' ? 7 : 6;
+      const entriesExpected = runtime === 'codex' ? 8 : 11;
       expect(integrationStatus(runtime, home, env)).toMatchObject({
         stubCurrent: true,
         entriesPresent: entriesExpected,
@@ -421,7 +421,7 @@ describe('lcars integration', () => {
       fs.writeFileSync(settingsPath, JSON.stringify(settings));
       expect(integrationStatus('codex', home, env)).toMatchObject({
         stubCurrent: true,
-        entriesPresent: 7,
+        entriesPresent: 8,
         installed: false,
       });
       expect(installIntegration('codex', home, env).installed).toBe(true);
@@ -474,6 +474,7 @@ describe('lcars integration', () => {
     expect(hooks['PostToolUse']).toHaveLength(1);
     expect(Object.keys(hooks).sort()).toEqual([
       'Interrupt',
+      'PermissionRequest',
       'PostToolUse',
       'SessionEnd',
       'SessionStart',
@@ -806,7 +807,7 @@ describe('lcars integration', () => {
     expect(stdout).toHaveBeenCalledWith(
       `opencode: installed (plugin v${INTEGRATION_VERSION})`,
     );
-    expect(stdout).toHaveBeenLastCalledWith('pi: installed (plugin v1)');
+    expect(stdout).toHaveBeenLastCalledWith('pi: installed (plugin v2)');
     expect(stdout).toHaveBeenCalledWith(
       `agy: installed (stub v${INTEGRATION_VERSION}, 4/4 hook entries)`,
     );

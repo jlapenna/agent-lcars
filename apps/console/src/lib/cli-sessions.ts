@@ -4,10 +4,12 @@ import { logger } from '@agent-lcars/logging';
 import type {
   CliSessionDoc,
   SessionAgent,
+  SessionBlock,
   SessionDoc,
   SessionLiveness,
   SessionPlan,
   SessionRepository,
+  SessionStopFailure,
 } from '@agent-lcars/telemetry';
 import {
   displayLiveness,
@@ -39,6 +41,10 @@ export interface JoinedPr {
 export interface CliSession {
   sessionId: string;
   liveness: SessionLiveness;
+  /** What a blocked session waits for, and since when. */
+  blocked?: SessionBlock;
+  /** The session's last turn ended in an error. */
+  stopFailure?: SessionStopFailure;
   /** Explicit adapter identity from the persisted session contract. */
   agent: SessionAgent;
   host?: string;
@@ -141,6 +147,8 @@ function toCliSession(doc: CliSessionDoc, now: string): CliSession {
     totalTokens: totalTokens(doc.tokens),
     title: doc.title,
     status: doc.status,
+    blocked: doc.blocked,
+    stopFailure: doc.stopFailure,
     statusUpdatedAt: doc.statusUpdatedAt,
     startedAt: doc.startedAt,
     lastActivityAt: doc.lastActivityAt,

@@ -8,6 +8,7 @@ export * from './lib/plan-parser';
 export * from './lib/reducer';
 export * from './lib/run-status-classifier';
 export * from './lib/runner-capture';
+export * from './lib/session-attention';
 export * from './lib/session-doc';
 export * from './lib/session-event';
 export * from './lib/session-event-write';

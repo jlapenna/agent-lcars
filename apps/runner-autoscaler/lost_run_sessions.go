@@ -68,7 +68,8 @@ func newLostRunSessionEnder(publisher consoleStatusPublisher, logger *slog.Logge
 }
 
 // shouldEndLostRunSession is the transaction's guard. A worker whose run was
-// settled lost cannot write again, so its stored `live`/`idle` is a phantom.
+// settled lost cannot write again, so its stored `live`, `blocked` or `idle`
+// is a phantom.
 // It still applies when the dying worker's last flush landed after the query:
 // that write keeps the lost run's runId and a non-terminal liveness, and this
 // single pass is the only chance to end it. Anything else is left alone: a
@@ -78,10 +79,15 @@ func shouldEndLostRunSession(runID string, current sessionDocState, exists bool)
 	if !exists || current.RunID != runID {
 		return false
 	}
-	return current.Liveness == "live" || current.Liveness == "idle"
+	return isActiveLiveness(current.Liveness)
 }
 
-// endRunSessions marks each of runID's `live`/`idle` session docs ended. It
+// isActiveLiveness reports a stored state only a running worker can hold.
+func isActiveLiveness(liveness string) bool {
+	return liveness == "live" || liveness == "blocked" || liveness == "idle"
+}
+
+// endRunSessions marks each of runID's active session docs ended. It
 // is best effort: every failure is logged and the pass continues, and it
 // returns nothing because its caller must never depend on it.
 func (e *lostRunSessionEnder) endRunSessions(ctx context.Context, runID string) {
@@ -94,7 +100,7 @@ func (e *lostRunSessionEnder) endRunSessions(ctx context.Context, runID string) 
 		return
 	}
 	for _, queried := range docs {
-		if queried.Liveness != "live" && queried.Liveness != "idle" {
+		if !isActiveLiveness(queried.Liveness) {
 			continue
 		}
 		ended, err := e.store.endSessionIf(ctx, queried.ID, func(current sessionDocState, exists bool) bool {

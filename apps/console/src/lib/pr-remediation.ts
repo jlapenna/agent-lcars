@@ -23,6 +23,7 @@ import {
   type Run,
   type VersionedTask,
 } from '@agent-lcars/orchestrator';
+import { isActiveLiveness } from '@agent-lcars/telemetry';
 import { type PausedReviewWait, workPayloadSchema } from '@agent-lcars/work';
 import { z } from 'zod';
 
@@ -1534,9 +1535,8 @@ async function interactiveSessionOnPullRequest(
     );
     return undefined;
   }
-  return sessions.find(
-    (session) => session.liveness === 'live' || session.liveness === 'idle',
-  )?.sessionId;
+  return sessions.find((session) => isActiveLiveness(session.liveness))
+    ?.sessionId;
 }
 
 async function staleApprovalRefreshForSnapshot(

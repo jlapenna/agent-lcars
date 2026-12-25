@@ -1,5 +1,5 @@
 // Installed verbatim. Pi loads this file in its own extension runtime.
-export const PI_EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=1
+export const PI_EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=2
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -10,6 +10,7 @@ export default function (pi) {
   const binary = existsSync(local) ? local : 'lcars';
   let pending = Promise.resolve();
   let lastTool = 0;
+  let failed = false;
   function submit(event, ctx, extra = {}) {
     const body = JSON.stringify({
       hook_event_name: event,
@@ -17,6 +18,7 @@ export default function (pi) {
       transcript_path: ctx.sessionManager.getSessionFile(),
       cwd: ctx.cwd,
       model: ctx.model?.id,
+      occurred_at: new Date().toISOString(),
       ...extra,
     });
     pending = pending.then(() => new Promise(resolve => {
@@ -33,13 +35,22 @@ export default function (pi) {
     lastTool = 0;
     submit('SessionStart', ctx, {source: event.reason});
   });
-  pi.on('agent_start', (_, ctx) => { submit('UserPromptSubmit', ctx); });
+  pi.on('agent_start', (_, ctx) => {
+    failed = false;
+    submit('UserPromptSubmit', ctx);
+  });
   pi.on('tool_execution_end', (_, ctx) => {
     if (Date.now() - lastTool < 15000) return;
     lastTool = Date.now();
     submit('PostToolUse', ctx);
   });
-  pi.on('agent_settled', (_, ctx) => { submit('Stop', ctx); });
+  // Only the prompt's kind is read; its title and options stay here.
+  pi.on('ui_prompt_start', (event, ctx) => {
+    submit(event.kind === 'confirm' ? 'PermissionRequest' : 'Elicitation', ctx);
+  });
+  pi.on('ui_prompt_end', (_, ctx) => { submit('ElicitationResult', ctx); });
+  pi.on('agent_before_settle', (event) => { failed = event.outcome === 'error'; });
+  pi.on('agent_settled', (_, ctx) => { submit(failed ? 'StopFailure' : 'Stop', ctx); });
   pi.on('session_shutdown', async (event, ctx) => {
     submit('SessionEnd', ctx, {reason: event.reason});
     let timer;

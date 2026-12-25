@@ -1,3 +1,4 @@
+import { isActiveLiveness } from '@agent-lcars/telemetry';
 import { workRepository } from '@agent-lcars/work';
 import type { ItemView, WorkSummary } from '@agent-lcars/work/derive';
 import type { ReactNode } from 'react';
@@ -75,10 +76,7 @@ export function dispatchFigures({
     cliSessions &&
     new Map(
       cliSessions
-        .filter(
-          (session) =>
-            session.liveness === 'live' || session.liveness === 'idle',
-        )
+        .filter((session) => isActiveLiveness(session.liveness))
         .map((session) => [session.sessionId, session]),
     );
   for (const session of activeCli?.values() ?? []) {

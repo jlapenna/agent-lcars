@@ -172,6 +172,23 @@ printf '0\n' > "$tmp/claude-code.exit"
 await_kinds "$claude_home" claude-code start stop end
 check_events "$claude_home" claude-code
 
+# A turn that ends in an API error runs StopFailure instead of Stop. The
+# provider answers 404 outside its two routes, which the CLI does not retry.
+failed_home="$tmp/claude-failed-home"
+mkdir -p "$failed_home"
+run_env "$failed_home" lcars integration install claude > /dev/null ||
+  fail "lcars integration install claude failed"
+if (
+  cd "$tmp/work"
+  run_env "$failed_home" ANTHROPIC_BASE_URL="${base_url%/v1}/failing" ANTHROPIC_API_KEY=hook-test \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+    timeout -k 2s "${run_timeout_seconds}s" "$claude_bin" -p "say ok" < /dev/null
+) > "$tmp/claude.out" 2>&1; then
+  fail "claude -p succeeded against a failing provider"
+fi
+await_kinds "$failed_home" claude-code start stop-failed end
+check_events "$failed_home" claude-code
+
 # --- Codex ------------------------------------------------------------------
 codex_home="$tmp/codex-home"
 mkdir -p "$codex_home/.codex"

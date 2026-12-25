@@ -1,4 +1,8 @@
 import {
+  type SessionBlockReason,
+  type SessionStopFailureReason,
+} from './session-attention';
+import {
   type SessionAgent,
   type SessionLiveness,
   type SessionRepository,
@@ -17,6 +21,8 @@ export const SESSION_EVENT_KINDS = [
   'prompt',
   'tool',
   'stop',
+  'stop-failed',
+  'blocked',
   'end',
   'heartbeat',
 ] as const;
@@ -65,6 +71,10 @@ export interface SessionEventV1 {
    * has no summary to hold it: `paneId` replaces the stored pane, absent
    * clears it. Omitted when the hook observed nothing. */
   herdrPane?: { paneId?: string };
+  /** Kind `blocked` only: what the session waits on. */
+  blocked?: { reason: SessionBlockReason };
+  /** Kind `stop-failed` only. */
+  stopFailure?: { reason: SessionStopFailureReason };
   runner?: SessionEventRunnerContext;
 }
 
@@ -76,7 +86,10 @@ export function livenessForSessionEvent(
 ): SessionLiveness {
   switch (kind) {
     case 'stop':
+    case 'stop-failed':
       return 'idle';
+    case 'blocked':
+      return 'blocked';
     case 'end':
       return 'ended';
     default:

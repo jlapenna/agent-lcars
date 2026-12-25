@@ -18,15 +18,14 @@ import {
 } from '../lib/session-archive';
 import {
   AgentBadge,
-  LIVENESS_LABELS,
   RepoBadge,
   RowTitle,
   SourceBadge,
 } from './agent-activity-panel';
 import { BridgePaneLink } from './bridge-pane-link';
 import { formatDuration } from './format';
-import { SESSION_LIVENESS_TONE, StateMark } from './ops-primitives';
 import { RelativeTime } from './relative-time';
+import { SessionLivenessMark } from './session-liveness-mark';
 import { SessionStatusLine } from './session-status-line';
 import { PlanProgressMark } from './sessions/[id]/session-plan-panel';
 
@@ -86,20 +85,6 @@ export function SessionRow(props: SessionRowProps) {
     <ArchivedSessionTableRow row={props.session} find={props.find} />
   ) : (
     <ArchivedSessionCard row={props.session} />
-  );
-}
-
-function LivenessMark({
-  liveness,
-  testId,
-}: {
-  liveness: CliSession['liveness'];
-  testId: string;
-}) {
-  return (
-    <StateMark tone={SESSION_LIVENESS_TONE[liveness]} data-testid={testId}>
-      {LIVENESS_LABELS[liveness]}
-    </StateMark>
   );
 }
 
@@ -215,7 +200,7 @@ function ArchivedSessionTableRow({
         <AgentBadge agent={row.agent} />
       </TableTd>
       <TableTd>
-        <LivenessMark liveness={row.liveness} testId="session-row-liveness" />
+        <SessionLivenessMark session={row} testId="session-row-liveness" />
         {row.plan && (
           <div style={{ marginTop: 4 }}>
             <PlanProgressMark plan={row.plan} />
@@ -277,10 +262,7 @@ function ArchivedSessionCard({ row }: { row: ArchivedSession }) {
             <AgentBadge agent={row.agent} />
             {row.repo && <RepoBadge repo={row.repo} />}
           </Group>
-          <LivenessMark
-            liveness={row.liveness}
-            testId="session-card-liveness"
-          />
+          <SessionLivenessMark session={row} testId="session-card-liveness" />
         </Group>
 
         <Anchor
@@ -404,8 +386,8 @@ function CliSessionCard({
         />
         <Status session={session} />
         <Group gap="xs" wrap="wrap">
-          <LivenessMark
-            liveness={session.liveness}
+          <SessionLivenessMark
+            session={session}
             testId="cli-session-liveness"
           />
           <AgentBadge agent={session.agent} />
@@ -458,10 +440,7 @@ function CliSessionPreview({ session }: { session: CliSession }) {
       </Anchor>
       <Status session={session} />
       <Group gap="xs" wrap="wrap">
-        <LivenessMark
-          liveness={session.liveness}
-          testId="cli-session-liveness"
-        />
+        <SessionLivenessMark session={session} testId="cli-session-liveness" />
         <AgentBadge agent={session.agent} />
         {session.repo && <RepoBadge repo={session.repo} />}
         <PlanProgressMark plan={session.plan} />

@@ -63,8 +63,10 @@ import {
 import {
   hookSessionLockPath,
   type HookSessionState,
+  isCurrentEvent,
   isHookFenced,
   readHookSessionState,
+  SESSION_ITSELF,
   shouldShipEvent,
   shouldShipSubagentLiveness,
   writeHookSessionState,
@@ -76,7 +78,7 @@ import {
 import { appendToSpool, spoolPath } from './spool';
 
 /** Bumped when the event the client emits changes shape or semantics. */
-export const HOOK_CLIENT_VERSION = '0.5.0';
+export const HOOK_CLIENT_VERSION = '0.6.0';
 
 export const HOOK_CLI_USAGE =
   'usage: lcars hook claude [--inline]   (reads one Claude Code hook payload on stdin)\n' +
@@ -199,16 +201,7 @@ export function defaultHookCommandDependencies(
     // The flusher is its own bundle (lcars-hook-flush.cjs, installed next to
     // this one) so hook invocations never load the Firestore client: with it
     // bundled in, every hook paid ~600 ms of startup.
-    spawnFlusher: () => {
-      const child = spawn(process.execPath, [flusherBundlePath()], {
-        detached: true,
-        stdio: 'ignore',
-        env,
-      });
-      // An async spawn failure would otherwise be an uncaught exception.
-      child.on('error', () => undefined);
-      child.unref();
-    },
+    spawnFlusher: () => spawnFlusher(env),
     runFlusher: async () => {
       spawnSync(process.execPath, [flusherBundlePath()], {
         stdio: 'ignore',
@@ -358,12 +351,27 @@ const RUNTIME_PROFILES: Readonly<Record<HookRuntime, RuntimeProfile>> = {
   agy: { agent: 'antigravity', adapter: antigravityAdapter },
 };
 
+export function hookRuntimeAgent(runtime: HookRuntime): SessionAgent {
+  return RUNTIME_PROFILES[runtime].agent;
+}
+
 /** `lcars-hook-flush.cjs` beside the running bundle (`process.argv[1]`). */
 export function flusherBundlePath(entry = process.argv[1] ?? ''): string {
   return path.join(path.dirname(entry), FLUSHER_BUNDLE);
 }
 
 export const FLUSHER_BUNDLE = 'lcars-hook-flush.cjs';
+
+export function spawnFlusher(env: NodeJS.ProcessEnv): void {
+  const child = spawn(process.execPath, [flusherBundlePath()], {
+    detached: true,
+    stdio: 'ignore',
+    env,
+  });
+  // An async spawn failure would otherwise be an uncaught exception.
+  child.on('error', () => undefined);
+  child.unref();
+}
 
 function stateDirectoryFor(deps: HookCommandDependencies): string {
   return path.join(deps.homeDirectory, SESSION_STATE_DIRECTORY);
@@ -566,6 +574,17 @@ async function handleOpencodeHook(
   }
 }
 
+/** How far a plugin's own event time may lie before its client started. */
+const MAX_EVENT_DELAY_MS = 60_000;
+
+function eventTime(reported: string | undefined, startedAt: Date): string {
+  const at = reported ? Date.parse(reported) : Number.NaN;
+  const delay = startedAt.getTime() - at;
+  return delay >= 0 && delay <= MAX_EVENT_DELAY_MS
+    ? new Date(at).toISOString()
+    : startedAt.toISOString();
+}
+
 async function handleRuntimeHook(
   deps: HookCommandDependencies,
   runtime: HookRuntime,
@@ -574,7 +593,8 @@ async function handleRuntimeHook(
 ): Promise<HookCommandResult> {
   const profile = RUNTIME_PROFILES[runtime];
   const stateDirectory = stateDirectoryFor(deps);
-  const now = deps.now().toISOString();
+  const startedAt = deps.now();
+  let now = startedAt.toISOString();
   const log = (action: string, detail = '') =>
     appendHookLog(
       stateDirectory,
@@ -587,11 +607,16 @@ async function handleRuntimeHook(
     log('ignored', 'unparseable payload');
     return { action: 'ignored', detail: 'unparseable payload' };
   }
+  now = eventTime(payload.occurredAt, startedAt);
   const kind: SessionEventKind | undefined =
     (runtime === 'codex' || runtime === 'claude') &&
     payload.hookEventName === 'SubagentStop'
       ? 'stop'
-      : HOOK_EVENT_KINDS[payload.hookEventName];
+      : runtime === 'agy' &&
+          payload.hookEventName === 'Stop' &&
+          payload.reason === 'ERROR'
+        ? 'stop-failed'
+        : HOOK_EVENT_KINDS[payload.hookEventName];
   if (!kind) {
     log('ignored', `event=${payload.hookEventName}`);
     return { action: 'ignored', detail: payload.hookEventName };
@@ -607,6 +632,8 @@ async function handleRuntimeHook(
   // working. It ships for the parent as a liveness-only event, so an
   // orchestrator waiting on long subagents does not age out of Console.
   let parentLiveness = false;
+  // A block, or its answer, is applied to what is already stored.
+  const attention = kind === 'blocked' || kind === 'heartbeat';
   if (payload.isSubagent) {
     const initialPayload = payload;
     const skipSubagent = () => {
@@ -629,14 +656,26 @@ async function handleRuntimeHook(
       ) {
         return skipSubagent();
       }
-      // Codex hook session_id identifies the parent. Use only the explicit child
-      // path or exact agent_id rollout lookup; the common transcript is parent-owned.
-      codexParentId = payload.sessionId;
-      payload = {
-        ...payload,
-        sessionId: payload.agentId,
-        transcriptPath: payload.agentTranscriptPath,
-      };
+      if (
+        attention ||
+        (kind === 'tool' &&
+          readHookSessionState(stateDirectory, payload.sessionId)?.blocked
+            ?.by === payload.agentId)
+      ) {
+        // The prompt shows in the parent's terminal, so the block, and the
+        // approved tool call that ends it, are the parent's.
+        parentLiveness = true;
+      } else {
+        // Codex hook session_id identifies the parent. Use only the explicit
+        // child path or exact agent_id rollout lookup; the common transcript
+        // is parent-owned.
+        codexParentId = payload.sessionId;
+        payload = {
+          ...payload,
+          sessionId: payload.agentId,
+          transcriptPath: payload.agentTranscriptPath,
+        };
+      }
     } else if (
       runtime === 'claude' &&
       payload.hookEventName === 'SubagentStop'
@@ -657,7 +696,7 @@ async function handleRuntimeHook(
         sessionId: childSessionId,
         transcriptPath: resolveClaudeChildTranscriptPath(payload),
       };
-    } else if (runtime === 'claude' && kind === 'tool') {
+    } else if (runtime === 'claude' && (kind === 'tool' || attention)) {
       // `session_id` already names the parent; keep it.
       parentLiveness = true;
     } else {
@@ -679,7 +718,7 @@ async function handleRuntimeHook(
   let repo: { owner: string; name: string } | undefined;
   if (config.runner) {
     repo = config.runner.repo;
-  } else if (parentLiveness) {
+  } else if (parentLiveness || attention) {
     // A liveness-only event carries no repository or branch, and the
     // subagent may work in a checkout its parent never named. The parent's
     // own hook state, checked under the lock, is the admission.
@@ -784,6 +823,21 @@ async function handleRuntimeHook(
     // and the repository evidence that doc holds stays as it was.
     // Subagent children keep the skip: their events need a verified child
     // transcript.
+    const observed = {
+      kind,
+      at: now,
+      by: payload.agentId ?? SESSION_ITSELF,
+      ...(payload.durationMs !== undefined && {
+        durationMs: payload.durationMs,
+      }),
+      ...(payload.stopFailureReason && {
+        stopFailureReason: payload.stopFailureReason,
+      }),
+    };
+    if (!isCurrentEvent(state, observed)) {
+      log('superseded', `session=${sessionTag} event=${payload.hookEventName}`);
+      return { action: 'ignored', detail: 'superseded' };
+    }
     if (parentLiveness && !state) {
       // Nothing stored for the parent to apply liveness on top of; never
       // start a summary-less parent from a child's tool call.
@@ -797,7 +851,9 @@ async function handleRuntimeHook(
       return { action: 'skipped-subagent', detail: 'parent ended' };
     }
     const livenessOnly =
-      parentLiveness || (!config.runner && !repo && state?.repoScoped === true);
+      parentLiveness ||
+      attention ||
+      (!config.runner && !repo && state?.repoScoped === true);
     if (livenessOnly && payload.isSubagent && !parentLiveness) {
       log(
         'skipped-unlisted',
@@ -808,7 +864,7 @@ async function handleRuntimeHook(
     // Liveness has its own, longer window so a busy subagent never takes
     // the window the parent's own summary-bearing events ship in.
     if (
-      parentLiveness
+      parentLiveness && !attention
         ? !shouldShipSubagentLiveness(state, now)
         : !shouldShipEvent(kind, state, now)
     ) {
@@ -820,6 +876,7 @@ async function handleRuntimeHook(
         ...(state?.lastShippedAt && { lastShippedAt: state.lastShippedAt }),
         ...(state?.lastLivenessAt && { lastLivenessAt: state.lastLivenessAt }),
         ...(state?.lastKind && { lastKind: state.lastKind }),
+        ...(state?.blocked && { blocked: state.blocked }),
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
         updatedAt: now,
@@ -972,6 +1029,12 @@ async function handleRuntimeHook(
         clientVersion: HOOK_CLIENT_VERSION,
       },
       ...(summary && { summary }),
+      ...(kind === 'blocked' && {
+        blocked: { reason: payload.blockReason ?? 'unknown' },
+      }),
+      ...(kind === 'stop-failed' && {
+        stopFailure: { reason: payload.stopFailureReason ?? 'unknown' },
+      }),
       // A liveness-only event has no summary to carry the terminal, so a
       // session resumed in another pane would keep the stored one.
       ...(livenessOnly &&
@@ -988,7 +1051,8 @@ async function handleRuntimeHook(
       version: 1,
       sessionId: payload.sessionId,
       seq,
-      ...(parentLiveness
+      // Summary-less, so it must not take the summaries' throttle window.
+      ...(parentLiveness || attention
         ? {
             ...(state?.lastShippedAt && {
               lastShippedAt: state.lastShippedAt,
@@ -998,6 +1062,7 @@ async function handleRuntimeHook(
         : { lastShippedAt: now }),
       runtime,
       lastKind: kind,
+      ...(kind === 'blocked' && { blocked: { at: now, by: observed.by } }),
       // A child's checkout says nothing about where its parent shipped.
       ...(((repo && !parentLiveness) || state?.repoScoped) && {
         repoScoped: true,

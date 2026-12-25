@@ -23,7 +23,7 @@ import { PI_EXTENSION } from './pi-extension-source';
  * New ordinary hooks pass stdin directly. The event-less SessionEnd command
  * retains its buffered handoff, including for already-loaded old commands.
  */
-export const INTEGRATION_VERSION = 2;
+export const INTEGRATION_VERSION = 3;
 
 interface HookEntrySpec {
   readonly event: string;
@@ -68,6 +68,13 @@ export const INTEGRATION_TARGETS: Readonly<
       // lost every end event (runner-image/hook-telemetry.test.sh).
       { event: 'Stop', timeout: 5 },
       { event: 'SubagentStop', async: true },
+      // Runs instead of Stop when the turn ends in an API error.
+      { event: 'StopFailure', timeout: 5 },
+      { event: 'Interrupt', timeout: 5 },
+      // Asynchronous and silent, so telemetry never decides a prompt.
+      { event: 'PermissionRequest', async: true },
+      { event: 'Elicitation', async: true },
+      { event: 'ElicitationResult', async: true },
       // SessionEnd's default budget is 1.5 s; a per-hook timeout raises it.
       { event: 'SessionEnd', timeout: 5 },
     ],
@@ -87,6 +94,7 @@ export const INTEGRATION_TARGETS: Readonly<
       { event: 'Stop', timeout: 5 },
       { event: 'SubagentStop', async: true },
       { event: 'Interrupt', timeout: 1 },
+      { event: 'PermissionRequest', async: true },
       { event: 'SessionEnd', timeout: 3 },
     ],
   },
@@ -153,7 +161,7 @@ export function stubCommand(
 
 /** Current commands plus the previous event-less command, for managed-entry migration. */
 const OUR_COMMAND_RE =
-  /^\[ -x "([^"]+\/lcars-hook\.sh)" \] && sh "\1" (claude(?: notice)?|codex(?: (?:notice|SessionStart|UserPromptSubmit|PostToolUse|Stop|SubagentStop|Interrupt))?|agy (?:SessionStart|PreInvocation|PostToolUse|Stop)) \|\| (?:true|printf '\{\}\\n')$/u;
+  /^\[ -x "([^"]+\/lcars-hook\.sh)" \] && sh "\1" (claude(?: notice)?|codex(?: (?:notice|SessionStart|UserPromptSubmit|PostToolUse|Stop|SubagentStop|Interrupt|PermissionRequest))?|agy (?:SessionStart|PreInvocation|PostToolUse|Stop)) \|\| (?:true|printf '\{\}\\n')$/u;
 
 export function stubScript(runtime: SettingsRuntime): string {
   return [

@@ -9,7 +9,11 @@ import {
   type Run,
   runRecoveryDeadline,
 } from '@agent-lcars/orchestrator';
-import { displayLiveness, type SessionDoc } from '@agent-lcars/telemetry';
+import {
+  displayLiveness,
+  isActiveLiveness,
+  type SessionDoc,
+} from '@agent-lcars/telemetry';
 import {
   type AgentEvent,
   agentEventsContract,
@@ -124,7 +128,7 @@ export function sessionLiveOnHost(
     now.toISOString(),
     doc.observedAt,
   );
-  return shown === 'live' || shown === 'idle';
+  return isActiveLiveness(shown);
 }
 
 /** Whether the session telemetry names `host` as the session's own, live
