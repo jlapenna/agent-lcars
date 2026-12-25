@@ -1,4 +1,7 @@
-import type { TranscriptTextEvent } from '@agent-lcars/telemetry';
+import type {
+  TranscriptTextEvent,
+  TranscriptTimelineEvent,
+} from '@agent-lcars/telemetry';
 
 // The preview reads a bounded tail. Count main-thread text from the end so
 // paging, nested tools, elision and identical consecutive replies are harmless.
@@ -16,4 +19,14 @@ export async function transcriptLink(
     n.toString(16).padStart(2, '0'),
   ).join('');
   return '#turn=' + snapshot + '.' + fromEnd + '.' + check;
+}
+
+export function turnIndex(
+  events: readonly TranscriptTimelineEvent[],
+  fromEnd: number,
+) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].kind === 'text' && --fromEnd === 0) return i;
+  }
+  return -1;
 }

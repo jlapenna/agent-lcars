@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getSessionDoc: vi.fn(),
   getSessionTranscript: vi.fn(),
   getSessionTrajectoryPreview: vi.fn(),
+  getSessionTurnContext: vi.fn(),
 }));
 
 vi.mock('@/auth', () => ({ auth: mocks.auth }));
@@ -32,6 +33,7 @@ vi.mock('@/lib/session-transcript', async () => {
     ...actual,
     getSessionTranscript: mocks.getSessionTranscript,
     getSessionTrajectoryPreview: mocks.getSessionTrajectoryPreview,
+    getSessionTurnContext: mocks.getSessionTurnContext,
   };
 });
 
@@ -371,4 +373,43 @@ describe('GET /api/sessions/[id]/transcript', () => {
       },
     );
   });
+});
+
+it('binds turn context to an authorized current run and snapshot, without paging', async () => {
+  const transcriptGcsUri =
+    'gs://bucket/runs/work:example/r2/claude-code/agent-1.jsonl';
+  const doc = agentDoc({ runId: 'work:example/r2', transcriptGcsUri });
+  const snapshot = computeTranscriptSnapshotId(transcriptGcsUri);
+  const read = (position = '1', id = snapshot) =>
+    GET(
+      ...makeRequest(
+        'agent-1',
+        `?view=turn-context&snapshot=${id}&fromEnd=${position}`,
+      ),
+    );
+  mocks.auth
+    .mockResolvedValueOnce(null)
+    .mockResolvedValue({ user: { isAdmin: true } });
+  expect((await read()).status).toBe(401);
+  mocks.getSessionDoc
+    .mockResolvedValueOnce({ ...doc, runId: 'work:example/r3' })
+    .mockResolvedValue(doc);
+  expect((await read()).status).toBe(404);
+  expect((await read('0')).status).toBe(400);
+  expect((await read('1', 'old')).status).toBe(409);
+  expect(mocks.getSessionTurnContext).not.toHaveBeenCalled();
+  const body = {
+    events: [{ kind: 'text', role: 'user', text: 'hello' }],
+    index: 0,
+  };
+  mocks.getSessionTurnContext.mockResolvedValueOnce(body);
+  const response = await read();
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(await response.json()).toEqual(body);
+  expect(mocks.getSessionTurnContext).toHaveBeenCalledWith(
+    expect.objectContaining({ snapshotId: snapshot }),
+    1,
+  );
+  expect((await read()).status).toBe(404);
+  expect(mocks.getSessionTranscript).not.toHaveBeenCalled();
 });

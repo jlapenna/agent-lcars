@@ -12,6 +12,7 @@ import {
   encodeTranscriptCursor,
   getSessionTrajectoryPreview,
   getSessionTranscript,
+  getSessionTurnContext,
   parseTranscriptCursor,
 } from './session-transcript';
 import { transcriptLink } from './transcript-link';
@@ -429,6 +430,46 @@ it('returns only the last five root messages from complete lines at the end of a
       },
     ],
   });
+  const target = {
+    status: 'eligible',
+    agent: 'claude-code',
+    transcriptGcsUri: 'gs://bucket/trajectory.jsonl',
+    snapshotId: 'snapshot',
+    maxSingleLineBytes: MAX_RUNNER_TRANSCRIPT_LINE_BYTES,
+  } as const;
+  const context = await getSessionTurnContext(target, 2);
+  expect(context?.events[context.index]).toMatchObject({ text: 'four' });
+  expect(context?.events.at(-1)).toMatchObject({ text: finalText });
+  expect(context?.events[0]).toMatchObject({ text: 'first complete line' });
+  expect(await getSessionTurnContext(target, 8)).toBeUndefined();
+  expect(fetchSessionTranscriptTail).toHaveBeenCalledTimes(3);
+});
+
+it('limits the context response around a linked OpenCode message', async () => {
+  const messages = Array.from({ length: 40 }, (_, i) => ({
+    type: 'user',
+    text: 'Message ' + i,
+  }));
+  vi.mocked(fetchSessionTranscript).mockResolvedValueOnce(
+    JSON.stringify({ info: { id: 's' }, messages }),
+  );
+  const context = await getSessionTurnContext(
+    {
+      status: 'eligible',
+      agent: 'opencode',
+      transcriptGcsUri: 'gs://bucket/archive.json',
+      snapshotId: 'snapshot',
+      maxSingleLineBytes: MAX_RUNNER_TRANSCRIPT_LINE_BYTES,
+    },
+    20,
+  );
+  expect(context?.index).toBe(12);
+  expect(context?.events).toHaveLength(25);
+  expect(context?.events[12]).toMatchObject({ text: 'Message 20' });
+  expect(fetchSessionTranscript).toHaveBeenCalledWith(
+    'gs://bucket/archive.json',
+    OPENCODE_EXPORT_MAX_BYTES,
+  );
 });
 
 it('extracts the full human reply before clipping the runner envelope and preserves ordinary messages', async () => {

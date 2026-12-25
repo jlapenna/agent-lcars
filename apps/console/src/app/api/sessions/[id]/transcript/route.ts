@@ -14,6 +14,7 @@ import { auth } from '@/auth';
 import {
   getSessionTrajectoryPreview,
   getSessionTranscript,
+  getSessionTurnContext,
   parseTranscriptCursor,
   resolveSessionTranscriptTarget,
   type TranscriptPageApiResponse,
@@ -92,8 +93,13 @@ export async function GET(
     );
   }
 
-  if (request.nextUrl.searchParams.get('view') === 'recent-messages') {
-    const runId = request.nextUrl.searchParams.get('runId');
+  const params = request.nextUrl.searchParams;
+  const view = params.get('view');
+  if (view === 'recent-messages' || view === 'turn-context') {
+    const runId =
+      view === 'turn-context' && doc.source === 'issue-agent'
+        ? doc.runId
+        : params.get('runId');
     if (
       !runId ||
       doc.source !== 'issue-agent' ||
@@ -128,6 +134,32 @@ export async function GET(
       );
     }
     try {
+      if (view === 'turn-context') {
+        const position = params.get('fromEnd');
+        if (
+          !position ||
+          !/^[1-9]\d{0,8}$/.test(position) ||
+          !params.get('snapshot')
+        ) {
+          return NextResponse.json(
+            { error: 'Invalid message position' },
+            { status: 400, headers: NO_STORE_HEADERS },
+          );
+        }
+        if (params.get('snapshot') !== target.snapshotId) {
+          return NextResponse.json(
+            { warning: 'Transcript snapshot changed. Reload the session.' },
+            { status: 409, headers: NO_STORE_HEADERS },
+          );
+        }
+        const context = await getSessionTurnContext(target, Number(position));
+        return context
+          ? NextResponse.json(context, { headers: NO_STORE_HEADERS })
+          : NextResponse.json(
+              { error: 'Message unavailable' },
+              { status: 404, headers: NO_STORE_HEADERS },
+            );
+      }
       const preview = await getSessionTrajectoryPreview(target);
       return NextResponse.json(preview, { headers: NO_STORE_HEADERS });
     } catch (error) {

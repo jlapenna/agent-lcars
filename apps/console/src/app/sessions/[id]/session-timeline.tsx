@@ -6,7 +6,6 @@ import type {
   TranscriptElisionDivider,
   TranscriptTimelineEvent,
 } from '@agent-lcars/telemetry';
-import { TrajectoryTreeTranscript } from '@assistant-ui/trajectory/react/tree';
 import {
   Button,
   Group,
@@ -33,6 +32,7 @@ import {
   matchesRow,
   timelineRows,
 } from './timeline-tools';
+import { TrajectorySections } from './trajectory-sections';
 import {
   TranscriptEventView,
   TranscriptTimelineView,
@@ -49,6 +49,7 @@ type Props = {
   windowStart?: string;
   searchRef?: Ref<HTMLInputElement>;
   linkedTurn?: TranscriptTimelineEvent;
+  linkedWindow?: boolean;
   onClearTurn?: () => void;
 };
 
@@ -72,7 +73,7 @@ function Conversation({ events }: { events: TranscriptTimelineEvent[] }) {
     return document ? build(document) : undefined;
   }, [events, build]);
   if (!tree) return <TranscriptTimelineView embedded events={events} />;
-  return <TrajectoryTreeTranscript className="lcars-trajectory" tree={tree} />;
+  return <TrajectorySections tree={tree} />;
 }
 
 function TimelineContent({ events }: Props) {
@@ -127,8 +128,14 @@ export function SessionTimeline(props: Props) {
   const selected =
     linked ?? (failure === undefined ? undefined : failures[failure]);
   const [limit, setLimit] = useState(50);
+  const [context, setContext] = useState<{
+    event: TranscriptTimelineEvent;
+    radius: number;
+  }>();
+  const radius = linked && context?.event === linked.event ? context.radius : 2;
+  const start = Math.max(0, linkedIndex - radius);
   const visible = linked
-    ? rows.slice(Math.max(0, linkedIndex - 2), linkedIndex + 3)
+    ? rows.slice(start, linkedIndex + radius + 1)
     : selected
       ? [selected]
       : filtered.slice(0, limit);
@@ -152,10 +159,11 @@ export function SessionTimeline(props: Props) {
     });
     target.current.focus({ preventScroll: true });
     target.current.scrollIntoView?.({ block: 'center' });
-  }, [selected]);
+  }, [selected, radius]);
   function clearSelection() {
     props.onClearTurn?.();
     setLimit(50);
+    setContext(undefined);
     setFailure(undefined);
     setFollowing(false);
   }
@@ -168,83 +176,87 @@ export function SessionTimeline(props: Props) {
   const fallback = <TranscriptTimelineView {...props} warning={undefined} />;
   return (
     <Stack gap="xs">
-      <Group gap="xs">
-        <TextInput
-          ref={props.searchRef}
-          placeholder="Search loaded events"
-          aria-label="Search loaded events"
-          type="search"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value);
-            clearSelection();
-          }}
-          style={{ minWidth: 0, flex: '1 1 14rem' }}
-        />
-        <NativeSelect
-          aria-label="Filter by tool"
-          value={tool}
-          data={[{ value: '', label: 'All events' }, ...tools]}
-          style={{ minWidth: 0, maxWidth: '100%' }}
-          onChange={(e) => {
-            setTool(e.currentTarget.value);
-            clearSelection();
-          }}
-        />
-        <Button
-          variant="default"
-          size="xs"
-          disabled={!failures.length}
-          onClick={() => {
-            props.onClearTurn?.();
-            setFollowing(false);
-            setFailure(((failure ?? -1) + 1) % failures.length);
-          }}
-        >
-          Next failure ({failures.length})
-        </Button>
-        <Button
-          variant="default"
-          size="xs"
-          aria-pressed={following}
-          onClick={() => {
-            reset();
-            setFollowing(!following);
-          }}
-        >
-          {following ? 'Pause following' : 'Follow latest'}
-        </Button>
-        <Button
-          disabled={!hydrated}
-          size="xs"
-          variant="default"
-          onClick={() => {
-            reset();
-            setOriginal(!original);
-          }}
-        >
-          {original ? 'Show timeline' : 'Original events'}
-        </Button>
-        <Button
-          variant="default"
-          size="xs"
-          onClick={() =>
-            downloadAtif(
-              exportAtif(
-                events,
-                props.agent ?? 'unknown',
-                props.sessionId ?? crypto.randomUUID(),
-                partial || !!props.live,
-              ),
-            )
-          }
-        >
-          {partial || props.live ? 'Export loaded ATIF' : 'Export ATIF'}
-        </Button>
-      </Group>
+      {!props.linkedWindow && (
+        <Group gap="xs">
+          <TextInput
+            ref={props.searchRef}
+            placeholder="Search loaded events"
+            aria-label="Search loaded events"
+            type="search"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.currentTarget.value);
+              clearSelection();
+            }}
+            style={{ minWidth: 0, flex: '1 1 14rem' }}
+          />
+          <NativeSelect
+            aria-label="Filter by tool"
+            value={tool}
+            data={[{ value: '', label: 'All events' }, ...tools]}
+            style={{ minWidth: 0, maxWidth: '100%' }}
+            onChange={(e) => {
+              setTool(e.currentTarget.value);
+              clearSelection();
+            }}
+          />
+          <Button
+            variant="default"
+            size="xs"
+            disabled={!failures.length}
+            onClick={() => {
+              props.onClearTurn?.();
+              setFollowing(false);
+              setFailure(((failure ?? -1) + 1) % failures.length);
+            }}
+          >
+            Next failure ({failures.length})
+          </Button>
+          <Button
+            variant="default"
+            size="xs"
+            aria-pressed={following}
+            onClick={() => {
+              reset();
+              setFollowing(!following);
+            }}
+          >
+            {following ? 'Pause following' : 'Follow latest'}
+          </Button>
+          <Button
+            disabled={!hydrated}
+            size="xs"
+            variant="default"
+            onClick={() => {
+              reset();
+              setOriginal(!original);
+            }}
+          >
+            {original ? 'Show timeline' : 'Original events'}
+          </Button>
+          <Button
+            variant="default"
+            size="xs"
+            onClick={() =>
+              downloadAtif(
+                exportAtif(
+                  events,
+                  props.agent ?? 'unknown',
+                  props.sessionId ?? crypto.randomUUID(),
+                  partial || !!props.live,
+                ),
+              )
+            }
+          >
+            {partial || props.live ? 'Export loaded ATIF' : 'Export ATIF'}
+          </Button>
+        </Group>
+      )}
       {(partial || props.live) && (
         <Text size="xs" c="dimmed">
-          Search and export cover all {events.length} loaded events only.
+          {props.linkedWindow
+            ? 'Showing recent context only. Return to the timeline for filters and loaded events.'
+            : `Search and export cover all ${events.length} loaded events only.`}
         </Text>
       )}
       {props.warning && (
@@ -257,21 +269,34 @@ export function SessionTimeline(props: Props) {
           <Group>
             <Text size="sm" role="status">
               {linked
-                ? 'Linked message · Event ' +
-                  (linkedIndex + 1) +
-                  ' of ' +
-                  rows.length
+                ? props.linkedWindow
+                  ? 'Linked message · Recent context'
+                  : 'Linked message · Event ' +
+                    (linkedIndex + 1) +
+                    ' of ' +
+                    rows.length
                 : selected
                   ? 'Failure ' + ((failure ?? 0) + 1) + ' of ' + failures.length
                   : filtered.length + ' matching events'}
             </Text>
+            {linked && visible.length < rows.length && (
+              <Button
+                variant="default"
+                size="xs"
+                onClick={() =>
+                  setContext({ event: linked.event, radius: radius + 10 })
+                }
+              >
+                Show more context
+              </Button>
+            )}
             <Button variant="subtle" size="xs" onClick={reset}>
               {linked ? 'Show full timeline' : 'Clear filters'}
             </Button>
           </Group>
           {visible.map((row, index) => (
             <div
-              key={index}
+              key={linked ? 'linked-' + (start + index) : index}
               ref={
                 row === selected
                   ? target
