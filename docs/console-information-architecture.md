@@ -1151,8 +1151,10 @@ nothing behind.
 - **Preview** (`?item=session:<id>`). The session through `SessionRow`'s
   `preview` form, the same component the lists use, with **Open live ↗**
   when the host's viewer can show its terminal and **Open session** for the
-  timeline. Open live opens the terminal the host reported the wait from. It
-  carries no reply control.
+  timeline. Open live opens the terminal the host reported the wait from. A
+  waiting session also offers **Reply**, which opens the
+  [message dialog](#message-a-local-session). A blocked session does not: a
+  dialog takes a choice, not text, so it is answered in its terminal.
 - **Filters.** Reason offers both reasons. Agent matches the session's
   harness. A selected repository hides sessions of other repositories and
   sessions outside every repository. Find matches title, status, repository,
@@ -1160,6 +1162,47 @@ nothing behind.
 - **Unavailable.** When the attention read fails the Inbox says so in its
   data warnings and notification accounting pauses; a failed read is never
   shown as no sessions waiting.
+
+## Message a local session
+
+An admin can type a message to a live workstation session without opening
+its terminal. `/sessions/<id>` offers **Message session** in the Session
+panel, under the session header, for a CLI session the telemetry shows as
+live or idle; an Inbox **Session waiting** decision offers the same dialog
+as **Reply**, beside **Open session**. A session blocked on a dialog offers
+no **Reply**: a dialog takes a choice, not text. Ended sessions, fleet
+sessions and sessions on other sources offer neither.
+
+The dialog is the shared reply dialog: one text field and **Send**. It
+names the session and says that its host types the message into the
+session's terminal as its next turn. It keeps the draft when sending fails
+or the dialog is closed, and a draft sent again is stored once.
+
+The session page lists the last five messages sent to the session under
+**Message session**, newest first, each with its sender, time, text and
+outcome
+([operator messages](lifecycle-systems.md#operator-messages-to-local-sessions)).
+It keeps listing them after the session ends.
+
+| Shown                                                                              | When                                                              |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Sending…                                                                           | No outcome yet. The list refreshes itself until one arrives.      |
+| Typed into the session                                                             | `delivered`.                                                      |
+| Typed; no turn seen. Open the session to check.                                    | `unconfirmed`.                                                    |
+| Not typed: the session was busy until the message expired                          | `busy`.                                                           |
+| Not typed: it reached the workstation too late                                     | `expired`.                                                        |
+| Not typed: `<reason in words>`                                                     | `undeliverable`.                                                  |
+| Messages are off on `<host>`. Turn them on there with: `lcars session messages on` | `refused`.                                                        |
+| Delivery failed: `<reason in words>`. Open the session to check.                   | `failed`. The host cannot always tell whether the text was typed. |
+| Not sent: nothing left the Console                                                 | The Console could not publish it.                                 |
+| No answer from `<host>`: its agent is offline or out of date                       | No outcome a minute after expiry.                                 |
+
+While a message is sending, **Message session** is disabled and says why.
+The Inbox **Reply** does not read the session's messages: it confirms that
+the message went to the host and points to the session for its outcome, and
+a **Reply** sent while an earlier message is on its way is refused with that
+reason and keeps its draft. Nothing here changes the Inbox: a waiting session
+leaves it when it starts working, as before.
 
 ## Shared Work questions
 

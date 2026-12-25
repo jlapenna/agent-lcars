@@ -137,7 +137,9 @@ Decisions the prototype already carries:
 - A local session that needs its operator is an Inbox decision: **Session
   blocked** (an approval or question dialog) or **Session waiting** (a
   finished turn nobody has looked at). Its detail offers **Open live ↗**,
-  **Open session** and Snooze instead of a reply, and says what clears it.
+  **Open session** and Snooze, and says what clears it. A waiting session
+  also offers **Reply**: a message the session's host types into its
+  terminal, when that host allows it.
   The host reports the state from herdr-core's own status, so looking at the
   terminal there clears the row here.
 - Inbox defaults to pending decisions. Completed reports open through their
