@@ -693,10 +693,15 @@ text, created and expiry times, outcome) and publishes
 agent events topic with attributes `host`, `source: operator-message` and
 `delivery_id: <messageId>`. A message expires five minutes after it was
 written. That document is also the record of who sent what to which session.
-A message the Console could not publish is recorded `unsent`. The same
-message sent again replaces that record and is published under the same id,
-so its host still types it at most once; the same id with other text is
-refused.
+A publication the topic rejected outright (invalid, not found, not
+permitted or unauthenticated) records the message `unsent`: nothing left the
+Console, and the same message sent again replaces that record and is
+published under the same id. Any other publication failure is uncertain,
+because the message may have left. It then keeps the session's one slot and
+stays without an outcome until its host answers or it expires, and the
+session page says the Console could not confirm it left. The same message
+sent again while it has no outcome is published again under the same id,
+which its host types at most once; the same id with other text is refused.
 
 **Typing.** The host validates the message again (schema, its own host name,
 64 KiB, expiry) and reads the session's terminal with the same identity
@@ -717,7 +722,11 @@ it and acknowledges it before typing, so a redelivery or a restart never
 types it again (a message a restart cut off is `failed`, reason
 `interrupted`), and a message that started no turn is not retyped. The host
 keeps the message's id, session and outcome, never its text. Codex sessions are queued
-through the Codex app server, as notices are.
+through the Codex app server, as notices are: a message Codex holds in its
+queue without a turn seen to start is `unconfirmed`, one Codex refuses to
+queue is `failed` with reason `codex-refused`, one whose queueing cannot be
+told is `failed` with reason `send-failed`, and one whose queue could not be
+read until it expired is `failed` with reason `codex-unavailable`.
 
 **Outcome.** The host reports one outcome per message with
 `POST /events/session/message` (`reportSessionMessage`, `events.deliver`),

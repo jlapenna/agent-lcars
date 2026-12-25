@@ -1184,7 +1184,9 @@ The session page lists the last five messages sent to the session under
 **Message session**, newest first, each with its sender, time, text and
 outcome
 ([operator messages](lifecycle-systems.md#operator-messages-to-local-sessions)).
-It keeps listing them after the session ends.
+A message the Console could not confirm it sent says so until its host
+answers or it expires. The list follows the page's own refresh as well as
+its own sends. It keeps listing them after the session ends.
 
 | Shown                                                                              | When                                                              |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
