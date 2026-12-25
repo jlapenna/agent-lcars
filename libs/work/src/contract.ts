@@ -1067,6 +1067,9 @@ export const itemsContract = {
         /** Whether that admitted round is bound to a saved transcript.
          * Admission does not mean an executor has started or resumed yet. */
         resumed: z.boolean(),
+        /** The live run named by `admittedRunId` was working and takes this
+         * reply. If it settles first, the reply starts a run of its own. */
+        steered: z.literal(true).optional(),
       }),
     ),
 };

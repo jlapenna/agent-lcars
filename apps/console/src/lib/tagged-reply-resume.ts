@@ -49,7 +49,8 @@ const TAGGED_REPLY_PRINCIPAL: WorkPrincipal = {
  * so the caller falls through to the unchanged `admitGithubWork` path:
  * `NOT_FOUND` above all, since a tagged comment on an issue with no task
  * yet is how work is started by comment, and that must keep working. A
- * claimed or same-provider queued anchor (`CONFLICT`/`task-busy`) falls
+ * claimed or same-provider queued anchor whose run cannot be steered
+ * (`CONFLICT`/`task-busy`) falls
  * through too, but that is safe -- `admitGithubWork`'s concurrency guard (`decide.ts`'s
  * `requestRun`) refuses the very same live run before a second one could
  * ever be created. An explicit provider switch may atomically replace an
@@ -82,6 +83,7 @@ export async function attemptTaggedReplyResume(
       pipeline: input.pipeline,
       channel: 'github',
       principal: `github:${sender.login}`,
+      steer: true,
       // The comment's own URL: an idempotent request id, so a redelivery of
       // this webhook maps back to the run it already minted rather than
       // minting a second one.
@@ -99,6 +101,10 @@ export async function attemptTaggedReplyResume(
   if (!outcome.ok) return undefined;
   return {
     status: 200,
-    body: { runId: outcome.runId, resumed: outcome.resumed },
+    body: {
+      runId: outcome.runId,
+      resumed: outcome.resumed,
+      ...(outcome.steered && { steered: true }),
+    },
   };
 }
