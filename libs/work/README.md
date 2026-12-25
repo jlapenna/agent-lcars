@@ -132,7 +132,8 @@ lcars work release 'acme/widget#12'
 from; `--json` prints it as data. Both refuse an anchor another session
 took over and still holds, naming it; `--replace` takes it from that
 session. `release` removes this session's record and refuses another
-session's; `--force` removes it anyway. None of them starts, stops or
+session's; `--force` removes it anyway. It also refuses, without `--force`,
+in a shell whose session variable is set but unusable. None of them starts, stops or
 refuses a run.
 
 ## Agent event subscriptions

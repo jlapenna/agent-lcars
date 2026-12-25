@@ -815,7 +815,9 @@ whatever the record says. A handoff starts no run, stops no run and refuses
 no dispatch. A native Work item has no owner verdict of its own: its record
 shows on the item, and a `to: fleet` record releases the session from the
 pull requests built on the commit it handed off. When the records cannot be
-read, ownership is answered without them: the owner query says so in
+read, ownership is answered without them, all of them: a record that was
+read before another failed is not applied either, so the answer lists every
+session telemetry found. The owner query says so in
 `warnings` and is incomplete, a live author keeps its pull request, and
 remediation leaves the pull request alone until they can be read, because
 an unread record may name a session that took it over. A stored record
@@ -882,7 +884,9 @@ they speak for (the session id comes from the harness's environment):
 - `lcars work release <owner/repo>#<n> | <work-id>` removes this session's
   record, and refuses when the record is another session's; `--force`
   removes it anyway. Outside a session it removes the record whoever holds
-  it.
+  it. A shell whose session variable is set but unusable is not outside a
+  session: there `release` refuses without `--force`, because it cannot
+  tell whose record it would remove.
 
 `handoff` and `takeover` refuse an anchor another session took over and
 still holds, naming that session; `--replace` takes it from that session.
