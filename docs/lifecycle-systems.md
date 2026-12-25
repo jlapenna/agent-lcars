@@ -1148,7 +1148,10 @@ round the runner no longer exits on `SIGTERM`, because the executor can retire
 the settled claim while the run is still finalizing. The runner drains hook
 events and runs `finalize`, so a
 canceled run has its archive and authoritative ended doc. The Console already
-settled the run, so its completion callback is refused as before. Codex still
+settled the run, so its completion callback is refused as before. A worker
+terminated for another reason, such as an evicted Pod, finalizes the same way but
+reports no outcome unless a deliverable was verified, so its run is still
+recovered as lost. Codex still
 persists its rotated credential before exit. The Pod's termination grace period,
 240 seconds, covers interrupt, credential persistence and finalize; QueueExecutor
 retirement of the settled claim is unchanged and remains the backstop.
