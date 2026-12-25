@@ -55,7 +55,7 @@ describe('CI E2E operational gate', () => {
     expect(ci.jobs['manual-browser'].if).toBe(
       "github.event_name == 'workflow_dispatch'",
     );
-    expect(browser.on.push.branches).toContain('main');
+    expect(browser.on).not.toHaveProperty('push');
     expect(browser.on).toHaveProperty('workflow_call');
     expect(ci.on.pull_request.types).toEqual([
       'opened',
@@ -268,8 +268,9 @@ describe('CI E2E operational gate', () => {
       // retain browser coverage instead of becoming an unaffected success.
       for (const [event, baseSha, nxScript] of [
         ['workflow_dispatch', base.trim(), 'printf "[]"'],
-        ['push', '0'.repeat(40), 'printf "[]"'],
-        ['push', 'f'.repeat(40), 'printf "[]"'],
+        ['push', base.trim(), 'printf "[]"'],
+        ['pull_request', '0'.repeat(40), 'printf "[]"'],
+        ['pull_request', 'f'.repeat(40), 'printf "[]"'],
         ['pull_request', base.trim(), 'printf "not-json"'],
         ['pull_request', base.trim(), 'printf "{}"'],
         ['pull_request', base.trim(), 'printf "[1]"'],
