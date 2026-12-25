@@ -221,8 +221,10 @@ hooks reported in the last 24 hours. It follows one when all of these hold:
   never shared;
 - this host recorded where it worked from its beginning, and the consent
   and the allowlist cover every repository on that record. The record
-  starts only at a `SessionStart` that begins a new conversation, and it
-  counts every directory an event names, a subagent's against its parent.
+  starts only at a `SessionStart` the harness reports as `startup` or
+  `clear`, or, when it names no source, one whose transcript is still
+  empty. It counts every directory an event names, a subagent's against
+  its parent.
   A session is never shared again once a hook event places it in a checkout
   the allowlist does not list, outside every checkout, or in more than
   eight repositories. Neither is one that resumed, forked or compacted
