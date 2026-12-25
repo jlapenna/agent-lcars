@@ -120,6 +120,7 @@ describe('hook session state transcript path', () => {
 
 describe('where a session was seen', () => {
   const widget = { owner: 'Acme', name: 'Widget' };
+  const other = { owner: 'acme', name: 'other' };
 
   it('has no record for a session no hook has placed', () => {
     expect(readSessionScope(tempState(), 's1')).toBeUndefined();
@@ -127,9 +128,9 @@ describe('where a session was seen', () => {
 
   it('records each repository once, from the first event on', () => {
     const dir = tempState();
-    recordSessionScope(dir, 's1', widget);
-    recordSessionScope(dir, 's1', { owner: 'acme', name: 'widget' });
-    recordSessionScope(dir, 's1', { owner: 'acme', name: 'other' });
+    expect(recordSessionScope(dir, 's1', [widget], true)).toBe(true);
+    recordSessionScope(dir, 's1', [{ owner: 'acme', name: 'widget' }], false);
+    recordSessionScope(dir, 's1', [widget, other], false);
     expect(readSessionScope(dir, 's1')).toEqual({
       leftScope: false,
       repos: ['acme/widget', 'acme/other'],
@@ -139,15 +140,28 @@ describe('where a session was seen', () => {
   it('marks a session seen outside every allowlisted repository, for good', () => {
     const dir = tempState();
     // Before any state exists: a session that starts out of scope.
-    recordSessionScope(dir, 's1', 'outside');
-    recordSessionScope(dir, 's1', widget);
-    expect(readSessionScope(dir, 's1')).toEqual({
+    recordSessionScope(dir, 's1', ['outside'], true);
+    recordSessionScope(dir, 's1', [widget], false);
+    expect(readSessionScope(dir, 's1')).toEqual({ leftScope: true, repos: [] });
+    // One directory of several outside is enough.
+    recordSessionScope(dir, 's2', [widget], true);
+    recordSessionScope(dir, 's2', [widget, 'outside'], false);
+    expect(readSessionScope(dir, 's2')).toEqual({
       leftScope: true,
       repos: ['acme/widget'],
     });
+    // So is an event that names no directory.
+    recordSessionScope(dir, 's3', [], true);
+    expect(readSessionScope(dir, 's3')?.leftScope).toBe(true);
   });
 
-  it('marks a session that was already running when tracking began', () => {
+  it('marks a session first seen after its beginning', () => {
+    const dir = tempState();
+    recordSessionScope(dir, 's1', [widget], false);
+    expect(readSessionScope(dir, 's1')).toEqual({ leftScope: true, repos: [] });
+  });
+
+  it('marks a session that already holds state when its record would begin', () => {
     const dir = tempState();
     writeHookSessionState(dir, {
       version: 1,
@@ -155,7 +169,7 @@ describe('where a session was seen', () => {
       seq: 4,
       updatedAt: '2026-10-10T12:00:00.000Z',
     });
-    recordSessionScope(dir, 's1', widget);
+    recordSessionScope(dir, 's1', [widget], true);
     expect(readSessionScope(dir, 's1')).toEqual({ leftScope: true, repos: [] });
     // The records are not sessions, and state writes leave them alone.
     writeHookSessionState(dir, {
@@ -171,7 +185,12 @@ describe('where a session was seen', () => {
   it('marks a session seen in more repositories than it records', () => {
     const dir = tempState();
     for (let i = 0; i <= MAX_OBSERVED_REPOS; i += 1)
-      recordSessionScope(dir, 's1', { owner: 'acme', name: `r${i}` });
+      recordSessionScope(
+        dir,
+        's1',
+        [{ owner: 'acme', name: `r${i}` }],
+        i === 0,
+      );
     const scope = readSessionScope(dir, 's1');
     expect(scope?.repos).toHaveLength(MAX_OBSERVED_REPOS);
     expect(scope?.leftScope).toBe(true);
@@ -179,8 +198,20 @@ describe('where a session was seen', () => {
 
   it('marks a session when the repository name is not one it can record', () => {
     const dir = tempState();
-    recordSessionScope(dir, 's1', { owner: 'acme', name: 'bad name' });
+    recordSessionScope(dir, 's1', [{ owner: 'acme', name: 'bad name' }], true);
     expect(readSessionScope(dir, 's1')).toEqual({ leftScope: true, repos: [] });
+  });
+
+  it('spoils the record when the mark cannot be written', () => {
+    const dir = tempState();
+    recordSessionScope(dir, 's1', [widget], true);
+    // A directory where the marker file belongs: it cannot be created.
+    fs.mkdirSync(path.join(dir, 'hook-sessions', 's1.left-scope'));
+    expect(recordSessionScope(dir, 's1', ['outside'], false)).toBe(true);
+    expect(
+      fs.readFileSync(path.join(dir, 'hook-sessions', 's1.scope'), 'utf8'),
+    ).toBe('acme/widget\n!\n');
+    expect(readSessionScope(dir, 's1')?.leftScope).toBe(true);
   });
 });
 

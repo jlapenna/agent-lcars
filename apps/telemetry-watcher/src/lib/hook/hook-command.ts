@@ -66,6 +66,7 @@ import {
   isHookFenced,
   readHookSessionState,
   recordSessionScope,
+  type SessionSeen,
   shouldShipEvent,
   shouldShipSubagentLiveness,
   writeHookSessionState,
@@ -588,6 +589,41 @@ async function handleRuntimeHook(
     log('ignored', 'unparseable payload');
     return { action: 'ignored', detail: 'unparseable payload' };
   }
+  const config = loadHookClientConfig({
+    homeDirectory: deps.homeDirectory,
+    env: deps.env,
+    hostname: deps.hostname,
+  });
+  // Where this event found the session working, for standing transcript
+  // consent. Recorded first, before anything below can ignore, skip or
+  // throttle the event, and against the session the harness named: a
+  // subagent's hooks name its parent, whose transcript holds its work.
+  const seenRepo =
+    !config.runner && payload.cwd
+      ? await deps.resolveGitRepo(payload.cwd, config.repos)
+      : undefined;
+  if (!config.runner && isSafeIdentifier(payload.sessionId)) {
+    const seen: SessionSeen[] = [];
+    for (const directory of payload.directories) {
+      const found =
+        directory === payload.cwd
+          ? seenRepo
+          : await deps.resolveGitRepo(directory, config.repos);
+      seen.push(
+        found && matchesRepoAllowlist(found, config.repos) ? found : 'outside',
+      );
+    }
+    // An event that names no directory, or too many, cannot be placed.
+    if (seen.length === 0 || payload.directoriesTruncated) seen.push('outside');
+    const begins =
+      payload.hookEventName === 'SessionStart' &&
+      !payload.isSubagent &&
+      (payload.source === undefined ||
+        payload.source === 'startup' ||
+        payload.source === 'clear');
+    if (!recordSessionScope(stateDirectory, payload.sessionId, seen, begins))
+      log('scope-unrecorded', `session=${payload.sessionId.slice(0, 8)}`);
+  }
   const kind: SessionEventKind | undefined =
     (runtime === 'codex' || runtime === 'claude') &&
     payload.hookEventName === 'SubagentStop'
@@ -671,31 +707,7 @@ async function handleRuntimeHook(
   }
   const sessionTag = payload.sessionId.slice(0, 8);
 
-  const config = loadHookClientConfig({
-    homeDirectory: deps.homeDirectory,
-    env: deps.env,
-    hostname: deps.hostname,
-  });
-
   let repo: { owner: string; name: string } | undefined;
-  // Where this event found the session working. Recorded for every event
-  // that names a directory, a subagent's against its parent, and before any
-  // skip below: standing transcript consent must cover all of it.
-  const seenRepo =
-    !config.runner && payload.cwd
-      ? await deps.resolveGitRepo(payload.cwd, config.repos)
-      : undefined;
-  const scopeOwner =
-    codexParentId ?? claudeSubagent?.parentId ?? payload.sessionId;
-  if (!config.runner && payload.cwd && isSafeIdentifier(scopeOwner)) {
-    recordSessionScope(
-      stateDirectoryFor(deps),
-      scopeOwner,
-      seenRepo && matchesRepoAllowlist(seenRepo, config.repos)
-        ? seenRepo
-        : 'outside',
-    );
-  }
   if (config.runner) {
     repo = config.runner.repo;
   } else if (parentLiveness) {

@@ -1,8 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseHookPayload } from './hook-payload';
+import { MAX_EVENT_DIRECTORIES, parseHookPayload } from './hook-payload';
 
 describe('parseHookPayload', () => {
+  it('names every directory of an event, and says when it kept only some', () => {
+    const parse = (fields: Record<string, unknown>) =>
+      parseHookPayload(
+        JSON.stringify({
+          hook_event_name: 'Stop',
+          session_id: 'abc',
+          ...fields,
+        }),
+      );
+    expect(parse({})?.directories).toEqual([]);
+    expect(
+      parse({ cwd: '/a', workspacePaths: ['/a', '/b', 7, ''] })?.directories,
+    ).toEqual(['/a', '/b']);
+    const many = parse({
+      workspacePaths: Array.from(
+        { length: MAX_EVENT_DIRECTORIES + 1 },
+        (_, index) => `/w${index}`,
+      ),
+    });
+    expect(many?.directories).toHaveLength(MAX_EVENT_DIRECTORIES);
+    expect(many?.directoriesTruncated).toBe(true);
+  });
+
   it('reads the shared fields from a Claude Code payload and ignores bodies', () => {
     const payload = parseHookPayload(
       JSON.stringify({
@@ -19,6 +42,7 @@ describe('parseHookPayload', () => {
       sessionId: 'abc',
       transcriptPath: '/t.jsonl',
       cwd: '/w',
+      directories: ['/w'],
       isSubagent: false,
     });
     expect(JSON.stringify(payload)).not.toContain('secret body');

@@ -247,51 +247,127 @@ describe('lcars hook claude', () => {
     ]);
   });
 
-  it('records where a session worked, and marks one later seen in an unlisted checkout', async () => {
-    const home = tempHome();
-    const stateDir = path.join(home, STATE_DIR);
-    const listed = deps(home, payload('PostToolUse'));
-    expect((await executeHookCommand(['claude'], listed)).action).toBe(
-      'spooled',
-    );
-    expect(readSessionScope(stateDir, SESSION_ID)).toEqual({
-      leftScope: false,
-      repos: ['jlapenna/agent-lcars'],
-    });
-    // A second event right away is throttled, and is still recorded.
-    const elsewhere = deps(home, payload('PostToolUse'), {
-      resolveGitRepo: async () => ({ owner: 'jlapenna', name: 'homelab' }),
-    });
-    expect((await executeHookCommand(['claude'], elsewhere)).action).toBe(
-      'throttled',
-    );
-    expect(readSessionScope(stateDir, SESSION_ID)?.repos).toEqual([
-      'jlapenna/agent-lcars',
-      'jlapenna/homelab',
-    ]);
-    const unlisted = deps(home, payload('PostToolUse'), {
-      resolveGitRepo: async () => ({ owner: 'someone', name: 'private' }),
-    });
-    expect((await executeHookCommand(['claude'], unlisted)).action).toBe(
-      'skipped-unlisted',
-    );
-    // Standing transcript consent never shares this session again.
-    expect(readSessionScope(stateDir, SESSION_ID)?.leftScope).toBe(true);
-    expect(spooledEvents(home)).toHaveLength(1);
-  });
+  describe('where a session worked, for standing transcript consent', () => {
+    const scope = (home: string) =>
+      readSessionScope(path.join(home, STATE_DIR), SESSION_ID);
+    const LISTED = { owner: 'jlapenna', name: 'agent-lcars' };
+    const UNLISTED = { owner: 'someone', name: 'private' };
+    const run = (
+      home: string,
+      event: string,
+      overrides: Record<string, unknown> = {},
+      repo = LISTED,
+    ) =>
+      executeHookCommand(
+        ['claude'],
+        deps(home, payload(event, overrides), {
+          resolveGitRepo: async () => repo,
+        }),
+      );
 
-  it('marks a session that starts in an unlisted checkout before it has any state', async () => {
-    const home = tempHome();
-    const stateDir = path.join(home, STATE_DIR);
-    const unlisted = deps(home, payload('PostToolUse'), {
-      resolveGitRepo: async () => ({ owner: 'someone', name: 'private' }),
+    it('records each repository from the session start on, throttled events included', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart', { source: 'startup' });
+      expect(scope(home)).toEqual({
+        leftScope: false,
+        repos: ['jlapenna/agent-lcars'],
+      });
+      await run(home, 'PostToolUse');
+      const throttled = await run(
+        home,
+        'PostToolUse',
+        {},
+        { owner: 'jlapenna', name: 'homelab' },
+      );
+      expect(throttled.action).toBe('throttled');
+      expect(scope(home)).toEqual({
+        leftScope: false,
+        repos: ['jlapenna/agent-lcars', 'jlapenna/homelab'],
+      });
     });
-    await executeHookCommand(['claude'], unlisted);
-    expect(readHookSessionState(stateDir, SESSION_ID)).toBeUndefined();
-    await executeHookCommand(['claude'], deps(home, payload('PostToolUse')));
-    expect(readSessionScope(stateDir, SESSION_ID)).toEqual({
-      leftScope: true,
-      repos: ['jlapenna/agent-lcars'],
+
+    it('marks a session seen in an unlisted checkout, for good', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart');
+      const unlisted = await run(home, 'PostToolUse', {}, UNLISTED);
+      expect(unlisted.action).toBe('skipped-unlisted');
+      await run(home, 'PostToolUse');
+      expect(scope(home)?.leftScope).toBe(true);
+    });
+
+    it('marks a session that starts in an unlisted checkout, before it has any state', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart', {}, UNLISTED);
+      expect(
+        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID),
+      ).toBeUndefined();
+      await run(home, 'PostToolUse');
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+    });
+
+    it('marks a session whose beginning it did not see', async () => {
+      const home = tempHome();
+      await run(home, 'PostToolUse');
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+    });
+
+    it.each(['resume', 'fork', 'compact'])(
+      'marks a session that starts from earlier history (%s)',
+      async (source) => {
+        const home = tempHome();
+        await run(home, 'SessionStart', { source });
+        expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+      },
+    );
+
+    it('marks a session for an event the hook otherwise ignores', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart');
+      const ignored = await run(home, 'Notification', {}, UNLISTED);
+      expect(ignored.action).toBe('ignored');
+      expect(scope(home)?.leftScope).toBe(true);
+    });
+
+    it('marks a session for an event that names no directory', async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart');
+      await run(home, 'PostToolUse', { cwd: undefined });
+      expect(scope(home)?.leftScope).toBe(true);
+    });
+
+    it('requires every workspace root of an event to be listed', async () => {
+      const home = tempHome();
+      const roots = ['/home/dev/project', '/home/dev/private'];
+      const resolveGitRepo = vi.fn(async (directory: string) =>
+        directory === roots[0] ? LISTED : UNLISTED,
+      );
+      await executeHookCommand(
+        ['claude'],
+        deps(
+          home,
+          payload('SessionStart', { cwd: undefined, workspacePaths: roots }),
+          { resolveGitRepo },
+        ),
+      );
+      expect(resolveGitRepo).toHaveBeenCalledTimes(2);
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+    });
+
+    it("counts a subagent's checkout against its parent, even when its event is skipped", async () => {
+      const home = tempHome();
+      await run(home, 'SessionStart');
+      // A subagent event this hook skips: no child transcript to verify.
+      const skipped = await run(
+        home,
+        'Stop',
+        { agent_id: 'a070d6e9a0f98', cwd: '/tmp/scratch-clone' },
+        { owner: 'someone', name: 'scratch' },
+      );
+      expect(skipped.action).toBe('skipped-subagent');
+      expect(scope(home)).toEqual({
+        leftScope: true,
+        repos: ['jlapenna/agent-lcars'],
+      });
     });
   });
 
@@ -952,10 +1028,9 @@ describe('lcars hook claude', () => {
       expect(result.action).toBe('spooled');
       // The checkout is resolved only to record that the parent's
       // transcript now holds work outside its own repository.
-      expect(readSessionScope(path.join(home, STATE_DIR), SESSION_ID)).toEqual({
-        leftScope: true,
-        repos: ['jlapenna/agent-lcars'],
-      });
+      expect(
+        readSessionScope(path.join(home, STATE_DIR), SESSION_ID)?.leftScope,
+      ).toBe(true);
     });
 
     it('never starts a summary-less parent that has no hook state', async () => {

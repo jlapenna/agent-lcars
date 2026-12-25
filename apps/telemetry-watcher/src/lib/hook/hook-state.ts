@@ -57,6 +57,7 @@ export const MAX_OBSERVED_REPOS = 8;
 const OBSERVED_REPO = /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/;
 const SCOPE_SUFFIX = '.scope';
 const LEFT_SCOPE_SUFFIX = '.left-scope';
+const SPOILED = '!';
 
 /** Where a hook event found a session or one of its subagents working: an
  * allowlisted repository, or `outside` every one (an unlisted checkout, or
@@ -73,53 +74,84 @@ export interface SessionScope {
 }
 
 /**
- * Record where a session was seen, for standing transcript consent. Two
- * files beside its state, never sent: `<id>.scope`, one repository a line,
- * and the empty marker `<id>.left-scope`. Both only ever grow, so a write
- * needs no lock, survives every state write, and two hooks at once cannot
- * lose a record. A session that already has state but no record was running
- * before this host tracked scope: its history is unknown, so it is marked.
- * Never throws; when nothing can be written the session has no record, and
- * no record is never shared.
+ * Record where one hook event found a session, for standing transcript
+ * consent. Two files beside its state, never sent: `<id>.scope`, one
+ * repository a line, and the empty marker `<id>.left-scope`. Both only ever
+ * grow, so a write needs no lock, survives every state write, and two hooks
+ * at once cannot lose a record.
+ *
+ * A record starts only when `begins` says this event is the session's
+ * first: one first seen later, or already holding state, has a history this
+ * host did not see, so it is marked. Returns false when the event could not
+ * be recorded at all. It first tries to spoil the record so the session is
+ * still never shared.
  */
 export function recordSessionScope(
   stateDirectory: string,
   sessionId: string,
-  seen: SessionSeen,
-): void {
+  seen: readonly SessionSeen[],
+  begins: boolean,
+): boolean {
   const directory = hookSessionStateDirectory(stateDirectory);
   const marker = path.join(directory, `${sessionId}${LEFT_SCOPE_SUFFIX}`);
-  const mark = () => {
+  const record = path.join(directory, `${sessionId}${SCOPE_SUFFIX}`);
+  const mark = (): boolean => {
     try {
       fs.writeFileSync(marker, '', { flag: 'a', mode: 0o600 });
+      return true;
     } catch {
-      // Nothing more can be recorded.
+      // Fall through: make the record itself unusable.
+    }
+    try {
+      // Not a repository name, so the record reads as out of scope.
+      fs.writeFileSync(record, `${SPOILED}\n`, { flag: 'a', mode: 0o600 });
+      return true;
+    } catch {
+      // Fall through: no record at all is never shared either.
+    }
+    try {
+      fs.rmSync(record, { force: true });
+      return !fs.existsSync(record);
+    } catch {
+      return false;
     }
   };
   try {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const slug =
-      seen === 'outside'
+    const slugs = seen.map((entry) =>
+      entry === 'outside'
         ? undefined
-        : `${seen.owner}/${seen.name}`.toLowerCase();
-    if (!slug || !OBSERVED_REPO.test(slug)) return mark();
-    const record = path.join(directory, `${sessionId}${SCOPE_SUFFIX}`);
+        : `${entry.owner}/${entry.name}`.toLowerCase(),
+    );
+    if (
+      slugs.length === 0 ||
+      slugs.some((slug) => !slug || !OBSERVED_REPO.test(slug))
+    )
+      return mark();
     let known: string[] | undefined;
     try {
       known = fs.readFileSync(record, 'utf8').split('\n').filter(Boolean);
     } catch {
       known = undefined;
     }
-    if (known?.includes(slug)) return;
     if (
-      known
-        ? known.length >= MAX_OBSERVED_REPOS
-        : fs.existsSync(path.join(directory, `${sessionId}.json`))
+      !known &&
+      (!begins || fs.existsSync(path.join(directory, `${sessionId}.json`)))
     )
       return mark();
-    fs.writeFileSync(record, `${slug}\n`, { flag: 'a', mode: 0o600 });
+    const unique = new Set(known ?? []);
+    const added = [...new Set(slugs as string[])].filter(
+      (slug) => !unique.has(slug),
+    );
+    if (added.length === 0) return true;
+    if (unique.size + added.length > MAX_OBSERVED_REPOS) return mark();
+    fs.writeFileSync(record, added.map((slug) => `${slug}\n`).join(''), {
+      flag: 'a',
+      mode: 0o600,
+    });
+    return true;
   } catch {
-    mark();
+    return mark();
   }
 }
 
