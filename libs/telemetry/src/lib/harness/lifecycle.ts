@@ -15,6 +15,11 @@ export interface HarnessLifecycleEvent {
   readonly async?: true;
   /** Settings hooks only: the entry's timeout in seconds. */
   readonly timeout?: number;
+  /** Settings hooks only: the root-owned `managedSettingsFile` registers the
+   * entry, never `lcars integration install`. Codex asks a person to review
+   * every new user-level entry, so new Codex events belong here
+   * (docs/hooks-telemetry-design.md §4.6). */
+  readonly managed?: true;
 }
 
 export interface HarnessLifecycle {
@@ -145,6 +150,7 @@ export const HARNESS_LIFECYCLE: Readonly<
         reportedAs: 'PermissionRequest',
         kind: 'blocked',
         async: true,
+        managed: true,
       },
       // Codex kills SessionEnd hooks at 3 s whatever their timeout.
       {

@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import {
   HARNESS_INTEGRATION,
   HARNESS_LIFECYCLE,
+  type HarnessIntegration,
   type HarnessLifecycleEvent,
   type SettingsHooksPipeline,
 } from '@agent-lcars/telemetry';
@@ -25,10 +26,10 @@ import { PI_EXTENSION } from './pi-extension-source';
  * hook integration borrowed from herdr (docs/hooks-telemetry-design.md §4.7).
  *
  * The settings entry is a constant launcher stub: Codex hashes the hook
- * entry for trust, not the script it launches, so the entry is trusted once
- * per command and behavior changes ship in the `lcars` bundle. Adding the
- * installed Codex event argument changes that command hash and needs normal
- * trust review; this installer never writes trust decisions. The settings
+ * entry for trust, not the script it launches, so behavior changes ship in the
+ * `lcars` bundle. A new or changed user-level Codex entry stops every
+ * interactive start until a person reviews it, so new ones are `managed` and
+ * Homelab installs them; this installer never writes trust decisions. The settings
  * command owns the fail-open boundary; the stub replaces itself with lcars.
  * New ordinary hooks pass stdin directly. The event-less SessionEnd command
  * retains its buffered handoff, including for already-loaded old commands.
@@ -207,7 +208,8 @@ export interface IntegrationStatus {
   readonly installed: boolean;
 }
 
-export const INTEGRATION_CLI_USAGE = `usage: lcars integration (install|uninstall|status) (${HOOK_RUNTIMES.join('|')}|all) [--only hooks|mcp]`;
+export const INTEGRATION_CLI_USAGE = `usage: lcars integration (install|uninstall|status) (${HOOK_RUNTIMES.join('|')}|all) [--only hooks|mcp]
+       lcars integration managed codex`;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -296,11 +298,15 @@ function expectedHandlers(
 
 /** Removes our hook entries from every group of every event, keeping any
  *  foreign entries that share a group; drops groups and events that end up
- *  empty. Returns how many of our entries were removed. */
-function stripOurHooks(hooks: JsonRecord): number {
+ *  empty. Leaves the `keep` events alone. Returns how many of our entries were
+ *  removed. */
+function stripOurHooks(
+  hooks: JsonRecord,
+  keep: ReadonlySet<string> = new Set(),
+): number {
   let removed = 0;
   for (const [event, groups] of Object.entries(hooks)) {
-    if (!Array.isArray(groups)) continue;
+    if (keep.has(event) || !Array.isArray(groups)) continue;
     const kept: unknown[] = [];
     for (const group of groups) {
       if (!isRecord(group) || !Array.isArray(group['hooks'])) {
@@ -366,6 +372,46 @@ function placeOurGroup(
   hooks[event] = groups;
 }
 
+/** The events `lcars integration install` registers for the user. */
+function userEvents(runtime: SettingsRuntime): readonly HookEntrySpec[] {
+  return HARNESS_LIFECYCLE[runtime].events.filter((spec) => !spec.managed);
+}
+
+/** The whole root-owned hooks file for the runtime's `managed` events, or
+ *  undefined when it has none. Homelab installs exactly this text. */
+export function managedHooksFile(runtime: HookRuntime): string | undefined {
+  const target: HarnessIntegration = HARNESS_INTEGRATION[runtime];
+  if (target.mechanism !== 'settings-hooks' || !target.managedSettingsFile)
+    return undefined;
+  const settingsRuntime = runtime as SettingsRuntime;
+  const { stubRef } = resolveTarget(settingsRuntime, '', {});
+  const hooks: JsonRecord = {};
+  for (const spec of HARNESS_LIFECYCLE[runtime].events) {
+    if (spec.managed)
+      hooks[spec.native] = [
+        { hooks: expectedHandlers(settingsRuntime, spec, stubRef) },
+      ];
+  }
+  return `${JSON.stringify({ [target.settingsKey]: hooks }, null, 2)}\n`;
+}
+
+/** How the host's managed hooks file compares with this CLI's. */
+export function managedHooksState(
+  runtime: HookRuntime,
+  file?: string,
+): 'current' | 'missing' | 'different' | undefined {
+  const expected = managedHooksFile(runtime);
+  if (expected === undefined) return undefined;
+  const target: HarnessIntegration = HARNESS_INTEGRATION[runtime];
+  const installed = readOptionalUtf8(
+    (file ??
+      (target.mechanism === 'settings-hooks' && target.managedSettingsFile)) ||
+      '',
+  );
+  if (installed === undefined) return 'missing';
+  return installed === expected ? 'current' : 'different';
+}
+
 function stubVersionOf(script: string | undefined): number | undefined {
   const match = script?.match(/^# LCARS_INTEGRATION_VERSION=(\d+)$/m);
   return match ? Number(match[1]) : undefined;
@@ -423,7 +469,7 @@ function settingsIntegrationStatus(
   env: NodeJS.ProcessEnv = process.env,
 ): IntegrationStatus {
   const target = HARNESS_INTEGRATION[runtime];
-  const { events: entries } = HARNESS_LIFECYCLE[runtime];
+  const entries = userEvents(runtime);
   const resolved = resolveTarget(runtime, homeDirectory, env);
   let script: string | undefined;
   try {
@@ -507,7 +553,7 @@ function settingsInstallIntegration(
   homeDirectory: string,
   env: NodeJS.ProcessEnv = process.env,
 ): IntegrationStatus {
-  const { events: entries } = HARNESS_LIFECYCLE[runtime];
+  const entries = userEvents(runtime);
   const resolved = resolveTarget(runtime, homeDirectory, env);
   writeAtomically(resolved.stubPath, stubScript(runtime), 0o700);
   if (runtime === 'claude') {
@@ -539,15 +585,8 @@ function settingsInstallIntegration(
         expectedHandlers(runtime, spec, resolved.stubRef),
       );
     }
-    // Events we no longer install into (or stray copies) lose only our entries.
-    for (const [event, groups] of Object.entries(hooks)) {
-      if (entries.some((spec) => spec.native === event)) continue;
-      if (Array.isArray(groups) && groups.some(groupIsOurs)) {
-        const remaining = groups.filter((group) => !groupIsOurs(group));
-        if (remaining.length === 0) delete hooks[event];
-        else hooks[event] = remaining;
-      }
-    }
+    // Events we no longer install into lose only our entries.
+    stripOurHooks(hooks, new Set(entries.map((spec) => spec.native)));
     settings['hooks'] = hooks;
   }
   writeAtomically(
@@ -784,7 +823,8 @@ function formatStatus(status: IntegrationStatus): string {
     status.duplicateEntries > 0
       ? `, ${status.duplicateEntries} duplicate${status.duplicateEntries === 1 ? '' : 's'}`
       : '';
-  return `${status.runtime}: ${status.installed ? 'installed' : 'not installed'} (${stub}, ${status.entriesPresent}/${status.entriesExpected} hook entries${duplicates}${status.noticesCurrent === false ? ', notices mod missing or outdated' : ''})`;
+  const managed = managedHooksState(status.runtime);
+  return `${status.runtime}: ${status.installed ? 'installed' : 'not installed'} (${stub}, ${status.entriesPresent}/${status.entriesExpected} hook entries${duplicates}${status.noticesCurrent === false ? ', notices mod missing or outdated' : ''}${managed ? `, managed hooks ${managed}` : ''})`;
 }
 
 /** Returns the process exit code. Unlike `lcars hook`, this is an operator
@@ -800,6 +840,13 @@ export function executeIntegrationCommand(
   const stderr =
     dependencies.stderr ?? ((line) => process.stderr.write(`${line}\n`));
   const [action, runtimeArg, onlyFlag, only] = argv;
+  if (action === 'managed' && argv.length === 2 && isHookRuntime(runtimeArg)) {
+    const file = managedHooksFile(runtimeArg);
+    if (file !== undefined) {
+      stdout(file.trimEnd());
+      return 0;
+    }
+  }
   const runtimes: HookRuntime[] = isHookRuntime(runtimeArg)
     ? [runtimeArg]
     : runtimeArg === 'all'
