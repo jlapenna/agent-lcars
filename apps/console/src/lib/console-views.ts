@@ -1,7 +1,6 @@
 import 'server-only';
 
 import { logger } from '@agent-lcars/logging';
-import type { OrchestratorStore } from '@agent-lcars/orchestrator';
 import { isActiveLiveness, SESSION_AGENTS } from '@agent-lcars/telemetry';
 import { type ConsoleView, PIPELINES } from '@agent-lcars/work';
 
@@ -50,7 +49,7 @@ import {
 import { getTaskDetail } from './task-detail';
 import { fleetTokenRate, TOKEN_RATE_READ_FAILED } from './token-rate';
 import { getTokenRateSnapshot } from './token-rate-data';
-import type { WorkPrincipal } from './work-auth';
+import type { WorkContext } from './work-mint';
 
 /** The data behind each Console view (docs/console-api.md). A page whose
  * reads need more than one call renders from the loader here, so the page and
@@ -178,11 +177,14 @@ function listedItem({
 
 export async function bridgeView(
   { repo, ...filters }: RunViewFilters & { repo?: string },
-  context: { store: OrchestratorStore; principal: WorkPrincipal | undefined },
+  work: WorkContext,
 ): Promise<ConsoleView> {
   const watched = watchedRepository(repo);
   const [inbox, cli, spendToday] = await Promise.all([
-    loadInbox(async () => context).catch((error: unknown) => {
+    loadInbox(async () => ({
+      store: work.runtime.store,
+      principal: work.principal,
+    })).catch((error: unknown) => {
       logger.error('agent-lcars: Bridge API read failed: %s', String(error));
       throw new ConsoleViewError(
         'SERVICE_UNAVAILABLE',
@@ -228,22 +230,19 @@ export async function bridgeView(
           matchesCliSessionView(session, filters),
       ),
       // As the page counts them: a finished report is not a decision.
-      decisions: inbox.queuedCards
-        .filter((card) => {
-          const { repo: owner, search } = inboxCardMetadata(card);
-          return (
-            !('work' in card && card.kind === 'report') &&
-            inRepo(owner) &&
-            (!filters.agent || inboxCardAgent(card) === filters.agent) &&
-            matchesFind([search], filters.q)
-          );
-        })
-        .map((card) =>
-          inboxItem(card, {
-            principal: context.principal,
-            parkedRunIds: inbox.parkedRunIds,
-          }),
-        ),
+      decisions: await Promise.all(
+        inbox.queuedCards
+          .filter((card) => {
+            const { repo: owner, search } = inboxCardMetadata(card);
+            return (
+              !('work' in card && card.kind === 'report') &&
+              inRepo(owner) &&
+              (!filters.agent || inboxCardAgent(card) === filters.agent) &&
+              matchesFind([search], filters.q)
+            );
+          })
+          .map(async (card) => (await inboxItem(card, work, inbox)).item),
+      ),
       waitingOnDeploy: items(queueView.waitingOnDeploy),
       blocked: items(queueView.blocked),
       other: items(queueView.rest),

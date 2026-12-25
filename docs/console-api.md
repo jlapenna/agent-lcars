@@ -88,7 +88,8 @@ to it.
 of one of the offered choices. A decision that has moved on is refused with 409.
 Repeating the same answer returns the original receipt; a different answer to
 the same run is refused. `fresh: true` starts a new session instead of resuming.
-An item with `awaitingForm: true` is answered through `POST /interactions`.
+`GET /inbox/item` marks an item that waits on a form with `awaitingForm: true`;
+it offers no `answer` action and is answered through `POST /interactions`.
 
 **Snooze.** `minutes` is 15, 60, 1440 or 10080. A stale `signature` is refused
 with 409. Dismissing a report is a 10080-minute snooze, as on the page.

@@ -2,7 +2,7 @@ import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { InboxCard } from '../app/inbox-card';
-import { inboxCardSignature } from '../app/inbox-card';
+import { inboxCardKey, inboxCardSignature } from '../app/inbox-card';
 
 const mocks = vi.hoisted(() => ({
   loadInbox: vi.fn(),
@@ -154,6 +154,7 @@ function inbox(
     snapshotStartedAt: NOW,
     itemsFetchedAt: '2026-12-25T11:59:59.000Z',
     activityFetchedAt: NOW,
+    queuedKeys: new Set(cards.map(inboxCardKey)),
     parkedRunIds: new Set([`${REPO}#7/r1`]),
     partial: { github: false, session: false },
     activity: { warnings: [], liveRuns: [], recentRuns: [] },
@@ -299,6 +300,64 @@ describe('GET /inbox/item', () => {
       body: 'The whole description',
     });
     expect((await call('/inbox/item?item=session:gone')).status).toBe(404);
+  });
+});
+
+/** A native card whose latest run ended as `summary`. */
+const nativeCard = (summary: 'park' | 'report', result: object = {}) =>
+  ({
+    kind: summary === 'park' ? 'decision' : 'report',
+    queued: summary === 'park',
+    canReply: true,
+    work: {
+      id: `work:${WORK_ID}`,
+      anchor: { workId: WORK_ID },
+      state: summary === 'park' ? 'parked' : 'done',
+      spec: { title: 'Native', pipeline: 'claude', target: { repo: REPO } },
+      createdAt: NOW,
+      updatedAt: NOW,
+      runs: [
+        {
+          runId: `work:${WORK_ID}/r1`,
+          state: 'finished',
+          pipeline: 'claude',
+          updatedAt: NOW,
+          result: { ok: true, summary, message: 'Details', ...result },
+        },
+      ],
+    },
+  }) as unknown as InboxCard;
+
+describe('actions', () => {
+  const path = `/inbox/item?item=work:${WORK_ID}`;
+
+  it('offers no plain answer anywhere while a form is open', async () => {
+    inbox([nativeCard('park')]);
+    const ctx = context();
+    ctx.work = { ...ctx.work, awaitingForm: async () => true };
+    const listed = (await call('/inbox', undefined, ctx)).body.items;
+    const bridge = (await call('/views/bridge', undefined, ctx)).body.data;
+    const detail = (await call(path, undefined, ctx)).body;
+    expect(listed[0].actions).toEqual(['snooze']);
+    expect(bridge.decisions[0].actions).toEqual(['snooze']);
+    expect(detail).toMatchObject({ actions: ['snooze'], awaitingForm: true });
+  });
+
+  it('offers only a follow-up on a report that left the Inbox', async () => {
+    inbox([nativeCard('report')], [], {
+      queuedCards: [],
+      queuedKeys: new Set(),
+    });
+    const { body } = await call(path);
+    expect(body).toMatchObject({ queued: false, actions: ['answer'] });
+    expect(body.warnings).toEqual([]);
+  });
+
+  it('warns when only the start of a report could be read', async () => {
+    inbox([nativeCard('report', { messageOverflow: { chunks: 2 } })]);
+    expect((await call(path)).body.warnings).toEqual([
+      expect.stringContaining('only its start'),
+    ]);
   });
 });
 

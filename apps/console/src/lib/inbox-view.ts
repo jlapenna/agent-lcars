@@ -2,7 +2,11 @@ import 'server-only';
 
 import type { OrchestratorStore } from '@agent-lcars/orchestrator';
 
-import { type InboxCard, SESSION_CARD_KEY_PREFIX } from '../app/inbox-card';
+import {
+  type InboxCard,
+  inboxCardKey,
+  SESSION_CARD_KEY_PREFIX,
+} from '../app/inbox-card';
 import { getCachedAgentActivity, getCachedQueueItems } from './dashboard-data';
 import { getNativeInboxCards } from './native-inbox';
 import { derivePrimaryAction } from './primary-action';
@@ -57,6 +61,11 @@ export async function loadInbox(
     item,
     primaryAction: derivePrimaryAction(item),
   });
+  const queuedCards: InboxCard[] = [
+    ...queueView.yourQueue.map(toCard),
+    ...nativeCards.filter((card) => card.queued),
+    ...sessionAttention.cards,
+  ];
   return {
     /** Every item that can be opened, listed or not. */
     allCards: [
@@ -65,11 +74,8 @@ export async function loadInbox(
       ...sessionAttention.cards,
     ] satisfies InboxCard[] as InboxCard[],
     /** The items the Inbox lists. */
-    queuedCards: [
-      ...queueView.yourQueue.map(toCard),
-      ...nativeCards.filter((card) => card.queued),
-      ...sessionAttention.cards,
-    ] satisfies InboxCard[] as InboxCard[],
+    queuedCards,
+    queuedKeys: new Set(queuedCards.map(inboxCardKey)),
     /** The runs that asked a GitHub item's question. A failed run also names
      * itself on its item, but takes no answer. */
     parkedRunIds: new Set(

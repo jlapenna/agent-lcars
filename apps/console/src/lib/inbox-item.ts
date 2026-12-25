@@ -16,10 +16,48 @@ import type { DecisionSnoozes } from './decision-snooze-contract';
 import { repoKey } from './github-client';
 import { humanDecisionFromHandoff, issueHumanDecision } from './human-ask';
 import type { WorkPrincipal } from './work-auth';
-import { isWorkOperatorPrincipal } from './work-mint';
+import { isWorkOperatorPrincipal, type WorkContext } from './work-mint';
 
-/** One Inbox card as the API lists it, with what this caller can do to it. */
-export function inboxItem(
+/**
+ * One Inbox card as the API gives it. Bridge, the list and the detail all
+ * come through here, so an action is offered only where the same request
+ * would accept it: snooze and resolve act on a queued item, and an item
+ * waiting on its form takes no plain answer.
+ */
+export async function inboxItem(
+  card: InboxCard,
+  work: Pick<WorkContext, 'principal' | 'awaitingForm'>,
+  {
+    parkedRunIds,
+    queuedKeys,
+  }: { parkedRunIds: ReadonlySet<string>; queuedKeys: ReadonlySet<string> },
+  snoozes?: DecisionSnoozes,
+): Promise<{ item: InboxItem; queued: boolean; awaitingForm: boolean }> {
+  const described = describe(card, {
+    principal: work.principal,
+    parkedRunIds,
+    snoozes,
+  });
+  const queued = queuedKeys.has(described.item);
+  const awaitingForm =
+    'work' in card &&
+    card.work.state === 'parked' &&
+    described.runId !== undefined &&
+    (await work.awaitingForm?.(card.work.anchor.workId, described.runId)) ===
+      true;
+  return {
+    item: {
+      ...described,
+      actions: described.actions.filter((action) =>
+        action === 'answer' ? !awaitingForm : queued,
+      ),
+    },
+    queued,
+    awaitingForm,
+  };
+}
+
+function describe(
   card: InboxCard,
   {
     principal,

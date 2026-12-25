@@ -15,6 +15,7 @@ import {
   inboxCardMetadata,
   inboxCardSignature,
   nativeCardText,
+  sessionCardAsk,
 } from '../app/inbox-card';
 import { filterInboxCards, windowMs } from '../app/inbox-filter';
 import { clearNeedsHumanLabel } from './backend-actions';
@@ -73,6 +74,8 @@ const operator = admin.use(async ({ context, next }) => {
   return next({ context: {} });
 });
 
+const TEXT_CUT =
+  'The whole text could not be read; `text` holds only its start.';
 const SNOOZES_UNAVAILABLE =
   'Snoozes could not be read; snoozed items look unsnoozed.';
 
@@ -118,25 +121,6 @@ async function readSnoozes(
     return undefined;
   }
 }
-
-/** Whether a parked native item takes its answer through a form instead. */
-async function awaitsForm(
-  { work }: ConsoleContext,
-  card: InboxCard,
-  runId: string | undefined,
-): Promise<boolean> {
-  return (
-    'work' in card &&
-    card.work.state === 'parked' &&
-    runId !== undefined &&
-    (await work.awaitingForm?.(card.work.anchor.workId, runId)) === true
-  );
-}
-
-const withoutAnswer = <T extends { actions: string[] }>(item: T): T => ({
-  ...item,
-  actions: item.actions.filter((action) => action !== 'answer'),
-});
 
 /** `owner/repo#123` as a watched repository and a number. */
 function githubItem(key: string) {
@@ -215,16 +199,10 @@ const inbox = {
       complete: warnings.length === 0,
       warnings,
       items: await Promise.all(
-        cards.map(async (card) => {
-          const item = inboxItem(card, {
-            principal: context.work.principal,
-            parkedRunIds: loaded.parkedRunIds,
-            snoozes,
-          });
-          return (await awaitsForm(context, card, item.runId))
-            ? withoutAnswer(item)
-            : item;
-        }),
+        cards.map(
+          async (card) =>
+            (await inboxItem(card, context.work, loaded, snoozes)).item,
+        ),
       ),
     };
   }),
@@ -237,36 +215,43 @@ const inbox = {
       ]);
       const card = loaded.allCards.find((c) => inboxCardKey(c) === input.item);
       if (!card) throw missing(input.item, loaded, errors);
-      const summary = inboxItem(card, {
-        principal: context.work.principal,
-        parkedRunIds: loaded.parkedRunIds,
+      const { item, queued, awaitingForm } = await inboxItem(
+        card,
+        context.work,
+        loaded,
         snoozes,
-      });
+      );
+      // A long report is stored apart. One that stays marked was not found
+      // there, so its text is only the start.
+      const cut =
+        'work' in card &&
+        card.work.runs.some(
+          (run) =>
+            run.runId === item.runId &&
+            run.result?.messageOverflow !== undefined,
+        );
       const detail = {
-        ...summary,
+        ...item,
+        queued,
         warnings: [
           ...loaded.warnings,
           ...(snoozes === undefined ? [SNOOZES_UNAVAILABLE] : []),
+          ...(cut ? [TEXT_CUT] : []),
         ],
-        queued: loaded.queuedCards.some((c) => inboxCardKey(c) === input.item),
       };
-      if ('session' in card)
+      if ('session' in card) {
+        const text = sessionCardAsk(card) ?? card.session.status;
+        return { ...detail, ...(text && { text }) };
+      }
+      if ('work' in card)
         return {
           ...detail,
-          ...(card.session.status && { text: card.session.status }),
-        };
-      if ('work' in card) {
-        const awaitingForm = await awaitsForm(context, card, summary.runId);
-        return {
-          ...(awaitingForm
-            ? { ...withoutAnswer(detail), awaitingForm }
-            : detail),
+          ...(awaitingForm && { awaitingForm }),
           text: nativeCardText(card),
           ...(card.humanNeededActions && {
             humanNeededActions: card.humanNeededActions,
           }),
         };
-      }
       const { body, lastCommentBody, humanNeededActions } = card.item;
       return {
         ...detail,
@@ -379,12 +364,7 @@ const views = {
     views: CONSOLE_VIEWS.map((view) => ({ ...view })),
   })),
   bridge: admin.views.bridge.handler(({ input, context: { work } }) =>
-    served(
-      bridgeView(input, {
-        store: work.runtime.store,
-        principal: work.principal,
-      }),
-    ),
+    served(bridgeView(input, work)),
   ),
   agents: admin.views.agents.handler(({ input }) => served(agentsView(input))),
   sessions: admin.views.sessions.handler(({ input }) =>
