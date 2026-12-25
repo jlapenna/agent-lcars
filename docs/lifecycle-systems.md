@@ -1139,15 +1139,18 @@ takes them.
 
 ### What can steer a run
 
-| Input                                         | While a driven run is live                                | If the run settles before accepting it                     |
-| --------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
-| Event for native Work with a run subscription | Taken from the existing `eventResumes.pending` list       | Existing [event-resume](#event-resume-for-dispatched-work) |
-| Tagged GitHub reply, or Console or API reply  | Queued for the run after the ordinary reply authorization | Admitted as an ordinary reply run                          |
-| Cancel, supersede or loss of the task         | `interrupt`                                               | Not applicable                                             |
+| Input                                                | While a driven run is live                                | If the run settles before accepting it                     |
+| ---------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
+| Event for native Work with a run subscription        | Taken from the existing `eventResumes.pending` list       | Existing [event-resume](#event-resume-for-dispatched-work) |
+| Tagged GitHub reply, or Console, API or Linear reply | Queued for the run after the ordinary reply authorization | Admitted as an ordinary reply run                          |
+| Cancel, supersede or loss of the task                | `interrupt`                                               | Not applicable                                             |
 
 - A reply that asks for a different provider, or for a fresh session, is not a
   steer; the existing busy handling applies. Neither is one over 16 KiB, because
   a waiting reply is stored on the task.
+- Only a message a person wrote to the agent steers. Dispatch requests, form
+  answers, Inbox decisions and Slack buttons act on a stopped item, so they are
+  refused while a run works.
 - A reply is offered only to a run on the provider it was authorized for. If
   another provider takes over, the reply waits for that run to settle.
 - The answer to a steering reply names the live run and says `steered`. A
