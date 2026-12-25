@@ -49,8 +49,18 @@ function recorder() {
 
 describe('terminalStatusRecorder', () => {
   it.each([
-    ['codex', 'blocked', 'tool', { kind: 'blocked', reason: 'permission' }],
-    ['agy', 'blocked', 'tool', { kind: 'blocked', reason: 'permission' }],
+    [
+      'codex',
+      'blocked',
+      'tool',
+      { kind: 'blocked', reason: 'permission', ask: 'rm -rf secret' },
+    ],
+    [
+      'agy',
+      'blocked',
+      'tool',
+      { kind: 'blocked', reason: 'permission', ask: 'rm -rf secret' },
+    ],
     ['claude', 'blocked', 'tool', undefined],
     ['codex', 'error', 'tool', { kind: 'failed' }],
     ['agy', 'error', 'tool', undefined],
@@ -88,7 +98,12 @@ describe('terminalStatusRecorder', () => {
     await see(unplaced, look('blocked'));
     expect(record).toHaveBeenCalledTimes(1);
     expect(record.mock.calls[0]?.slice(1)).toEqual([
-      { kind: 'blocked', reason: 'unknown', paneId: 't1' },
+      {
+        kind: 'blocked',
+        reason: 'unknown',
+        ask: 'rm -rf secret',
+        paneId: 't1',
+      },
       '2026-12-25T12:00:00.000Z',
     ]);
     await see(unplaced, look('blocked', T0 + 500));
@@ -123,17 +138,12 @@ describe('terminalStatusRecorder', () => {
     ]);
   });
 
-  it('never passes on the status message, and survives a failed record', async () => {
+  it('never logs the status message, and survives a failed record', async () => {
     const { see, record, log } = recorder();
     record.mockRejectedValueOnce(new Error('disk full'));
     await see(session(), look('blocked'));
     await see(session(), look('blocked'));
     expect(record).toHaveBeenCalledTimes(2);
-    expect(
-      JSON.stringify([
-        record.mock.calls.map((call) => call.slice(1)),
-        log.mock.calls,
-      ]),
-    ).not.toContain('secret');
+    expect(JSON.stringify(log.mock.calls)).not.toContain('secret');
   });
 });

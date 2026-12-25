@@ -146,14 +146,15 @@ describe('OpenCode plugin', () => {
     });
     await emit(
       'permission.asked',
-      { id: 'p1', sessionID: 'child', action: 'bash', resources: ['secret'] },
+      { id: 'p1', sessionID: 'child', action: 'bash', resources: ['ls'] },
       2,
     );
-    await emit(
-      'form.created',
-      { form: { id: 'f1', sessionID: 'root', title: 'secret' } },
-      3,
-    );
+    const fields = [{ key: 'q0', type: 'string', description: 'Which?' }];
+    const form = { sessionID: 'root', title: 'Questions', fields };
+    await emit('form.created', { form: { id: 'f1', ...form } }, 3);
+    await emit('form.created', { form: { id: 'f2', ...form, title: 'x' } }, 4);
+    // The newest was answered, so the one before it is what still waits.
+    await emit('form.replied', { id: 'f2', sessionID: 'root' }, 5);
     // Neither a parallel tool nor the first answer closes the question.
     queue.push({
       type: 'session.tool.success',
@@ -163,14 +164,14 @@ describe('OpenCode plugin', () => {
       type: 'permission.replied',
       data: { sessionID: 'child', requestID: 'p1', reply: 'once' },
     });
-    await emit('form.replied', { id: 'f1', sessionID: 'root' }, 4);
+    await emit('form.replied', { id: 'f1', sessionID: 'root' }, 6);
     queue.push({
       type: 'session.execution.started',
       data: { sessionID: 'root' },
     });
     wake();
     await vi.waitFor(() => expect(states.at(-1)).toBe('working'), 5_000);
-    await emit('session.execution.failed', { sessionID: 'root' }, 5);
+    await emit('session.execution.failed', { sessionID: 'root' }, 7);
     // A failed turn leaves the session free to take a notice.
     await vi.waitFor(() => expect(states.at(-1)).toBe('idle'), 5_000);
     await dispose();
@@ -178,20 +179,34 @@ describe('OpenCode plugin', () => {
       'SessionStart',
       'PermissionRequest',
       'Elicitation',
+      'Elicitation',
+      'Elicitation',
       'ElicitationResult',
       'StopFailure',
+    ]);
+    expect(payloads()[1]).toMatchObject({
+      tool_name: 'bash',
+      tool_input: { resources: ['ls'] },
+    });
+    expect(
+      payloads()
+        .slice(2, 5)
+        .map((p) => p['form']),
+    ).toEqual([
+      { title: 'Questions', fields },
+      { title: 'x', fields },
+      { title: 'Questions', fields },
     ]);
     expect(new Set(payloads().map((p) => p['session_id']))).toEqual(
       new Set(['root']),
     );
     // The client places the session by it, not by where OpenCode serves from.
     expect(new Set(payloads().map((p) => p['cwd']))).toEqual(new Set(['/own']));
-    expect(JSON.stringify(payloads())).not.toContain('secret');
   });
 });
 
 describe('Pi extension', () => {
-  it('reports prompts by kind and a failed turn, never the prompt itself', async () => {
+  it('reports prompts by kind with their title, and a failed turn', async () => {
     const extension = await load('extension.mjs', PI_EXTENSION);
     const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
     extension({
@@ -208,11 +223,12 @@ describe('Pi extension', () => {
     const emit = (name: string, event: unknown = {}) =>
       handlers.get(name)?.(event, ctx);
     emit('agent_start');
-    emit('ui_prompt_start', { kind: 'confirm', title: 'secret' });
+    emit('ui_prompt_start', { kind: 'confirm', title: 'Run it?' });
     emit('tool_execution_end');
-    emit('ui_prompt_end', { kind: 'confirm' });
-    emit('ui_prompt_start', { kind: 'select', title: 'secret' });
-    emit('ui_prompt_end', { kind: 'select' });
+    // The newest is answered while the first still waits.
+    emit('ui_prompt_start', { kind: 'select', title: 'Which?' });
+    emit('ui_prompt_end', { kind: 'select', title: 'Which?' });
+    emit('ui_prompt_end', { kind: 'confirm', title: 'Run it?' });
     emit('agent_before_settle', { outcome: 'error' });
     emit('agent_settled', { aborted: false });
     await vi.waitFor(() => expect(states).toEqual(['working', 'idle']), 5_000);
@@ -223,13 +239,17 @@ describe('Pi extension', () => {
     expect(names()).toEqual([
       'UserPromptSubmit',
       'PermissionRequest',
-      'ElicitationResult',
       'Elicitation',
+      'PermissionRequest',
       'ElicitationResult',
       'StopFailure',
       'UserPromptSubmit',
       'Stop',
     ]);
-    expect(JSON.stringify(payloads())).not.toContain('secret');
+    expect(payloads().flatMap((p) => p['message'] ?? [])).toEqual([
+      'Run it?',
+      'Which?',
+      'Run it?',
+    ]);
   });
 });

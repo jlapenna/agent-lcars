@@ -1,7 +1,7 @@
 /**
  * Why a session waits on a person, and why its last turn failed
- * (docs/hooks-telemetry-design.md §4.8). Both are closed lists of words, so
- * no prompt, tool input or error text can travel in them.
+ * (docs/hooks-telemetry-design.md §4.8). Both are closed lists of words; what
+ * is asked travels only in `SessionBlock.ask`.
  */
 export const SESSION_BLOCK_REASONS = [
   'permission',
@@ -34,6 +34,9 @@ export interface SessionBlock {
   reason: SessionBlockReason;
   /** When the current block began, ISO. */
   since: string;
+  /** What it asks, bounded by `sessionAsk`: a question with its choices, or
+   * the tool input awaiting approval. Absent when the harness gave none. */
+  ask?: string;
 }
 
 /** The session's last turn ended in an error. Absent once it works again. */

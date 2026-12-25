@@ -81,6 +81,11 @@ export function sessionCardTitle(card: SessionAttentionCard): string {
   return card.session.title ?? card.session.branch ?? `Session on ${card.host}`;
 }
 
+/** What a blocked session asks, when its harness reported it. */
+export function sessionCardAsk(card: SessionAttentionCard): string | undefined {
+  return card.attention === 'blocked' ? card.session.blocked?.ask : undefined;
+}
+
 /** What an OS notification may call the session: the title it declared,
  * else its repository and host. Never a title taken from its messages, nor
  * its branch, which can carry a private topic. */
