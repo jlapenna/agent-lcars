@@ -155,6 +155,8 @@ export interface RequestInput {
   expectedParkedRunId?: string;
   /** Conditional operator action on a particular settled round. */
   expectedWorkRunId?: string;
+  /** This request starts the oldest waiting reply, which must still be first. */
+  startsWaitingReply?: true;
   /** Trusted dependency monitor: resume only this latest yielding attempt. */
   expectedDependency?: { runId: string; workId: string };
   githubDecisionParams?: (
@@ -321,6 +323,11 @@ export class Orchestrator {
             activeRun ||
             input.expectedWorkRunId !==
               taskKey(input.taskId) + '/r' + task.task.runCount)
+        )
+          return refused('stale-lease');
+        if (
+          input.startsWaitingReply &&
+          task?.task.waitingReplies?.[0]?.requestId !== input.requestId
         )
           return refused('stale-lease');
         if (

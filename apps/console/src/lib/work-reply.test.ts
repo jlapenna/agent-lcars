@@ -841,6 +841,43 @@ describe('replies while a driven run works', () => {
     expect(await f.reply({ ref: 'comment-1' })).toEqual(receipt);
   });
 
+  it.each(['a successor', 'the parked item'])(
+    'starts nothing when %s is canceled while its session is chosen',
+    async (canceled) => {
+      const native = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' };
+      const f = await working({}, native);
+      await f.reply({ ref: 'comment-1' });
+      await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+      let latest = f.runId;
+      const sessionDocsForRuns = async () => {
+        if (canceled === 'a successor') {
+          const next = await f.orchestrator.request({
+            taskId: native,
+            requestId: 'second',
+            pipeline: 'claude',
+            params: { mode: 'implement' },
+          });
+          if (isRefusal(next)) throw new Error(next.reason);
+          latest = decidedRun(next).runId;
+        }
+        const outcome =
+          canceled === 'a successor'
+            ? await f.orchestrator.cancel(latest, undefined, native)
+            : await f.orchestrator.close(native);
+        if (isRefusal(outcome)) throw new Error(outcome.reason);
+        return [];
+      };
+      expect(
+        await admitWaitingReply({ ...f, sessionDocsForRuns }, native),
+      ).toBe('nothing');
+      expect(await f.store.readActiveRun(native)).toBeUndefined();
+      expect(await f.waiting()).toEqual([]);
+      expect((await f.store.readTask(native))?.task.runCount).toBe(
+        Number(latest.split('/r').at(-1)),
+      );
+    },
+  );
+
   it('waits behind an open form', async () => {
     const native = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' };
     const f = await working({}, native);
