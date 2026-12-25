@@ -86,13 +86,17 @@ function checksLead(checks: ActionItem['failingChecks']) {
 
 /** A pull request's own state, most urgent first. */
 export function pullState(item: ActionItem) {
-  return item.failingChecks?.length
-    ? 'Checks failed'
-    : item.draft
-      ? 'Draft'
-      : item.ciRunning
-        ? 'Checks running'
-        : 'Open';
+  // `status:blocked` holds the merge whatever the checks say, so it is the
+  // reason the pull request is still open.
+  return item.actionTypes.includes('blocked')
+    ? 'Blocked'
+    : item.failingChecks?.length
+      ? 'Checks failed'
+      : item.draft
+        ? 'Draft'
+        : item.ciRunning
+          ? 'Checks running'
+          : 'Open';
 }
 
 export function nativeRow({

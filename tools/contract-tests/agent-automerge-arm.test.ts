@@ -107,6 +107,7 @@ const pull = (
   {
     draft = false,
     parked = false,
+    blocked = false,
     fork = false,
     workflowBlocked = false,
     base = 'main',
@@ -117,6 +118,7 @@ const pull = (
   draft,
   labels: [
     ...(parked ? [{ name: 'status:needs-human' }] : []),
+    ...(blocked ? [{ name: 'status:blocked' }] : []),
     ...(workflowBlocked
       ? [{ name: 'merge:workflow-permission-required' }]
       : []),
@@ -205,12 +207,16 @@ describe('reconcile-automerge arm admission', () => {
         pull(7, 'jlapenna', { parked: true }),
         pull(8, 'dependabot[bot]'),
         pull(10, 'jlapenna', { base: 'feature' }), // stacked: no review gate
+        // A merge hold that asks nobody: no approval is missing, yet it
+        // must not merge (supersprinklesracing/sprinkles#7551).
+        pull(11, 'jlapenna', { blocked: true }),
+        pull(12, 'claude[bot]', { blocked: true }),
       ],
-      [7],
+      [7, 11],
     );
     expect(result.status, result.stderr + result.stdout).toBe(0);
     expect(armed).toEqual([]);
-    expect(disarmed).toEqual(['7']);
+    expect(disarmed).toEqual(['7', '11']);
     expect(cleared).toEqual([]);
     expect(result.stdout).toContain(
       'Reconciliation checked=0 armed=0 failed=0',
@@ -400,6 +406,7 @@ describe('event-driven arm', () => {
   });
 
   const PARKED = { labels: [{ name: 'status:needs-human' }] };
+  const BLOCKED = { labels: [{ name: 'status:blocked' }] };
   const ARMED = { autoMergeRequest: { enabledBy: { login: 'jlapenna' } } };
 
   // Each `gh pr view` returns the next live state in `views` (the last one
@@ -493,6 +500,7 @@ esac
   it.each([
     ['an existing arm', ARMED],
     ['a parked PR', PARKED],
+    ['a blocked PR', BLOCKED],
     ['a return to draft', { isDraft: true }],
     ['a closed PR', { state: 'CLOSED' }],
     // Only the default branch carries the ruleset's review gate, so a PR
@@ -505,8 +513,11 @@ esac
     expect(result.stdout).toContain('Not arming PR #7');
   });
 
-  it('disarms a parked PR that is still armed', () => {
-    const { result, calls } = runEventArm([{ ...PARKED, ...ARMED }]);
+  it.each([
+    ['parked', PARKED],
+    ['blocked', BLOCKED],
+  ])('disarms a %s PR that is still armed', (_, held) => {
+    const { result, calls } = runEventArm([{ ...held, ...ARMED }]);
     expect(result.status, result.stderr + result.stdout).toBe(0);
     expect(calls).toEqual(['disarm']);
   });
@@ -519,10 +530,24 @@ esac
     expect(calls).toEqual(['disarm']);
   });
 
-  it('undoes an arm when a park lands between the read and the arm', () => {
-    const { result, calls } = runEventArm([{}, { ...PARKED, ...ARMED }]);
-    expect(result.status, result.stderr + result.stdout).toBe(0);
-    expect(calls).toEqual(['arm', 'disarm']);
+  it.each([
+    ['park', PARKED],
+    ['block', BLOCKED],
+  ])(
+    'undoes an arm when a %s lands between the read and the arm',
+    (_, held) => {
+      const { result, calls } = runEventArm([{}, { ...held, ...ARMED }]);
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      expect(calls).toEqual(['arm', 'disarm']);
+    },
+  );
+
+  it('disarms at once when either hold label is added', () => {
+    // The label event's own job: GitHub evaluates this expression, so it is
+    // asserted as written.
+    expect(workflow.jobs['cancel-parked-automerge'].if).toContain(
+      `contains(fromJSON('["status:needs-human", "status:blocked"]'), github.event.label.name)`,
+    );
   });
 
   it('treats a clean-status refusal as a ready PR, not a failure (#3820)', () => {
