@@ -313,6 +313,18 @@ describe('session live view', () => {
     );
   });
 
+  it('opens a terminal on a PC that another host Ovis shows', () => {
+    process.env[OVIS] =
+      '{"pike":"https://herdr.example.test","worf":"https://herdr.example.test/?machine=hc-984c99a7"}';
+    expect(
+      sessionLiveViewUrl({ liveness: 'live', host: 'worf', herdrPaneId: 't9' }),
+    ).toBe('https://herdr.example.test/?machine=hc-984c99a7&pane=t9&view=chat');
+    // The host that serves that Ovis keeps its own plain address.
+    expect(sessionLiveViewUrl(live)).toBe(
+      'https://herdr.example.test/?pane=t36&view=chat',
+    );
+  });
+
   it('gives no link when there is nothing live to open', () => {
     process.env[OVIS] = '{"pike":"https://herdr.example.test"}';
     for (const session of [
@@ -339,6 +351,11 @@ describe('session live view', () => {
       '["https://herdr.example.test"]',
       '{"pike":"http://herdr.example.test"}',
       '{"pike":"https://herdr.example.test/?pane=t1"}',
+      '{"pike":"https://herdr.example.test/?machine=hc-1&pane=t1"}',
+      '{"pike":"https://herdr.example.test/?machine=hc-1&machine=hc-2"}',
+      '{"pike":"https://herdr.example.test/?machine="}',
+      '{"pike":"https://herdr.example.test/?machine=a%2Fb"}',
+      '{"pike":"https://herdr.example.test/?machine=hc-1#x"}',
       '{"pike":42}',
     ]) {
       process.env[OVIS] = value;
