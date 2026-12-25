@@ -391,6 +391,30 @@ describe('lcars artifact CLI commands', () => {
     expect(updatedText).toContain(
       `([download](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId}))`,
     );
+
+    // An Outline outside the built-in origins still publishes, but its URL
+    // fails §3.3 hygiene for the provider and is never sent to Ovis.
+    openOvisPanel.mockClear();
+    const staged: string[] = [];
+    const stagedCode = await executeArtifactCommand(
+      ['publish', 'outline', '--title', 'PDF Smoke', '--no-watch', pdfPath],
+      {
+        env: {
+          OUTLINE_AGENT_API_KEY: 'ol_test',
+          OUTLINE_URL: 'https://outline-staging.example.test',
+        },
+        stdout: (l) => staged.push(l),
+        stderr: () => undefined,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        transport,
+        openOvisPanel,
+      },
+    );
+    expect(stagedCode).toBe(0);
+    expect(staged).toEqual([
+      `https://outline-staging.example.test/doc/${docId}`,
+    ]);
+    expect(openOvisPanel).not.toHaveBeenCalled();
   });
 
   it('shows a registered viewer beside the session in Ovis without changing the result', async () => {
@@ -446,6 +470,43 @@ describe('lcars artifact CLI commands', () => {
     const skipped = vi.fn(async () => 'opened' as const);
     expect((await register(['--no-open'], skipped)).err).toEqual([]);
     expect(skipped).not.toHaveBeenCalled();
+
+    // A viewer that fails URL hygiene is never sent, whatever was stored.
+    const presigned = vi.fn(async () => 'opened' as const);
+    const { transport: lax } = memoryTransport();
+    await executeArtifactCommand(
+      [
+        'register',
+        'https://x1c.lan.jlapenna.net/j',
+        '--title',
+        'B',
+        '--provider',
+        'x1c',
+      ],
+      {
+        env: {},
+        stdout: () => undefined,
+        stderr: () => undefined,
+        transport: {
+          ...lax,
+          async upsert(input) {
+            const stored = await lax.upsert(input);
+            return stored.ok
+              ? {
+                  ...stored,
+                  artifact: {
+                    ...stored.artifact,
+                    viewerUrl:
+                      'https://x1c.lan.jlapenna.net/j?X-Amz-Signature=abc',
+                  },
+                }
+              : stored;
+          },
+        },
+        openOvisPanel: presigned,
+      },
+    );
+    expect(presigned).not.toHaveBeenCalled();
 
     // A pointer with no viewer URL has nothing to show.
     const noViewer = vi.fn(async () => 'opened' as const);

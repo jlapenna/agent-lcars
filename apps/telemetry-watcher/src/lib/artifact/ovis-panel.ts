@@ -181,6 +181,8 @@ export async function openOvisPanel(
           profile: 'viewer',
           placement: 'pane',
         }),
+        // A redirect would repeat the pane ID and viewer URL off this host.
+        redirect: 'error',
         signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
       },
     );

@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import {
   type ArtifactSource,
   artifactUpsertInputSchema,
+  artifactUrlValidationError,
   DEFAULT_ARTIFACT_LIST_LIMIT,
 } from '@agent-lcars/work';
 
@@ -147,13 +148,23 @@ function strFlag(
   return typeof v === 'string' ? v : undefined;
 }
 
-/** Best effort by contract: no outcome changes the command's result. */
+/**
+ * Best effort by contract: no outcome changes the command's result. Only a
+ * viewer that passes the provider's §3.3 URL hygiene is ever sent, whether
+ * or not its pointer was registered.
+ */
 async function showBesideSession(
   deps: ArtifactCommandDeps,
   flags: Map<string, string | boolean>,
   viewerUrl: string | undefined,
+  provider: string,
 ): Promise<void> {
-  if (!viewerUrl || flags.get('--no-open') === true || !deps.openOvisPanel) {
+  if (
+    !viewerUrl ||
+    flags.get('--no-open') === true ||
+    !deps.openOvisPanel ||
+    artifactUrlValidationError(viewerUrl, provider) !== undefined
+  ) {
     return;
   }
   let note: string | undefined;
@@ -252,7 +263,7 @@ export async function executeArtifactCommand(
             );
           }
           if (result.watchWarning) deps.stderr(result.watchWarning);
-          await showBesideSession(deps, flags, result.url);
+          await showBesideSession(deps, flags, result.url, 'outline');
           deps.stdout(asJson ? JSON.stringify(result) : result.url);
           return 0;
         } catch (error) {
@@ -372,7 +383,12 @@ export async function executeArtifactCommand(
           );
         }
       }
-      await showBesideSession(deps, flags, upserted.artifact.viewerUrl);
+      await showBesideSession(
+        deps,
+        flags,
+        upserted.artifact.viewerUrl,
+        upserted.artifact.provider,
+      );
       if (flags.get('--json') === true) {
         deps.stdout(JSON.stringify(upserted.artifact));
       } else {

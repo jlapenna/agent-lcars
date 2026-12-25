@@ -445,9 +445,11 @@ conversation.
   loopback address is called: an `OVIS_URL` that names another computer
   opens nothing. The token is read at call time and is never stored, logged,
   printed or sent to LCARS.
-- **Zero-content boundary:** the request carries the pane ID and the
-  `viewerUrl` that already passed §3.3 hygiene, and goes only to the same
-  host's Ovis. Nothing is added to `ArtifactRecord` or sent to the Work API.
+- **Zero-content boundary:** the request carries the pane ID and a
+  `viewerUrl` that passes §3.3 hygiene for its provider, checked before the
+  request whether or not the pointer was registered, and goes only to the
+  same host's Ovis: a redirect is never followed. Nothing is added to
+  `ArtifactRecord` or sent to the Work API.
 - **Best effort:** publication and pointer registration never depend on it.
   An absent Ovis, a refusal, a timeout or a full panel list
   (`409 browser_panels_full`; Ovis keeps a bounded number of panels per PC)

@@ -52,6 +52,8 @@ describe('openOvisPanel', () => {
     // Loopback whatever HOST says, the settings' port, and `.env` over `env`.
     expect(url).toBe('http://127.0.0.1:7400/api/browser-panels');
     expect(init?.method).toBe('POST');
+    // Never followed: a redirect would repeat the request off this host.
+    expect(init?.redirect).toBe('error');
     expect(init?.headers).toEqual({
       'content-type': 'application/json',
       'x-herdr-machine': '1',
