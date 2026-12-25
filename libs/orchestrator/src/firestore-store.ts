@@ -2025,12 +2025,18 @@ export class FirestoreStore implements OrchestratorStore {
     });
   }
 
-  async listRunRefsWithSummary(summary: string): Promise<RunRef[]> {
-    // Equality on one field: the automatic single-field index serves it.
+  async listRunRefsWithSummary(
+    summary: string,
+    since: string,
+  ): Promise<RunRef[]> {
+    // Needs the composite index `runs_result_summary_updated_at`
+    // (infra/terraform/main.tf), so the read grows with the window rather
+    // than with every run ever recorded.
     // Projected to two fields: for 250 runs this reads 0.16 MB instead of
     // 2.4 MB of event history (production, 2026-11-25).
     const snapshot = await this.#runs
       .where('result.summary', '==', summary)
+      .where('updatedAt', '>=', since)
       .select('task', 'updatedAt')
       .get();
     return snapshot.docs.map((doc) =>

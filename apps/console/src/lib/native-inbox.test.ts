@@ -129,13 +129,34 @@ describe('native human decisions', () => {
 
     expect(cards.map((card) => card.work.id)).toEqual([`work:${ID}`]);
     expect(batched).toHaveBeenCalledOnce();
-    // Only the parked task's runs: candidates come from the park and report
-    // runs, not from a scan of every native task.
+    // Only the parked task's runs, not a scan of every native task.
     expect([...(await batched.mock.results[0]!.value).keys()]).toEqual([
       `work:${ID}`,
     ]);
-    expect(scan).not.toHaveBeenCalled();
+    expect(scan.mock.calls.map(([, , state]) => state)).toEqual(['parked']);
     expect(perTask).not.toHaveBeenCalled();
+  });
+
+  it('never reads reports older than the window or GitHub parks', async () => {
+    const store = new MemoryStore();
+    const now = Date.parse('2026-10-20T00:00:00Z');
+    const github = { repo: 'jlapenna/agent-lcars', issue: 2177 };
+    await seed(store, { workId: ID }, 'report', '2026-10-19T00:00:00Z');
+    await seed(store, { workId: 'old' }, 'report', '2026-10-01T00:00:00Z');
+    await seed(store, github, 'park', '2026-10-19T00:00:00Z');
+    const refs = vi.spyOn(store, 'listRunRefsWithSummary');
+    const parked = vi.spyOn(store, 'listNativeTasks');
+    const tasks = vi.spyOn(store, 'readTasks');
+    const runs = vi.spyOn(store, 'listRunsForTasks');
+
+    const cards = await getNativeInboxCards(store, operator, undefined, now);
+
+    expect(cards.map((card) => card.work.id)).toEqual([`work:${ID}`]);
+    expect(refs.mock.calls).toEqual([['report', '2026-10-13T00:00:00.000Z']]);
+    expect(await refs.mock.results[0]!.value).toHaveLength(1);
+    expect(await parked.mock.results[0]!.value).toEqual([]);
+    expect(tasks.mock.calls).toEqual([[[{ workId: ID }]]]);
+    expect(runs.mock.calls).toEqual([[[{ workId: ID }]]]);
   });
 
   it.each([
