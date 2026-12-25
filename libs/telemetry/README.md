@@ -80,8 +80,11 @@ including ID-less calls and restricted exports.
 
 A CLI session may also carry a short-lived live window under its archive
 consent record. Its lease, host, session, provider and object identity are
-independent of the immutable archive cursor. Only the consenting foreground
-publisher can renew its lease. A replacement or revocation fences old writes.
+independent of the immutable archive cursor. Only the publisher that opened
+it can renew its lease: the consenting foreground command, or the host's
+sharer under the operator's
+[standing consent](../../apps/telemetry-watcher/README.md#standing-consent).
+A replacement or revocation fences old writes.
 
 The OpenCode timeline reads both 1.x `info`/`parts` messages and 2.x flat
 messages in a single session export. Preserve turn order, tool IDs, timing,
