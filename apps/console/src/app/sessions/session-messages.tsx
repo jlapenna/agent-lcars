@@ -69,6 +69,8 @@ export function SessionMessageButton({
         setError(result.error);
         // A failed send can still have changed what the session lists.
         if (result.messages) onMessages?.(result.messages);
+        // This message is finished: the draft sent again is a new one.
+        if (result.renew) messageId.current = undefined;
         return;
       }
       messageId.current = undefined;

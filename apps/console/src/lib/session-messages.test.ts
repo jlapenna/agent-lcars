@@ -299,18 +299,73 @@ describe('sendSessionMessage', () => {
     expect(message).not.toHaveProperty('sendUnconfirmed');
   });
 
-  it('does not publish an uncertain message again once it has expired', async () => {
+  it.each([
+    ['while its host may still answer', 5 * 60_000 + 30_000, 'sending'],
+    ['after that', 7 * 60_000, 'unanswered'],
+  ] as const)(
+    'neither publishes nor confirms an expired uncertain message sent again %s',
+    async (_when, after, status) => {
+      const t = setup();
+      t.failPublishing('uncertain');
+      await t.send('hello');
+      t.failPublishing(undefined);
+      t.advance(after);
+      const result = await t.send('hello');
+      expect(result).toMatchObject({
+        ok: false,
+        renew: true,
+        error:
+          'This message expired before its host answered. Send it again to send it as a new message.',
+      });
+      expect(result).toHaveProperty('messages.0.status', status);
+      expect(result).toHaveProperty('messages.0.sendUnconfirmed', true);
+      expect(t.published).toEqual([]);
+    },
+  );
+
+  it('sends the draft of an expired message as a new message once the session is free', async () => {
     const t = setup();
     t.failPublishing('uncertain');
     await t.send('hello');
     t.failPublishing(undefined);
     t.advance(7 * 60_000);
-    expect((await t.send('hello')).ok).toBe(true);
-    expect(t.published).toEqual([]);
-    expect((await readSessionMessages(t.deps, SESSION))[0]).toMatchObject({
-      status: 'unanswered',
-      sendUnconfirmed: true,
+    expect(await t.send('hello')).toMatchObject({ ok: false, renew: true });
+    expect((await t.send('hello', SECOND)).ok).toBe(true);
+    expect(t.published.map((entry) => entry.attributes['delivery_id'])).toEqual(
+      [SECOND],
+    );
+  });
+
+  it('says what became of a repeated message that was not typed, and confirms one that was', async () => {
+    const settled = async (outcome: 'busy' | 'failed' | 'delivered') => {
+      const t = setup();
+      await t.send('hello');
+      await t.store.settle({
+        sessionId: SESSION,
+        messageId: FIRST,
+        host: 'pike',
+        outcome,
+        ...(outcome === 'failed' && { reason: 'send-failed' }),
+        now: t.deps.now(),
+      });
+      const result = await t.send('hello');
+      // Only the first send was published.
+      expect(t.published).toHaveLength(1);
+      return result;
+    };
+    expect(await settled('busy')).toMatchObject({
+      ok: false,
+      renew: true,
+      error:
+        'Not typed: the session was busy until the message expired. Send it again to send it as a new message.',
     });
+    expect(await settled('failed')).toMatchObject({
+      ok: false,
+      renew: true,
+      error:
+        'Delivery failed: the terminal did not confirm the text. Open the session to check. Send it again to send it as a new message.',
+    });
+    expect(await settled('delivered')).toMatchObject({ ok: true });
   });
 
   it('refuses an id that is stored with other text, and publishes nothing', async () => {

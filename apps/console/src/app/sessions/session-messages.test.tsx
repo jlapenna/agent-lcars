@@ -214,6 +214,34 @@ describe('SessionMessages', () => {
     ]);
   });
 
+  it('keeps the draft of a message that can no longer be sent, and sends it as a new one', async () => {
+    vi.mocked(sendSessionMessageAction).mockResolvedValue({
+      ok: false,
+      renew: true,
+      error: 'This message expired before its host answered.',
+    });
+    show([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Message session' }));
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'Still wanted.' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await within(dialog).findByRole('alert');
+    // Nothing was sent: the dialog stays open with the draft.
+    expect(field).toHaveValue('Still wanted.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await waitFor(() =>
+      expect(sendSessionMessageAction).toHaveBeenCalledTimes(2),
+    );
+    const [first, second] = vi
+      .mocked(sendSessionMessageAction)
+      .mock.calls.map(
+        ([input]) => input as { messageId: string; text: string },
+      );
+    expect(second?.text).toBe('Still wanted.');
+    expect(second?.messageId).not.toBe(first?.messageId);
+  });
+
   it('sends an edited draft as a new message after a failed send', async () => {
     vi.mocked(sendSessionMessageAction).mockResolvedValue({
       ok: false,
