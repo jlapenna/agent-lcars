@@ -60,7 +60,7 @@ export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
       interactive: {
         transport: 'agentapi',
         steer: {
-          gap: 'agy 1.6.4: agentapi send-message was exercised only on an idle conversation. A running turn takes context from the PreInvocation hook.',
+          gap: 'agy 1.6.4: agentapi send-message was exercised only on an idle conversation. A running turn takes context from the PreInvocation hook. session/prompt over agy acp runs in its own process, and a session open in a terminal never learns of that turn.',
         },
         wake: 'agentapi send-message',
         echoesMessageId: false,

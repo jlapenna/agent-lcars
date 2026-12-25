@@ -72,6 +72,9 @@ running.
 **Open gap:** nothing LCARS may use wakes an idle Antigravity session outside a
 terminal. `agentapi send-message` can, but only with a token that Antigravity
 gives its own tool commands. LCARS does not copy that token into a service.
+`agy acp` is not a way in either. On agy 1.6.4 it loaded a conversation that an
+interactive session had open and ran a turn there, but in its own process: the
+open session never showed the turn and, asked afterwards, did not know of it.
 
 ### Attached sessions
 
