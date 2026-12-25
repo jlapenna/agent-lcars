@@ -208,7 +208,7 @@ thread, and OpenCode and Antigravity their discovered session.
 The [provider drive](../../docs/lifecycle-systems.md#provider-drive) moves a
 round from the one-shot CLI to the harness's programmatic mode, one harness at a
 time. When the brief says `drive: driver`, `runtime/provider-drive.mjs` runs the
-round with the harness's module in `runtime/drive/`; Claude, Codex and OpenCode have one so
+round with the harness's module in `runtime/drive/`; Claude, Codex, OpenCode and agy have one so
 far. It changes the command inside a round and adds steering and
 native interrupt. A worker Pod has 240 seconds after `SIGTERM` to interrupt the
 harness, drain telemetry and finalize. This executor and its limits do not

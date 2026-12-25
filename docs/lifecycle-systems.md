@@ -1038,9 +1038,8 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events, and the worker has drivers for Claude, Codex and
-OpenCode. Reply steering and the
-other drivers are not yet implemented. Until a harness is armed (see
+events, and the worker has drivers for Claude, Codex,
+OpenCode and agy. Reply steering and the Pi driver are not yet implemented. Until a harness is armed (see
 [Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
@@ -1088,8 +1087,16 @@ Constraints these probes established:
   accepted when the session takes it from its inbox. One that arrives as the
   turn ends starts another turn, which belongs to the same round.
 - With agy, a prompt response does not mean the work is finished. The round
-  ends when every prompt sent has returned. An agy conversation started by the
+  ends when every prompt sent has returned, which is after its background
+  commands finish. An agy conversation started by the
   CLI resumed over ACP, and its hooks fired there.
+- agy reports a refused model call, such as an exhausted quota, as assistant
+  text in a turn that ends normally. Usage follows every text the model wrote
+  but never this one, so the driver fails the round on error text without
+  usage, and an agent that quotes the error does not. The image gate checks a
+  refused call.
+- `agy acp` has no `--effort`. Each effort is a model of its own, so a review
+  selects the low variant of the account's model.
 - Pi and agy take no message ID from the caller, so delivery to them is
   confirmed by the command response, or by the superseded prompt's return.
 
