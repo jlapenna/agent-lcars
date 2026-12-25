@@ -69,10 +69,10 @@ install skills on member workstations or into member repositories.
 
 Provider coverage differs: Claude Code reports live session data, archives raw
 JSONL, and exposes its resume tooling; Codex reports session telemetry and
-archives raw JSONL but has no live-resume command; OpenCode reports summary
-telemetry and archives a bounded, sanitized metadata-only CLI export that the
-console renders as a timeline and the resume restorer imports with
-`opencode session import --standalone`; Antigravity reports through its hooks
+archives raw JSONL but has no live-resume command; OpenCode archives a full
+runner export for the Console timeline and `opencode session import --standalone`.
+Its summary is restricted to metadata. A metadata-only fallback archive can
+show redacted turns but cannot resume the session. Antigravity reports through its hooks
 and its archived transcripts are also renderable
 (`RENDERABLE_TRANSCRIPT_AGENTS` in `libs/telemetry`). Telemetry steps are
 deliberately fail-soft, so verify the expected provider-specific result rather
