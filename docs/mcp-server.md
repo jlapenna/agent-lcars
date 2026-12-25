@@ -119,9 +119,11 @@ twice changes nothing, and `uninstall` removes only what `install` wrote.
   reported, not failed.
 - Codex starts a server with an almost empty environment. The table's
   `env_vars` names the variables the commands read; it never holds a value.
-- Settings a person or harness adds to the entry, such as Codex's per-tool
-  approvals, survive a reinstall. In OpenCode and Pi, a server named `lcars`
-  in the person's own configuration wins over the installed one.
+- A person's own server named `lcars` is left alone by both `install` and
+  `uninstall`, and wins over the installed one in OpenCode and Pi.
+- Settings a person or harness adds to the installed entry, such as Codex's
+  per-tool approvals, survive a reinstall. An edit of Codex's file that would
+  change anything else is refused.
 - No registration approves a tool. The harness's permission policy decides.
 - `opencode mcp list` and `pi mcp list` do not show the server, because
   neither command loads plugins or extensions. `lcars integration status`

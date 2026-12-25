@@ -352,9 +352,20 @@ EARLY_FAILURE_MESSAGE=''
 # Individual later transport failures remain best effort; the EXIT trap and
 # normal provider tail stop this owned loop. Deadline recovery remains fenced.
 HEARTBEAT_INTERVAL_SECONDS="${HEARTBEAT_INTERVAL_SECONDS:-300}"
+
+# For the background loops below. Killing a loop kills only its shell, so the
+# loop must end its own sleep; a checkout refresh sleeps for up to an hour.
+loop_sleep() {
+  sleep "$1" &
+  local pid=$!
+  # shellcheck disable=SC2064 # The pid is this sleep's.
+  trap "kill $pid 2>/dev/null || true; exit 143" TERM
+  wait "$pid" || true
+  trap - TERM
+}
 (
   while true; do
-    sleep "$HEARTBEAT_INTERVAL_SECONDS"
+    loop_sleep "$HEARTBEAT_INTERVAL_SECONDS"
     curl -sf --config - >/dev/null 2>&1 <<CURLCFG || true
 url = "$RUNS_API/heartbeat"
 request = "POST"
@@ -643,10 +654,10 @@ checkout_refresh_loop() {
     now="$(date +%s)"
     delay=$((expiry - now - refresh_margin))
     [ "$delay" -gt 0 ] || delay=1
-    sleep "$delay" & wait $!
+    loop_sleep "$delay"
     if ! refresh_checkout_token; then
       echo "GitHub credential refresh failed; retrying in $retry_seconds seconds" >&2
-      sleep "$retry_seconds" & wait $!
+      loop_sleep "$retry_seconds"
     fi
   done
 }

@@ -846,10 +846,14 @@ export function executeIntegrationCommand(
           homeDirectory: home,
           env,
         });
+        const note = {
+          custom: 'your own entry, left as it is',
+          unavailable: 'skipped, its CLI is not installed',
+        };
         stdout(
-          `${runtime} MCP server: ${state === 'unavailable' ? 'skipped (the harness CLI is not installed)' : state}`,
+          `${runtime} MCP server: ${state === 'custom' || state === 'unavailable' ? note[state] : state}`,
         );
-        return state === 'registered' || state === 'unavailable';
+        return state !== 'missing' && state !== 'outdated';
       });
   }
   return exitCode;

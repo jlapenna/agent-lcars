@@ -54,94 +54,127 @@ describe('every harness that keeps its registration in a file', () => {
   });
 });
 
+const OLD_LAUNCH = 'exec lcars mcp codex';
+
 describe('codex', () => {
-  const CONFIG = `# mine
+  const BEFORE = `# mine
 model = "x"
+big = 9223372036854775807
 
 [mcp_servers.other]
 command = "true"
 
-[mcp_servers.lcars]
-command = "old"
+`;
+  const SERVER = `[mcp_servers.lcars]
+command = "sh"
+args = ["-c", "${OLD_LAUNCH}"]
+env_vars = ["MINE"]
 startup_timeout_sec = 20
-env_vars = [
-  "A",
-]
+env = { FOO = "bar" }
 
 [mcp_servers.lcars.tools.watch]
 approval_mode = "approve"
-
+`;
+  const AFTER = `
+# Projects I trust
 [projects."/a"]
 trust_level = "trusted" # keep
+# [profiles.x]
 `;
 
-  it('refreshes its own table and leaves the rest of the file alone', () => {
-    const file = put(at('.codex/config.toml'), CONFIG, 0o640);
+  it('updates its own lines and leaves every other line alone', () => {
+    const file = put(at('.codex/config.toml'), BEFORE + SERVER + AFTER, 0o640);
     expect(manage('status', 'codex')).toBe('outdated');
     expect(manage('install', 'codex')).toBe('registered');
     const updated = read(file);
-    const [before, after] = CONFIG.split(
-      /\[mcp_servers\.lcars\][\s\S]*?(?=\[mcp_servers\.lcars\.tools)/u,
-    );
-    expect(updated.startsWith(before as string)).toBe(true);
-    expect(updated.endsWith(after as string)).toBe(true);
-    expect(parseToml(updated)).toMatchObject({
+    expect(updated.startsWith(BEFORE)).toBe(true);
+    expect(updated.endsWith(AFTER)).toBe(true);
+    expect(parseToml(updated, { integersAsBigInt: true })).toMatchObject({
       mcp_servers: {
         lcars: {
-          command: 'sh',
-          startup_timeout_sec: 20,
-          env_vars: expect.arrayContaining(['LCARS_RUN_TOKEN']),
+          args: ['-c', expect.stringContaining('.local/bin/lcars')],
+          startup_timeout_sec: 20n,
+          env: { FOO: 'bar' },
+          env_vars: expect.arrayContaining(['MINE', 'LCARS_RUN_TOKEN']),
           tools: { watch: { approval_mode: 'approve' } },
         },
       },
     });
     expect(fs.statSync(file).mode & 0o777).toBe(0o640);
 
-    manage('uninstall', 'codex');
-    expect(read(file)).not.toContain('lcars');
-    expect(read(file)).toContain('trust_level = "trusted" # keep');
+    expect(manage('uninstall', 'codex')).toBe('missing');
+    expect(read(file)).toBe(BEFORE.trimEnd() + '\n' + AFTER);
   });
 
   it.each([
-    ['an inline table', 'mcp_servers = { lcars = { command = "old" } }\n'],
-    ['a dotted key', '[mcp_servers]\nlcars.command = "old"\n'],
-    [
-      'text that only looks like the table',
-      'a = """\n[mcp_servers.lcars]\n"""\n',
-    ],
-  ])('refuses to edit %s', (_name, config) => {
+    ['an array over several lines', `args = [\n  "-c",\n  "${OLD_LAUNCH}",\n]`],
+    ['an inline list of servers', undefined],
+  ])('refuses to edit %s', (_name, args) => {
+    const config = args
+      ? `[mcp_servers.lcars]\ncommand = "sh"\n${args}\n`
+      : 'mcp_servers = { other = { command = "o" } }\n';
     const file = put(at('.codex/config.toml'), config);
     expect(() => manage('install', 'codex')).toThrow('edit it by hand');
     expect(read(file)).toBe(config);
   });
 
-  it('writes through a symlink', () => {
-    const real = put(at('real.toml'), '');
-    fs.mkdirSync(at('.codex'));
-    fs.symlinkSync(real, at('.codex/config.toml'));
-    manage('install', 'codex');
-    expect(fs.lstatSync(at('.codex/config.toml')).isSymbolicLink()).toBe(true);
-    expect(read(real)).toContain('[mcp_servers.lcars]');
-  });
+  it.each([true, false])(
+    'writes through a symlink (target exists: %s)',
+    (exists) => {
+      if (exists) put(at('real.toml'), '');
+      fs.mkdirSync(at('.codex'));
+      fs.symlinkSync('../real.toml', at('.codex/config.toml'));
+      manage('install', 'codex');
+      expect(fs.lstatSync(at('.codex/config.toml')).isSymbolicLink()).toBe(
+        true,
+      );
+      expect(read(at('real.toml'))).toContain('[mcp_servers.lcars]');
+    },
+  );
 });
 
 describe('agy', () => {
   it('keeps other servers and settings added to the entry', () => {
+    const other = { command: 'o' };
+    const lcars = {
+      command: 'sh',
+      args: ['-c', 'exec lcars mcp agy'],
+      disabledTools: ['watch'],
+    };
     const file = put(
       at('.gemini/config/mcp_config.json'),
-      '{"mcpServers":{"other":{"command":"o"},"lcars":{"command":"old","disabledTools":["watch"]}}}',
+      JSON.stringify({ mcpServers: { other, lcars } }),
     );
-    manage('install', 'agy');
+    expect(manage('install', 'agy')).toBe('registered');
     expect(JSON.parse(read(file))).toMatchObject({
-      mcpServers: {
-        other: { command: 'o' },
-        lcars: { command: 'sh', disabledTools: ['watch'] },
-      },
+      mcpServers: { other, lcars: { disabledTools: ['watch'] } },
     });
     manage('uninstall', 'agy');
-    expect(JSON.parse(read(file))).toEqual({
-      mcpServers: { other: { command: 'o' } },
-    });
+    expect(JSON.parse(read(file))).toEqual({ mcpServers: { other } });
+  });
+});
+
+describe("a person's own lcars server", () => {
+  it.each([
+    ['claude', '.claude.json', '{"mcpServers":{"lcars":{"command":"mine"}}}'],
+    ['codex', '.codex/config.toml', '[mcp_servers.lcars]\ncommand = "mine"\n'],
+    [
+      'codex',
+      '.codex/config.toml',
+      'mcp_servers = { lcars = { url = "u" } }\n',
+    ],
+    ['opencode', '.config/opencode/plugins/lcars-mcp.js', 'mine'],
+    [
+      'agy',
+      '.gemini/config/mcp_config.json',
+      '{"mcpServers":{"lcars":{"command":"mine"}}}',
+    ],
+    ['pi', '.pi/agent/extensions/lcars-mcp.ts', 'mine'],
+  ] as const)('is left alone in %s', (runtime, name, body) => {
+    const file = put(at(name), body);
+    for (const action of ['install', 'uninstall', 'status'] as const)
+      expect(manage(action, runtime)).toBe('custom');
+    expect(read(file)).toBe(body);
   });
 });
 
@@ -180,11 +213,14 @@ fs.writeFileSync(file, JSON.stringify(state));
     put(at('.local/bin/claude'), FAKE, 0o755);
     const file = put(
       at('.claude.json'),
-      '{"theme":"x","mcpServers":{"lcars":{"command":"old"}}}',
+      '{"theme":"x","mcpServers":{"lcars":{"command":"sh","args":["-c","exec lcars mcp claude"],"timeout":9}}}',
     );
     expect(manage('status', 'claude')).toBe('outdated');
     expect(manage('install', 'claude')).toBe('registered');
-    expect(JSON.parse(read(file))).toMatchObject({ theme: 'x' });
+    expect(JSON.parse(read(file))).toMatchObject({
+      theme: 'x',
+      mcpServers: { lcars: { timeout: 9 } },
+    });
     expect(manage('uninstall', 'claude')).toBe('missing');
   });
 
@@ -199,13 +235,6 @@ fs.writeFileSync(file, JSON.stringify(state));
 });
 
 describe('files a harness loads', () => {
-  it('never replaces or removes a file lcars did not write', () => {
-    const file = put(at('.pi/agent/extensions/lcars-mcp.ts'), 'mine');
-    expect(() => manage('install', 'pi')).toThrow('not installed by lcars');
-    expect(() => manage('uninstall', 'pi')).toThrow('not installed by lcars');
-    expect(read(file)).toBe('mine');
-  });
-
   it('adds the OpenCode server only when the configuration has none', async () => {
     const plugin = load(OPENCODE_MCP_PLUGIN);
     const setup = async (existing?: object) => {

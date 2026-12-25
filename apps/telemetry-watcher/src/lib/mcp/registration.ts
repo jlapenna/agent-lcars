@@ -27,8 +27,10 @@ function launchCommand(runtime: HookRuntime): [string, string, string] {
 export type McpRegistrationState =
   | 'registered'
   | 'missing'
-  /** Present, but not what this version writes. */
+  /** Installed by an earlier version. */
   | 'outdated'
+  /** The person's own server of that name, which LCARS leaves alone. */
+  | 'custom'
   /** The harness's own CLI, which must make the change, is not installed. */
   | 'unavailable';
 
@@ -66,11 +68,16 @@ function readJson(file: string): JsonRecord {
   return parsed;
 }
 
-/** Keeps a symlinked file a symlink, and an existing file its mode. */
+/** Writes through a symlink, and keeps an existing file's mode. */
 function write(file: string, body: string): void {
-  if (!fs.existsSync(file)) return writeFileAtomic(file, body);
-  const target = fs.realpathSync(file);
-  writeFileAtomic(target, body, fs.statSync(target).mode & 0o777);
+  const link = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink();
+  const target = link
+    ? path.resolve(path.dirname(file), fs.readlinkSync(file))
+    : file;
+  if (link && fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink())
+    return write(target, body);
+  const mode = fs.statSync(target, { throwIfNoEntry: false })?.mode;
+  writeFileAtomic(target, body, mode === undefined ? 0o600 : mode & 0o777);
 }
 
 /** The file in the harness's configuration that registers the server. */
@@ -86,17 +93,35 @@ function registrationFile(
   );
 }
 
+/** The command `install` writes, in this or an earlier version. */
+const LAUNCH_SCRIPT = /^exec .*\blcars\b.* mcp [a-z]+$/u;
+
 function stateOf(
   entry: unknown,
   expected: JsonRecord,
-): 'registered' | 'missing' | 'outdated' {
+): 'registered' | 'missing' | 'outdated' | 'custom' {
   if (entry === undefined) return 'missing';
-  return isRecord(entry) &&
-    Object.entries(expected).every(([key, value]) =>
-      isDeepStrictEqual(entry[key], value),
-    )
+  if (!isRecord(entry)) return 'custom';
+  const args = entry['args'];
+  if (
+    entry['command'] !== 'sh' ||
+    !Array.isArray(args) ||
+    args.length !== 2 ||
+    !LAUNCH_SCRIPT.test(String(args[1]))
+  )
+    return 'custom';
+  // A person may add settings, or names to a list, without it being outdated.
+  return Object.entries(expected).every(([key, value]) =>
+    key === 'env_vars'
+      ? (value as string[]).every((name) => strings(entry[key]).includes(name))
+      : isDeepStrictEqual(entry[key], value),
+  )
     ? 'registered'
     : 'outdated';
+}
+
+function strings(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
 }
 
 // --- Claude Code: its own CLI edits the state file that sessions rewrite.
@@ -127,19 +152,20 @@ function claudeProgram(deps: McpRegistrationDeps): string | undefined {
     });
 }
 
-function claudeState(deps: McpRegistrationDeps): McpRegistrationState {
+function claudeEntry(deps: McpRegistrationDeps): unknown {
   const servers = readJson(claudeStateFile(deps))['mcpServers'];
-  const state = stateOf(
-    isRecord(servers) ? servers[SERVER] : undefined,
-    CLAUDE_ENTRY,
-  );
-  return state === 'registered' || claudeProgram(deps) ? state : 'unavailable';
+  return isRecord(servers) ? servers[SERVER] : undefined;
+}
+
+function claudeState(deps: McpRegistrationDeps): McpRegistrationState {
+  const state = stateOf(claudeEntry(deps), CLAUDE_ENTRY);
+  return state === 'registered' || state === 'custom' || claudeProgram(deps)
+    ? state
+    : 'unavailable';
 }
 
 function runClaude(deps: McpRegistrationDeps, args: readonly string[]): void {
-  const program = claudeProgram(deps);
-  if (!program) throw new Error('claude is not installed');
-  const result = spawnSync(program, ['mcp', ...args], {
+  const result = spawnSync(claudeProgram(deps) ?? 'claude', ['mcp', ...args], {
     cwd: deps.homeDirectory,
     encoding: 'utf8',
     env: { ...deps.env, HOME: deps.homeDirectory },
@@ -153,24 +179,34 @@ function runClaude(deps: McpRegistrationDeps, args: readonly string[]): void {
   }
 }
 
+function addToClaude(deps: McpRegistrationDeps, entry: unknown): void {
+  runClaude(deps, [
+    ...['add-json', '-s', 'user', SERVER],
+    JSON.stringify(entry),
+  ]);
+}
+
 const claude: Registration = {
   status: claudeState,
   install(deps) {
     const state = claudeState(deps);
-    if (state === 'registered' || state === 'unavailable') return;
+    if (state === 'missing') return addToClaude(deps, CLAUDE_ENTRY);
+    if (state !== 'outdated') return;
     // `add-json` refuses to replace an entry.
-    if (state === 'outdated') runClaude(deps, ['remove', '-s', 'user', SERVER]);
-    runClaude(deps, [
-      'add-json',
-      '-s',
-      'user',
-      SERVER,
-      JSON.stringify(CLAUDE_ENTRY),
-    ]);
+    const existing = claudeEntry(deps) as JsonRecord;
+    runClaude(deps, ['remove', '-s', 'user', SERVER]);
+    try {
+      addToClaude(deps, { ...existing, ...CLAUDE_ENTRY });
+    } catch (error) {
+      addToClaude(deps, existing);
+      throw error;
+    }
   },
   uninstall(deps) {
-    const servers = readJson(claudeStateFile(deps))['mcpServers'];
-    if (isRecord(servers) && servers[SERVER] !== undefined)
+    const state = claudeState(deps);
+    if (state === 'registered' && !claudeProgram(deps))
+      throw new Error('claude, which must remove the server, is not installed');
+    if (state === 'registered' || state === 'outdated')
       runClaude(deps, ['remove', '-s', 'user', SERVER]);
   },
 };
@@ -208,98 +244,168 @@ function codexEntry(): JsonRecord {
   return { command, args, env_vars: [...CODEX_SERVER_ENV_VARS] };
 }
 
-function codexServers(source: string): JsonRecord {
-  const servers = parseToml(source)['mcp_servers'];
-  return isRecord(servers) ? servers : {};
+function parseConfig(source: string): JsonRecord {
+  return parseToml(source, { integersAsBigInt: true });
 }
 
-/** The file without its LCARS server, for proving an edit changed no more. */
+function codexServer(source: string): unknown {
+  const servers = parseConfig(source)['mcp_servers'];
+  return isRecord(servers) ? servers[SERVER] : undefined;
+}
+
+/** The configuration without what LCARS manages in it, for proving that an
+ *  edit changed nothing else. */
 function codexRemainder(source: string): JsonRecord {
-  const config = parseToml(source) as JsonRecord;
+  const config = parseConfig(source);
   const servers = config['mcp_servers'];
-  if (isRecord(servers)) {
-    delete servers[SERVER];
-    if (Object.keys(servers).length === 0) delete config['mcp_servers'];
-  }
+  if (!isRecord(servers)) return config;
+  const server = servers[SERVER];
+  if (isRecord(server)) for (const key of MANAGED_KEYS) delete server[key];
   return config;
 }
 
+const MANAGED_KEYS = ['command', 'args', 'env_vars'] as const;
+const MANAGED_LINE = /^\s*(?:command|args|env_vars)\s*=/u;
 const TABLE_HEADER = /^\s*\[/u;
 const SERVER_TABLE = /^\s*\[mcp_servers\.(?:lcars|"lcars")\]\s*(?:#.*)?$/u;
 const SERVER_SUBTABLE = /^\s*\[mcp_servers\.(?:lcars|"lcars")\./u;
+const COMMENT_OR_BLANK = /^\s*(?:#.*)?$/u;
 
-/** Replaces the server's table, or with no entry removes it and its
- *  subtables. Subtables hold Codex's saved per-tool approvals. */
-function editCodexConfig(
-  source: string,
-  entry: JsonRecord | undefined,
-): string {
+/** Writes the managed lines of the server's table, adding the table when it
+ *  is missing, and leaves every other line as it is. */
+function setCodexServer(source: string, entry: JsonRecord): string {
+  const managed = stringifyToml(entry).trimEnd().split('\n');
+  const lines = source.split('\n');
+  const header = lines.findIndex((line) => SERVER_TABLE.test(line));
+  if (header < 0) {
+    const before = source.trimEnd();
+    return [
+      ...(before ? [before, ''] : []),
+      `[mcp_servers.${SERVER}]`,
+      ...managed,
+      '',
+    ].join('\n');
+  }
+  let end = header + 1;
+  while (end < lines.length && !TABLE_HEADER.test(lines[end] as string)) end++;
+  return [
+    ...lines.slice(0, header + 1),
+    ...managed,
+    ...lines.slice(header + 1, end).filter((line) => !MANAGED_LINE.test(line)),
+    ...lines.slice(end),
+  ].join('\n');
+}
+
+/** Removes the server's table and its subtables, which hold Codex's saved
+ *  per-tool approvals. Comments after a table belong to what follows it. */
+function removeCodexServer(source: string): string {
   const lines = source.split('\n');
   const output: string[] = [];
-  const table = entry
-    ? [`[mcp_servers.${SERVER}]`, ...stringifyToml(entry).trimEnd().split('\n')]
-    : [];
-  let placed = false;
   for (let index = 0; index < lines.length;) {
     const line = lines[index] as string;
-    const ours = SERVER_TABLE.test(line);
-    if (!ours && (entry || !SERVER_SUBTABLE.test(line))) {
+    if (!SERVER_TABLE.test(line) && !SERVER_SUBTABLE.test(line)) {
       output.push(line);
       index++;
       continue;
     }
-    index++;
-    while (index < lines.length && !TABLE_HEADER.test(lines[index] as string))
-      index++;
-    if (ours && entry) {
-      output.push(...table, ...(index < lines.length ? [''] : []));
-      placed = true;
-    }
+    let end = index + 1;
+    while (end < lines.length && !TABLE_HEADER.test(lines[end] as string))
+      end++;
+    let last = end;
+    while (last > index + 1 && COMMENT_OR_BLANK.test(lines[last - 1] as string))
+      last--;
+    // The blank line before the table already separates what follows it.
+    while (
+      last < end &&
+      !(lines[last] as string).trim() &&
+      !output.at(-1)?.trim()
+    )
+      last++;
+    index = end;
+    output.push(...lines.slice(last, end));
   }
-  let edited = output.join('\n');
-  if (entry && !placed)
-    edited = `${edited.trimEnd()}${edited.trim() ? '\n\n' : ''}${table.join('\n')}`;
-  edited = `${edited.trimEnd()}\n`;
+  return `${output.join('\n').trimEnd()}\n`;
+}
 
-  let intact: boolean;
+/** smol-toml's tables have no prototype, and object spreads do. */
+function plain(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(plain);
+  if (!isRecord(value) || value instanceof Date) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, plain(item)]),
+  );
+}
+
+/** Writes an edit only after proving what it changed. */
+function writeCodexConfig(
+  file: string,
+  edited: string,
+  isRight: () => boolean,
+): void {
+  let right: boolean;
   try {
-    intact =
-      isDeepStrictEqual(codexRemainder(source), codexRemainder(edited)) &&
-      stateOf(codexServers(edited)[SERVER], entry ?? {}) ===
-        (entry ? 'registered' : 'missing');
+    right = isRight();
   } catch {
-    intact = false;
+    right = false;
   }
-  if (!intact)
+  if (!right)
     throw new Error(
-      `the ${SERVER} server in config.toml is not a plain [mcp_servers.${SERVER}] table; edit it by hand`,
+      `cannot safely edit [mcp_servers.${SERVER}] in ${file}; edit it by hand`,
     );
-  return edited;
+  write(file, edited);
 }
 
 const codex: Registration = {
   status: (deps) =>
     stateOf(
-      codexServers(readOptional(registrationFile('codex', deps)) ?? '')[SERVER],
+      codexServer(readOptional(registrationFile('codex', deps)) ?? ''),
       codexEntry(),
     ),
   install(deps) {
     const file = registrationFile('codex', deps);
     const source = readOptional(file) ?? '';
-    const existing = codexServers(source)[SERVER];
-    if (stateOf(existing, codexEntry()) === 'registered') return;
-    const kept = Object.fromEntries(
-      Object.entries(isRecord(existing) ? existing : {}).filter(
-        ([, value]) => !isRecord(value),
-      ),
-    );
-    write(file, editCodexConfig(source, { ...kept, ...codexEntry() }));
+    const existing = codexServer(source);
+    const state = stateOf(existing, codexEntry());
+    if (state === 'registered' || state === 'custom') return;
+    const entry = codexEntry();
+    if (isRecord(existing))
+      entry['env_vars'] = [
+        ...new Set([
+          ...strings(existing['env_vars']),
+          ...CODEX_SERVER_ENV_VARS,
+        ]),
+      ];
+    const edited = setCodexServer(source, entry);
+    writeCodexConfig(file, edited, () => {
+      const before = codexRemainder(source);
+      if (state === 'missing') {
+        before['mcp_servers'] = {
+          ...(before['mcp_servers'] as JsonRecord | undefined),
+          [SERVER]: {},
+        };
+      }
+      return (
+        stateOf(codexServer(edited), entry) === 'registered' &&
+        isDeepStrictEqual(plain(codexRemainder(edited)), plain(before))
+      );
+    });
   },
   uninstall(deps) {
     const file = registrationFile('codex', deps);
-    const source = readOptional(file);
-    if (source !== undefined && codexServers(source)[SERVER] !== undefined)
-      write(file, editCodexConfig(source, undefined));
+    const source = readOptional(file) ?? '';
+    const state = stateOf(codexServer(source), codexEntry());
+    if (state === 'missing' || state === 'custom') return;
+    const edited = removeCodexServer(source);
+    writeCodexConfig(file, edited, () => {
+      const before = parseConfig(source);
+      const servers = before['mcp_servers'] as JsonRecord;
+      delete servers[SERVER];
+      if (Object.keys(servers).length === 0) delete before['mcp_servers'];
+      const after = parseConfig(edited);
+      if (isDeepStrictEqual(after['mcp_servers'], {}))
+        delete after['mcp_servers'];
+      return isDeepStrictEqual(plain(after), plain(before));
+    });
   },
 };
 
@@ -325,7 +431,8 @@ const agy: Registration = {
     const config = readJson(file);
     const servers = agyServers(config);
     const existing = servers[SERVER];
-    if (stateOf(existing, agyEntry()) === 'registered') return;
+    const state = stateOf(existing, agyEntry());
+    if (state === 'registered' || state === 'custom') return;
     servers[SERVER] = {
       ...(isRecord(existing) ? existing : {}),
       ...agyEntry(),
@@ -337,7 +444,8 @@ const agy: Registration = {
     const file = registrationFile('agy', deps);
     const config = readJson(file);
     const servers = agyServers(config);
-    if (servers[SERVER] === undefined) return;
+    const state = stateOf(servers[SERVER], agyEntry());
+    if (state === 'missing' || state === 'custom') return;
     delete servers[SERVER];
     write(file, `${JSON.stringify(config, null, 2)}\n`);
   },
@@ -348,25 +456,21 @@ const agy: Registration = {
 const OWNED_FILE_MARKER = '// installed by lcars';
 
 function ownedFile(runtime: 'opencode' | 'pi', body: string): Registration {
-  const refuseForeign = (file: string) => {
-    const current = readOptional(file);
-    if (current !== undefined && !current.startsWith(OWNED_FILE_MARKER))
-      throw new Error(`${file} was not installed by lcars`);
-    return current;
+  const status = (deps: McpRegistrationDeps) => {
+    const current = readOptional(registrationFile(runtime, deps));
+    if (current === undefined) return 'missing';
+    if (!current.startsWith(OWNED_FILE_MARKER)) return 'custom';
+    return current === body ? 'registered' : 'outdated';
   };
   return {
-    status(deps) {
-      const current = readOptional(registrationFile(runtime, deps));
-      if (current === undefined) return 'missing';
-      return current === body ? 'registered' : 'outdated';
-    },
+    status,
     install(deps) {
-      const file = registrationFile(runtime, deps);
-      if (refuseForeign(file) !== body) write(file, body);
+      if (['missing', 'outdated'].includes(status(deps)))
+        write(registrationFile(runtime, deps), body);
     },
     uninstall(deps) {
-      const file = registrationFile(runtime, deps);
-      if (refuseForeign(file) !== undefined) fs.unlinkSync(file);
+      if (['registered', 'outdated'].includes(status(deps)))
+        fs.unlinkSync(registrationFile(runtime, deps));
     },
   };
 }

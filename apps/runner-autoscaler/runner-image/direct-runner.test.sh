@@ -62,6 +62,22 @@ unset HINDSIGHT_API_TOKEN HINDSIGHT_DISABLED HINDSIGHT_CONFIG HINDSIGHT_BANK_ID
 # settings.json that way).
 unset CLAUDE_CONFIG_DIR CODEX_HOME ANTIGRAVITY_CONFIG_DIR OPENCODE_CONFIG \
   OPENCODE_CONFIG_DIR OPENCODE_BASE_CONFIG_DIR OPENCODE_CONFIG_CONTENT XDG_CONFIG_HOME
+# Processes a scenario started that are still running. Every one inherited a
+# path under $tmp; the scan itself must not.
+leftover_processes() {
+  # shellcheck disable=SC2016 # Expanded by the inner shell.
+  env -i PATH="$real_path" FIXTURE_ROOT_PATTERN="${tmp##*/}/" /bin/bash -c '
+    pattern="$FIXTURE_ROOT_PATTERN"
+    unset FIXTURE_ROOT_PATTERN
+    for entry in /proc/[0-9]*; do
+      [ "${entry#/proc/}" != "$$" ] || continue
+      { tr "\0" "\n" < "$entry/environ"; } 2>/dev/null | env -i /bin/grep -qF "$pattern" &&
+        printf "%s\n" "${entry#/proc/}"
+    done
+    exit 0
+  '
+}
+
 cleanup() {
   local result=$?
   trap - EXIT
@@ -78,6 +94,10 @@ cleanup() {
       fi
     done
   fi
+  local leftover
+  leftover="$(leftover_processes)"
+  # shellcheck disable=SC2086 # One pid per word.
+  [ -z "$leftover" ] || kill $leftover 2>/dev/null || true
   rm -rf "$tmp"
   exit "$result"
 }
@@ -3654,5 +3674,17 @@ PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/agy-job-auth.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-environment.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/job-secret-environment.test.mjs"
+fi
+
+# A runner that ends must take its background loops with it.
+for _ in 1 2 3 4 5; do
+  leftover="$(leftover_processes)"
+  [ -n "$leftover" ] || break
+  sleep 1
+done
+if [ -n "$leftover" ]; then
+  # shellcheck disable=SC2086 # One pid per word.
+  ps -o pid=,args= -p $leftover >&2 || true
+  fail "scenarios left processes running"
 fi
 echo "direct-runner.sh ${1:-all}: OK"
