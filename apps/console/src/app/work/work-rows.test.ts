@@ -88,6 +88,13 @@ it('reads only the start of a long message', () => {
   expect(preview('word '.repeat(50_000))).toHaveLength(240);
 });
 
+it('omits the code fence language from a parked decision headline', () => {
+  const message = 'Use this value?\n```json\n42\n```';
+  expect(nativeRow(queueEntry(withResult('parked', message))).lead).toBe(
+    'Use this value? 42',
+  );
+});
+
 it('leads a parked row with its question and a failed row with its task', () => {
   expect(
     nativeRow(queueEntry(withResult('parked', 'Firestore or GitHub?'))),
