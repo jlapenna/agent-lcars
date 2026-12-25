@@ -119,7 +119,8 @@ function relatedReposFrom(doc: CliSessionDoc): WatchedRepo[] {
   return repos;
 }
 
-function toCliSession(doc: CliSessionDoc, now: string): CliSession {
+/** One stored CLI session as the Console shows it at `now`. */
+export function toCliSession(doc: CliSessionDoc, now: string): CliSession {
   const relatedRepos = relatedReposFrom(doc);
   return {
     sessionId: doc.sessionId,

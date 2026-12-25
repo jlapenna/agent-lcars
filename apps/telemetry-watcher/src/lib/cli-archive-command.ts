@@ -494,7 +494,15 @@ export function defaultCliArchiveDependencies(
     claim: async (session, captureId) => {
       await store.runTransaction(async (tx) => {
         const doc = await tx.get(ref(session.sessionId));
-        if (!sameSession(doc.data() as ArchiveSession | undefined, session))
+        const current = doc.data() as ArchiveSession | undefined;
+        const archive = current?.cliTranscriptArchive;
+        // A revocation since this command read the session stands: this
+        // capture must not overwrite it.
+        if (
+          !sameSession(current, session) ||
+          (archive?.status === 'expired' &&
+            archive.captureId !== session.cliTranscriptArchive?.captureId)
+        )
           throw new Error('session-changed');
         tx.update(doc.ref, {
           [SESSION_WRITTEN_AT_FIELD]: FieldValue.serverTimestamp(),

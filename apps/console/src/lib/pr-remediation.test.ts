@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliSession } from './cli-sessions';
 import type { DispatchTokenProvider } from './github-app-tokens';
+import { MemoryHandoffStore } from './handoff-store';
 import { drainOutbox } from './orchestrator-dispatch';
 import {
   handleReconcile,
@@ -1353,6 +1354,7 @@ describe('automatic pull-request review & conflict remediation', () => {
     const reconcileWith = async (
       cliSessions: () => Promise<{ sessions: CliSession[]; warnings: [] }>,
       pullRequestAuthors?: PrRemediationDeps['pullRequestAuthors'],
+      handoffReads: Pick<PrRemediationDeps, 'handoffs' | 'cliSession'> = {},
     ) => {
       const f = createFixture();
       f.setPr(LCARS_REPO, 3501, {
@@ -1383,7 +1385,12 @@ describe('automatic pull-request review & conflict remediation', () => {
         ],
       });
       const result = await reconcilePullRequestRemediation(
-        { ...f.remediationDeps, cliSessions, pullRequestAuthors },
+        {
+          ...f.remediationDeps,
+          cliSessions,
+          pullRequestAuthors,
+          ...handoffReads,
+        },
         anchor,
       );
       return { result, runs: await f.store.listRuns(anchor) };
@@ -1474,6 +1481,109 @@ describe('automatic pull-request review & conflict remediation', () => {
         action: 'remediated',
         outcome: { kind: 'accepted' },
       });
+    }
+
+    // Local and fleet handoff: a live author that gave the pull request, its
+    // branch or its commit to the fleet no longer holds it, so the fleet
+    // fixes it; a session that took it over holds it from any checkout.
+    const given = (over: object = {}) => ({
+      anchor: { kind: 'github' as const, ...anchor },
+      to: 'fleet' as const,
+      sessionId: 'author-session',
+      host: 'pike',
+      agent: 'codex',
+      by: 'user:jlapenna',
+      at: T0,
+      ...over,
+    });
+    const issue = { kind: 'github' as const, repo: LCARS_REPO, issue: 3400 };
+    for (const record of [
+      given(),
+      given({ anchor: issue, branch: 'feat/service-container' }),
+      given({ anchor: issue, sha: HEAD_1 }),
+    ]) {
+      const handoffs = new MemoryHandoffStore();
+      await handoffs.put(record, undefined);
+      const { result } = await reconcileWith(sessions(session()), undefined, {
+        handoffs,
+      });
+      expect(result).toMatchObject({
+        action: 'remediated',
+        outcome: { kind: 'accepted' },
+      });
+    }
+    {
+      // Work handed off on another branch releases nothing here.
+      const handoffs = new MemoryHandoffStore();
+      await handoffs.put(
+        given({ anchor: issue, branch: 'feat/other' }),
+        undefined,
+      );
+      const { result } = await reconcileWith(sessions(session()), undefined, {
+        handoffs,
+      });
+      expect(result).toEqual({
+        action: 'ignored',
+        reason: 'interactive-owner',
+      });
+    }
+    {
+      const handoffs = new MemoryHandoffStore();
+      await handoffs.put(
+        given({ to: 'session', sessionId: 'taker' }),
+        undefined,
+      );
+      const taker = session({ sessionId: 'taker', branch: 'elsewhere' });
+      const taken = await reconcileWith(sessions(), undefined, {
+        handoffs,
+        cliSession: async () => taker,
+      });
+      expect(taken.result).toEqual({
+        action: 'ignored',
+        reason: 'interactive-owner',
+      });
+      // The taker has ended: its record no longer stands.
+      const lapsed = await reconcileWith(sessions(), undefined, {
+        handoffs,
+        cliSession: async () => ({ ...taker, liveness: 'ended' }),
+      });
+      expect(lapsed.result).toMatchObject({ action: 'remediated' });
+      // The taker's telemetry cannot be read: it may still be working, so
+      // it keeps the pull request.
+      const unverified = await reconcileWith(sessions(), undefined, {
+        handoffs,
+        cliSession: async () => {
+          throw new Error('firestore unavailable');
+        },
+      });
+      expect(unverified.result).toEqual({
+        action: 'ignored',
+        reason: 'interactive-owner',
+      });
+      // The records cannot be read: a live author still holds its pull
+      // request, and with no session in sight a takeover cannot be ruled
+      // out, so the pull request is left alone until they can be.
+      const get = vi
+        .spyOn(handoffs, 'get')
+        .mockRejectedValue(new Error('unavailable'));
+      const unread = await reconcileWith(sessions(session()), undefined, {
+        handoffs,
+      });
+      expect(unread.result).toEqual({
+        action: 'ignored',
+        reason: 'interactive-owner',
+      });
+      const nobody = await reconcileWith(sessions(), undefined, { handoffs });
+      expect(nobody.result).toEqual({
+        action: 'ignored',
+        reason: 'interactive-owner',
+      });
+      get.mockRestore();
+      await handoffs.remove({ kind: 'github', ...anchor });
+      const readable = await reconcileWith(sessions(), undefined, {
+        handoffs,
+      });
+      expect(readable.result).toMatchObject({ action: 'remediated' });
     }
   });
 
@@ -2307,6 +2417,8 @@ describe('automatic pull-request review & conflict remediation', () => {
         lcarsVerdict: 'none',
         approvedBy: [],
         complete: true,
+        // Its head lives in the pull request's own repository.
+        headBranch: 'claude/remove-vendored-skill',
         fork: false,
         // The fixture's description ends with its Claude Code session link.
         authorship: {

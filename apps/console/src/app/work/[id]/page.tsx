@@ -1,6 +1,10 @@
+import { logger } from '@agent-lcars/logging';
+import { workIdSchema } from '@agent-lcars/work';
 import { workTitle } from '@agent-lcars/work/derive';
 import { notFound } from 'next/navigation';
 
+import { anchorSessionReads } from '@/lib/anchor-sessions';
+import { readHandoffView } from '@/lib/handoffs';
 import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
 import { consolePage } from '../../console-page';
@@ -27,7 +31,25 @@ export default consolePage<PageProps>({
   access: 'signed-in',
   async render({ route, session }) {
     const { id } = await route.params;
-    const [err, item] = await getItem({ id, timeline: 'full' });
+    const admin = session.user?.isAdmin === true;
+    const [[err, item], handoff] = await Promise.all([
+      getItem({ id, timeline: 'full' }),
+      // The item carries its handoff scoped to its own repository; an admin
+      // reads every session's details, as on `/task`.
+      admin && workIdSchema.safeParse(id).success
+        ? readHandoffView(
+            anchorSessionReads,
+            { kind: 'work', id },
+            'all',
+            (error) =>
+              logger.error(
+                'agent-lcars: handoff unreadable for work %s; serving the item without it: %s',
+                id,
+                String(error),
+              ),
+          )
+        : undefined,
+    ]);
 
     if (err?.code === 'NOT_FOUND') {
       notFound();
@@ -68,7 +90,8 @@ export default consolePage<PageProps>({
       body: (
         <ItemPageContent
           detail={detail}
-          canViewSessions={session.user?.isAdmin === true}
+          handoff={handoff}
+          canViewSessions={admin}
         />
       ),
     };

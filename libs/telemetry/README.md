@@ -80,8 +80,11 @@ including ID-less calls and restricted exports.
 
 A CLI session may also carry a short-lived live window under its archive
 consent record. Its lease, host, session, provider and object identity are
-independent of the immutable archive cursor. Only the consenting foreground
-publisher can renew its lease. A replacement or revocation fences old writes.
+independent of the immutable archive cursor. Only the publisher that opened
+it can renew its lease: the consenting foreground command, or the host's
+sharer under the operator's
+[standing consent](../../apps/telemetry-watcher/README.md#standing-consent).
+A replacement or revocation fences old writes.
 
 The OpenCode timeline reads both 1.x `info`/`parts` messages and 2.x flat
 messages in a single session export. Preserve turn order, tool IDs, timing,
@@ -90,17 +93,26 @@ completion without visible output must not acquire a successful result from
 a timestamp alone. Keep redacted turns readable. Omit synthetic prompts,
 reasoning, attachments, snapshots and arbitrary metadata.
 
-OpenCode's native store is one SQLite database, so the watcher first uses the
-supported `opencode session list --standalone` (up to `LIST_MAX_COUNT` = 10,000
-sessions) and sanitized `opencode session export --standalone` CLI surface to
-materialize exact-workspace sessions as compact metadata-only JSONL. The CLI
-runs in standalone mode with a private empty config directory
-(`OPENCODE_DISABLE_PROJECT_CONFIG=true`) and a credential-free environment, and
-a strict allowlist drops message bodies, tool input/output, nested path-like
-fields, permissions, sharing, and arbitrary metadata before archive upload.
-Command time and output sizes are hard-bounded; failures are fail-soft. The
-adapter then reduces those exports through the same path as the agents that
-already write JSONL.
+OpenCode runner finalization uses `opencode session list --standalone`
+(up to 10,000 sessions) to select exact-workspace sessions. For each session,
+capture one bounded `opencode session export --standalone` and validate the
+session ID and messages array. Run with a private empty config directory,
+`OPENCODE_DISABLE_PROJECT_CONFIG=true`, a credential-free environment and
+command time and output limits. Reduce only an allowlisted local JSONL
+projection for summary telemetry. Message bodies, tool arguments, output
+and arbitrary metadata stay out of the session summary.
+
+Archive the full export once after runner secret redaction. For new successful
+captures, both `transcriptGcsUri` and `resumeGcsUri` identify that run's
+`.export.json` object. Keep the native conversation, tool IDs, inputs, results
+and outcomes available to the authorized timeline and resume reader.
+Existing separate transcript and resume objects remain readable.
+
+If full capture fails, try a bounded sanitized export for the summary.
+If full capture or upload fails, archive the restricted JSONL projection
+when available, without resume capability. Never reuse a previous full
+export for a failed capture. Clear stale archive references at finalization.
+Personal CLI archive consent and retention are unchanged.
 
 `runner finalize` accepts only the runner image's root-owned, non-writable
 `/usr/local/bin/opencode` and deliberately fails closed if that binary is

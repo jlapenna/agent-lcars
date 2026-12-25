@@ -320,6 +320,10 @@ interface BaseSessionDoc {
   resolvedModel?: string;
   permissionMode?: string;
   title?: string;
+  /** Where `title` came from. Only `declared` is the operator's or agent's
+   * own statement; the others are taken from the conversation. Absent on
+   * documents written before the field existed: treat as not declared. */
+  titleSource?: SessionTitleSource;
   /** See {@link SessionSummary.status}. Rendered under the title with its
    * own age; hidden entirely once `liveness` is `ended` (a console
    * concern — see `SessionSummary.status`'s doc comment for the
@@ -385,37 +389,19 @@ interface IssueAgentSessionDocBase extends BaseSessionDoc {
    * sessions. `runId` identifies the claimed execution. */
   intentId?: string;
   issueNumber?: number;
-  /** `gs://` URI of this run's archived session data (Slice 2's runner-mode
-   * shipper — see `apps/telemetry-watcher/src/lib/finalize.ts` and issue
-   * #24).
-   * Issue-agent sessions
-   * only: `cli` docs are built from a transcript already on local disk, so
-   * there is no runner-container-destroyed-on-exit problem to solve for
-   * them.
-   *
-   * OpenCode's SQLite-backed store is materialized through the CLI's export
-   * contract into one JSONL object per session before upload, while Claude
-   * Code and Codex already write per-session files. Do not assume an archived
-   * object is console-renderable without checking
-   * {@link IssueAgentSessionDoc.renderable} first. The OpenCode
-   * metadata archive can render redacted turns; its full export, when present
-   * in resumeGcsUri, supplies conversation content. */
 }
 
 /** An archived issue-agent transcript carries the capture-time renderability
  * decision for transcriptGcsUri. A separately archived OpenCode resume export
  * is also supported by the console timeline. */
 export interface ArchivedIssueAgentSessionDoc extends IssueAgentSessionDocBase {
+  /** Authorized transcript object for this run. OpenCode stores the full
+   * export when available and a restricted JSONL projection on failure. */
   transcriptGcsUri: string;
   renderable: boolean;
-  /**
-   * The artifact a later run can actually resume from, when that is not the
-   * same file as the telemetry transcript. Claude and Codex archive their raw CLI
-   * session, so `transcriptGcsUri` is both; OpenCode's telemetry archive is
-   * metadata-only, so its resumable artifact is a separate full export. The
-   * console can also read that export to render conversation turns. Absent means "resume from
-   * `transcriptGcsUri`".
-   */
+  /** OpenCode requires this explicit resume capability. It points to the
+   * full export, also used as the primary transcript on newer runs. Older
+   * runs may have a separate metadata-only transcript. */
   resumeGcsUri?: string;
 }
 
@@ -468,7 +454,7 @@ export interface BuildSessionDocOptions {
  * Closed union of `SessionDoc` fields a write can request DELETED from
  * Firestore rather than merely omitted (issue #1257) — `status` and
  * `statusUpdatedAt` (always requested together), `resolvedModel`,
- * `herdrPaneId` (a session no longer observed in a herdr-core terminal), and CLI
+ * `herdrPaneId` (a session no longer observed in a herdr-core terminal), OpenCode resume and CLI
  * archive capability fields (revoked when consent is absent; see
  * {@link buildSessionWrite}'s `clearFields` derivation in `session-doc.ts`).
  * Closed on purpose: nothing else on `SessionDoc` is deletable this way, so
@@ -480,9 +466,11 @@ export type ClearableSessionField =
   | 'herdrPaneId'
   | 'status'
   | 'statusUpdatedAt'
+  | 'titleSource'
   | 'resolvedModel'
   | 'codexUsage'
   | 'cliTranscriptArchive'
+  | 'resumeGcsUri'
   | 'transcriptGcsUri'
   | 'renderable';
 

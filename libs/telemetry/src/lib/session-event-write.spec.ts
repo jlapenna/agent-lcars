@@ -99,6 +99,41 @@ describe('sessionWriteForEvent', () => {
       ).toEqual([]);
     }
   });
+  it('keeps a declared title source through a lifecycle-only end event', () => {
+    const existing = sessionWriteForEvent(
+      event({
+        summary: {
+          ...summary,
+          title: 'Fix the importer',
+          titleSource: 'declared',
+        },
+      }),
+      undefined,
+      NOW,
+    )!.doc;
+    expect(existing.titleSource).toBe('declared');
+    const ending = sessionWriteForEvent(
+      event({ summary: undefined, kind: 'end' }),
+      existing,
+      NOW,
+    );
+    expect(ending?.doc).toMatchObject({
+      title: 'Fix the importer',
+      titleSource: 'declared',
+      liveness: 'ended',
+    });
+    expect(ending?.clearFields).not.toContain('titleSource');
+    // A later summary whose title is the first prompt replaces the source.
+    const retitled = sessionWriteForEvent(
+      event({
+        summary: { ...summary, title: 'please fix', titleSource: 'inferred' },
+      }),
+      existing,
+      NOW,
+    );
+    expect(retitled?.doc.titleSource).toBe('inferred');
+  });
+
   it('preserves observed actor in a lifecycle-only end event and clears it on a failed refresh', () => {
     const existing = sessionWriteForEvent(
       event({ summary: { ...summary, githubActor: 'jlapenna' } }),

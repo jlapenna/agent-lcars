@@ -740,10 +740,17 @@ test.describe('responsive decision inbox', () => {
 
     await page.keyboard.press('Enter');
     const choices = page.getByRole('menuitem');
-    await expect(choices).toHaveCount(11);
+    await expect(choices).toHaveCount(13);
     await expect(
       page.getByRole('menuitem', { name: 'Pending decisions' }),
     ).toHaveAttribute('aria-current', 'true');
+    // Local sessions that need the operator filter like any other reason.
+    await expect(
+      page.getByRole('menuitem', { name: 'Session blocked' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('menuitem', { name: 'Session waiting' }),
+    ).toBeVisible();
     await expect(
       page.getByRole('menuitem', { name: 'Ready for agent' }),
     ).toBeVisible();

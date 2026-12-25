@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import * as os from 'node:os';
 
 import {
   defaultArtifactCommandDeps,
@@ -10,6 +11,7 @@ import {
   executeHookCommand,
   flusherBundlePath,
 } from './lib/hook/hook-command';
+import { loadHookClientConfig } from './lib/hook/hook-config';
 import { executeIntegrationCommand } from './lib/hook/integration';
 import {
   defaultInvestigateCommandDeps,
@@ -21,7 +23,15 @@ import {
   retiredSessionForm,
   WATCH_COMMANDS,
 } from './lib/session-events-command';
+import {
+  executeSessionMessagesCommand,
+  sessionMessagesPath,
+} from './lib/session-messages-switch';
 import { executeSessionTitleAnnotationCommand } from './lib/session-title-annotation-command';
+import {
+  executeSessionShareCommand,
+  transcriptSharingPath,
+} from './lib/transcript-sharing-consent';
 import { defaultWorkCommandDeps, executeWorkCommand } from './lib/work-command';
 
 // The bundle target (`session-title-cli`) builds CJS, which cannot execute a
@@ -41,6 +51,26 @@ void (async () => {
       argv.slice(1),
       defaultSessionEventsCommandDeps(process.env),
     );
+    return;
+  }
+  if (argv[0] === 'session' && argv[1] === 'share') {
+    const home = os.homedir();
+    process.exitCode = executeSessionShareCommand(argv.slice(2), {
+      filePath: transcriptSharingPath(home),
+      allowlist: loadHookClientConfig({ homeDirectory: home }).repos,
+      now: () => new Date(),
+      out: (line) => process.stdout.write(`${line}\n`),
+      err: (line) => process.stderr.write(`${line}\n`),
+    });
+    return;
+  }
+  if (argv[0] === 'session' && argv[1] === 'messages') {
+    process.exitCode = executeSessionMessagesCommand(argv.slice(2), {
+      filePath: sessionMessagesPath(os.homedir()),
+      now: () => new Date(),
+      out: (text) => process.stdout.write(text),
+      err: (text) => process.stderr.write(text),
+    });
     return;
   }
   if (argv[0] === 'session' && argv[1] === 'archive') {

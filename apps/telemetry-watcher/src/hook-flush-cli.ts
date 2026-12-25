@@ -1,13 +1,91 @@
+import * as os from 'node:os';
+import * as path from 'node:path';
+
 import {
   CLI_ARCHIVE_USAGE,
   defaultCliArchiveDependencies,
   executeCliArchiveCommand,
 } from './lib/cli-archive-command';
+import { transcriptChanges } from './lib/cli-transcript-follow';
+import { listRecentHookSessions } from './lib/events/session-reporter';
 import { defaultFlushDependencies, runFlush } from './lib/hook/flush-command';
+import { loadHookClientConfig } from './lib/hook/hook-config';
+import { readHookSessionState, readSessionScope } from './lib/hook/hook-state';
+import { SESSION_STATE_DIRECTORY } from './lib/session-title-paths';
+import {
+  runTranscriptSharer,
+  type SharerLogEntry,
+  STANDING_UPLOAD_COOLDOWN_MS,
+  TranscriptSharer,
+} from './lib/transcript-sharer';
+import {
+  readTranscriptSharingConsent,
+  transcriptSharingPath,
+} from './lib/transcript-sharing-consent';
+
+/** `lcars-hook-flush.cjs share`: run by the events agent while the operator's
+ * standing consent is in force. Prints one JSON line per event for it. */
+async function share(): Promise<void> {
+  const home = os.homedir();
+  const consentFile = transcriptSharingPath(home);
+  const stateDirectory = path.join(home, SESSION_STATE_DIRECTORY);
+  const parent = process.ppid;
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  const sharer = new TranscriptSharer({
+    readConsent: () => readTranscriptSharingConsent(consentFile),
+    allowlist: () => loadHookClientConfig({ homeDirectory: home }).repos,
+    listSessions: () => listRecentHookSessions(stateDirectory, Date.now()),
+    readSession: (id) => readHookSessionState(stateDirectory, id),
+    sessionScope: (id) => readSessionScope(stateDirectory, id),
+    archive: defaultCliArchiveDependencies(),
+    run: executeCliArchiveCommand,
+    changes: (file, signal) =>
+      transcriptChanges(file, {
+        signal,
+        cooldownMs: STANDING_UPLOAD_COOLDOWN_MS,
+      }),
+    now: Date.now,
+    log: (entry: SharerLogEntry) => {
+      process.stdout.write(`${JSON.stringify(entry)}\n`);
+    },
+  });
+  await runTranscriptSharer({
+    sharer,
+    signal: abort.signal,
+    sleep: (ms, signal) =>
+      new Promise<void>((resolve) => {
+        // A lost parent must not leave a sharer running under nobody.
+        if (process.ppid !== parent) abort.abort();
+        if (signal.aborted) return resolve();
+        const timer = setTimeout(done, ms);
+        function done() {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', done);
+          resolve();
+        }
+        signal.addEventListener('abort', done);
+      }),
+  });
+}
 
 // `lcars-hook-flush.cjs`: spawned by `lcars hook <runtime>` and `lcars hook
 // flush`. Never fails its caller; outcomes are recorded in hook.log.
 void (async () => {
+  if (process.argv[2] === 'share') {
+    try {
+      await share();
+      process.exitCode = 0;
+    } catch {
+      process.stderr.write(
+        'Transcript sharing unavailable; configure the existing telemetry writer.\n',
+      );
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (process.argv[2] === 'archive') {
     if (process.argv.length === 3 || process.argv[3] === '--help') {
       process.stderr.write(`${CLI_ARCHIVE_USAGE}\n`);

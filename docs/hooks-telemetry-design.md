@@ -355,6 +355,27 @@ runtime, clientVersion }` records provenance.
 
 In-Flight UI latency improves from a 10 s tick to the hook (seconds).
 
+**Driven runs (specified, not yet implemented).** On a run started through the
+[provider drive](lifecycle-systems.md#provider-drive), the driver already
+receives every message, tool call, tool result and usage record. It feeds each
+one once into the harness's existing adapter, which gains an incremental form
+(`push` one record, read the current summary), and writes the resulting
+`SessionEventV1` to the same spool. The flusher, throttle, ordering, session
+doc and privacy rules above are unchanged.
+
+- For the driven session, the `lcars hook` client records nothing: one writer
+  owns each session's `seq`. It still runs its non-telemetry work, such as
+  artifact handling, and still reports sessions the driver does not see,
+  including native children.
+- The driver converts a protocol record to the shape the adapter already
+  reads. There is no second reducer per harness.
+- A harness moves to driver telemetry only when the streamed summary equals
+  the summary reduced from the transcript of the same recorded session. Until
+  then its driven runs keep hook telemetry. A field the protocol does not carry
+  is recorded as a gap in the harness capability record.
+- `finalize` still reads the whole transcript once, after the provider exits,
+  and writes the authoritative ended doc and GCS archive.
+
 ### 4.6 Workstation distribution (homegit)
 
 - `dot_claude/modify_settings.json` MANAGED gains the hook entries in
@@ -381,8 +402,8 @@ trusted_hash = "..."` in `~/.codex/config.toml`, and homegit's
   straight from a sparse clone by homegit's
   `homegit-repo-tools-bootstrap.sh`, so built esbuild bundles do not fit
   there. Instead `.github/workflows/publish-workstation-cli.yml` builds the
-  four workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
-  `lcars-session-title.cjs`, `lcars-events-agent.cjs`, packaged by
+  five workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
+  `lcars-session-title.cjs`, `lcars-events-agent.cjs`, `lcars-mcp.cjs`, packaged by
   `apps/telemetry-watcher/bin/package-workstation-cli.sh`) and their launcher
   from each `main` revision that passes CI and publishes them as one archive on
   the `workstation-cli` release. Homegit unpacks it at
@@ -466,6 +487,13 @@ them:
   same reason, but derives state on the console from the event stream
   rather than from a per-host server, because a per-host server is the
   daemon this design removes.
+- **Title provenance.** The session document stores `titleSource` beside
+  `title`: `declared` (`lcars session title`), `generated` (the harness's
+  own summary) or `inferred` (the first prompt). A write whose title has no
+  known source clears the field, so a stored `declared` never outlives the
+  title it described. Only a `declared` title may leave the Console, in an
+  [Inbox notification](inbox-notifications.md#delivery-contract); the
+  other two come from the conversation.
 - **Pane identity when present.** On a workstation the client adds
   `herdrPaneId` to the summary: the address herdr-core gives the session's
   own terminal, which is also the pane ID Ovis opens it by. It is an
@@ -500,8 +528,9 @@ them:
   its link until it stops displaying as idle. A terminal outlives its
   sessions, so in a session list a pane's link goes only to the session most
   recently active in it (`getCliSessions`); a session page reads one session
-  and cannot tell. A later phase can join herdr's
-  `blocked` recognition, which sees approval UIs no hook reports.
+  and cannot tell. The host events agent reports
+  herdr's `blocked` and unseen `done` recognition, which sees approval UIs no
+  hook reports, as [session attention](lifecycle-systems.md#session-attention).
 
 ## 5. Hook configuration
 
@@ -726,6 +755,15 @@ same hook names and hands each to a detached `lcars hook opencode`:
 | `session.idle`, `session.execution.{succeeded,failed,interrupted}` | `Stop`             |
 | `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`       |
 
+After each tool the plugin also runs `lcars hook notice` and hands the context it
+prints to the running turn with `ctx.session.synthetic` (`delivery: 'steer'`),
+which the model reads before its next request. OpenCode 2.6.7 puts the tool's
+name on `session.tool.input.started` and its input on `session.tool.called`, not
+on `session.tool.success`, so the plugin keeps both by tool call ID until the
+call ends.
+The client admits a session by its directory, so the plugin sends the
+session's own directory and skips a session whose directory it cannot read.
+
 `setup()` also returns a cleanup function, the only point where a final
 report can hold `opencode run` open: event delivery is not awaited. It
 waits up to 5 s (`DISPOSE_WAIT_MS`) for running reports. Without that wait
@@ -744,8 +782,19 @@ accepts Antigravity's field names (`conversationId`, `transcriptPath`,
 `PreInvocation` to the `prompt` kind. Antigravity 1.6.4 names
 `transcript_full.jsonl` in `transcriptPath`; the client reduces the
 `transcript.jsonl` beside it, the file `runner finalize` also reads, because
-the adapter rejects the full copy to avoid counting a session twice. Antigravity sends no `SessionEnd`, so
-its sessions end through the ordinary idle and finalize paths.
+the adapter rejects the full copy to avoid counting a session twice.
+Antigravity sends no `SessionEnd`, so its sessions end through the ordinary
+idle and finalize paths.
+
+Antigravity parses hook output strictly: an unknown field discards the whole
+output. Its `PostToolUse` accepts no context (`additionalContext` is one such
+unknown field), so context for the model goes out as
+`{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}` from the
+`PreInvocation` that precedes the next model request. A pending watch notice is
+claimed there. An artifact nudge found at `PostToolUse` waits in
+`~/.local/state/agent-lcars/hook-context/` until that `PreInvocation` takes it.
+Checked against Antigravity 1.6.4 on 2026-12-25 with a codeword the model could
+only learn from each channel.
 
 ## 6. Operations
 
@@ -815,11 +864,10 @@ Two checks cover different things:
    `PostToolUse` ships at most once per 15 s (section 4.1), and a scripted
    turn is much shorter. The fake provider therefore runs
    `pace-hook-events.sh`. Before it requests the tool, it waits for the
-   start and prompt events and ages the session's last ship time. Before its final
-   reply, it waits for the tool event, because Claude Code and Codex run that
-   hook in the background and a turn that ends first can cut it off. No client
-   setting shortens the throttle.
-   Antigravity uses `modelProvider: gemini` with `GOOGLE_GEMINI_BASE_URL`, so
+   start and prompt events and ages the session's last ship time. Before its
+   final reply, it waits for the tool event, because Claude Code and Codex run
+   that hook in the background and a turn that ends first can cut it off. No
+   client setting shortens the throttle. Antigravity uses `modelProvider: gemini` with `GOOGLE_GEMINI_BASE_URL`, so
    it needs no account.
 
 2. **That hooks write real runner sessions.** A run on real work, read back
