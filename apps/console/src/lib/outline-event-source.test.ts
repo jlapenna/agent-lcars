@@ -265,7 +265,7 @@ describe('Outline routing and fallback ownership', () => {
       host: 'pike',
       sessionId: 'a',
     });
-    await f.subscriptions.settleRouted(s.id, 'earlier', true, true);
+    await f.subscriptions.settleRouted(s, 'earlier', true, true);
     await acceptOutlineSourceReport(report, f.deps);
     expect(f.publish).toHaveBeenCalledOnce();
   });

@@ -99,6 +99,27 @@ describe('workApiSubscriptionForwarder', () => {
     ]);
   });
 
+  it('preserves the registration time on a scoped deletion', async () => {
+    const { forwarder } = harness(() =>
+      Response.json({ id: VIEW.id, deleted: true, createdAt: VIEW.createdAt }),
+    );
+    expect(await forwarder.unsubscribe(VIEW.id)).toEqual({
+      ok: true,
+      value: { id: VIEW.id, createdAt: VIEW.createdAt },
+    });
+  });
+
+  it('sends the expected registration when cleaning up an expired watch', async () => {
+    const { forwarder, seen } = harness(() =>
+      orpcError(409, 'CONFLICT', 'Watch changed'),
+    );
+    expect(await forwarder.unsubscribe(VIEW.id, VIEW.createdAt)).toMatchObject({
+      ok: false,
+      error: 'conflict',
+    });
+    expect(seen[0].body).toEqual({ expectedCreatedAt: VIEW.createdAt });
+  });
+
   it('lists and unsubscribes', async () => {
     const { forwarder, seen } = harness(({ method }) =>
       method === 'GET'

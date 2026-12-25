@@ -497,7 +497,11 @@ export async function executeEventsAgentCommand(
       proc.serveSocket ?? serveEventsSocket,
       metrics,
       log,
-      (id) => activeAgent?.cancelSubscription(id) ?? {},
+      {
+        latest: (id) => activeAgent?.lastSubscriptionRecord(id),
+        cancel: (id, createdAt) =>
+          activeAgent?.cancelSubscription(id, createdAt),
+      },
       hooks,
     );
   } catch (error) {

@@ -139,12 +139,15 @@ export async function routeAgentEventToSubscriptions(
     origin?: AgentEventTarget;
     createdCommentId?: string;
     finalAttempt?: boolean;
+    /** Watches reached by an ending event earlier in this source delivery. */
+    endedSubscriptions?: Set<string>;
   } = {},
 ): Promise<{ eventId: string; deliveries: RoutedDelivery[] }> {
   const event = agentEventSchema.parse(input);
   const subscriptions = candidates
     .filter(
       (subscription) =>
+        !attribution.endedSubscriptions?.has(subscription.id) &&
         !isPendingSubscription(subscription) &&
         subscriptionMatches(subscription, event, {
           origin: attribution.origin,
@@ -162,6 +165,9 @@ export async function routeAgentEventToSubscriptions(
     }
     const { target } = subscription;
     const ended = eventEndsSubscription(subscription, event);
+    // Reserve an ending event even when its publish fails. A later derived
+    // event must not remove the watch while the first awaits a retry.
+    if (ended) attribution.endedSubscriptions?.add(subscription.id);
     if (
       !ended &&
       subscription.excludeSelf &&
@@ -190,13 +196,17 @@ export async function routeAgentEventToSubscriptions(
     }
     if (target.type === 'work') {
       try {
-        deliveries.push(
-          await resumeWorkTarget(deps, subscription, target.workId, {
-            event,
-            deliveryId,
-            ended,
-          }),
+        const result = await resumeWorkTarget(
+          deps,
+          subscription,
+          target.workId,
+          { event, deliveryId, ended },
         );
+        if (result.outcome === 'resume-refused')
+          attribution.endedSubscriptions?.add(subscription.id);
+        if (result.outcome === 'resume-dropped')
+          attribution.endedSubscriptions?.delete(subscription.id);
+        deliveries.push(result);
       } catch (error) {
         failures.push(error);
       }
@@ -206,6 +216,9 @@ export async function routeAgentEventToSubscriptions(
       deliveryId,
       ...(subscription.deliver && { deliver: subscription.deliver }),
       subscriptionId: subscription.id,
+      ...(subscription.scopedDelivery && {
+        subscriptionCreatedAt: subscription.createdAt,
+      }),
       target,
       event,
       ended,
@@ -216,7 +229,7 @@ export async function routeAgentEventToSubscriptions(
         Buffer.from(JSON.stringify(body)),
         { host: target.host, delivery_id: deliveryId },
       );
-      await deps.store.settleRouted(subscription.id, event.id, ended);
+      await deps.store.settleRouted(subscription, event.id, ended);
       deliveries.push({
         ...base,
         outcome: 'published',
@@ -257,7 +270,7 @@ async function resumeWorkTarget(
   });
   switch (resumed.outcome) {
     case 'refused':
-      await deps.store.settleRouted(subscription.id, event.id, true, true);
+      await deps.store.settleRouted(subscription, event.id, true, true);
       logger.warn(
         'agent-lcars: removed event subscription %s: work %s refused event %s (%s)',
         subscription.id,
@@ -274,7 +287,7 @@ async function resumeWorkTarget(
     case 'dropped':
       // Settled as routed so a redelivery is not retried, but never as
       // ended: the Work keeps waiting for its later events.
-      await deps.store.settleRouted(subscription.id, event.id, false);
+      await deps.store.settleRouted(subscription, event.id, false);
       logger.warn(
         'agent-lcars: work %s dropped event %s for subscription %s: too many events waiting',
         workId,
@@ -283,10 +296,10 @@ async function resumeWorkTarget(
       );
       return { ...base, outcome: 'resume-dropped', workId };
     case 'duplicate':
-      await deps.store.settleRouted(subscription.id, event.id, ended);
+      await deps.store.settleRouted(subscription, event.id, ended);
       return { ...base, outcome: 'duplicate' };
     case 'queued':
-      await deps.store.settleRouted(subscription.id, event.id, ended);
+      await deps.store.settleRouted(subscription, event.id, ended);
       return { ...base, outcome: 'resume-queued', workId, ended };
   }
 }

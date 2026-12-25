@@ -8,6 +8,7 @@ import {
 } from './delivery-agent';
 import type { HerdrSendResult } from './herdr-core-send';
 import { DeliveryMetrics } from './metrics';
+import { memorySubscriptionLedger } from './subscription-ledger';
 import type { TargetCheck } from './terminal-target';
 import {
   DELIVERY_ID,
@@ -113,6 +114,51 @@ function inbound(message = deliveryMessage()): InboundDelivery & {
 }
 
 describe('DeliveryAgent', () => {
+  it('isolates terminal delivery and native receipts when a watch ID is reused', async () => {
+    const h = harness([READY]);
+    const first = '2026-11-25T10:00:00.000Z';
+    const second = '2026-11-25T11:00:00.000Z';
+    const notice = (subscriptionCreatedAt: string) =>
+      inbound(deliveryMessage(deliveryBody({ subscriptionCreatedAt })));
+    expect(await h.agent.handle(notice(first))).toBe('delivered');
+    const restarted = new DeliveryAgent(h.deps);
+    expect(await restarted.handle(notice(second))).toBe('delivered');
+    expect(await restarted.handle(notice(first))).toBe('duplicate');
+    expect(h.sent).toHaveLength(2);
+    expect(h.sent[1]).toContain('Subscription sub123 has ended.');
+  });
+
+  it('keeps a replacement watch live after cancellation of the old registration', async () => {
+    const h = harness([READY]);
+    const first = '2026-11-25T10:00:00.000Z';
+    const second = '2026-11-25T11:00:00.000Z';
+    h.agent.cancelSubscription('sub123', first);
+    const notice = (subscriptionCreatedAt: string) =>
+      inbound(deliveryMessage(deliveryBody({ subscriptionCreatedAt })));
+    expect(await h.agent.handle(notice(first))).toBe('dropped');
+    expect(await h.agent.handle(notice(second))).toBe('delivered');
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it('cancels an unconfirmed terminal delivery even after restart', async () => {
+    const subscriptions = memorySubscriptionLedger();
+    const h = harness([BLOCKED], undefined, {
+      subscriptions,
+      options: { holdMs: 1 },
+    });
+    const createdAt = '2026-11-25T10:00:00.000Z';
+    const notice = () =>
+      inbound(
+        deliveryMessage(deliveryBody({ subscriptionCreatedAt: createdAt })),
+      );
+    expect(await h.agent.handle(notice())).toBe('retried');
+    expect(h.agent.lastSubscriptionRecord('sub123')?.reason).toBe('ended');
+    h.agent.cancelSubscription('sub123', createdAt);
+    const next = harness([READY], undefined, { subscriptions });
+    expect(await next.agent.handle(notice())).toBe('dropped');
+    expect(next.sent).toHaveLength(0);
+  });
+
   it('types the locally rendered notice into an idle session, then acks', async () => {
     const h = harness([READY]);
     const message = inbound();
@@ -996,12 +1042,14 @@ describe('DeliveryAgent', () => {
 
   describe('digest', () => {
     const prKey = 'github:pr:jlapenna/homelab#4020';
+    const outlineKey = 'outline:doc:00000000-0000-4000-8000-000000000001';
     const makeMsg = (
       sub: string,
       id: string,
       kind: string,
       minute: number,
       deliver?: 'idle',
+      key = prKey,
     ) => {
       const deliveryId = `${sub}:${id}`;
       return inbound(
@@ -1013,7 +1061,7 @@ describe('DeliveryAgent', () => {
             ended: false,
             event: {
               id,
-              key: prKey,
+              key,
               kind,
               occurredAt: `2026-11-29T19:${String(minute).padStart(2, '0')}:00.000Z`,
               actor: 'jlapenna',
@@ -1049,6 +1097,66 @@ describe('DeliveryAgent', () => {
       expect(later.nack).not.toHaveBeenCalled();
       expect(later.ack).toHaveBeenCalledOnce();
       expect(h.deps.send).not.toHaveBeenCalled();
+    });
+
+    it('does not submit a superseded companion after native receipt lookup', async () => {
+      const submitted = vi.fn();
+      let newer!: Promise<string>;
+      const h = harness([{ ...READY, codex: true }], [], {
+        sendCodex: async (_id, ids, _since, render) => {
+          newer = h.agent.handle(makeMsg('sub-b', 'e3', 'pushed', 3));
+          const text = await render(ids);
+          if (!text) return false;
+          submitted(text);
+          return true;
+        },
+      });
+      const a = h.agent.handle(makeMsg('sub-a', 'e1', 'review', 1));
+      const b = h.agent.handle(makeMsg('sub-b', 'e2', 'pushed', 2));
+      expect(await Promise.all([a, b])).toEqual(['retried', 'superseded']);
+      expect(await newer).toBe('retried');
+      expect(submitted).not.toHaveBeenCalled();
+    });
+
+    it('omits a superseded companion when retyping an unconfirmed digest', async () => {
+      let newer!: Promise<string>;
+      let checks = 0;
+      const h = harness(
+        [],
+        [
+          { kind: 'sent', started: false },
+          { kind: 'sent', started: true },
+        ],
+        {
+          checkTarget: async () => {
+            if (++checks === 2)
+              newer = h.agent.handle(makeMsg('sub-b', 'e3', 'pushed', 3));
+            return READY;
+          },
+          options: { confirmMs: 0 },
+        },
+      );
+      const a = h.agent.handle(makeMsg('sub-a', 'e1', 'review', 1));
+      const b = h.agent.handle(makeMsg('sub-b', 'e2', 'pushed', 2));
+      expect(await Promise.all([a, b])).toEqual(['delivered', 'superseded']);
+      expect(await newer).toBe('delivered');
+      expect(h.sent[0]).toContain('sub-b');
+      expect(h.sent[1]).not.toContain('sub-b');
+      expect(h.sent[2]).toContain('sub-b');
+    });
+
+    it('records the whole confirmed digest before starting its first ack', async () => {
+      const h = harness([READY]);
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'thread', 2);
+      let persistedAtAck: string[] = [];
+      a.ack.mockImplementation(async () => {
+        persistedAtAck = [...h.recorded.keys()];
+      });
+      expect(await Promise.all([h.agent.handle(a), h.agent.handle(b)])).toEqual(
+        ['delivered', 'delivered'],
+      );
+      expect(persistedAtAck).toEqual(['sub-a:e1', 'sub-b:e2']);
     });
 
     it('keeps a hook notice eligible when the idle digest loses readiness before queue/add', async () => {
@@ -1250,6 +1358,70 @@ describe('DeliveryAgent', () => {
       expect(h.sent[0]).toContain('3 notices arrived');
       expect(h.onUndeliverable).toHaveBeenCalledTimes(3);
       for (const m of msgs) expect(m.ack).toHaveBeenCalledOnce();
+    });
+
+    it('skips fallback for an Outline companion unwatched during the second confirmation', async () => {
+      let checks = 0;
+      const h = harness([], [{ kind: 'sent', started: false }], {
+        checkTarget: async () => {
+          if (++checks === 4) h.agent.cancelSubscription('sub-b');
+          return READY;
+        },
+        options: { confirmMs: 0 },
+      });
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'edit', 2, undefined, outlineKey);
+      expect(await Promise.all([h.agent.handle(a), h.agent.handle(b)])).toEqual(
+        ['undeliverable', 'dropped'],
+      );
+      expect(h.onUndeliverable).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ deliveryId: 'sub-a:e1' }),
+        'turn-not-started',
+      );
+      expect(b.ack).toHaveBeenCalledOnce();
+    });
+
+    it('checks for cancellation and supersession after an earlier fallback awaits', async () => {
+      const h = harness([READY], [{ kind: 'sent', started: false }], {
+        options: { confirmMs: 0 },
+      });
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'edit', 2, undefined, outlineKey);
+      const c = makeMsg('sub-c', 'e3', 'edit', 3, undefined, outlineKey);
+      let newer!: Promise<string>;
+      h.onUndeliverable.mockImplementationOnce(async () => {
+        await Promise.resolve();
+        h.agent.cancelSubscription('sub-b');
+        newer = h.agent.handle(
+          makeMsg('sub-c', 'e4', 'edit', 4, undefined, outlineKey),
+        );
+      });
+      expect(
+        await Promise.all([a, b, c].map((m) => h.agent.handle(m))),
+      ).toEqual(['undeliverable', 'dropped', 'superseded']);
+      expect(await newer).toBe('undeliverable');
+      expect(h.onUndeliverable.mock.calls.map(([d]) => d.deliveryId)).toEqual([
+        'sub-a:e1',
+        'sub-c:e4',
+      ]);
+      expect(b.ack).toHaveBeenCalledOnce();
+      expect(c.ack).toHaveBeenCalledOnce();
+    });
+
+    it('retries an unconfirmed digest when the last check is unavailable', async () => {
+      const h = harness(
+        [READY, READY, READY, { kind: 'unavailable' }],
+        [{ kind: 'sent', started: false }],
+        { options: { confirmMs: 0 } },
+      );
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'edit', 2, undefined, outlineKey);
+      expect(await Promise.all([h.agent.handle(a), h.agent.handle(b)])).toEqual(
+        ['retried', 'retried'],
+      );
+      expect(h.onUndeliverable).not.toHaveBeenCalled();
+      expect(a.nack).toHaveBeenCalledOnce();
+      expect(b.nack).toHaveBeenCalledOnce();
     });
 
     it('returns companions to the queue while a refusing session works, so an unsubscribe reaches them', async () => {

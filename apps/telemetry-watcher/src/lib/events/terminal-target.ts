@@ -1,4 +1,4 @@
-import { asRecord } from '@agent-lcars/telemetry';
+import { asRecord, isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
 
 import type { HerdrCoreAnswer } from '../hook/herdr-pane';
 import type { HookSessionState } from '../hook/hook-state';
@@ -74,7 +74,7 @@ const CODEX_GONE_AFTER_MS = 15 * 60 * 1000;
 const CODEX_ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export interface TerminalTargetDependencies {
-  readonly findCodex?: (id: string) => Promise<TargetCheck>;
+  readonly findCodex?: (id: string, fresh?: boolean) => Promise<TargetCheck>;
   readonly readSession: (sessionId: string) => HookSessionState | undefined;
   /** herdr-core's `terminal.get` for a local address. */
   readonly getTerminal: (address: string) => Promise<HerdrCoreAnswer>;
@@ -92,10 +92,31 @@ export async function checkTerminalTarget(
   if (session.lastKind === 'end') {
     return { kind: 'gone', reason: 'session-ended' };
   }
+  // SubagentStop records the parent's foreground process. Its prompt belongs
+  // to the parent even when the pane and process still match the child record.
+  if (isClaudeSubagentSessionId(sessionId)) {
+    return { kind: 'gone', reason: 'not-addressable' };
+  }
+
+  const target = await lookupTarget(deps, session);
+  // A resume, new turn or end can race the terminal RPCs. Neither sending to
+  // the old prompt nor expiring a newly resumed session is safe in that case.
+  const current = deps.readSession(sessionId);
+  if (current?.lastKind === 'end') {
+    return { kind: 'gone', reason: 'session-ended' };
+  }
+  if (!current || current.seq !== session.seq) return { kind: 'unavailable' };
+  return target;
+}
+
+async function lookupTarget(
+  deps: TerminalTargetDependencies,
+  session: HookSessionState,
+): Promise<TargetCheck> {
   if (session.runtime === 'codex') {
     if (!deps.findCodex)
       return { kind: 'unavailable', reason: 'codex-identity-unknown' };
-    const found = await deps.findCodex(sessionId);
+    const found = await deps.findCodex(session.sessionId);
     if (found.kind === 'unavailable' && found.reason === 'codex-not-visible') {
       const lastActiveMs = Date.parse(
         session.lastShippedAt ?? session.updatedAt,
@@ -111,8 +132,17 @@ export async function checkTerminalTarget(
           ? pane.absent ||
             pane.error === 'not_found' ||
             pane.error === 'finished'
-          : asRecord(pane.result)?.['state'] !== 'live';
-        if (paneGone) return { kind: 'gone', reason: 'terminal-gone' };
+          : asRecord(pane.result)?.['state'] === 'finished';
+        if (paneGone) {
+          // The thread may have switched panes while terminal.get was in flight.
+          const latest = await deps.findCodex(session.sessionId, true);
+          if (
+            latest.kind === 'unavailable' &&
+            latest.reason === 'codex-not-visible'
+          )
+            return { kind: 'gone', reason: 'terminal-gone' };
+          return latest;
+        }
       }
     }
     return found;
@@ -131,9 +161,10 @@ export async function checkTerminalTarget(
   }
   const terminal = asRecord(answer.result);
   if (!terminal) return { kind: 'unavailable' };
-  if (terminal['state'] !== 'live') {
+  if (terminal['state'] === 'finished') {
     return { kind: 'gone', reason: 'terminal-gone' };
   }
+  if (terminal['state'] !== 'live') return { kind: 'unavailable' };
   const foregroundPid = asRecord(terminal['foreground'])?.['pid'];
   if (
     foregroundPid !== recorded.pid ||
@@ -141,16 +172,16 @@ export async function checkTerminalTarget(
   ) {
     return { kind: 'gone', reason: 'foreground-changed' };
   }
-  const status = asRecord(terminal['status'])?.['state'];
-  if (typeof status !== 'string') return { kind: 'gone', reason: 'no-status' };
-  const rawTurn = terminal['turn'];
-  const turn =
-    typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) ? rawTurn : 0;
   const app = asRecord(terminal['status'])?.['app'];
   // A legacy hook record may lack runtime. A matching foreground process
   // cannot identify a Codex thread, so never fall through to hc send.
   if (app === 'codex' || asRecord(terminal['foreground'])?.['name'] === 'codex')
     return { kind: 'unavailable', reason: 'codex-identity-unknown' };
+  const status = asRecord(terminal['status'])?.['state'];
+  if (typeof status !== 'string') return { kind: 'gone', reason: 'no-status' };
+  const rawTurn = terminal['turn'];
+  const turn =
+    typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) ? rawTurn : 0;
   const acceptsRunning =
     status === 'working' && (app === 'claude-code' || app === 'antigravity');
   // herdr-core detects Antigravity and OpenCode lifecycle from screen scraping

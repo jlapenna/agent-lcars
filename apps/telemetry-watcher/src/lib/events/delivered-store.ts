@@ -40,8 +40,16 @@ export function fileDeliveredStore(
   return {
     has: (deliveryId) => entries.has(deliveryId),
     record: (deliveryId, at) => {
+      const previous = entries.get(deliveryId);
       entries.set(deliveryId, at);
-      save();
+      try {
+        save();
+      } catch (error) {
+        // A redelivery must not be acked as a duplicate of a failed write.
+        if (previous === undefined) entries.delete(deliveryId);
+        else entries.set(deliveryId, previous);
+        throw error;
+      }
     },
   };
 }

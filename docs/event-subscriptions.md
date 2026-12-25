@@ -12,6 +12,35 @@ lcars watch 'lcars://github/pr/example/widget%2371?kinds=comment,merged&exclude-
 
 Equivalent legacy keys, GitHub URLs and URI registrations share a subscription ID. An explicit account exclusion applies to everyone using that account. Exact self-exclusion compares a session ID and host, or a native Work ID across runs. An eligible event that ends the watch always reaches the subscriber.
 
+## Repeating a watch
+
+The same request returns the same public subscription ID. After a watch ends or
+is removed, a new registration can reuse that ID with a different `createdAt`.
+Settlement and deletion apply only to the registration that the Console read.
+A host cleaning up a failed preview attachment or ended session supplies
+`expectedCreatedAt` on DELETE. A mismatch or replacement between authorization
+and deletion returns HTTP 409. The caller must read the current watches before
+retrying.
+New session registrations retain their receipt format for their lifetime.
+Their deliveries carry `subscriptionCreatedAt` and a successful session
+DELETE returns the same `createdAt`. These fields are optional for rolling upgrades.
+The host scopes cancellations, terminal notices, coalescing and delivery receipts
+to the registration. Late messages and retries for an old registration must
+neither silence a new watch nor revive the old one. Existing watches keep their original format, delivery IDs
+and suppression records across upgrades. A refused or unavailable
+DELETE must not cancel the local watch.
+
+If a scoped session DELETE succeeds but the response is lost, the owning host
+can repeat the request and recover the same cancellation. The Console keeps
+the last 128 explicit deletions per host for replay for up to one hour. A new
+registration clears that ID's receipt. A natural end does not create one.
+An absent watch without a matching receipt still returns HTTP 404.
+
+During a rolling upgrade an older Console can refuse a guarded preview cleanup.
+The host retries that cleanup with the original registration timestamp while
+the agent is running. It never retries without the guard or resends a successful
+session-end report to clean up listeners.
+
 ## Pull request `ready-to-merge`
 
 `github:pr` includes a coalesced `ready-to-merge` kind in both the `attention` preset and the host GitHub preview stream. A source adapter emits `ready-to-merge` at most once per head commit (`github.ready-to-merge.<sha>` for webhooks, stable per-head preview event ID for preview streams) when an open, non-draft pull request has `mergeable_state === 'clean'` and `auto_merge` is unset. When auto-merge is already armed, GitHub merges the pull request itself and emits `merged`, so `ready-to-merge` stays quiet. When auto-merge is not armed (for example Renovate PRs, external PRs, drafts or parked PRs), `attention` wakes the watching session once the last review, check, thread or mergeability gate clears.

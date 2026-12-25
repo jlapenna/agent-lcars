@@ -39,6 +39,18 @@ describe('fileDeliveredStore', () => {
     expect(fs.statSync(directory).mode & 0o777).toBe(0o700);
   });
 
+  it('keeps a delivery retryable when replacing the state file fails', () => {
+    const directory = tempDirectory();
+    const file = path.join(directory, DELIVERED_FILE);
+    fs.mkdirSync(file, { recursive: true });
+    const store = fileDeliveredStore(directory);
+    expect(() => store.record('sub:evt-1', Date.now())).toThrow();
+    expect(store.has('sub:evt-1')).toBe(false);
+    fs.rmdirSync(file);
+    store.record('sub:evt-1', Date.now());
+    expect(fileDeliveredStore(directory).has('sub:evt-1')).toBe(true);
+  });
+
   it('forgets deliveries older than the subscription can redeliver', () => {
     const directory = tempDirectory();
     let now = 1_000_000;

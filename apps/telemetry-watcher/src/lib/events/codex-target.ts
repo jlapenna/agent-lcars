@@ -1,6 +1,7 @@
 import { asRecord, isHerdrPaneId } from '@agent-lcars/telemetry';
 
 import { callHerdrCore, listHerdrCoreTerminals } from '../hook/herdr-pane';
+import { isHookRuntime } from '../hook/hook-payload';
 import type { TargetCheck } from './terminal-target';
 
 export const codexThreadId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
@@ -53,11 +54,10 @@ async function snapshot(socket: string) {
       const address = terminal?.['address'];
       if (terminal?.['state'] !== 'live') return;
       const app = status?.['app'];
-      if (
-        app !== 'codex' &&
-        (app || asRecord(terminal['foreground'])?.['name'] !== 'codex')
-      )
-        return;
+      const foreground = asRecord(terminal['foreground'])?.['name'];
+      // A stale app status can disagree with the foreground. Such a screen
+      // can contradict uniqueness or absence, but cannot authorize a send.
+      if (app !== 'codex' && foreground !== 'codex') return;
       if (typeof address !== 'string' || !isHerdrPaneId(address)) {
         issues.unidentified++;
         return;
@@ -81,14 +81,26 @@ async function snapshot(socket: string) {
       else if (ids.length !== 1) issues.unidentified++;
       const state = status?.['state'];
       const turn = terminal['turn'];
+      // Wrappers and tool processes may share the terminal. Only another
+      // identified harness contradicts Codex's status and the visible footer.
+      const otherHarness =
+        (isHookRuntime(foreground) && foreground !== 'codex') ||
+        foreground === 'claude-code' ||
+        foreground === 'antigravity';
       const valid =
-        app === 'codex' && typeof state === 'string' && state.length > 0;
+        app === 'codex' &&
+        !otherHarness &&
+        typeof state === 'string' &&
+        state.length > 0 &&
+        typeof turn === 'number' &&
+        Number.isSafeInteger(turn) &&
+        turn >= 0;
       if (!valid) issues.missingStatus++;
       screens.push({
         ids,
         address,
         status: complete && valid ? state : undefined,
-        turn: typeof turn === 'number' ? turn : 0,
+        turn: valid ? turn : 0,
       });
     }),
   );
@@ -100,8 +112,8 @@ async function snapshot(socket: string) {
 export function codexTerminalTargets(socket: string, cacheMs = 0) {
   let cached: ReturnType<typeof snapshot> | undefined;
   let expires = 0;
-  return async (id: string): Promise<TargetCheck> => {
-    if (!cached || !cacheMs || Date.now() >= expires) {
+  return async (id: string, fresh = false): Promise<TargetCheck> => {
+    if (fresh || !cached || !cacheMs || Date.now() >= expires) {
       cached = snapshot(socket);
       expires = Date.now() + cacheMs;
     }

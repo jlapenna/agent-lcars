@@ -9,6 +9,12 @@ import type { SubscriptionForwarder } from './subscribe-forwarder';
 import { sourceForwarderStubs } from './test-fixtures';
 
 const now = Date.parse('2026-11-26T00:00:00.000Z');
+const refused = {
+  ok: false,
+  error: 'invalid-request',
+  message: 'Unrecognized field',
+  retryable: false,
+} as const;
 const subscriptions = new Set<GithubStreams>();
 afterEach(async () => {
   await Promise.all([...subscriptions].map((s) => s.stop()));
@@ -170,12 +176,186 @@ describe('host GitHub stream lifecycle', () => {
         ok: false,
         error: 'unavailable',
       });
-      expect(t.base.unsubscribe).toHaveBeenCalledWith('s1');
+      expect(t.base.unsubscribe).toHaveBeenCalledWith(
+        's1',
+        new Date(now).toISOString(),
+      );
       expect(t.rows.size).toBe(0);
       expect(t.metrics.githubStreamsWanted).toBe(0);
       expect(t.handles[0].stop).toHaveBeenCalled();
     },
   );
+  it('stops retrying an obsolete attachment after a guarded rollback conflicts', async () => {
+    const t = setup({ attachFailure: true });
+    vi.mocked(t.base.unsubscribe).mockResolvedValueOnce({
+      ok: false,
+      error: 'conflict',
+      message: 'Watch changed',
+      retryable: false,
+    });
+    expect((await t.subscribe()).ok).toBe(false);
+    expect(t.metrics.githubStreamsWanted).toBe(0);
+    expect(t.handles[0].stop).toHaveBeenCalled();
+  });
+
+  it('retries only guarded cleanup across an upgrade and a transient failure', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await t.subscribe();
+    const { createdAt } = t.rows.get('s1')!;
+    vi.mocked(t.base.unsubscribe)
+      .mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'unavailable',
+        message: 'Offline',
+        retryable: true,
+      });
+    expect(
+      await t.streams.forwarder.reportSession('s1', 'ended', createdAt),
+    ).toMatchObject({ ok: true });
+    expect(t.metrics.githubStreamsOpen).toBe(1);
+    expect(t.metrics.githubErrors).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.metrics.githubStreamsOpen).toBe(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.base.unsubscribe).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(t.base.unsubscribe).mock.calls).toEqual([
+      ['s1', createdAt],
+      ['s1', createdAt],
+      ['s1', createdAt],
+    ]);
+    expect(t.base.reportSession).toHaveBeenCalledTimes(1);
+    expect(t.metrics.githubStreamsWanted).toBe(0);
+    expect(t.handles[0].stop).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['stop', 'replace', 'reattach'] as const)(
+    'cancels pending cleanup on %s',
+    async (action) => {
+      vi.useFakeTimers();
+      const t = setup();
+      await t.subscribe();
+      const prior = t.rows.get('s1')!;
+      vi.mocked(t.base.unsubscribe).mockResolvedValueOnce(refused);
+      await t.streams.forwarder.reportSession('s1', 'ended', prior.createdAt);
+      let success = true;
+      if (action === 'stop') await t.streams.stop();
+      else {
+        if (action === 'replace')
+          t.rows.set('s1', {
+            ...prior,
+            createdAt: new Date(now + 1000).toISOString(),
+          });
+        success = (await t.subscribe()).ok;
+      }
+      expect(success).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(t.base.unsubscribe).toHaveBeenCalledExactlyOnceWith(
+        's1',
+        prior.createdAt,
+      );
+      expect(t.rows.has('s1')).toBe(true);
+    },
+  );
+
+  it('preserves pending cleanup after a failed reattachment', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await t.subscribe();
+    const { createdAt } = t.rows.get('s1')!;
+    vi.mocked(t.base.unsubscribe).mockResolvedValueOnce(refused);
+    await t.streams.forwarder.reportSession('s1', 'ended', createdAt);
+    t.api.get.mockRejectedValueOnce(new Error('offline'));
+    expect((await t.subscribe()).ok).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.base.unsubscribe).toHaveBeenCalledTimes(2);
+    expect(t.base.unsubscribe).toHaveBeenLastCalledWith('s1', createdAt);
+    expect(t.metrics.githubStreamsWanted).toBe(0);
+  });
+
+  it('keeps ordinary unwatch failures visible without retry or detachment', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await t.subscribe();
+    vi.mocked(t.base.unsubscribe).mockResolvedValueOnce(refused);
+    expect(await t.streams.forwarder.unsubscribe('s1')).toEqual(refused);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.base.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(t.metrics.githubStreamsOpen).toBe(1);
+  });
+
+  it('cancels a pending rollback when a deliberate retry reuses the same registration', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.api.get.mockRejectedValueOnce(new Error('offline'));
+    vi.mocked(t.base.unsubscribe).mockResolvedValueOnce(refused);
+    expect((await t.subscribe()).ok).toBe(false);
+    const prior = t.rows.get('s1')!;
+    expect(await t.subscribe()).toEqual({ ok: true, value: prior });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.base.unsubscribe).toHaveBeenCalledExactlyOnceWith(
+      's1',
+      prior.createdAt,
+    );
+    expect(t.metrics.githubStreamsOpen).toBe(1);
+  });
+
+  it('waits for an in-flight cleanup before reusing a registration', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await t.subscribe();
+    const prior = t.rows.get('s1')!;
+    let finish!: () => void;
+    vi.mocked(t.base.unsubscribe)
+      .mockResolvedValueOnce(refused)
+      .mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return refused;
+      });
+    await t.streams.forwarder.reportSession('s1', 'ended', prior.createdAt);
+    await vi.advanceTimersByTimeAsync(1000);
+    const reattach = t.subscribe();
+    expect(t.base.subscribe).toHaveBeenCalledTimes(2);
+    finish();
+    expect((await reattach).ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.base.unsubscribe).toHaveBeenCalledTimes(2);
+    expect(t.metrics.githubStreamsOpen).toBe(1);
+  });
+
+  it.each(['replace', 'reattach'] as const)(
+    'preserves a %s during the session end report',
+    async (action) => {
+      const t = setup();
+      await t.subscribe();
+      const prior = t.rows.get('s1')!;
+      vi.mocked(t.base.reportSession).mockImplementationOnce(async () => {
+        if (action === 'replace')
+          t.rows.set('s1', {
+            ...prior,
+            createdAt: new Date(now + 1000).toISOString(),
+          });
+        expect((await t.subscribe()).ok).toBe(true);
+        return { ok: true, value: { eventId: 'ended', delivered: 0 } };
+      });
+      expect(
+        (
+          await t.streams.forwarder.reportSession(
+            's1',
+            'ended',
+            prior.createdAt,
+          )
+        ).ok,
+      ).toBe(true);
+      expect(t.base.unsubscribe).not.toHaveBeenCalled();
+      expect(t.metrics.githubStreamsOpen).toBe(1);
+      expect(t.handles[0].stop).not.toHaveBeenCalled();
+    },
+  );
+
   it('preserves pre-existing registrations on a failed reattach', async () => {
     const t = setup({ attachFailure: true, existing: true });
     expect(await t.subscribe()).toMatchObject({ ok: false });
@@ -183,6 +363,23 @@ describe('host GitHub stream lifecycle', () => {
     expect(t.rows.size).toBe(1);
     expect(t.metrics.githubStreamsWanted).toBe(1);
   });
+  it('does not detach a replacement while an earlier DELETE is returning', async () => {
+    const t = setup();
+    await t.subscribe();
+    const prior = t.rows.get('s1')!;
+    vi.mocked(t.base.unsubscribe).mockImplementationOnce(async (id) => {
+      t.rows.set(id, {
+        ...prior,
+        createdAt: new Date(now + 1000).toISOString(),
+      });
+      expect((await t.subscribe()).ok).toBe(true);
+      return { ok: true, value: { id, createdAt: prior.createdAt } };
+    });
+    await t.streams.forwarder.unsubscribe('s1');
+    expect(t.metrics.githubStreamsWanted).toBe(1);
+    expect(t.handles[0].stop).not.toHaveBeenCalled();
+  });
+
   it('shares one stream and closes it only after the final session unsubscribes', async () => {
     const t = setup();
     await t.subscribe();
@@ -348,7 +545,10 @@ describe('host GitHub stream lifecycle', () => {
       'ended',
       new Date(now).toISOString(),
     );
-    expect(t.base.unsubscribe).toHaveBeenCalledWith('s1');
+    expect(t.base.unsubscribe).toHaveBeenCalledWith(
+      's1',
+      new Date(now).toISOString(),
+    );
     expect(t.handles[0].stop).toHaveBeenCalled();
   });
 });
