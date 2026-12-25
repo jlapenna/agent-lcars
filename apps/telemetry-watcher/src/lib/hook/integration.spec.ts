@@ -176,7 +176,7 @@ describe('lcars integration', () => {
     });
     const stdout = vi.fn();
     expect(
-      executeIntegrationCommand(['status', 'codex'], {
+      executeIntegrationCommand(['status', 'codex', '--only', 'hooks'], {
         homeDirectory: home,
         env,
         stdout,
@@ -187,7 +187,7 @@ describe('lcars integration', () => {
     );
     expect(installIntegration('codex', home, env).installed).toBe(true);
     expect(
-      executeIntegrationCommand(['status', 'codex'], {
+      executeIntegrationCommand(['status', 'codex', '--only', 'hooks'], {
         homeDirectory: home,
         env,
         stdout,
@@ -279,7 +279,7 @@ describe('lcars integration', () => {
       expect(fs.readFileSync(settingsPath, 'utf8')).toBe(once);
       const stdout = vi.fn();
       expect(
-        executeIntegrationCommand(['status', runtime], {
+        executeIntegrationCommand(['status', runtime, '--only', 'hooks'], {
           homeDirectory: home,
           env,
           stdout,
@@ -348,7 +348,7 @@ describe('lcars integration', () => {
       });
       const stdout = vi.fn();
       expect(
-        executeIntegrationCommand(['status', runtime], {
+        executeIntegrationCommand(['status', runtime, '--only', 'hooks'], {
           homeDirectory: home,
           env,
           stdout,
@@ -378,7 +378,7 @@ describe('lcars integration', () => {
       expect(fs.readFileSync(settingsPath, 'utf8')).toBe(once);
       stdout.mockClear();
       expect(
-        executeIntegrationCommand(['status', runtime], {
+        executeIntegrationCommand(['status', runtime, '--only', 'hooks'], {
           homeDirectory: home,
           env,
           stdout,
@@ -806,7 +806,9 @@ describe('lcars integration', () => {
     expect(stdout).toHaveBeenCalledWith(
       `opencode: installed (plugin v${INTEGRATION_VERSION})`,
     );
-    expect(stdout).toHaveBeenLastCalledWith('pi: installed (plugin v1)');
+    expect(stdout).toHaveBeenCalledWith('pi: installed (plugin v1)');
+    expect(stdout).toHaveBeenCalledWith('codex MCP server: registered');
+    expect(stdout).toHaveBeenLastCalledWith('pi MCP server: registered');
     expect(stdout).toHaveBeenCalledWith(
       `agy: installed (stub v${INTEGRATION_VERSION}, 4/4 hook entries)`,
     );
