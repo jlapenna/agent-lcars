@@ -2171,13 +2171,22 @@ describe('blocked sessions and failed stops', () => {
           .action,
       ).toBe('skipped-unlisted');
     expect(kinds(home)).toEqual(['prompt']);
-    expect(state()?.outside).toBe(true);
+    expect(state()?.outsideAt).toBe('2026-10-10T12:00:04.000Z');
     // Its subagents' prompts are the parent's, so they are not reported either.
-    await run(home, '12:00:05', 'PermissionRequest', { agent_id: 'child-a' });
+    // None of them shows the session came back, nor does an earlier event of
+    // its own that is recorded late.
+    const child = { agent_id: 'child-a' };
+    await run(home, '12:00:05', 'ElicitationResult', child);
+    await run(home, '12:00:06', 'PermissionRequest', child);
     expect(kinds(home)).toEqual(['prompt']);
-    await run(home, '12:00:06', 'PermissionRequest');
-    expect(kinds(home)).toEqual(['prompt', 'blocked']);
-    expect(state()?.outside).toBeUndefined();
+    await run(home, '12:00:03', 'ElicitationResult');
+    await run(home, '12:00:03', 'PostToolUse');
+    expect(state()?.outsideAt).toBeDefined();
+    await run(home, '12:00:07', 'PermissionRequest', child);
+    expect(kinds(home)).not.toContain('blocked');
+    await run(home, '12:00:08', 'PermissionRequest');
+    expect(kinds(home).at(-1)).toBe('blocked');
+    expect(state()?.outsideAt).toBeUndefined();
   });
 
   it('drops a failure recorded after the next prompt', async () => {

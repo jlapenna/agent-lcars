@@ -101,7 +101,7 @@ describe('recordPaneChange', () => {
   });
 
   it('reports nothing while the session works outside the allowlist', async () => {
-    store('tool', { outside: true });
+    store('tool', { outsideAt: T0 });
     expect(await record({ kind: 'blocked', reason: 'question' }, at(1))).toBe(
       false,
     );

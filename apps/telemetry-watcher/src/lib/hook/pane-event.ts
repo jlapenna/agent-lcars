@@ -71,7 +71,7 @@ export async function recordPaneChange(
     if (isHookFenced(stateDirectory)) return false;
     const state = readHookSessionState(stateDirectory, sessionId);
     if (!state || state.seq === 0 || state.lastKind === 'end') return false;
-    if (state.outside) return false;
+    if (state.outsideAt) return false;
     const wasBlocked = state.lastKind === 'blocked';
     const kind = EVENT_KINDS[change.kind];
     let at = occurredAt;

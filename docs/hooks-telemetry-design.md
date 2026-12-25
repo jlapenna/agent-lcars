@@ -228,7 +228,7 @@ Pipeline per invocation, target under 300 ms for the hot path:
    session's own prompt, answer and failure events pass the same gate. When one
    of its events is refused, its local state is marked, and the reports that
    name no directory of their own, from its terminal (4.8) and from its
-   subagents, are refused until an admitted event clears the mark. This replaces the checkout-root path allowlist with the same
+   subagents, are refused until a later admitted event of the session itself clears the mark. This replaces the checkout-root path allowlist with the same
    identity the daemon already resolves per tick (`SessionSummary.repo`).
    Runner mode (`LCARS_RUN_ID` set) bypasses the gate, exactly as
    `runnerWatchRoots` allowlists `['*']` today.

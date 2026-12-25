@@ -50,10 +50,10 @@ export interface HookSessionState {
   /** Prompts raised up to this time are answered, ISO. Kept because an
    * answer's hook can be recorded before the prompt's own. */
   readonly answeredAt?: string;
-  /** Set while the session's own last event came from outside the allowlist.
+  /** When the session's own event last came from outside the allowlist, ISO.
    * Reports that name no directory, the terminal's and a subagent's, are
-   * refused until an admitted event removes it. Never sent. */
-  readonly outside?: true;
+   * refused until {@link stillOutside} removes it. Never sent. */
+  readonly outsideAt?: string;
   /** Set once an event shipped with a repository. Such a session never
    * reverts to host-scoped: a later event from a workspace root is skipped
    * so it cannot clear the repository evidence the stored doc holds. */
@@ -290,7 +290,7 @@ export function readHookSessionState(
     const lastDeliveredAt = record['lastDeliveredAt'];
     const lastKind = record['lastKind'];
     const answeredAt = record['answeredAt'];
-    const outside = record['outside'] === true;
+    const outsideAt = record['outsideAt'];
     const repoScoped = record['repoScoped'] === true;
     const herdrPaneId = record['herdrPaneId'];
     const herdrForeground = parseForeground(record['herdrForeground']);
@@ -313,7 +313,7 @@ export function readHookSessionState(
         blocked: parseBlock(record['blocked']) ?? { at: updatedAt },
       }),
       ...(typeof answeredAt === 'string' && { answeredAt }),
-      ...(outside && { outside: true }),
+      ...(typeof outsideAt === 'string' && { outsideAt }),
       ...(repoScoped && { repoScoped }),
       ...(typeof herdrPaneId === 'string' &&
         isHerdrPaneId(herdrPaneId) && { herdrPaneId }),
@@ -365,19 +365,35 @@ export function writeHookSessionState(
 export async function markSessionOutside(
   stateDirectory: string,
   sessionId: string,
+  at: string,
 ): Promise<void> {
-  const current = readHookSessionState(stateDirectory, sessionId);
-  if (!current || current.outside) return;
+  const known = (state: HookSessionState | undefined) =>
+    !state || (state.outsideAt !== undefined && state.outsideAt >= at);
+  if (known(readHookSessionState(stateDirectory, sessionId))) return;
   const lockPath = hookSessionLockPath(stateDirectory, sessionId);
   if (!(await acquireFileLock(lockPath, { waitMs: 5_000, staleMs: 30_000 })))
     return;
   try {
     const state = readHookSessionState(stateDirectory, sessionId);
-    if (state)
-      writeHookSessionState(stateDirectory, { ...state, outside: true });
+    if (state && !known(state))
+      writeHookSessionState(stateDirectory, { ...state, outsideAt: at });
   } finally {
     releaseFileLock(lockPath);
   }
+}
+
+/** The state's `outsideAt` once this admitted event is recorded. Only the
+ * session's own, later event shows that it came back: hooks can be recorded
+ * out of order, and a subagent's directory is not its parent's. */
+export function stillOutside(
+  state: HookSessionState | undefined,
+  event: ObservedEvent,
+): { outsideAt?: string } {
+  const outsideAt = state?.outsideAt;
+  if (!outsideAt) return {};
+  return event.by === SESSION_ITSELF && event.at > outsideAt
+    ? {}
+    : { outsideAt };
 }
 
 /** Whether this event kind should be appended now, given the last ship. */
