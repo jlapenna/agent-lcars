@@ -30,6 +30,17 @@ neither silence a new watch nor revive the old one. Existing watches keep their 
 and suppression records across upgrades. A refused or unavailable
 DELETE must not cancel the local watch.
 
+If a scoped session DELETE succeeds but the response is lost, the owning host
+can repeat the request and recover the same cancellation. The Console keeps
+the last 128 explicit deletions per host for replay for up to one hour. A new
+registration clears that ID's receipt. A natural end does not create one.
+An absent watch without a matching receipt still returns HTTP 404.
+
+During a rolling upgrade an older Console can refuse a guarded preview cleanup.
+The host retries that cleanup with the original registration timestamp while
+the agent is running. It never retries without the guard or resends a successful
+session-end report to clean up listeners.
+
 ## Pull request `ready-to-merge`
 
 `github:pr` includes a coalesced `ready-to-merge` kind in both the `attention` preset and the host GitHub preview stream. A source adapter emits `ready-to-merge` at most once per head commit (`github.ready-to-merge.<sha>` for webhooks, stable per-head preview event ID for preview streams) when an open, non-draft pull request has `mergeable_state === 'clean'` and `auto_merge` is unset. When auto-merge is already armed, GitHub merges the pull request itself and emits `merged`, so `ready-to-merge` stays quiet. When auto-merge is not armed (for example Renovate PRs, external PRs, drafts or parked PRs), `attention` wakes the watching session once the last review, check, thread or mergeability gate clears.
