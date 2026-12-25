@@ -140,7 +140,8 @@ Hosted provider workflows are retired; providers execute through the Console
 QueueExecutor instead.
 
 The `automerge` job arms squash auto-merge, as the Agent LCARS App, on every
-open, non-draft PR that does not carry `status:needs-human` and is either
+open, non-draft PR that carries neither `status:needs-human` nor
+`status:blocked` (a _parked_ PR carries either) and is either
 agent-authored (`bot-logins`) or from the same repository, whoever opened it,
 as soon as it opens, is reopened or becomes ready. No approval is needed to
 arm: the arm is not the merge gate. `Protect main`'s required approving review,
@@ -165,9 +166,12 @@ sweep skips it (jlapenna/homelab#4708). When its parent merges and GitHub
 retargets it to the default branch, its next push, CI completion or the sweep
 arms it.
 
-Adding `status:needs-human` disarms the PR; removing it (`unlabeled`) re-arms
-it. A caller that does not yet subscribe to `unlabeled` re-arms at the PR's
-next push, label change, CI completion or the sweep.
+Adding `status:needs-human` or `status:blocked` disarms the PR; removing the
+last of them (`unlabeled`) re-arms it. `status:blocked` is the merge hold
+that asks nobody for anything: the
+[label contract](github-label-contract.md#shared-vocabulary) keeps it out of
+the Decision Inbox. A caller that does not yet subscribe to `unlabeled`
+re-arms at the PR's next push, label change, CI completion or the sweep.
 
 `reconcile-automerge` is the repair path for an arm lost to event delivery: on
 a successful PR CI run, a push to the base branch, the daily schedule or a
