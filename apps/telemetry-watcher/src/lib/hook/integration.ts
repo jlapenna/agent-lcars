@@ -272,6 +272,14 @@ function groupIsOurs(group: unknown): boolean {
   );
 }
 
+function groupIsEmpty(group: unknown): boolean {
+  return (
+    isRecord(group) &&
+    Array.isArray(group['hooks']) &&
+    group['hooks'].length === 0
+  );
+}
+
 function expectedHandlers(
   runtime: SettingsRuntime,
   spec: HookEntrySpec,
@@ -298,15 +306,11 @@ function expectedHandlers(
 
 /** Removes our hook entries from every group of every event, keeping any
  *  foreign entries that share a group; drops groups and events that end up
- *  empty. Leaves the `keep` events alone. Returns how many of our entries were
- *  removed. */
-function stripOurHooks(
-  hooks: JsonRecord,
-  keep: ReadonlySet<string> = new Set(),
-): number {
+ *  empty. Returns how many of our entries were removed. */
+function stripOurHooks(hooks: JsonRecord): number {
   let removed = 0;
   for (const [event, groups] of Object.entries(hooks)) {
-    if (keep.has(event) || !Array.isArray(groups)) continue;
+    if (!Array.isArray(groups)) continue;
     const kept: unknown[] = [];
     for (const group of groups) {
       if (!isRecord(group) || !Array.isArray(group['hooks'])) {
@@ -327,6 +331,35 @@ function stripOurHooks(
     else hooks[event] = kept;
   }
   return removed;
+}
+
+/** Removes our entries from the events install does not register. Codex keeps
+ *  its trust by position, so a group left empty stays while a later one
+ *  follows it. Only another tool's hook behind ours in one group has to move,
+ *  and `report` names its event. */
+function retireOurHooks(
+  hooks: JsonRecord,
+  registered: ReadonlySet<string>,
+  report: (line: string) => void,
+): void {
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (registered.has(event) || !Array.isArray(groups)) continue;
+    if (!groups.some(groupIsOurs)) continue;
+    const kept = groups.map((group: unknown) => {
+      if (!groupIsOurs(group)) return group;
+      const record = group as JsonRecord;
+      const entries = record['hooks'] as unknown[];
+      const foreign = entries.filter((hook) => !hookIsOurs(hook));
+      if (foreign.some((hook, index) => entries[index] !== hook))
+        report(
+          `${event}: another tool's hook moves up because it follows the LCARS entry being removed. Codex asks for one review of it.`,
+        );
+      return { ...record, hooks: foreign };
+    });
+    while (kept.length > 0 && groupIsEmpty(kept.at(-1))) kept.pop();
+    if (kept.length === 0) delete hooks[event];
+    else hooks[event] = kept;
+  }
 }
 
 /** Installs the expected managed handlers for the event. The first group carrying
@@ -384,7 +417,9 @@ export function managedHooksFile(runtime: HookRuntime): string | undefined {
   if (target.mechanism !== 'settings-hooks' || !target.managedSettingsFile)
     return undefined;
   const settingsRuntime = runtime as SettingsRuntime;
-  const { stubRef } = resolveTarget(settingsRuntime, '', {});
+  // One file serves every account, so each account's own directory is resolved
+  // when the hook runs.
+  const stubRef = `\${${target.configDirEnv}:-$HOME/${target.defaultConfigDir}}/${target.stubFile}`;
   const hooks: JsonRecord = {};
   for (const spec of HARNESS_LIFECYCLE[runtime].events) {
     if (spec.managed)
@@ -482,6 +517,7 @@ function settingsIntegrationStatus(
   let entriesPresent = 0;
   let entriesCurrent = 0;
   let duplicateEntries = 0;
+  let staleEntries = 0;
   try {
     const settings = readSettings(resolved.settingsPath);
     const hooksKey = target.settingsKey;
@@ -525,6 +561,17 @@ function settingsIntegrationStatus(
       )
         entriesCurrent++;
     }
+    // The host's managed file registers these; a user copy left by an earlier
+    // CLI runs the hook again, or stops Codex to have it reviewed.
+    for (const spec of HARNESS_LIFECYCLE[runtime].events) {
+      const groups = hooks[spec.native];
+      if (!spec.managed || !Array.isArray(groups)) continue;
+      staleEntries += groups.flatMap((group) =>
+        groupIsOurs(group)
+          ? ((group as JsonRecord)['hooks'] as unknown[]).filter(hookIsOurs)
+          : [],
+      ).length;
+    }
   } catch {
     entriesPresent = 0;
     entriesCurrent = 0;
@@ -539,11 +586,12 @@ function settingsIntegrationStatus(
     stubCurrent,
     entriesPresent,
     entriesExpected: entries.length,
-    duplicateEntries,
+    duplicateEntries: duplicateEntries + staleEntries,
     ...(noticesCurrent !== undefined && { noticesCurrent }),
     installed:
       stubCurrent &&
       entriesCurrent === entries.length &&
+      staleEntries === 0 &&
       noticesCurrent !== false,
   };
 }
@@ -551,7 +599,8 @@ function settingsIntegrationStatus(
 function settingsInstallIntegration(
   runtime: SettingsRuntime,
   homeDirectory: string,
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv,
+  report: (line: string) => void,
 ): IntegrationStatus {
   const entries = userEvents(runtime);
   const resolved = resolveTarget(runtime, homeDirectory, env);
@@ -586,7 +635,7 @@ function settingsInstallIntegration(
       );
     }
     // Events we no longer install into lose only our entries.
-    stripOurHooks(hooks, new Set(entries.map((spec) => spec.native)));
+    retireOurHooks(hooks, new Set(entries.map((spec) => spec.native)), report);
     settings['hooks'] = hooks;
   }
   writeAtomically(
@@ -755,10 +804,11 @@ export function installIntegration(
   runtime: HookRuntime,
   homeDirectory: string,
   env: NodeJS.ProcessEnv = process.env,
+  report: (line: string) => void = () => undefined,
 ): IntegrationStatus {
   if (runtime === 'pi') return piIntegration(homeDirectory, env, 'install');
   if (runtime !== 'opencode') {
-    return settingsInstallIntegration(runtime, homeDirectory, env);
+    return settingsInstallIntegration(runtime, homeDirectory, env, report);
   }
   // OpenCode discovers folder packages under plugins/.
   const dir = opencodePluginDir(homeDirectory, env);
@@ -876,7 +926,9 @@ export function executeIntegrationCommand(
       attempt(runtime, () => {
         const status =
           action === 'install'
-            ? installIntegration(runtime, home, env)
+            ? installIntegration(runtime, home, env, (line) =>
+                stderr(`${runtime}: ${line}`),
+              )
             : action === 'uninstall'
               ? uninstallIntegration(runtime, home, env)
               : integrationStatus(runtime, home, env);

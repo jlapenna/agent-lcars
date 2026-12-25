@@ -511,24 +511,80 @@ describe('lcars integration', () => {
     fs.writeFileSync(
       hooksPath,
       JSON.stringify({
-        hooks: { Stop: stop, PermissionRequest: [{ hooks: [ours, foreign] }] },
+        hooks: {
+          Stop: stop,
+          PermissionRequest: [
+            { hooks: [ours] },
+            { hooks: [foreign, ours] },
+            { hooks: [ours] },
+          ],
+        },
       }),
     );
-
-    expect(installIntegration('codex', home).installed).toBe(true);
+    const report = vi.fn();
+    // The second install finds the empty group the first one left.
+    for (let run = 0; run < 2; run++)
+      expect(installIntegration('codex', home, {}, report)).toMatchObject({
+        installed: true,
+        duplicateEntries: 0,
+      });
+    expect(report).not.toHaveBeenCalled();
     const hooks = readJson(hooksPath)['hooks'] as Record<string, unknown[]>;
-    expect(hooks['PermissionRequest']).toEqual([{ hooks: [foreign] }]);
+    expect(hooks['PermissionRequest']).toEqual([
+      { hooks: [] },
+      { hooks: [foreign] },
+    ]);
     expect(hooks['Stop'].slice(0, 2)).toEqual(stop);
+    // A complete installation is stale while an earlier CLI's copy remains.
+    hooks['PermissionRequest'].push({ hooks: [ours] });
+    fs.writeFileSync(hooksPath, JSON.stringify({ hooks }));
+    expect(integrationStatus('codex', home, {})).toMatchObject({
+      installed: false,
+      duplicateEntries: 1,
+    });
+    hooks['PermissionRequest'].pop();
 
     const managed = JSON.parse(managedHooksFile('codex') ?? '') as {
       hooks: Record<string, unknown>;
     };
+    const command =
+      '[ -x "${CODEX_HOME:-$HOME/.codex}/lcars-hook.sh" ] && sh "${CODEX_HOME:-$HOME/.codex}/lcars-hook.sh" codex PermissionRequest || true';
     expect(managed).toEqual({
-      hooks: { PermissionRequest: [{ hooks: [ours] }] },
+      hooks: { PermissionRequest: [{ hooks: [{ ...ours, command }] }] },
     });
     for (const event of Object.keys(managed.hooks)) {
       expect(JSON.stringify(hooks[event])).not.toContain('lcars-hook.sh');
     }
+  });
+
+  it("says so when removing a managed entry has to move another tool's hook", () => {
+    const home = tempHome();
+    const hooksPath = path.join(home, '.codex/hooks.json');
+    fs.mkdirSync(path.dirname(hooksPath), { recursive: true });
+    const foreign = { type: 'command', command: 'other-tool' };
+    const ours = {
+      type: 'command',
+      command: stubCommand('codex', 'PermissionRequest'),
+    };
+    fs.writeFileSync(
+      hooksPath,
+      JSON.stringify({
+        hooks: { PermissionRequest: [{ hooks: [ours, foreign] }] },
+      }),
+    );
+    const stderr = vi.fn();
+    executeIntegrationCommand(['install', 'codex', '--only', 'hooks'], {
+      homeDirectory: home,
+      env: {},
+      stdout: vi.fn(),
+      stderr,
+    });
+    expect(stderr).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('PermissionRequest'),
+    );
+    expect(readJson(hooksPath)['hooks']).toMatchObject({
+      PermissionRequest: [{ hooks: [foreign] }],
+    });
   });
 
   it('prints the managed Codex file and compares the installed one with it', () => {
