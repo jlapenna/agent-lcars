@@ -42,6 +42,8 @@ continuation does not mark the session idle. The extension sends only event
 metadata and a local transcript path to `lcars hook pi`. Hook failures never
 block the coding task. The normal workspace and repository admission rules
 apply. Pi shell commands can address the current session via `PI_SESSION_ID`.
+The extension also attaches the session for
+[event notices](event-subscriptions.md#attached-sessions).
 
 The Pi adapter reads the JSONL session header and message entries in file
 order, including work on earlier branches. It summarizes the session name,
@@ -632,6 +634,14 @@ while an async `Stop` hook is still running, it cancels that hook and skips
 costs one hook run (about 0.1-0.3 s) at the end of each turn. `async: true`
 everywhere else means the agent never waits on telemetry mid-turn.
 
+`lcars integration install claude` also writes a Claude Code mod to
+`~/.claude/skills/lcars-notices/` (`.claude-plugin/plugin.json`,
+`hooks/hooks.json` and `hooks/register.ts`), which Claude Code loads by itself.
+It attaches the session for
+[event notices](event-subscriptions.md#attached-sessions) from `session.start`,
+reports `session.state`, and attaches again under the new session ID after
+`/clear`. It never reads prompts or tool data. It was checked on 2.1.358.
+
 ### 5.2 Codex (`~/.codex/hooks.json`, and `$CODEX_HOME/hooks.json` on runners)
 
 ```json
@@ -771,6 +781,10 @@ on `session.tool.success`, so the plugin keeps both by tool call ID until the
 call ends.
 The client admits a session by its directory, so the plugin sends the
 session's own directory and skips a session whose directory it cannot read.
+
+The plugin attaches each top-level session it sees for
+[event notices](event-subscriptions.md#attached-sessions), and detaches it when
+the session is deleted or the plugin is disposed.
 
 `setup()` also returns a cleanup function, the only point where a final
 report can hold `opencode run` open: event delivery is not awaited. It

@@ -573,10 +573,20 @@ enqueue never appears in queue backlog telemetry.
 ## Host delivery outcomes
 
 The [host events agent](../apps/telemetry-watcher/README.md#event-delivery-agent-lcars-events-agent)
-counts each notice it cannot type in
+counts each notice it cannot deliver in
 `lcars_events_agent_undeliverable_total{reason}` and each session report in
-`lcars_events_agent_session_reports_total{kind,outcome}`. Some of each are
-expected:
+`lcars_events_agent_session_reports_total{kind,outcome}`.
+`lcars_events_agent_deliveries_total{outcome,channel}` says how a delivered
+notice arrived: `native` (an [attached session](event-subscriptions.md#attached-sessions)),
+`hook`, `codex-queue` or `terminal`. Other outcomes have `channel="none"`.
+`lcars_events_agent_attached_sessions{runtime}` is how many sessions are
+attached now; zero with no such session running is idle, not a failure.
+
+A notice waits as `native-receipt-pending` while its session holds it without
+having taken it in, and `native-refused` means the harness turned it down. Both
+are retried.
+
+Some undeliverable notices and reports are expected:
 
 - `foreground-changed`: the terminal's foreground is no longer the process the
   hook recorded. A resumed session re-records its process at its next hook
@@ -584,9 +594,10 @@ expected:
   until then a notice cannot prove it reaches the same session, so it is
   refused rather than typed into another program. The terminal does not name
   its session, so delivery cannot re-record the process itself.
-- `not-addressable`, `terminal-gone` and `session-ended`: the session was never
-  in a herdr-core terminal, its terminal closed, or it ended before the notice
-  arrived. These follow from how the operator ran the session.
+- `not-addressable`, `terminal-gone` and `session-ended`: the session was not
+  attached and was never in a herdr-core terminal, its terminal closed, or it
+  ended before the notice arrived. These follow from how the operator ran the
+  session.
 - `ended` reports go only for sessions LCARS can have seen: one with more than
   its end event recorded, or with a delivered hook event. A short-lived
   invocation that records only its end has no session telemetry, so the console
@@ -1157,7 +1168,8 @@ takes them.
 
 On `interrupt`, or on `SIGTERM` to the worker, the driver interrupts the
 harness natively, waits ten seconds for the turn to settle, then terminates the
-harness's process group. The harness has a process group of its own, so a signal
+harness's process group. The round is over only when that group is empty, even
+if the harness itself exited at once. The harness has a process group of its own, so a signal
 to the worker reaches it only through the driver. From the start of a driven
 round the runner no longer exits on `SIGTERM`, because the executor can retire
 the settled claim while the run is still finalizing. The runner drains hook
