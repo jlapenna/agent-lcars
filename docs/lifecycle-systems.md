@@ -639,12 +639,29 @@ per waiting session in the dispatch database, with when the wait began, the
 terminal and when its host last confirmed it, and deletes it on `none`; a
 report older than the stored one is ignored. A wait the Console refuses for
 the session itself (403 or 400) is not sent again until the session waits on
-something else; any other failure is retried with backoff. Telemetry the
+something else; any other failure is retried with backoff. One exception: a
+wait refused before the hook path had delivered any of the session's
+telemetry is sent once more after the first delivery, because the Console
+refuses a session it has no telemetry for, and a new session's first
+telemetry can arrive after its first wait. Telemetry the
 Console cannot read is such a failure (a 5xx), never a refusal: the wait it
 holds stands and the report is sent again. A report that got no answer
 may have been taken, so the agent then sends the session's current state
 whatever it is, and a later status time from herdr-core with the same
 attention is reported as a new wait.
+
+A report that got no answer can also reach the Console late, after the
+clear that followed it, and would then list a wait that is over. When a
+clear follows an unanswered report within five and a half minutes, the
+agent therefore sends that clear again, with the time it first carried: one
+minute after the clear, and five and a half minutes after the unanswered
+report was sent, past the five minutes the Console's platform allows a
+request. A repeated
+clear cannot remove a newer wait: the Console ignores a clear older than
+the wait it holds, and a wait the agent sees after a session needed nobody
+is reported as beginning after that moment, whatever time herdr-core gives
+its status. These repeats are kept in memory only; a restart drops them,
+and the wait then leaves the Inbox when it goes unconfirmed.
 `lcars_events_agent_session_attention_reports_total{attention,outcome}`
 counts the reports, confirmations included, and
 `lcars_events_agent_session_attention_waiting{attention}` is how many of the
