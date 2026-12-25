@@ -1138,9 +1138,10 @@ already has a home, extend that home instead.
 
 A workstation (CLI) session that waits on its operator is an Inbox decision.
 It is listed with the GitHub and native decisions, drawn by `DecisionRow`, and
-counted in the Inbox pill, the Bridge's decisions waiting and Inbox
-notifications. Bridge keeps the list of active CLI sessions; the Inbox shows
-only the ones that need a person.
+counted in the Inbox pill and the Bridge's decisions waiting. Only a blocked
+session requests an [Inbox notification](inbox-notifications.md): a finished
+turn is listed without one. Bridge keeps the list of active CLI sessions; the
+Inbox shows only the ones that need a person.
 
 The session's own host reports the state
 ([session attention](lifecycle-systems.md#session-attention)); the Console
