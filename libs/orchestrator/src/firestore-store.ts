@@ -448,6 +448,22 @@ export class FirestoreStore implements OrchestratorStore {
     });
   }
 
+  /** Calls `onChange` when the run or its task changes, starting with the
+   * current state of each. It carries no data: the caller reads what it needs.
+   * A listener that fails reports `onError` once and stays silent. */
+  watchRun(
+    run: Pick<Run, 'runId' | 'task'>,
+    onChange: () => void,
+    onError: (error: Error) => void,
+  ): () => void {
+    const stops = [this.#runRef(run.runId), this.#taskRef(run.task)].map(
+      (ref) => ref.onSnapshot(onChange, onError),
+    );
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }
+
   async readTask(id: TaskId): Promise<VersionedTask | undefined> {
     const snapshot = await this.#taskRef(id).get();
     return snapshot.exists ? taskDocSchema.parse(snapshot.data()) : undefined;

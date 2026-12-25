@@ -119,6 +119,7 @@ import {
 import { readEffectiveReviewPolicy } from './review-policy';
 import { toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
+import { isRunnerDriveArmed } from './runner-drive';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
 import { sessionsForRuns } from './work-sessions';
@@ -1619,6 +1620,9 @@ export const runsRouter = os.router({
       ...(run.params?.['jobSecrets'] === 'true'
         ? { jobSecrets: true as const }
         : {}),
+      ...(mode !== 'claw' && isRunnerDriveArmed(run.pipeline)
+        ? { drive: 'driver' as const }
+        : {}),
     };
 
     if (!isWorkAnchor(run.task)) {
@@ -1763,6 +1767,7 @@ export const runsRouter = os.router({
           ? brokeredReviewNote
           : undefined,
         input.sessionRestore,
+        input.drive,
       );
       if (isRefusal(renewed))
         throw new ORPCError('UNAUTHORIZED', {
@@ -1811,6 +1816,20 @@ export const runsRouter = os.router({
       // reduced to its closed list first.
       evidence: recordRunEvidence(input.evidence, context.now().toISOString()),
     });
+    return { runId: run.runId };
+  }),
+
+  acceptSteers: os.acceptSteers.handler(async ({ input, context }) => {
+    const run = await requireRunToken(context, input.runId);
+    const accepted = await context.orchestrator.acceptSteers(
+      run.runId,
+      run.queue?.tokenHash ?? '',
+      input.ids,
+    );
+    if (isRefusal(accepted))
+      throw new ORPCError('UNAUTHORIZED', {
+        message: 'Run no longer holds its claim',
+      });
     return { runId: run.runId };
   }),
 

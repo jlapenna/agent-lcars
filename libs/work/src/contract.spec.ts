@@ -352,6 +352,7 @@ describe('runsContract', () => {
     const paths = Object.keys(runsContract);
     expect(paths.sort()).toEqual(
       [
+        'acceptSteers',
         'claim',
         'claimStatus',
         'startupPlacement',
@@ -788,6 +789,7 @@ describe('generateWorkOpenApi', () => {
         '/runs/{runId}/exit',
         '/runs/{runId}/evidence',
         '/runs/{runId}/complete',
+        '/runs/{runId}/control/ack',
         '/runs/{runId}/checkout-token',
         '/runs/{runId}/reviewer-checkout-token',
         '/runs/{runId}/review',
@@ -824,7 +826,7 @@ describe('generateWorkOpenApi', () => {
           },
         ),
       );
-    expect(operations).toHaveLength(24);
+    expect(operations).toHaveLength(25);
     for (const { path, method, operation } of operations)
       expect(operation.parameters, `${method.toUpperCase()} ${path}`).toEqual(
         expect.arrayContaining([
@@ -840,7 +842,7 @@ describe('generateWorkOpenApi', () => {
         (scheme: Record<string, unknown>) => 'runToken' in scheme,
       ),
     );
-    expect(workers).toHaveLength(20);
+    expect(workers).toHaveLength(21);
   });
   it('gives tick a distinct presentation: the cron tag and bearer security', async () => {
     // `tick` is a service operation guarded by the server-owned work.cron
@@ -946,6 +948,7 @@ describe('generateWorkOpenApi', () => {
       'POST /runs/{runId}/placement': ['200', '401', '403', '404'],
       'POST /runs/{runId}/exit': ['200', '401', '403', '404'],
       'POST /runs/{runId}/complete': ['200', '401', '409'],
+      'POST /runs/{runId}/control/ack': ['200', '401'],
       'GET /runs/{runId}/job-secrets': ['200', '401', '403', '409'],
       'POST /runs/{runId}/agents/{owner}/{repo}/{name}': [
         '202',

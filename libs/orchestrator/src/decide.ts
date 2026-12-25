@@ -29,6 +29,7 @@ import {
   requestHistoryKey,
   type RequestSource,
   type Run,
+  type RunDrive,
   runParamsSchema,
   runRecoveryDeadline,
   runRequestHistoryKey,
@@ -812,6 +813,7 @@ export function renewLease(input: {
   providerProcessStarted?: boolean;
   firstHeartbeatNote?: string;
   sessionRestore?: 'restored' | 'failed';
+  drive?: RunDrive;
 }): Decision | Refusal {
   const { now, task, run } = input;
   if (
@@ -851,7 +853,12 @@ export function renewLease(input: {
               ...(input.providerProcessStarted === true &&
               input.claimFingerprint !== undefined &&
               run.queue.providerProcessStartedAt === undefined
-                ? { providerProcessStartedAt: now }
+                ? {
+                    providerProcessStartedAt: now,
+                    ...(input.drive === undefined
+                      ? {}
+                      : { drive: input.drive }),
+                  }
                 : {}),
             },
           }
@@ -1325,6 +1332,22 @@ export function lostBeforePlacement(run: Run, now: string): boolean {
   );
 }
 
+/** A lost run's session may never have acted on the messages it accepted, so
+ * they wait on the task again for its retry or the next resume. */
+function returnedSteers(task: Task, run: Run): Pick<Task, 'eventResumes'> {
+  if (task.eventResumes === undefined || run.acceptedSteers === undefined)
+    return {};
+  return {
+    eventResumes: {
+      ...task.eventResumes,
+      pending: [
+        ...run.acceptedSteers.map((steer) => steer.event),
+        ...task.eventResumes.pending,
+      ].sort((a, b) => a.seq - b.seq),
+    },
+  };
+}
+
 function settleLost(
   input: { now: string; task: Task; run: Run },
   by: 'expiry' | 'executor',
@@ -1367,6 +1390,7 @@ function settleLost(
   return settle(
     {
       ...released,
+      ...returnedSteers(released, run),
       consecutiveLost: unplaced
         ? task.consecutiveLost
         : task.consecutiveLost + 1,
