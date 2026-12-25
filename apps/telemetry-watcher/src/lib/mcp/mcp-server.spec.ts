@@ -48,6 +48,11 @@ describe('LCARS_TOOLS', () => {
       { artifact: 'doc', since: 'c' },
       'artifact feedback --since c -- doc',
     ],
+    [
+      'publish_blob',
+      { prefix: 'a/b', files: ['/a/b.tar'], rcloneConfig: '/run/rclone' },
+      'artifact publish garage --json --prefix a/b --rclone-config /run/rclone -- /a/b.tar',
+    ],
     ['set_session_title', { title: null }, 'session title --clear'],
     ['get_work_owner', { reference: 'o/r#1' }, 'work owner --json o/r#1'],
   ])('%s runs its lcars command', (name, input, expected) => {
@@ -59,6 +64,18 @@ describe('LCARS_TOOLS', () => {
       argv('publish_artifact', { title: 'T', files: ['report.md'] }),
     ).toThrow('absolute path');
     expect(() => argv('list_watches', { session: 'other' })).toThrow();
+  });
+
+  it('refuses text the command would read as a flag', () => {
+    expect(() => argv('set_session_title', { title: '--clear' })).toThrow(
+      'must not start with',
+    );
+  });
+
+  it('says how to name an issue when given a URL', () => {
+    expect(() =>
+      argv('get_work_owner', { reference: 'https://github.com/o/r/issues/1' }),
+    ).toThrow('must be owner/repo#123');
   });
 });
 

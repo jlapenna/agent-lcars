@@ -109,6 +109,11 @@ const text = z.string().min(1);
 const absolutePath = text
   .refine((file) => path.isAbsolute(file), 'must be an absolute path')
   .describe('Absolute path');
+// `lcars session title` has no separator that ends its flags.
+const sessionText = text
+  .refine((value) => !value.startsWith('--'), 'must not start with "--"')
+  .nullable()
+  .describe('null clears it');
 const artifactReference = text.describe(
   'Outline document ID or URL, or lcars://artifact/… URI',
 );
@@ -224,6 +229,11 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     input: z.strictObject({
       prefix: text,
       files: z.array(absolutePath).min(1),
+      rcloneConfig: absolutePath
+        .optional()
+        .describe(
+          'rclone config file with the garage remote. Only a job provisioned with one can omit it',
+        ),
       bucket: text.optional(),
       title: text.optional(),
     }),
@@ -231,6 +241,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
       ...['artifact', 'publish', 'garage', '--json'],
       ...option('--prefix', input.prefix),
       ...option('--bucket', input.bucket),
+      ...option('--rclone-config', input.rcloneConfig),
       ...option('--title', input.title),
       '--',
       ...input.files,
@@ -296,7 +307,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
       "Set or clear this session's title in the LCARS console. Use when the user asks for console visibility.",
     readOnly: false,
     input: z.strictObject({
-      title: text.nullable().describe('null clears it'),
+      title: sessionText,
     }),
     argv: (input) => ['session', 'title', input.title ?? '--clear'],
   }),
@@ -306,7 +317,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
       'Set or clear what the LCARS console shows this session doing now. Use when the user asks for console visibility or the dispatch protocol calls for it.',
     readOnly: false,
     input: z.strictObject({
-      status: text.nullable().describe('null clears it'),
+      status: sessionText,
     }),
     argv: (input) => ['session', 'status', input.status ?? '--clear'],
   }),
@@ -316,7 +327,13 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
       'Check who owns a GitHub issue or pull request, or a Linear issue, before implementing it. An error or incomplete answer means unknown, never free.',
     readOnly: true,
     input: z.strictObject({
-      reference: text.describe('owner/repo#123 or linear:TEAM-123'),
+      reference: z
+        .string()
+        .regex(
+          /^(?:[^#\s/]+\/[^#\s/]+#\d+|linear:\S+)$/u,
+          'must be owner/repo#123 or linear:TEAM-123',
+        )
+        .describe('owner/repo#123 or linear:TEAM-123'),
     }),
     argv: (input) => ['work', 'owner', '--json', input.reference],
   }),

@@ -39,6 +39,9 @@ command's.
   answer. Incomplete means unknown, never free.
 - File paths must be absolute. The server's working directory is not the
   session's: OpenCode and Antigravity can serve many sessions from one process.
+- `publish_blob` needs an rclone configuration file, as the command does. Only
+  a job provisioned with one can leave `rcloneConfig` out.
+- Input the command could not tell from a flag is refused before it runs.
 - Read-only tools carry `readOnlyHint`. No tool approves itself; each harness
   applies its own permission policy.
 - Work creation, cancellation, redispatch and replies stay in the CLI. They
