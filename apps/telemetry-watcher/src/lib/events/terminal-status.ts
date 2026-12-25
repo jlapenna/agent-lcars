@@ -63,7 +63,8 @@ export function terminalStatusRecorder(deps: TerminalStatusDependencies) {
     const statusMs = terminal?.['status_ms'];
     const key = `${String(status?.['state'])}@${String(statusMs)}`;
     const raises = change?.kind === 'blocked' || change?.kind === 'failed';
-    if (!raises) recorded.delete(sessionId);
+    // A block that could not be withdrawn is tried again on the next look.
+    if (!raises && session.lastKind !== 'blocked') recorded.delete(sessionId);
     if (!change || (raises && recorded.get(sessionId) === key)) return;
     const now = deps.now();
     const at =
@@ -83,6 +84,7 @@ export function terminalStatusRecorder(deps: TerminalStatusDependencies) {
       return;
     }
     if (raises) recorded.set(sessionId, key);
+    else recorded.delete(sessionId);
     deps.metrics.countTerminalObservation(change.kind);
     deps.log({
       level: 'info',

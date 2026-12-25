@@ -105,6 +105,24 @@ describe('terminalStatusRecorder', () => {
     expect(record.mock.calls.at(-1)?.[1]).toEqual({ kind: 'stopped' });
   });
 
+  it('tries a withdrawal again until it is recorded', async () => {
+    const { see, record } = recorder();
+    const blocked = session({ lastKind: 'blocked' });
+    await see(session(), look('blocked'));
+    record.mockResolvedValueOnce(false);
+    await see(blocked, { kind: 'not-visible' });
+    record.mockRejectedValueOnce(new Error('disk full'));
+    await see(blocked, { kind: 'not-visible' });
+    await see(blocked, { kind: 'not-visible' });
+    await see(blocked, { kind: 'not-visible' });
+    expect(record.mock.calls.map(([, change]) => change.kind)).toEqual([
+      'blocked',
+      'stopped',
+      'stopped',
+      'stopped',
+    ]);
+  });
+
   it('never passes on the status message, and survives a failed record', async () => {
     const { see, record, log } = recorder();
     record.mockRejectedValueOnce(new Error('disk full'));

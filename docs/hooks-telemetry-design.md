@@ -654,7 +654,9 @@ while a prompt is open.
 `start` or `end` event clears `blocked`. The next `start`, `prompt`, `tool`,
 `blocked` or `stop` event clears `stopFailure`; `end` keeps it, so an ended
 session still shows that its last turn failed. A `stop` within ten seconds of
-a `stop-failed` is the same stop reported twice and is dropped.
+a `stop-failed` is the same stop reported twice and is dropped. An error
+the terminal showed up to ten seconds before a recorded `stop` replaces it; one
+older than any other event belongs to an earlier turn and is dropped.
 
 Claude Code does not wait for `StopFailure` hooks: `claude -p` exits and kills
 them. The stub therefore hands that payload to a detached client through

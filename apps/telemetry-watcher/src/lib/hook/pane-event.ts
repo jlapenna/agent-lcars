@@ -80,8 +80,9 @@ export async function recordPaneChange(
         ).toISOString();
       else if (wasBlocked) return false;
     } else if (change.kind === 'failed') {
-      if (Date.parse(occurredAt) < lastEventMs(state) - FAILURE_SLACK_MS)
-        return false;
+      // Only that stop: an error older than a new prompt is the last turn's.
+      const slack = state.lastKind === 'stop' ? FAILURE_SLACK_MS : 0;
+      if (Date.parse(occurredAt) < lastEventMs(state) - slack) return false;
     } else if (!wasBlocked) {
       return false;
     }
