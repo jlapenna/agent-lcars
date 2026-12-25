@@ -1169,6 +1169,8 @@ takes them.
   run the reply starts hands them on.
 - A reply cannot skip an open form. If the settled run parked with one, the
   reply waits for the answer, and the run that answer starts takes it.
+- A waiting reply starts a run only if it is still first in line and no run
+  started since the drain read the task, checked in the admission transaction.
 - Canceling the run drops the replies waiting on it, so nothing restarts what an operator stopped.
 - Review runs and repository-job occurrences accept `interrupt` only. A review
   judges a fixed commit, and an occurrence runs a pinned definition.
