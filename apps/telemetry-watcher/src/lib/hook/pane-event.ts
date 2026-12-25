@@ -10,7 +10,9 @@ import {
 import { acquireFileLock, releaseFileLock } from './file-lock';
 import {
   answeredAfter,
+  hadSubagentOutside,
   hookSessionLockPath,
+  type HookSessionState,
   isCurrentEvent,
   isHookFenced,
   lastEventMs,
@@ -28,6 +30,8 @@ export type PaneChange =
   | {
       readonly kind: 'blocked';
       readonly reason: SessionBlockReason;
+      /** What the terminal says is asked. */
+      readonly ask?: string;
       /** Set when the hooks could not find the terminal themselves. */
       readonly paneId?: string;
     }
@@ -43,6 +47,24 @@ const EVENT_KINDS = {
 
 /** The same turn's stop hook can fire just after the terminal's error. */
 const FAILURE_SLACK_MS = 10_000;
+
+/** A dialog opens once the hook that announced it has run. */
+const DIALOG_SLACK_MS = 10_000;
+
+/** Whether a dialog the terminal shows is the one already recorded, not one
+ * opened since. No hook announces a question of a harness whose blocks are
+ * read from its terminal, so a question is never a hook's block. */
+function isStandingDialog(
+  blocked: HookSessionState['blocked'],
+  change: Extract<PaneChange, { kind: 'blocked' }>,
+  occurredAt: string,
+): boolean {
+  if (!blocked) return true;
+  const later = Date.parse(occurredAt) - Date.parse(blocked.at);
+  return blocked.by === undefined
+    ? later <= 0
+    : change.reason !== 'question' && later <= DIALOG_SLACK_MS;
+}
 
 export interface PaneEventDependencies {
   readonly stateDirectory: string;
@@ -75,13 +97,17 @@ export async function recordPaneChange(
     const wasBlocked = state.lastKind === 'blocked';
     const kind = EVENT_KINDS[change.kind];
     let at = occurredAt;
+    const standing =
+      wasBlocked &&
+      change.kind === 'blocked' &&
+      isStandingDialog(state.blocked, change, occurredAt);
     if (change.kind === 'blocked') {
       // The hook that reported this block could not name the terminal.
-      if (wasBlocked && change.paneId)
+      if (standing && change.paneId)
         at = new Date(
           Math.max(Date.parse(occurredAt), lastEventMs(state)),
         ).toISOString();
-      else if (wasBlocked) return false;
+      else if (standing) return false;
     } else if (change.kind === 'failed') {
       // Only that stop: an error older than a new prompt is the last turn's.
       const slack = state.lastKind === 'stop' ? FAILURE_SLACK_MS : 0;
@@ -107,7 +133,15 @@ export async function recordPaneChange(
         clientVersion: deps.clientVersion,
       },
       ...(change.kind === 'blocked' && {
-        blocked: { reason: change.reason },
+        blocked: {
+          reason: change.reason,
+          ...(standing
+            ? { standing: true as const }
+            : change.ask &&
+              !hadSubagentOutside(stateDirectory, sessionId) && {
+                ask: change.ask,
+              }),
+        },
         ...(change.paneId && { herdrPane: { paneId: change.paneId } }),
       }),
       ...(change.kind === 'failed' && { stopFailure: { reason: 'unknown' } }),
@@ -119,7 +153,7 @@ export async function recordPaneChange(
       seq,
       lastKind: kind,
       ...(kind === 'blocked' && {
-        blocked: { at, ...(blocked?.by && { by: blocked.by }) },
+        blocked: { at, ...(standing && blocked?.by && { by: blocked.by }) },
       }),
       ...(kind === 'blocked' || kind === 'heartbeat'
         ? { lastLivenessAt: at }

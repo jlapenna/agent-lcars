@@ -10,6 +10,8 @@ import {
   sessionStopFailureReason,
 } from '@agent-lcars/telemetry';
 
+import { blockAsk, QUESTION_TOOL } from './block-ask';
+
 /** Runtimes whose hooks the `lcars hook <runtime>` client understands. */
 export const HOOK_RUNTIMES = DISPATCH_PIPELINES;
 export type HookRuntime = AgentPipeline;
@@ -25,9 +27,9 @@ export function isHookRuntime(value: unknown): value is HookRuntime {
  * verified on 2026-10-10 (Claude Code 2.1.296 in print mode, Codex 0.162.1
  * under `codex exec`) to fire `SessionStart`, `UserPromptSubmit`,
  * `PostToolUse`, `Stop`, and `SessionEnd` with `session_id`, `cwd`, and
- * `transcript_path`. `prompt`, `tool_input`, `tool_response`, and
- * `last_assistant_message` are deliberately not read: the client ships
- * summaries only, never bodies.
+ * `transcript_path`. `prompt`, `tool_response`, and `last_assistant_message`
+ * are deliberately not read, and `tool_input` only while it waits for a person
+ * (`blockAsk`): otherwise the client ships summaries, never bodies.
  */
 export interface HookPayload {
   readonly hookEventName: string;
@@ -53,9 +55,10 @@ export interface HookPayload {
   readonly agentId?: string;
   /** Claude and Codex SubagentStop supply the child path separately from the parent. */
   readonly agentTranscriptPath?: string;
-  /** What a blocking event waits on. Derived here so the tool's name goes no
-   * further than this parser. */
+  /** What a blocking event waits on. */
   readonly blockReason?: SessionBlockReason;
+  /** What a blocking event asks, bounded. */
+  readonly blockAsk?: string;
   /** `StopFailure.error`, reduced to the known words. */
   readonly stopFailureReason?: SessionStopFailureReason;
   /** `PostToolUse.duration_ms`: the tool's own run, without any prompt. */
@@ -75,9 +78,6 @@ export const HOOK_EVENT_KINDS: Readonly<
     .filter((event) => !event.subagent)
     .map((event) => [event.reportedAs, event.kind]),
 );
-
-/** Claude Code asks its questions through the permission prompt of this tool. */
-const QUESTION_TOOL = 'AskUserQuestion';
 
 function blockReasonOf(
   hookEventName: string,
@@ -143,6 +143,7 @@ export function parseHookPayload(
   const agentId = optionalString(record['agent_id']);
   const agentTranscriptPath = optionalString(record['agent_transcript_path']);
   const blockReason = blockReasonOf(hookEventName, record['tool_name']);
+  const ask = blockReason && blockAsk(hookEventName, record);
   const durationMs = record['duration_ms'];
   const occurredAt = optionalString(record['occurred_at']);
   return {
@@ -160,6 +161,7 @@ export function parseHookPayload(
     ...(agentId && { agentId }),
     ...(agentTranscriptPath && { agentTranscriptPath }),
     ...(blockReason && { blockReason }),
+    ...(ask && { blockAsk: ask }),
     ...(hookEventName === 'StopFailure' && {
       stopFailureReason: sessionStopFailureReason(record['error']),
     }),

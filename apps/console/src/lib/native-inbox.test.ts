@@ -36,10 +36,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-/** Work the scheduler admitted, as it admits its own follow-ups. */
-function scheduled(title: string) {
+/** Work the scheduler admitted: a follow-up LCARS started by itself is
+ * internal, a developer's scheduled job is not. */
+function scheduled(title: string, internal?: true) {
   return {
-    origin: { principal: 'svc:job-scheduler', channel: 'cron' as const },
+    origin: {
+      principal: 'svc:job-scheduler',
+      channel: 'cron' as const,
+      ...(internal && { internal }),
+    },
     spec: { ...payload.spec, title },
   };
 }
@@ -449,7 +454,7 @@ it('lists Linear triage owner decisions with source links and no coding-reply co
 
 describe('verification reports', () => {
   const at = '2026-12-25T00:00:00Z';
-  const verify = scheduled('Verify PR #7');
+  const verify = scheduled('Verify PR #7', true);
   const results = (...statuses: string[]) =>
     JSON.stringify({
       head: 'a'.repeat(40),
@@ -502,23 +507,17 @@ describe('verification reports', () => {
     ).toEqual([{ kind: 'decision', queued: true }]);
   });
 
-  it('lists the same report from any other work', async () => {
-    const message = results('passed');
-    for (const title of [
-      'Investigate scheduled failure nightly',
-      'nightly-fixture',
-    ])
-      expect(await listed(message, { work: scheduled(title) })).toEqual([
-        { kind: 'report', queued: true },
-      ]);
-    // A person's own work with the same title is not LCARS's follow-up.
+  it('lists reports from all other work', async () => {
+    const card = [{ kind: 'report', queued: true }];
     expect(
-      await listed(message, {
-        work: {
-          ...payload,
-          spec: { ...payload.spec, title: 'Verify PR #7' },
-        } as never,
-      }),
-    ).toEqual([{ kind: 'report', queued: true }]);
+      await listed(
+        '{"cause":"provider","transient":true,"recommendation":"Wait."}',
+        { work: scheduled('Investigate scheduled failure nightly', true) },
+      ),
+    ).toEqual(card);
+    // The same text from work LCARS did not start for itself.
+    expect(
+      await listed(results('passed'), { work: scheduled('nightly-fixture') }),
+    ).toEqual(card);
   });
 });

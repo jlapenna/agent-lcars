@@ -9,7 +9,7 @@ import {
   taskKey,
   withFullRunMessages,
 } from '@agent-lcars/orchestrator';
-import { isSourceManagedWork } from '@agent-lcars/work';
+import { isInternalWork, isSourceManagedWork } from '@agent-lcars/work';
 import { toWorkSummary } from '@agent-lcars/work/derive';
 
 import {
@@ -19,7 +19,6 @@ import {
 } from '../app/inbox-card';
 import { agentEventSubscriptionStore } from './agent-event-store';
 import { reportsNoFailure } from './factory';
-import { isVerificationWork } from './factory-work';
 import { readHandoffActions } from './handoff-summary-work';
 import { shareInFlight } from './in-flight';
 import { readNativeEventWait } from './native-event-wait';
@@ -188,7 +187,7 @@ async function cardFor(
   // LCARS reads a verification's report itself; only a failure is for people.
   const handledReport =
     freshReport &&
-    isVerificationWork(work) &&
+    isInternalWork(work) &&
     reportsNoFailure((await readFullRunMessage(store, report)) ?? '');
   if (handledReport && work.id !== selectedItemKey) return undefined;
   const latest = work.runs.at(-1);

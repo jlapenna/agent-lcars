@@ -120,16 +120,20 @@ describe('matchesStoppedWork', () => {
     const summary = {
       ...item,
       spec: { ...item.spec, pipeline: 'inbox-summary' as const },
-      origin: { channel: 'console' as const, principal: 'svc:inbox-summary' },
+      origin: {
+        channel: 'console' as const,
+        principal: 'svc:inbox-summary',
+        internal: true as const,
+      },
     };
     const scheduler = {
       channel: 'cron' as const,
       principal: 'svc:job-scheduler',
     };
+    // Marked at admission; the title says nothing about it.
     const followUp = {
       ...item,
-      spec: { ...item.spec, title: 'Verify PR #7579' },
-      origin: scheduler,
+      origin: { ...scheduler, internal: true as const },
     };
     for (const hidden of [summary, followUp]) {
       expect(matchesStoppedWork(hidden, {})).toBe(false);

@@ -14,7 +14,11 @@ import {
   type HookCommandDependencies,
   opencodeSnapshotDirectory,
 } from './hook-command';
-import { readHookSessionState, readSessionScope } from './hook-state';
+import {
+  hadSubagentOutside,
+  readHookSessionState,
+  readSessionScope,
+} from './hook-state';
 import { spoolPath } from './spool';
 
 const FIXTURE = path.join(
@@ -2133,19 +2137,70 @@ describe('blocked sessions and failed stops', () => {
   const kinds = (home: string) => spooledEvents(home).map((e) => e.kind);
 
   it.each([
-    ['PermissionRequest', { tool_name: 'Bash' }, 'permission'],
-    ['PermissionRequest', { tool_name: 'AskUserQuestion' }, 'question'],
-    ['Elicitation', { message: SECRET }, 'question'],
-  ])('ships %s as a summary-less block', async (event, extra, reason) => {
+    [
+      'PermissionRequest',
+      { tool_name: 'Bash' },
+      'permission',
+      `Bash: ${SECRET}`,
+    ],
+    [
+      'PermissionRequest',
+      {
+        tool_name: 'AskUserQuestion',
+        tool_input: { questions: [{ question: 'Which?' }] },
+      },
+      'question',
+      'Which?',
+    ],
+    ['Elicitation', { message: 'Your name?' }, 'question', 'Your name?'],
+  ])('ships %s as a summary-less block', async (event, extra, reason, ask) => {
     const home = tempHome();
     await run(home, '12:00:00', 'UserPromptSubmit');
     await run(home, '12:00:05', event, extra);
     const last = spooledEvents(home).at(-1);
-    expect(last).toMatchObject({ kind: 'blocked', blocked: { reason } });
+    expect(last?.kind).toBe('blocked');
+    expect(last?.blocked).toEqual({ reason, ask });
     expect(last?.summary).toBeUndefined();
-    expect(JSON.stringify(last)).not.toContain('secret');
-    expect(JSON.stringify(last)).not.toMatch(/Bash|AskUserQuestion/);
+    // The text goes only into the event: not the hook state or the log.
+    const kept = path.join(home, STATE_DIR);
+    expect(
+      JSON.stringify(readHookSessionState(kept, SESSION_ID)) +
+        fs.readFileSync(path.join(kept, 'hook.log'), 'utf8'),
+    ).not.toContain(ask);
+    // A finished tool call's input still stays on the host.
+    await run(home, '12:01:00', 'PostToolUse');
+    expect(JSON.stringify(spooledEvents(home).at(-1))).not.toContain('secret');
   });
+
+  it.each([
+    ['jlapenna', `Bash: ${SECRET}`],
+    ['someone', undefined],
+  ])(
+    'ships what a subagent asks from a checkout of %s only when it is listed',
+    async (owner, ask) => {
+      const home = tempHome();
+      await run(home, '12:00:00', 'UserPromptSubmit');
+      await run(
+        home,
+        '12:00:05',
+        'PermissionRequest',
+        { tool_name: 'Bash', agent_id: 'child-a' },
+        'claude',
+        owner,
+      );
+      expect(spooledEvents(home).at(-1)?.blocked).toEqual({
+        reason: 'permission',
+        ...(ask && { ask }),
+      });
+      // Kept through the answer, the session's own events and a throttled one.
+      await run(home, '12:00:06', 'ElicitationResult');
+      await run(home, '12:00:07', 'UserPromptSubmit');
+      await run(home, '12:00:08', 'PostToolUse');
+      expect(hadSubagentOutside(path.join(home, STATE_DIR), SESSION_ID)).toBe(
+        !ask,
+      );
+    },
+  );
 
   it('never starts a session from a block', async () => {
     const home = tempHome();

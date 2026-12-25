@@ -54,6 +54,32 @@ Automatic retries reuse that reference. The task keeps its current tracker
 metadata. Dispatch briefs and individual Work details read the admitted body
 from the snapshot.
 
+## Backfill the internal-work marker
+
+Work admitted before `origin.internal` existed
+([Work origin](../work/README.md#work-origin)) carries no marker. Until it
+does, `isInternalWork` also recognises it by the rule the lists used before:
+a summary pipeline, the triage principal, or a scheduler follow-up with one
+of four titles. The backfill marks exactly those items so that rule can be
+removed.
+
+After the marker-aware Console is deployed, run the tool with Application
+Default Credentials for the target project. The first command scans without
+writing. The second sets `origin.internal` on each candidate in its own
+transaction and advances the task's revision.
+
+```bash
+pnpm exec tsx tools/backfill-internal-work.mts --project <project-id> --database <database-id>
+pnpm exec tsx tools/backfill-internal-work.mts --project <project-id> --database <database-id> --apply
+```
+
+The tool prints JSON progress after every page. On interruption, repeat the
+command or use `--start-after '<nextCursor>'` with the last printed cursor.
+A scan from the beginning with zero candidates verifies that the backfill is
+complete. Then remove `isLegacyInternalWork`, this tool and this section. Do
+not run it before the deployment: an older Console rejects the marker when
+it reads a stored item.
+
 ## The decision layer
 
 ### Priority within provider-fair claims

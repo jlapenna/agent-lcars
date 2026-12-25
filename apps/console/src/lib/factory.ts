@@ -73,8 +73,9 @@ export function evidence(
   }
 }
 
-/** Whether a verification's report is one LCARS can read and names no failed
- * test. A report that names no test at all qualifies: it found no defect. */
+/** Whether a message is a verification's report, in the one form LCARS reads,
+ * that names no failed test. A report that names no test at all qualifies: it
+ * found no defect. */
 export function reportsNoFailure(message: string): boolean {
   try {
     const { tests } = receipt.parse(JSON.parse(message));
