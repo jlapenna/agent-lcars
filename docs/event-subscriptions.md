@@ -68,14 +68,15 @@ code attaches to the host's events agent, so delivery needs no terminal. It
 runs no helper process.
 
 The agent serves HTTP on `notices.sock`, beside `events.sock` in the same
-owner-only directory. Every request is a `POST` with a JSON body:
+owner-only directory. Every request is a `POST` with a JSON body. `client` is a random ID that a
+session process picks once and sends each time:
 
-| Path      | Body                                                      | Answer                                            |
-| --------- | --------------------------------------------------------- | ------------------------------------------------- |
-| `/attach` | `{ sessionId, runtime, state, delivered, submitted }`     | A stream of `{ ids, text }` lines, one per notice |
-| `/state`  | `{ sessionId, state }`, `state` being `idle` or `working` | `204`                                             |
-| `/ack`    | `{ sessionId, ids, ok }`                                  | `204`                                             |
-| `/detach` | `{ sessionId }`                                           | `204`; the stream ends                            |
+| Path      | Body                                                              | Answer                                            |
+| --------- | ----------------------------------------------------------------- | ------------------------------------------------- |
+| `/attach` | `{ sessionId, client, runtime, state, delivered, submitted }`     | A stream of `{ ids, text }` lines, one per notice |
+| `/state`  | `{ sessionId, client, state }`, `state` being `idle` or `working` | `204`                                             |
+| `/ack`    | `{ sessionId, client, ids, ok }`                                  | `204`                                             |
+| `/detach` | `{ sessionId, client }`                                           | `204`; the stream ends                            |
 
 - **Reconnecting.** The agent ends each stream after nine minutes, because
   Claude Code allows a request ten, and the session attaches again at once. When
@@ -96,7 +97,9 @@ owner-only directory. Every request is a `POST` with a JSON body:
 - **Scope.** A session whose hook state records its end gets nothing. Subagent
   sessions and dispatched runs (`LCARS_RUN_ID`) never attach. A second process
   attaching the same session replaces the first, which does not reconnect until
-  its next turn.
+  its next turn. The agent ignores `/state`, `/ack` and `/detach` from any
+  `client` but the attached one, so the first can exit without disconnecting
+  the second.
 - **Trust.** The directory's permissions are the access check, as for
   `events.sock`: any process of the same user can attach for a session.
 
