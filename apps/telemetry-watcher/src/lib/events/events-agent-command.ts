@@ -668,6 +668,7 @@ export async function executeEventsAgentCommand(
           native,
           log,
         );
+        metrics.noticesSocketUp = 1;
       } catch (error) {
         // Every session then gets its notices as an unattached one does.
         log({

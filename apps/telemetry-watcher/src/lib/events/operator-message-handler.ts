@@ -269,7 +269,7 @@ export class OperatorMessageHandler {
   private async sendAtPrompt(
     message: SessionMessage,
     text: string,
-    check: Extract<TargetCheck, { kind: 'ready' }>,
+    check: Extract<TargetCheck, { kind: 'ready'; codex?: undefined }>,
   ): Promise<Settlement | undefined> {
     const { deps } = this;
     const sent = await deps.send(check.address, text, check.condition);
