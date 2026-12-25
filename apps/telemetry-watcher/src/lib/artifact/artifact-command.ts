@@ -14,7 +14,7 @@ import {
   defaultSessionEventsCommandDeps,
   executeSessionEventsCommand,
 } from '../session-events-command';
-import { publishGarage } from './garage-adapter';
+import { type GarageAdapterDeps, publishGarage } from './garage-adapter';
 import { fetchOutlineFeedback, publishOutline } from './outline-adapter';
 import {
   openOvisPanel,
@@ -44,10 +44,7 @@ export interface ArtifactCommandDeps {
   readonly watchKey?: (key: string) => Promise<{ ok: boolean; error?: string }>;
   /** Shows a viewer beside this session in the host's Ovis (§5.4). */
   readonly openOvisPanel?: (viewerUrl: string) => Promise<OvisPanelOutcome>;
-  readonly runRclone?: (args: readonly string[]) => {
-    readonly status: number | null;
-    readonly stderr: string;
-  };
+  readonly runRclone?: GarageAdapterDeps['runRclone'];
 }
 
 export function defaultArtifactCommandDeps(

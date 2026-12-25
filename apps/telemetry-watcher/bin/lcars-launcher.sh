@@ -41,6 +41,10 @@ if [ "\${1:-}" = events ]; then
   exec "\$(command -v node || echo "\$HOME/.local/share/fnm/aliases/default/bin/node")" \\
     "$lib_dir/lcars-events-agent.cjs" "\$@"
 fi
+if [ "\${1:-}" = mcp ]; then
+  exec "\$(command -v node || echo "\$HOME/.local/share/fnm/aliases/default/bin/node")" \\
+    "$lib_dir/lcars-mcp.cjs" "\$@"
+fi
 exec "\$(command -v node || echo "\$HOME/.local/share/fnm/aliases/default/bin/node")" \\
   "$lib_dir/lcars-session-title.cjs" "\$@"
 LAUNCHER

@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -15,6 +14,7 @@ import {
   type OutlineCommentRecord,
   reconstructOutlineFeedback,
 } from './feedback';
+import { runProgram } from './run-program';
 import type { ArtifactTransport } from './transport';
 
 const DEFAULT_OUTLINE_ORIGIN = 'https://outline.lan.jlapenna.net';
@@ -93,10 +93,10 @@ export interface OutlinePublishResult {
   readonly watchWarning?: string;
 }
 
-export function resolveOutlineApiKey(
+export async function resolveOutlineApiKey(
   env: NodeJS.ProcessEnv,
   readSecret?: (name: string) => string | undefined,
-): string {
+): Promise<string> {
   const fromEnv = env['OUTLINE_AGENT_API_KEY']?.trim();
   if (fromEnv) return fromEnv;
   if (!env['LCARS_RUN_ID']) {
@@ -104,10 +104,11 @@ export function resolveOutlineApiKey(
       const fromFn = readSecret('OUTLINE_AGENT_API_KEY')?.trim();
       if (fromFn) return fromFn;
     } else {
-      const res = spawnSync('secrets', ['get', 'OUTLINE_AGENT_API_KEY'], {
-        encoding: 'utf8',
-        timeout: 10_000,
-      });
+      const res = await runProgram(
+        'secrets',
+        ['get', 'OUTLINE_AGENT_API_KEY'],
+        10_000,
+      );
       if (res.status === 0 && res.stdout.trim()) {
         return res.stdout.trim();
       }
@@ -319,7 +320,7 @@ export async function publishOutline(
   const fetchImpl = deps.fetchImpl ?? fetch;
   const origin = outlineOrigin(deps.env);
   const viewerUrl = viewerBaseUrl(deps.env);
-  const key = resolveOutlineApiKey(deps.env, deps.readSecret);
+  const key = await resolveOutlineApiKey(deps.env, deps.readSecret);
 
   let summary = options.summary ?? '';
   if (options.summaryFile) {
@@ -567,7 +568,7 @@ export async function fetchOutlineFeedback(
 ): Promise<ArtifactFeedbackEnvelope> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const origin = outlineOrigin(deps.env);
-  const key = resolveOutlineApiKey(deps.env, deps.readSecret);
+  const key = await resolveOutlineApiKey(deps.env, deps.readSecret);
 
   const docId = await resolveOutlineDocId(origin, key, target, fetchImpl);
   const uri = `lcars://artifact/outline/${docId}`;

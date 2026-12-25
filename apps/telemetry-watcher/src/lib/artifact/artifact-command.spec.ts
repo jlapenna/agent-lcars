@@ -571,7 +571,11 @@ describe('lcars artifact CLI commands', () => {
     }
 
     const { transport, records } = memoryTransport();
-    const runRclone = vi.fn(() => ({ status: 0, stderr: '' }));
+    const runRclone = vi.fn(async () => ({
+      status: 0,
+      stdout: '',
+      stderr: '',
+    }));
     const err: string[] = [];
     const out: string[] = [];
     const deps: ArtifactCommandDeps = {

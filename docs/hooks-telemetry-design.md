@@ -402,8 +402,8 @@ trusted_hash = "..."` in `~/.codex/config.toml`, and homegit's
   straight from a sparse clone by homegit's
   `homegit-repo-tools-bootstrap.sh`, so built esbuild bundles do not fit
   there. Instead `.github/workflows/publish-workstation-cli.yml` builds the
-  four workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
-  `lcars-session-title.cjs`, `lcars-events-agent.cjs`, packaged by
+  five workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
+  `lcars-session-title.cjs`, `lcars-events-agent.cjs`, `lcars-mcp.cjs`, packaged by
   `apps/telemetry-watcher/bin/package-workstation-cli.sh`) and their launcher
   from each `main` revision that passes CI and publishes them as one archive on
   the `workstation-cli` release. Homegit unpacks it at
