@@ -10,7 +10,7 @@
 variable "agent_event_delivery_hosts" {
   description = "Workstations that run agents and receive event deliveries: the Agent LCARS telemetry hosts homegit installs the lcars CLI on."
   type        = set(string)
-  default     = ["homelab", "laforge", "laptop", "pike"]
+  default     = ["homelab", "laforge", "laptop", "pike", "worf"]
   validation {
     condition = alltrue([
       for host in var.agent_event_delivery_hosts :
