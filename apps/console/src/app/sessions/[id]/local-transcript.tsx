@@ -178,6 +178,15 @@ export function LocalTranscript({
       if (!open) return;
       const [file] = await open.call(window);
       setHandle(file);
+      // The archive that showed a selected turn is gone. Drop the turn from
+      // the address, so that opening the same link again is a change the
+      // listener above hears.
+      if (window.location.hash.startsWith('#turn='))
+        window.history.replaceState(
+          window.history.state,
+          '',
+          window.location.pathname + window.location.search,
+        );
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError'))
         setFailed(true);
