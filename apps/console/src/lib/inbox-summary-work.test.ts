@@ -80,6 +80,51 @@ describe('Inbox summaries through Work', () => {
     expect(drain).not.toHaveBeenCalled();
   });
 
+  it('writes nothing when a render shows unchanged cards again', async () => {
+    const { runtime } = fixture();
+    const render = (at: string) =>
+      Promise.all(
+        [1, 2, 3].map((number) =>
+          admitInboxSummary(runtime, context('a', number), at),
+        ),
+      );
+    await render('2026-10-25T00:00:00.000Z');
+
+    const called = new Set<string>();
+    const { store } = runtime;
+    const orchestrator = vi.spyOn(runtime.orchestrator, 'request');
+    runtime.store = new Proxy(store, {
+      get(target, name) {
+        const value = Reflect.get(target, name, target);
+        if (typeof value !== 'function') return value;
+        called.add(String(name));
+        return value.bind(target);
+      },
+    });
+    // Waiting for its summary, then settled: neither state needs a write.
+    expect(await render('2026-10-25T00:01:00.000Z')).toEqual(
+      Array(3).fill({ pending: true }),
+    );
+    expect([...called].sort()).toEqual([
+      'readRun',
+      'readSourceWorkId',
+      'readTask',
+    ]);
+    expect(orchestrator).not.toHaveBeenCalled();
+
+    runtime.store = store;
+    await executeSummaries(runtime, async () => 'Choose a.');
+    orchestrator.mockClear();
+    expect(await render('2026-10-25T00:02:00.000Z')).toEqual(
+      Array(3).fill({ pending: false, description: 'Choose a.' }),
+    );
+    expect(orchestrator).not.toHaveBeenCalled();
+
+    // A changed input is still admitted.
+    await admitInboxSummary(runtime, context('b'), '2026-10-25T00:03:00.000Z');
+    expect(orchestrator).toHaveBeenCalledTimes(1);
+  });
+
   it('limits maintenance inference to one item and the remaining HTTP budget', async () => {
     vi.useFakeTimers();
     const { runtime } = fixture();
