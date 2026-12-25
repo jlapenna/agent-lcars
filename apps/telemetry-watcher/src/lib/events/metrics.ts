@@ -41,6 +41,10 @@ export type SessionReportOutcome = (typeof SESSION_REPORT_OUTCOMES)[number];
 /** Seconds from the router publishing a delivery to its turn starting. */
 const LATENCY_BUCKETS = [1, 5, 15, 30, 60, 300, 900, 3_600, 21_600] as const;
 
+export const TRANSCRIPT_SHARING_STATES = ['off', 'running', 'failed'] as const;
+export type TranscriptSharingState = (typeof TRANSCRIPT_SHARING_STATES)[number];
+export const SNAPSHOT_OUTCOMES = ['archived', 'failed'] as const;
+
 const PREFIX = 'lcars_events_agent';
 
 export class DeliveryMetrics {
@@ -78,12 +82,17 @@ export class DeliveryMetrics {
     ),
   );
 
+  /** The operator's standing transcript consent and its sharer process. */
+  transcriptSharing: TranscriptSharingState = 'off';
+  transcriptSharingSessions = { following: 0, retrying: 0 };
+
   private readonly registry = new Registry();
   private readonly deliveriesCounter: Counter<'outcome'>;
   private readonly undeliverableCounter: Counter<'reason'>;
   private readonly localRequestsCounter: Counter<'op' | 'outcome'>;
   private readonly sessionReportsCounter: Counter<'kind' | 'outcome'>;
   private readonly latencyHistogram: Histogram;
+  private readonly snapshotsCounter: Counter<'outcome'>;
 
   constructor() {
     const registers = [this.registry];
@@ -253,6 +262,37 @@ export class DeliveryMetrics {
       }
     }
 
+    const sharingState = () => this.transcriptSharing;
+    const sharingSessions = () => this.transcriptSharingSessions;
+    new Gauge({
+      name: `${PREFIX}_transcript_sharing`,
+      help: 'Standing transcript sharing, 1 for the current state: off (no consent); running; failed (the sharer exited and waits to be restarted).',
+      labelNames: ['state'] as const,
+      registers,
+      collect() {
+        for (const state of TRANSCRIPT_SHARING_STATES)
+          this.set({ state }, sharingState() === state ? 1 : 0);
+      },
+    });
+    new Gauge({
+      name: `${PREFIX}_transcript_sharing_sessions`,
+      help: 'Sessions the transcript sharer is following, and sessions it is retrying after a failure. Excluded sessions are in neither.',
+      labelNames: ['state'] as const,
+      registers,
+      collect() {
+        this.set({ state: 'following' }, sharingSessions().following);
+        this.set({ state: 'retrying' }, sharingSessions().retrying);
+      },
+    });
+    this.snapshotsCounter = new Counter({
+      name: `${PREFIX}_transcript_sharing_snapshots_total`,
+      help: 'Snapshots the transcript sharer took when a followed session ended, by outcome.',
+      labelNames: ['outcome'] as const,
+      registers,
+    });
+    for (const outcome of SNAPSHOT_OUTCOMES)
+      this.snapshotsCounter.inc({ outcome }, 0);
+
     this.latencyHistogram = new Histogram({
       name: `${PREFIX}_delivery_latency_seconds`,
       help: 'Seconds from publication to a started turn.',
@@ -286,6 +326,10 @@ export class DeliveryMetrics {
     const key = `${kind}\u0000${outcome}`;
     this.sessionReports.set(key, (this.sessionReports.get(key) ?? 0) + 1);
     this.sessionReportsCounter.inc({ kind, outcome });
+  }
+
+  countTranscriptSnapshot(outcome: (typeof SNAPSHOT_OUTCOMES)[number]): void {
+    this.snapshotsCounter.inc({ outcome });
   }
 
   observeLatency(seconds: number): void {

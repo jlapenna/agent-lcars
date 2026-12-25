@@ -176,7 +176,10 @@ describe('lcars hook claude', () => {
     ).toMatchObject({
       seq: 1,
       lastKind: 'tool',
+      // Local state only: the sharer follows it under standing consent.
+      transcriptPath: FIXTURE,
     });
+    expect(JSON.stringify(event)).not.toContain(FIXTURE);
   });
 
   it('carries authenticated GitHub actor through the spool and session writer', async () => {

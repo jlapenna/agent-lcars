@@ -91,6 +91,30 @@ describe('hook session state', () => {
   });
 });
 
+describe('hook session state transcript path', () => {
+  it('keeps an absolute path and drops anything else', () => {
+    const dir = tempState();
+    writeHookSessionState(dir, {
+      version: 1,
+      sessionId: 's1',
+      seq: 1,
+      transcriptPath: '/home/op/.claude/projects/p/s1.jsonl',
+      updatedAt: '2026-10-10T12:00:00.000Z',
+    });
+    expect(readHookSessionState(dir, 's1')?.transcriptPath).toBe(
+      '/home/op/.claude/projects/p/s1.jsonl',
+    );
+    writeHookSessionState(dir, {
+      version: 1,
+      sessionId: 's2',
+      seq: 1,
+      transcriptPath: 'relative/s2.jsonl',
+      updatedAt: '2026-10-10T12:00:00.000Z',
+    });
+    expect(readHookSessionState(dir, 's2')?.transcriptPath).toBeUndefined();
+  });
+});
+
 describe('hook session state herdr pane', () => {
   it('keeps a resolved pane and drops one with an unsafe shape', () => {
     const dir = tempState();

@@ -1,6 +1,8 @@
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import * as readline from 'node:readline';
 
 import { Duration, PubSub } from '@google-cloud/pubsub';
 
@@ -9,12 +11,18 @@ import {
   herdrCoreSocketPath,
   processStartIdentity,
 } from '../hook/herdr-pane';
+import { flusherBundlePath } from '../hook/hook-command';
 import {
   DEFAULT_TELEMETRY_PROJECT_ID,
   loadHookClientConfig,
 } from '../hook/hook-config';
 import { readHookSessionState } from '../hook/hook-state';
 import { SESSION_STATE_DIRECTORY } from '../session-title-paths';
+import { SHARER_TICK_MS } from '../transcript-sharer';
+import {
+  readTranscriptSharingConsent,
+  transcriptSharingPath,
+} from '../transcript-sharing-consent';
 import { sendCodexNotice } from './codex-notice';
 import { codexTerminalTargets } from './codex-target';
 import { fileDeliveredStore } from './delivered-store';
@@ -61,6 +69,10 @@ import {
 } from './subscribe-forwarder';
 import { fileSubscriptionLedger } from './subscription-ledger';
 import { checkTerminalTarget } from './terminal-target';
+import {
+  type SharerProcess,
+  TranscriptSharingSupervisor,
+} from './transcript-sharing-supervisor';
 
 export const EVENTS_AGENT_USAGE = `Usage: lcars events agent
 
@@ -363,6 +375,25 @@ export interface EventsAgentProcess {
   readonly createForwarder?: (
     config: EventsAgentConfig & { readonly credentialsFile: string },
   ) => SubscriptionForwarder;
+  /** Starts the transcript sharer; the flusher bundle beside this one by
+   * default. */
+  readonly startSharer?: () => SharerProcess;
+}
+
+/** `lcars-hook-flush.cjs share` as a child that stops with this agent. */
+export function spawnTranscriptSharer(): SharerProcess {
+  const child = spawn(process.execPath, [flusherBundlePath(), 'share'], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const lines = readline.createInterface({ input: child.stdout });
+  return {
+    onLine: (listener) => lines.on('line', listener),
+    onExit: (listener) => {
+      child.once('exit', listener);
+      child.once('error', listener);
+    },
+    stop: () => child.kill('SIGTERM'),
+  };
 }
 
 export const workApiForwarderFor = (
@@ -691,8 +722,24 @@ export async function executeEventsAgentCommand(
     });
   }
 
+  // Standing transcript consent needs no agent-events credential: the sharer
+  // writes with the host's telemetry writer.
+  const consentFile = transcriptSharingPath(proc.home);
+  const sharing = new TranscriptSharingSupervisor({
+    consentStands: () =>
+      readTranscriptSharingConsent(consentFile) !== undefined,
+    start: proc.startSharer ?? spawnTranscriptSharer,
+    metrics,
+    log,
+    now: Date.now,
+  });
+  sharing.tick();
+  const sharingTimer = setInterval(() => sharing.tick(), SHARER_TICK_MS);
+
   await proc.stopSignal();
   log({ level: 'info', msg: 'events agent stopping' });
+  clearInterval(sharingTimer);
+  sharing.stop();
   stopReporting?.();
   await githubStreams?.stop();
   await stop?.();

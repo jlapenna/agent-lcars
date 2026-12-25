@@ -822,6 +822,7 @@ async function handleRuntimeHook(
         ...(state?.lastKind && { lastKind: state.lastKind }),
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
+        ...(state?.transcriptPath && { transcriptPath: state.transcriptPath }),
         updatedAt: now,
       });
       log('throttled', `session=${sessionTag}`);
@@ -829,6 +830,12 @@ async function handleRuntimeHook(
     }
 
     const transcriptPath = resolveTranscriptPath(deps, runtime, payload);
+    // A subagent's event names its own file or says nothing about its
+    // parent's, so only the session's own events set the path to follow.
+    const ownTranscriptPath =
+      !payload.isSubagent && !parentLiveness && transcriptPath
+        ? path.resolve(transcriptPath)
+        : state?.transcriptPath;
     const reduced = livenessOnly
       ? undefined
       : payload.isSubagent
@@ -1003,6 +1010,7 @@ async function handleRuntimeHook(
         repoScoped: true,
       }),
       ...herdrPane,
+      ...(ownTranscriptPath && { transcriptPath: ownTranscriptPath }),
       updatedAt: now,
     });
     log(

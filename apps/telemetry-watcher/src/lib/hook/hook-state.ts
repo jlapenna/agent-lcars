@@ -45,6 +45,10 @@ export interface HookSessionState {
   readonly herdrPaneResolved?: true;
   /** When herdr-core last failed to answer, ISO, so retries back off. */
   readonly herdrPaneCheckedAt?: string;
+  /** The session's own transcript file, as its hook last named it. Kept in
+   * this local file only, never sent: the transcript sharer follows it when
+   * the operator's standing consent covers the session. */
+  readonly transcriptPath?: string;
   readonly updatedAt: string;
 }
 
@@ -101,6 +105,7 @@ export function readHookSessionState(
     const herdrForeground = parseForeground(record['herdrForeground']);
     const herdrPaneResolved = record['herdrPaneResolved'] === true;
     const herdrPaneCheckedAt = record['herdrPaneCheckedAt'];
+    const transcriptPath = record['transcriptPath'];
     return {
       version: 1,
       sessionId,
@@ -121,6 +126,8 @@ export function readHookSessionState(
         herdrForeground && { herdrForeground }),
       ...(herdrPaneResolved && { herdrPaneResolved }),
       ...(typeof herdrPaneCheckedAt === 'string' && { herdrPaneCheckedAt }),
+      ...(typeof transcriptPath === 'string' &&
+        path.isAbsolute(transcriptPath) && { transcriptPath }),
     };
   } catch {
     return undefined;
