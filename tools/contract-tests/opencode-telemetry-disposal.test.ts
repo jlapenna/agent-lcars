@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import telemetry from '../../agents/opencode/lcars-telemetry/index.js';
+import { attachNotices } from '../../agents/opencode/lcars-telemetry/notices.js';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('node:fs/promises', () => ({
@@ -14,6 +15,12 @@ vi.mock('node:fs/promises', () => ({
   rm: vi.fn(async () => undefined),
   stat: vi.fn(),
   writeFile: vi.fn(async () => undefined),
+}));
+vi.mock('../../agents/opencode/lcars-telemetry/notices.js', () => ({
+  attachNotices: vi.fn(),
+  detachNotices: vi.fn(),
+  noticesAttached: vi.fn(() => false),
+  settleNotices: vi.fn(),
 }));
 
 const payloads: string[] = [];
@@ -122,6 +129,38 @@ it('bounds disposal when the session lookup never answers', async () => {
   expect(settled).toBe(true);
   expect(spawn).not.toHaveBeenCalled();
   expect(writeFile).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['attaches a session once its lookup answers', false, 1],
+  ['does not attach a session after disposal', true, 0],
+])('%s', async (_name, dispose, attached) => {
+  vi.stubEnv('LCARS_RUN_ID', '');
+  const info = { id: 'owned-session', location: { directory: '/owned/work' } };
+  let answer!: (value: typeof info) => void;
+  const lookup = new Promise<typeof info>((resolve) => {
+    answer = resolve;
+  });
+  const cleanup = await telemetry.setup({
+    location: { directory: '/owned/work' },
+    session: { get: vi.fn(() => lookup), context: vi.fn(async () => []) },
+    event: {
+      subscribe: async function* () {
+        yield {
+          type: 'session.execution.started',
+          data: { sessionID: info.id },
+        };
+      },
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const disposal = dispose ? cleanup?.() : undefined;
+  await new Promise((resolve) => setImmediate(resolve));
+  answer(info);
+  await disposal;
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(attachNotices).toHaveBeenCalledTimes(attached);
+  await cleanup?.();
 });
 
 it('adds notice context for a completed tool to the running turn', async () => {

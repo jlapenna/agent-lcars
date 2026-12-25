@@ -21,7 +21,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=4
+ * LCARS_INTEGRATION_VERSION=5
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -279,7 +279,8 @@ export default {
       if (typeof sessionID !== 'string' || childSessions.has(sessionID)) return;
       if (!noticesAttached(sessionID)) {
         const info = await ctx.session.get({ sessionID });
-        if (!info || info.parentID) return;
+        // The plugin can be disposed while it waits for the answer.
+        if (!info || info.parentID || ac.signal.aborted) return;
         attachedSessions.add(sessionID);
       }
       attachNotices('opencode', sessionID, state, (frame) =>

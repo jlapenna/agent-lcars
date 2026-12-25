@@ -97,7 +97,8 @@ time:
 - **Reconnecting.** The agent ends each stream after nine minutes, because
   Claude Code allows a request ten, and the session attaches again at once. When
   the agent is not there, the session retries with backoff for about a minute
-  and then waits for its next turn to start or end. Nothing polls.
+  and then waits for its next turn to start or end. Each time it attaches, the
+  next outage gets a full minute of retries again. Nothing polls.
 - **Receipts.** `ids` are the receipt IDs of the notices in `text`. The session
   sends `ok: true` once the text has entered the conversation, never when it is
   only queued. `ok: false` means the harness refused it, and the notice is
