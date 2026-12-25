@@ -3263,7 +3263,7 @@ export FAKE_OPENCODE_EXIT_CODE=1
 run_scenario opencode-driven-failed opencode
 jq -e '.outcome == "agent-failed" and (.message | contains("fake opencode exited 1"))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "opencode-driven-failed: wrong outcome or lost diagnosis ($(cat "$COMPLETE_LOG"))"
-export FAKE_OPENCODE_BACKEND_FAILURES="LiteLLM model backend unreachable: HTTP 500: $spark_down"
+export FAKE_OPENCODE_BACKEND_FAILURES="LiteLLM model backend unreachable: HTTP 500: Connection error."
 run_scenario opencode-driven-unreachable opencode
 unset FAKE_OPENCODE_EXIT_CODE FAKE_OPENCODE_BACKEND_FAILURES
 jq -e '.outcome == "provider-capacity"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
