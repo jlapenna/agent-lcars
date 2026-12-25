@@ -101,7 +101,13 @@ export function collectStrings(value: unknown, out: string[]): void {
 export function claudeMessage(
   raw: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
-  return raw['type'] === 'user' || raw['type'] === 'assistant'
-    ? asRecord(raw['message'])
+  if (raw['type'] === 'user' || raw['type'] === 'assistant')
+    return asRecord(raw['message']);
+  // A message the agent took during a turn has no `user` line.
+  const attachment =
+    raw['type'] === 'attachment' ? asRecord(raw['attachment']) : undefined;
+  return attachment?.['type'] === 'queued_command' &&
+    attachment['commandMode'] === 'prompt'
+    ? { role: 'user', content: attachment['prompt'] }
     : undefined;
 }

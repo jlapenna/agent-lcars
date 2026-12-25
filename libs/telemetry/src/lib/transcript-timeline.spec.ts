@@ -24,11 +24,15 @@ describe('parseTranscriptTimeline', () => {
       readFixture('claude-request-copies.jsonl'),
       'claude-code',
     );
-    expect(events.map(({ kind }) => kind)).toEqual([
-      'text',
+    expect(
+      events.map((event) => ('text' in event ? event.text : event.kind)),
+    ).toEqual([
+      'Fix the login page.',
       'tool_use',
       'tool_result',
-      'text',
+      // Taken during the tool call.
+      'Also check the logs.',
+      'ok',
     ]);
   });
 
