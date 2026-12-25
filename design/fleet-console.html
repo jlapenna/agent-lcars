@@ -399,6 +399,19 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 /* Two small lines under the agent's turn. They wrap anywhere: on a phone a
    turn's token counts are longer than the panel is wide. */
 .round .seen { display: grid; gap: var(--space-1); font-size: var(--text-sm); line-height: var(--leading-body); color: var(--ink-dim); overflow-wrap: anywhere; }
+/* ---- Session page: standing, latest, results, plan, transcript, details ---- */
+.session-page { display: grid; gap: var(--space-6); }
+.session-standing { display: grid; gap: var(--space-3); }
+.session-standing .sentence { margin: 0; font-size: var(--text-lg); font-weight: 600; overflow-wrap: anywhere; }
+.session-standing .where { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; color: var(--ink-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.session-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.session-page details > summary { min-height: var(--target-min); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.session-page pre { margin: 0; padding: var(--space-3); background: var(--surface-raised); overflow-x: auto; font: 400 var(--text-sm)/var(--leading-body) var(--f-mono); }
+.session-results { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); }
+.session-results dt { color: var(--ink-dim); }
+.session-results dd { margin: 0; overflow-wrap: anywhere; }
+.session-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--space-3) var(--space-4); }
+.session-facts dd { margin: 0; overflow-wrap: anywhere; font-size: var(--text-md); }
 .cost-7d { width: 38%; }
 .cost-repo { overflow-wrap: anywhere; }
 .cost-bar { display: grid; grid-template-columns: 1fr auto; gap: var(--space-3); align-items: center; }
@@ -1115,7 +1128,7 @@ function fleetPanel() {
 function cliPanel() {
   const rows = CLI.map((c, i) => `<div class="op-row" data-od-id="cli-session-${i + 1}">
     <div><div class="t">${c.title}</div><div class="line"><span class="tag ${c.live}">${c.live}</span><span class="tag">${c.agent}</span><span class="tag">${c.repo}</span></div></div>
-    <div class="acts cli-actions">${c.pane ? '<a class="live-view" href="#sessions" target="_blank" rel="noreferrer">Open live ↗</a>' : ''}<a class="btn btn-secondary btn-sm" href="#sessions">Open session</a></div></div>`).join('');
+    <div class="acts cli-actions">${c.pane ? '<a class="live-view" href="#sessions" target="_blank" rel="noreferrer">Open live ↗</a>' : ''}<a class="btn btn-secondary btn-sm" href="#sessions/local">Open session</a></div></div>`).join('');
   return `<section class="panel" data-od-id="panel-cli-sessions"><div>
     <div class="panel-head"><h2>CLI sessions</h2><span class="count">${CLI.length}</span></div>
     <div class="ops-rows">${rows}</div>
@@ -1252,13 +1265,70 @@ function admissionPanel() {
     <div class="admission-grid">${rows}</div><div class="admit-foot">Eligible work can still wait for host placement, credentials, or external checks. Claims precede worker launch.</div></div></section>`;
 }
 const sessionTotal = SESSION_GROUPS.reduce((count, group) => count + group.rows.length, 0);
+// The session page (docs/console-information-architecture.md, "Session
+// page"): where it stands and what can be done, what it said last, what it
+// produced, how it got there, and the figures last. Two samples: a finished
+// fleet run and a local session at work.
+const SESSION_PAGES = { 'jlapenna/homelab#2249/r1': 'failed' };
+const SESSION_DETAIL = {
+  run: {
+    title: 'Address review on #2476', sub: 'Fleet run · claude-code · jlapenna/agent-lcars',
+    tone: 'ok', mark: 'ended', sentence: 'Finished 1h ago after 12m',
+    where: ['claude-code', 'jlapenna/agent-lcars', 'test/priority-consumers'],
+    actions: '<a class="btn btn-primary btn-sm" href="#work/release">Open task</a>',
+    note: 'Replies, retries and review happen on the task.',
+    resume: 'agent-session resume-archive gs://agent-lcars-session-transcripts/…/r2.jsonl',
+    latest: [['User', 'Address the two review comments on #2476.'], ['Agent', 'Both comments are addressed: the consumer test now covers a tied priority, and the fixture names match the contract. Checks pass on <code>a41c9e2</code>.']],
+    results: [['Pull request', '<a href="#">GitHub PR #2476 ↗</a>'], ['Branch', 'test/priority-consumers'], ['Commits', 'a41c9e2, 77b0d13']],
+    plan: 'Markdown checklist · 4/4',
+    facts: [['Session', '0d6f…e2a1'], ['Model', 'claude-opus-5'], ['Turns', '9'], ['Cost-weighted tokens', '412,880'], ['Cost', '—'], ['Started', '1h ago'], ['Duration', '12m'], ['Run', 'jlapenna/agent-lcars#2476/r2'], ['Issue', '<a href="#">GitHub #2476</a>']],
+  },
+  failed: {
+    title: 'alerts: tune ContainerProbeFailing quiet hours', sub: 'Fleet run · opencode · jlapenna/homelab',
+    tone: 'fail', mark: 'ended', sentence: 'Failed 3h ago after 22m: stopped at the turn limit',
+    where: ['opencode', 'jlapenna/homelab'],
+    actions: '<a class="btn btn-primary btn-sm" href="#work/items">Open task</a>',
+    note: 'Replies, retries and review happen on the task.',
+    latest: [['Agent', 'The quiet-hours rule is written, but <code>verify</code> still fails on the alert unit test. I ran out of turns before finding why.']],
+    results: [['Branch', 'alerts/quiet-hours']],
+    facts: [['Session', '91ab…04cc'], ['Requested route', 'homelab/default'], ['Turns', '40'], ['Cost-weighted tokens', '391,204'], ['Cost', '—'], ['Started', '3h ago'], ['Duration', '22m'], ['Run', 'jlapenna/homelab#2249/r1']],
+  },
+  local: {
+    title: 'Fix the importer', sub: 'Local session · claude-code · jlapenna/messages-control',
+    tone: 'busy', mark: 'live', sentence: 'Working · active 40s ago', status: 'Rewriting the CSV header parser · 2m',
+    where: ['claude-code', 'jlapenna/messages-control', 'fix/importer', 'pike'],
+    actions: '<button class="btn btn-primary btn-sm" type="button">Message session</button><a class="btn btn-secondary btn-sm" href="#sessions/local" target="_blank" rel="noreferrer">Open live ↗</a>',
+    latest: [['User', 'The importer drops rows with quoted commas.'], ['Agent', 'Reproduced with a three-row fixture. The header parser splits before unquoting, so I am rewriting it to unquote first.']],
+    results: [['Took over', '<a href="#work/items">work:01M91C0BQF…</a> · 5m ago'], ['Artifacts', '<a href="#">report.md</a>']],
+    facts: [['Session', '5c1e…77d0'], ['Model', 'claude-opus-5'], ['Permission mode', 'acceptEdits'], ['Turns', '6'], ['Cost-weighted tokens', '188,410'], ['Cost', '—'], ['Started', '18m ago'], ['Host', 'pike'], ['Cwd', '~/p/messages-control-importer']],
+  },
+};
+function sessionPage(id) {
+  const d = SESSION_DETAIL[id] || SESSION_DETAIL.run;
+  const panel = (name, title, body, meta) => `<section class="panel" data-od-id="session-${name}"><div><div class="panel-head"><h2>${title}</h2>${meta ? `<span class="meta">${meta}</span>` : ''}</div>${body}</div></section>`;
+  return `<div class="session-page" data-od-id="session-page">
+  ${panel('standing', 'Standing', `<div class="session-standing">
+    <p class="sentence">${d.sentence}</p>
+    ${d.status ? `<p class="dim" style="margin:0">↳ ${d.status}</p>` : ''}
+    <p class="where"><span class="state ${d.tone}">${d.mark}</span>${d.where.map((w) => `<span>${w}</span>`).join('')}</p>
+    <div class="session-actions">${d.actions}</div>
+    ${d.note ? `<p class="dim" style="margin:0">${d.note}</p>` : ''}
+    ${d.resume ? `<details><summary>Continue locally</summary><p class="dim">The runner is gone, but its transcript is archived. Run this in a workstation checkout.</p><pre>${d.resume}</pre></details>` : ''}
+  </div>`)}
+  ${panel('latest', 'Latest', `${d.latest.length > 1 ? `<details><summary>Earlier messages (${d.latest.length - 1})</summary>${d.latest.slice(0, -1).map(([who, text]) => `<div class="round"><a class="speaker" href="#sessions/${id}">${who}</a><p class="said">${text}</p></div>`).join('')}</details>` : ''}${d.latest.slice(-1).map(([who, text]) => `<div class="round"><a class="speaker" href="#sessions/${id}">${who}</a><p class="said">${text}</p></div>`).join('')}`)}
+  ${panel('results', 'Results', `<dl class="session-results">${d.results.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`)}
+  ${d.plan ? panel('plan', 'Plan', `<p style="margin:0">${d.plan}</p>`) : ''}
+  ${panel('transcript', 'Transcript', `<details><summary>Session outline</summary><ol><li>Prompt</li><li>Reply</li></ol></details><p class="dim">Prompts and closing replies, with adjacent completed tools folded. Search, failures, follow, original events and export stay here.</p>`, 'sample')}
+  ${panel('details', 'Session details', `<details><summary>Identity, usage and environment</summary><dl class="session-facts">${d.facts.map(([k, v]) => `<div><dt class="eyebrow">${k}</dt><dd>${v}</dd></div>`).join('')}</dl></details>`)}
+  </div>`;
+}
 let allSessions = false;
 let groupedSessions = true;
 function sessionsPanel() {
   const groups = allSessions ? SESSION_GROUPS : SESSION_GROUPS.slice(0, 2);
   const shown = groups.reduce((count, group) => count + group.rows.length, 0);
   const row = s => `<tr>
-    <td><strong class="work-title">${s[2]}</strong><span class="session-id">${s[1]}</span></td>
+    <td><a class="work-title" href="#sessions/${SESSION_PAGES[s[1]] || 'run'}"><strong>${s[2]}</strong></a><span class="session-id">${s[1]}</span></td>
     <td><span class="tag">${s[4]}</span><span class="links">${s[0]}</span></td>
     <td><span class="state ${s[5]}">${s[6]}</span><span class="links">${s[7] || s[3]}</span></td>
     <td class="num">${s[8]}</td><td class="num">${s[9]}</td>
@@ -1390,7 +1460,7 @@ function developerHome(focus) {
   </aside>
   ${selected?`<section style="${mark(selected)}" data-task="${selected[0]}"><div class="desk-route"><a class="${queueRepo?'':'desk-back'}" href="#work">← Back to work</a><a href="#work/items">Full details ↗</a>${next&&next!==selected?`<a href="#work/${next[0]}">Next item →</a>`:''}</div>
   <div class="desk-meta">${esc(selected[4])} · ${selected[5]}</div><h2>${esc(selected[1])}</h2>
-  ${selected[3]==='Failed'?'<p class="dim" data-od-id="work-handoff">Taken over by <a href="#sessions">Fix the importer</a> on pike · 5m ago</p>':selected[3]==='Parked'?'<p class="dim" data-od-id="work-takeover">Continue it in a local session: <code>lcars work takeover '+esc(selected[0])+'</code></p>':''}
+  ${selected[3]==='Failed'?'<p class="dim" data-od-id="work-handoff">Taken over by <a href="#sessions/local">Fix the importer</a> on pike · 5m ago</p>':selected[3]==='Parked'?'<p class="dim" data-od-id="work-takeover">Continue it in a local session: <code>lcars work takeover '+esc(selected[0])+'</code></p>':''}
   <div class="desk-filters" style="max-width:16rem"><button data-latest aria-pressed="true">Latest</button><button data-conversation aria-pressed="false">Conversation</button></div>
   <div class="desk-history" hidden>${(rounds.get(selected[0])||[selected[6]]).filter(Boolean).map((message,i)=>`<p><b>${i%2?'Agent':'Request'}</b><br>${esc(message)}</p>`).join('')}</div>
   <div class="desk-answer"><span class="desk-signal">${labels[selected[3]]}</span><p>${esc(selected[2])}</p></div>
@@ -1540,7 +1610,7 @@ const VIEWS = {
     <p>skill-evals · Provider · Canary passed · 2 of 3 recovered</p>
   </div></section>` },
   issues: { create: false, folded: [], tools: ['<select class="field" aria-label="Tracker"><option>GitHub</option><option>Linear</option></select>', `<select class="field" aria-label="Repository"><option>All repositories</option>${REPOS.map((r) => `<option>${r}</option>`).join('')}</select>`], primary: '<button class="btn btn-secondary push" type="button" data-od-id="primary-action">Refresh issues</button>', body: () => issueSourcesPanel() },
-  sessions: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [more(SOURCE)], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], body: () => sessionsPanel() + donePanel() },
+  sessions: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [more(SOURCE)], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], body: (sub) => sub ? sessionPage(sub) : sessionsPanel() + donePanel() },
   costs: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [SOURCE], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">Export ledger</button>', body: () => `${ledgerPanels()}` },
 };
 
@@ -1717,6 +1787,12 @@ function render(route) {
     ${v.after ? `<span class="fold-group">${v.after.join('')}</span>` : ''}
     ${v.primary || ''}`;
   $('#content').innerHTML = v.body(sub === 'items' ? undefined : sub);
+  if (d.key === 'sessions' && sub) {
+    const detail = SESSION_DETAIL[sub] || SESSION_DETAIL.run;
+    $('#page-title').textContent = detail.title;
+    $('#page-sub').textContent = detail.sub;
+    $('#toolbar').hidden = true;
+  }
   const launch=$('.desk-tools');
   if(launch&&matchMedia('(min-width:64em)').matches) subnav.append(launch);
   labelTableFigures();
