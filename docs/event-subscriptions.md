@@ -17,11 +17,14 @@ Equivalent legacy keys, GitHub URLs and URI registrations share a subscription I
 The same request returns the same public subscription ID. After a watch ends or
 is removed, a new registration can reuse that ID with a different `createdAt`.
 Settlement and deletion apply only to the registration that the Console read.
-Session deliveries carry its `subscriptionCreatedAt` and a successful session
-DELETE returns its `createdAt`. These fields are optional for rolling upgrades.
+If a registration changes between authorization and deletion, DELETE returns
+HTTP 409 and the caller must read the current watches before retrying.
+New session registrations retain their receipt format for their lifetime.
+Their deliveries carry `subscriptionCreatedAt` and a successful session
+DELETE returns the same `createdAt`. These fields are optional for rolling upgrades.
 The host scopes cancellations, terminal notices, coalescing and delivery receipts
 to the registration. Late messages and retries for an old registration must
-neither silence a new watch nor revive the old one. Older envelopes retain
+neither silence a new watch nor revive the old one. Existing watches keep their original format across upgrades. Older envelopes retain
 their original delivery IDs and suppression records. A refused or unavailable
 DELETE must not cancel the local watch.
 
