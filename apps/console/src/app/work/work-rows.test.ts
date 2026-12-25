@@ -67,7 +67,19 @@ it('keeps identifiers, code and globs as written', () => {
   expect(preview('Set max_retries in **`*.config.ts`** under /tmp/*.d')).toBe(
     'Set max_retries in *.config.ts under /tmp/*.d',
   );
-  expect(preview('_Done_ after 2 * 3 runs.')).toBe('Done after 2 * 3 runs.');
+  expect(preview('**Done** after 2 * 3 runs, ~~not~~ *really*.')).toBe(
+    'Done after 2 * 3 runs, not really.',
+  );
+  // Without a matched pair around words, the characters are text.
+  for (const text of [
+    'Rename _id to id?',
+    'Rename _id to _name?',
+    'Call __init__ with *args and **kwargs?',
+    'Is 5*3*2 right, or a * b * c?',
+    'Use ` or ~ as the delimiter?',
+    'Keep snake_case_names and /tmp/*.d and /var/*.log?',
+  ])
+    expect(preview(text)).toBe(text);
 });
 
 it('reads only the start of a long message', () => {

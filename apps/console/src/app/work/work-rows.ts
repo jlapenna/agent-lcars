@@ -30,9 +30,11 @@ export interface WorkRow {
 /** Stands in for an inline code span while formatting is removed. */
 const CODE = '\uE000';
 
-/** A line without its Markdown formatting. Text that only looks like
- *  formatting stays: `foo_bar`, `2 * 3`, a glob, anything in a code span. */
+/** A line without its Markdown formatting. Only a matched pair around
+ *  words counts as formatting. Everything else is text and stays: `_id`,
+ *  `foo_bar`, `2 * 3`, a glob, `**kwargs`, anything in a code span. */
 function plainLine(line: string) {
+  if (/^\s*(?:```|~~~)/.test(line)) return '';
   const spans: string[] = [];
   return (
     line
@@ -45,12 +47,9 @@ function plainLine(line: string) {
       })
       .replace(/!?\[([^[\]]{0,300})\]\([^()]{0,2000}\)/g, '$1')
       .replace(/https?:\/\/\S+/g, '')
-      .replace(/~~|`/g, '')
-      // Emphasis opens before a word and closes after one.
-      .replace(/(?<![\p{L}\p{N}_*\uE000])[*_]{1,3}(?=[\p{L}\p{N}\uE000])/gu, '')
       .replace(
-        /(?<=[\p{L}\p{N}.!?)\uE000])[*_]{1,3}(?![\p{L}\p{N}_*\uE000])/gu,
-        '',
+        /(?<![\p{L}\p{N}*])(\*{1,3}|~~)(?=[\p{L}\p{N}\uE000])(.*?)(?<=[\p{L}\p{N}.!?:)\uE000])\1(?![\p{L}\p{N}*])/gu,
+        '$2',
       )
       .replaceAll(CODE, () => spans.shift() ?? '')
       .trim()
