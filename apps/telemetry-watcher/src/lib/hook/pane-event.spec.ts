@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   type HookSessionState,
+  markSubagentOutside,
   readHookSessionState,
   SESSION_ITSELF,
   writeHookSessionState,
@@ -112,13 +113,11 @@ describe('recordPaneChange', () => {
   );
 
   it('leaves out the text once a subagent worked outside the allowlist', async () => {
-    store('tool', { subagentOutside: true });
+    store('tool');
+    expect(markSubagentOutside(stateDirectory, 's1')).toBe(true);
     const ask = 'git push';
     await record({ kind: 'blocked', reason: 'permission', ask }, at(1));
     expect(spooled().blocked).toEqual({ reason: 'permission' });
-    expect(readHookSessionState(stateDirectory, 's1')?.subagentOutside).toBe(
-      true,
-    );
   });
 
   it('adds only its address to the dialog a hook announced', async () => {

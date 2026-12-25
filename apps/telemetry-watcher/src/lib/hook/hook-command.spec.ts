@@ -14,7 +14,11 @@ import {
   type HookCommandDependencies,
   opencodeSnapshotDirectory,
 } from './hook-command';
-import { readHookSessionState, readSessionScope } from './hook-state';
+import {
+  hadSubagentOutside,
+  readHookSessionState,
+  readSessionScope,
+} from './hook-state';
 import { spoolPath } from './spool';
 
 const FIXTURE = path.join(
@@ -2192,10 +2196,9 @@ describe('blocked sessions and failed stops', () => {
       await run(home, '12:00:06', 'ElicitationResult');
       await run(home, '12:00:07', 'UserPromptSubmit');
       await run(home, '12:00:08', 'PostToolUse');
-      expect(
-        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID)
-          ?.subagentOutside,
-      ).toBe(ask ? undefined : true);
+      expect(hadSubagentOutside(path.join(home, STATE_DIR), SESSION_ID)).toBe(
+        !ask,
+      );
     },
   );
 

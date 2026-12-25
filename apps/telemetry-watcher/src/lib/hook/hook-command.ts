@@ -638,8 +638,6 @@ async function handleRuntimeHook(
         matchesWorkspaceAllowlist(cwd, config.workspaces) &&
         !deps.isInsideGitCheckout(cwd);
   if (!config.runner && isSafeIdentifier(payload.sessionId)) {
-    if (payload.isSubagent && !directoryAdmitted())
-      await markSubagentOutside(stateDirectory, payload.sessionId);
     const seen: SessionSeen[] = [];
     for (const directory of payload.directories) {
       const found =
@@ -663,6 +661,15 @@ async function handleRuntimeHook(
           transcriptIsEmpty(payload.transcriptPath)));
     if (!recordSessionScope(stateDirectory, payload.sessionId, seen, begins))
       log('scope-unrecorded', `session=${payload.sessionId.slice(0, 8)}`);
+    if (
+      payload.isSubagent &&
+      !directoryAdmitted() &&
+      !markSubagentOutside(stateDirectory, payload.sessionId)
+    )
+      log(
+        'subagent-outside-unrecorded',
+        `session=${payload.sessionId.slice(0, 8)}`,
+      );
   }
   const kind: SessionEventKind | undefined =
     payload.hookEventName === children?.event
@@ -942,7 +949,6 @@ async function handleRuntimeHook(
         ...(state?.blocked && { blocked: state.blocked }),
         ...answeredAfter(state, observed),
         ...stillOutside(state, observed),
-        ...(state?.subagentOutside && { subagentOutside: true }),
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
         ...(state?.transcriptPath && { transcriptPath: state.transcriptPath }),
@@ -1146,7 +1152,6 @@ async function handleRuntimeHook(
       ...(kind === 'blocked' && { blocked: { at: now, by: observed.by } }),
       ...answeredAfter(state, observed),
       ...stillOutside(state, observed),
-      ...(state?.subagentOutside && { subagentOutside: true }),
       // Only a summary carries the repository to the stored doc.
       ...(((repo && !livenessOnly) || state?.repoScoped) && {
         repoScoped: true,

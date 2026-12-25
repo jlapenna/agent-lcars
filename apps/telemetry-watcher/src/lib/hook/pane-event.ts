@@ -10,6 +10,7 @@ import {
 import { acquireFileLock, releaseFileLock } from './file-lock';
 import {
   answeredAfter,
+  hadSubagentOutside,
   hookSessionLockPath,
   type HookSessionState,
   isCurrentEvent,
@@ -136,7 +137,10 @@ export async function recordPaneChange(
           reason: change.reason,
           ...(standing
             ? { standing: true as const }
-            : !state.subagentOutside && change.ask && { ask: change.ask }),
+            : change.ask &&
+              !hadSubagentOutside(stateDirectory, sessionId) && {
+                ask: change.ask,
+              }),
         },
         ...(change.paneId && { herdrPane: { paneId: change.paneId } }),
       }),
