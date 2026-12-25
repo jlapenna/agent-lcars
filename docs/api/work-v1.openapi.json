@@ -5381,6 +5381,10 @@
                       ],
                       "additionalProperties": false
                     },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
+                    },
                     "runs": {
                       "type": "array",
                       "items": {
@@ -6852,6 +6856,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -8345,6 +8353,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -9852,6 +9864,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -11385,6 +11401,10 @@
                             ],
                             "additionalProperties": false
                           },
+                          "takesReplies": {
+                            "type": "boolean",
+                            "const": true
+                          },
                           "runs": {
                             "type": "array",
                             "items": {
@@ -12757,6 +12777,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -14264,6 +14288,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -15804,6 +15832,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",

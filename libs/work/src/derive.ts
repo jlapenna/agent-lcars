@@ -15,6 +15,7 @@ import {
 import {
   compareRunOrder,
   deriveItemState,
+  isSteerable,
   type ItemState,
   latestRun,
 } from '@agent-lcars/orchestrator';
@@ -88,6 +89,8 @@ export interface ItemView {
   updatedAt: string;
   closedAt?: string;
   providerRouting?: Task['providerRouting'];
+  /** The working agent reads a reply during its current run. */
+  takesReplies?: true;
   runs: ItemRunView[];
   sessions: ItemSessionView[];
 }
@@ -226,9 +229,13 @@ export function toItemView(input: {
   sessions?: readonly ItemSessionView[];
 }): ItemView {
   const { ordered, ...header } = toItemHeader(input.task, input.runs);
+  const takesReplies = input.runs.some(
+    (run) => run.runId === input.task.activeRunId && isSteerable(run),
+  );
   return {
     id: input.workId,
     ...header,
+    ...(takesReplies ? { takesReplies } : {}),
     runs: ordered.map((r) => ({
       ...toItemRunView(r),
       // The human turn that opened a `mode: reply` round -- round 1's is

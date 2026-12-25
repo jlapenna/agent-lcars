@@ -281,6 +281,8 @@ export const itemViewSchema = z.strictObject({
   updatedAt: z.string(),
   closedAt: z.string().optional(),
   providerRouting: providerRoutingSchema.optional(),
+  /** The working agent reads a reply during its current run. */
+  takesReplies: z.literal(true).optional(),
   runs: z.array(itemRunViewSchema),
   sessions: z.array(itemSessionViewSchema),
   /** The item's handoff record, on single-item reads. */

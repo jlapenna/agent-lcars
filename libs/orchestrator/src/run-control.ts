@@ -33,7 +33,7 @@ const STEERABLE_MODES: ReadonlySet<string> = new Set([
 
 /** A review judges a fixed commit and an occurrence runs a pinned definition,
  * so neither takes new input. A run on the one-shot CLI has no channel. */
-function isSteerable(run: Run): boolean {
+export function isSteerable(run: Run): boolean {
   return (
     isLive(run.state) &&
     run.queue?.drive === 'driver' &&

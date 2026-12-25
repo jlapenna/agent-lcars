@@ -56,6 +56,7 @@ type WorkDetailReplyAction = (input: {
           spec: { title: string };
           admittedRunId: string;
           resumed: boolean;
+          steered?: true;
         }
       | undefined
     ),
@@ -74,6 +75,7 @@ export function WorkActions({
   recipe = false,
   issueBacked = false,
   workspace = false,
+  takesReplies = false,
 }: {
   id: string;
   state: ItemState;
@@ -97,6 +99,8 @@ export function WorkActions({
   recipe?: boolean;
   issueBacked?: boolean;
   workspace?: boolean;
+  /** The agent at work reads a reply during its current run. */
+  takesReplies?: boolean;
 }) {
   const router = useRouter();
   const resolve = useResolution();
@@ -115,6 +119,7 @@ export function WorkActions({
     title: string;
     resumed: boolean;
     fresh: boolean;
+    steered: boolean;
   }>();
 
   const question = useAgentQuestion(
@@ -128,11 +133,13 @@ export function WorkActions({
     (state === 'parked' || state === 'failed');
   // A reply is new information for a stopped item: parked (the agent asked
   // a question) or done ("one more tweak" on a finished item is a reply,
-  // not a new item -- spec decision 2).
+  // not a new item -- spec decision 2). A working agent takes one only when
+  // its run can be steered.
+  const live = state === 'running' && takesReplies;
   const canReply =
     (!question?.form || !!question.answeredBy) &&
     !recipe &&
-    (state === 'parked' || state === 'failed' || state === 'done') &&
+    (state === 'parked' || state === 'failed' || state === 'done' || live) &&
     reply !== undefined;
 
   // Canceled items have no controls or admission feedback.
@@ -177,7 +184,7 @@ export function WorkActions({
       const [err, result] = await reply({
         id,
         text,
-        ...(fresh ? { resume: false } : {}),
+        ...(fresh && !live ? { resume: false } : {}),
       });
       if (err) {
         showErrorToast(err.message);
@@ -191,6 +198,7 @@ export function WorkActions({
               title: result.spec.title,
               resumed: result.resumed,
               fresh,
+              steered: result.steered === true,
             }
           : undefined,
       );
@@ -198,7 +206,8 @@ export function WorkActions({
       setFresh(false);
       setReplyText('');
       notifications.show({ message: 'Replied', color: 'green' });
-      if (!resolve(id)) router.refresh();
+      // A steer leaves the item at work, so it resolves nothing.
+      if (result?.steered || !resolve(id)) router.refresh();
     });
   };
 
@@ -225,7 +234,11 @@ export function WorkActions({
             {admission.title}
           </Text>
           <Text role="status" size="sm">
-            {replyAdmissionMessage(admission.resumed, admission.fresh)}
+            {replyAdmissionMessage(
+              admission.resumed,
+              admission.fresh,
+              admission.steered,
+            )}
           </Text>
         </Stack>
       )}
@@ -240,11 +253,13 @@ export function WorkActions({
           onClose={() => setReplyFor(undefined)}
           onSend={runReply}
         >
-          <NewSessionCheckbox
-            checked={fresh}
-            onChange={setFresh}
-            disabled={isPending}
-          />
+          {!live && (
+            <NewSessionCheckbox
+              checked={fresh}
+              onChange={setFresh}
+              disabled={isPending}
+            />
+          )}
         </ReplyDialog>
       )}
       {workspace && canCancel && (
@@ -296,7 +311,7 @@ export function WorkActions({
         {canReply && (
           <Button
             size="compact-sm"
-            variant={retryFirst ? 'default' : 'filled'}
+            variant={retryFirst || live ? 'default' : 'filled'}
             aria-label={named('Reply to')}
             aria-haspopup="dialog"
             disabled={isPending}
