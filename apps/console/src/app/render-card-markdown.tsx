@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { sessionLiveViewUrl } from '../lib/deployment';
 import type { BoardCard } from './board-card';
 import { ConsoleMarkdown } from './console-markdown';
 import {
@@ -10,7 +11,6 @@ import {
   type NativeDecisionCard,
   type SessionAttentionCard,
 } from './inbox-card';
-import { sessionLiveViewUrl } from '../lib/deployment';
 import { SessionRow } from './session-row';
 
 /** Keep parsing server-known bodies out of the interactive card's client graph.
