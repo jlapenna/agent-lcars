@@ -20,8 +20,22 @@ export interface InteractiveChannel {
   readonly echoesMessageId: boolean;
 }
 
+/** How the runner's driver talks to a session it started
+ * (docs/lifecycle-systems.md#provider-drive). */
+export interface DriveChannel {
+  /** The command whose protocol the driver speaks. */
+  readonly mode: string;
+  /** The message that adds input to a running turn. */
+  readonly steer: string;
+  /** The message that ends a running turn. */
+  readonly interrupt: string;
+  /** The harness records an ID the caller chose, so a repeat is detectable. */
+  readonly echoesMessageId: boolean;
+}
+
 export interface HarnessChannel {
   readonly interactive: InteractiveChannel;
+  readonly drive: DriveChannel;
 }
 
 /**
@@ -37,6 +51,12 @@ export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
         wake: '$.prompt.submit({ text, wait: false })',
         echoesMessageId: false,
       },
+      drive: {
+        mode: 'claude --print --input-format stream-json --output-format stream-json',
+        steer: 'user message with a uuid',
+        interrupt: 'control_request interrupt',
+        echoesMessageId: true,
+      },
     },
     codex: {
       interactive: {
@@ -47,12 +67,24 @@ export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
         wake: 'thread/queue/add',
         echoesMessageId: true,
       },
+      drive: {
+        mode: 'codex app-server',
+        steer: 'turn/steer',
+        interrupt: 'turn/interrupt',
+        echoesMessageId: true,
+      },
     },
     opencode: {
       interactive: {
         transport: 'in-process',
         steer: "ctx.session.synthetic({ id, delivery: 'steer' })",
         wake: "ctx.session.synthetic({ id, delivery: 'steer' })",
+        echoesMessageId: true,
+      },
+      drive: {
+        mode: 'opencode serve',
+        steer: 'POST /api/session/{id}/prompt with delivery steer',
+        interrupt: 'POST /api/session/{id}/interrupt',
         echoesMessageId: true,
       },
     },
@@ -65,6 +97,12 @@ export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
         wake: 'agentapi send-message',
         echoesMessageId: false,
       },
+      drive: {
+        mode: 'agy acp',
+        steer: 'session/prompt',
+        interrupt: 'session/cancel',
+        echoesMessageId: false,
+      },
     },
     pi: {
       interactive: {
@@ -72,6 +110,12 @@ export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
         steer:
           "pi.sendMessage(message, { deliverAs: 'steer', triggerTurn: true })",
         wake: 'pi.sendMessage(message, { triggerTurn: true })',
+        echoesMessageId: false,
+      },
+      drive: {
+        mode: 'pi --mode rpc',
+        steer: 'steer',
+        interrupt: 'abort',
         echoesMessageId: false,
       },
     },

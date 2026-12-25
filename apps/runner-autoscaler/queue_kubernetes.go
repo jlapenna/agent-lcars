@@ -778,8 +778,11 @@ func (q *kubernetesQueue) job(l directRunnerLaunch) (*batch.Job, error) {
 					// fences unassigned Pending time through placement observations
 					// and the Job needs no scheduling-inclusive deadline of its own.
 					ActiveDeadlineSeconds: &deadline,
-					RestartPolicy:         core.RestartPolicyNever,
-					ServiceAccountName:    q.config.ServiceAccount, AutomountServiceAccountToken: &no,
+					// A driven run answers SIGTERM by interrupting the harness, then
+					// draining telemetry (bounded near 150 s) and finalizing.
+					TerminationGracePeriodSeconds: ptr(int64(240)),
+					RestartPolicy:                 core.RestartPolicyNever,
+					ServiceAccountName:            q.config.ServiceAccount, AutomountServiceAccountToken: &no,
 					NodeSelector: q.config.NodeSelector, Tolerations: q.tolerations(),
 					SecurityContext: &core.PodSecurityContext{RunAsUser: &uid, RunAsGroup: &gid, RunAsNonRoot: &yes, FSGroup: &gid},
 					// Query external API names before cluster search suffixes; musl can
