@@ -22,7 +22,6 @@ import {
   sessionMessagePending,
   type SessionMessageStore,
   sessionMessageStore,
-  type StoredSessionMessage,
 } from './session-message-store';
 import {
   sessionMessageStatus,
@@ -140,24 +139,20 @@ export async function sendSessionMessage(
       error:
         'This message was already sent with other text. Write it as a new message.',
     };
-  // `duplicate`: the same message sent twice. What that means depends on
-  // what became of it the first time.
+  // The same message sent again. `duplicate`: it is no longer wanted, and
+  // what the sender is told depends on what became of it. `retry`: it has
+  // no outcome and has not expired, and the store counted this publication.
   let wire = message;
-  let stored: StoredSessionMessage | undefined;
-  if (created === 'duplicate') {
+  if (created !== 'created') {
     const messages = await deps.store.list(sessionId);
-    stored = messages.find((entry) => entry.messageId === messageId);
+    const stored = messages.find((entry) => entry.messageId === messageId);
     const status = stored && sessionMessageStatus(stored, now);
     // Typed already: sending it again is done.
     if (status && sessionMessageTyped(status))
       return { ok: true, messages: sessionMessageViews(messages, now) };
-    // Its expiry, not the longer time its host has to answer: a host
-    // refuses a message it receives after that.
-    if (
-      !stored ||
-      status !== 'sending' ||
-      now.getTime() >= Date.parse(stored.expiresAt)
-    )
+    // An outcome that typed nothing may have arrived since the store
+    // looked: that message is finished too.
+    if (!stored || created === 'duplicate' || stored.outcome !== undefined)
       return {
         ok: false,
         renew: true,
@@ -171,9 +166,9 @@ export async function sendSessionMessage(
         }. Send it again to send it as a new message.`,
         messages: sessionMessageViews(messages, now),
       };
-    // Still wanted and without an outcome: published again as it was
-    // stored, under the id its host types at most once, so this answer
-    // never rests on a publication nobody saw succeed.
+    // Published again as it was stored, under the id its host types at
+    // most once, so this answer never rests on a publication nobody saw
+    // succeed.
     wire = sessionMessageSchema.parse({
       messageId,
       sessionId,
@@ -192,31 +187,29 @@ export async function sendSessionMessage(
     });
   } catch (error) {
     logger.error('agent-lcars: failed to publish a session message:', error);
-    // Only a first publication the topic rejected is known not to have
-    // left. After an uncertain one, a later rejection proves nothing.
-    if (created === 'created' && publicationRejected(error)) {
-      await deps.store.settle({
-        sessionId,
-        messageId,
-        outcome: 'unsent',
-        now: deps.now(),
-      });
-      return {
-        ok: false,
-        error: 'The message could not be sent. Nothing left the Console.',
-        messages: await readSessionMessages(deps, sessionId),
-      };
-    }
-    await deps.store.markPublication(sessionId, messageId, true);
+    // The store decides what one failure means: a rejection proves that
+    // nothing left only when no other publication of the message is under
+    // way, was accepted or failed some other way.
+    const unsent = await deps.store.recordPublication(
+      sessionId,
+      messageId,
+      publicationRejected(error) ? 'rejected' : 'uncertain',
+      deps.now(),
+    );
     return {
       ok: false,
-      error:
-        'The Console could not confirm that the message left. It may still reach the session, so it is listed until its host answers or it expires. Send it again unchanged to retry.',
+      error: unsent
+        ? 'The message could not be sent. Nothing left the Console.'
+        : 'The Console could not confirm that the message left. It may still reach the session, so it is listed until its host answers or it expires. Send it again unchanged to retry.',
       messages: await readSessionMessages(deps, sessionId),
     };
   }
-  if (stored?.publishUncertain)
-    await deps.store.markPublication(sessionId, messageId, false);
+  await deps.store.recordPublication(
+    sessionId,
+    messageId,
+    'accepted',
+    deps.now(),
+  );
   return { ok: true, messages: await readSessionMessages(deps, sessionId) };
 }
 

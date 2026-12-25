@@ -214,6 +214,147 @@ describe('sendSessionMessage', () => {
     expect(await sessionMessageInFlight(t.deps, SESSION)).toBe(false);
   });
 
+  describe('two overlapping sends of one message', () => {
+    // The browser lost the first answer and sent the message again while
+    // the first publication was still under way.
+    function overlapping() {
+      const t = setup();
+      const publications: {
+        accept: () => void;
+        fail: (code?: number) => void;
+      }[] = [];
+      t.deps.publisher.publish = () =>
+        new Promise<string>((resolve, reject) => {
+          publications.push({
+            accept: () => resolve('m'),
+            fail: (code) =>
+              reject(Object.assign(new Error('publish failed'), { code })),
+          });
+        });
+      const started = async (count: number) =>
+        vi.waitFor(() => expect(publications).toHaveLength(count));
+      return { ...t, publications, started };
+    }
+    const UNAUTHENTICATED = 16;
+    const report = (t: ReturnType<typeof overlapping>) =>
+      t.store.settle({
+        sessionId: SESSION,
+        messageId: FIRST,
+        host: 'pike',
+        outcome: 'delivered',
+        now: NOW,
+      });
+
+    it.each([
+      ['the retry is accepted, then the original is rejected', [1, 0]],
+      ['the original is rejected, then the retry is accepted', [0, 1]],
+    ] as const)(
+      'keeps the session slot and the host’s answer when %s',
+      async (_name, order) => {
+        const t = overlapping();
+        const original = t.send('hello');
+        await t.started(1);
+        const retry = t.send('hello');
+        await t.started(2);
+        // Each settles in turn, in the order given.
+        const settle = [
+          async () => {
+            t.publications[0]!.fail(UNAUTHENTICATED);
+            return original;
+          },
+          async () => {
+            t.publications[1]!.accept();
+            return retry;
+          },
+        ];
+        const results: Awaited<typeof original>[] = [];
+        for (const index of order) results[index] = await settle[index]!();
+        // One rejection proves nothing: the other publication may leave,
+        // or has.
+        expect(results[0]).toMatchObject({
+          ok: false,
+          error: expect.stringContaining('could not confirm'),
+        });
+        expect(results[1]?.ok).toBe(true);
+        const [message] = await readSessionMessages(t.deps, SESSION);
+        expect(message?.status).toBe('sending');
+        // Accepted once, so nothing about it is unconfirmed.
+        expect(message?.sendUnconfirmed).toBeUndefined();
+        // The host may hold it: no other instruction runs beside it.
+        expect(await sessionMessageInFlight(t.deps, SESSION)).toBe(true);
+        expect(await t.send('something else', SECOND)).toMatchObject({
+          ok: false,
+          error: 'An earlier message to this session is still on its way.',
+        });
+        // The late report is the message's outcome.
+        expect(await report(t)).toBe('recorded');
+        expect((await readSessionMessages(t.deps, SESSION))[0]?.status).toBe(
+          'delivered',
+        );
+      },
+    );
+
+    it('calls it unsent only once both were rejected', async () => {
+      const t = overlapping();
+      const original = t.send('hello');
+      await t.started(1);
+      const retry = t.send('hello');
+      await t.started(2);
+      t.publications[0]!.fail(UNAUTHENTICATED);
+      await original;
+      expect(await sessionMessageInFlight(t.deps, SESSION)).toBe(true);
+      t.publications[1]!.fail(UNAUTHENTICATED);
+      expect(await retry).toMatchObject({
+        ok: false,
+        error: 'The message could not be sent. Nothing left the Console.',
+      });
+      expect((await readSessionMessages(t.deps, SESSION))[0]?.status).toBe(
+        'unsent',
+      );
+      expect(await sessionMessageInFlight(t.deps, SESSION)).toBe(false);
+    });
+
+    it('never calls it unsent when the other failed where nobody can tell', async () => {
+      const t = overlapping();
+      const original = t.send('hello');
+      await t.started(1);
+      const retry = t.send('hello');
+      await t.started(2);
+      t.publications[1]!.fail();
+      await retry;
+      t.publications[0]!.fail(UNAUTHENTICATED);
+      await original;
+      const [message] = await readSessionMessages(t.deps, SESSION);
+      expect(message).toMatchObject({
+        status: 'sending',
+        sendUnconfirmed: true,
+      });
+      expect(await report(t)).toBe('recorded');
+    });
+  });
+
+  it('does not confirm a retry whose message was refused by its host meanwhile', async () => {
+    const t = setup();
+    await t.send('hello');
+    // The host's answer lands between the store counting the retry and
+    // the Console reading the message.
+    const create = t.store.create.bind(t.store);
+    vi.spyOn(t.store, 'create').mockImplementation(async (...given) => {
+      const created = await create(...given);
+      await t.store.settle({
+        sessionId: SESSION,
+        messageId: FIRST,
+        host: 'pike',
+        outcome: 'busy',
+        now: NOW,
+      });
+      return created;
+    });
+    const result = await t.send('hello');
+    expect(result).toMatchObject({ ok: false, renew: true });
+    expect(t.published).toHaveLength(1);
+  });
+
   it('publishes a rejected message when the same message is sent again', async () => {
     const t = setup();
     t.failPublishing('rejected');

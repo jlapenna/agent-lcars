@@ -907,7 +907,9 @@ export function QueueWorkspace({
                 >
                   Open session
                 </Button>
-                {selectedCard.attention === 'waiting' && (
+                {/* A reply being written stays with its session through a
+                    live update, whatever that makes of the session. */}
+                {(selectedCard.attention === 'waiting' || retainedDraft) && (
                   <SessionMessageButton
                     key={selectedCard.session.sessionId}
                     label="Reply"
@@ -916,6 +918,7 @@ export function QueueWorkspace({
                       title: sessionCardTitle(selectedCard),
                       host: selectedCard.host,
                     }}
+                    onDraftChange={onReplyDraftChange}
                   />
                 )}
               </Group>

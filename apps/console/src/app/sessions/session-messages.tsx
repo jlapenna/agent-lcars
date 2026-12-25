@@ -1,7 +1,13 @@
 'use client';
 
 import { Button, Group, Stack, Text } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 
 import {
   sessionMessageStatusLabel,
@@ -37,6 +43,7 @@ export function SessionMessageButton({
   label,
   disabledReason,
   onMessages,
+  onDraftChange,
 }: {
   target: SessionMessageTarget;
   label: string;
@@ -44,6 +51,9 @@ export function SessionMessageButton({
   disabledReason?: string;
   /** The session's messages after a send that changed them. */
   onMessages?: (messages: SessionMessageView[]) => void;
+  /** Whether a message is being written or sent. The draft and its id live
+   * in this component, so whoever mounts it keeps it mounted meanwhile. */
+  onDraftChange?: (hasDraft: boolean) => void;
 }) {
   const [opened, setOpened] = useState(false);
   const [pending, setPending] = useState(false);
@@ -54,6 +64,12 @@ export function SessionMessageButton({
   // answer is stored and published once, and an edited draft is a new
   // message.
   const messageId = useRef<string | undefined>(undefined);
+  const notifyDraft = useEffectEvent((hasDraft: boolean) =>
+    onDraftChange?.(hasDraft),
+  );
+  useEffect(() => {
+    notifyDraft(opened || pending || Boolean(text));
+  }, [opened, pending, text]);
 
   const send = useCallback(async () => {
     setPending(true);
