@@ -164,6 +164,10 @@ it('states what an in-progress pull request is waiting on', () => {
   expect(row(false, { ciRunning: true }).state).toBe('Checks running');
   expect(row(false)).toMatchObject({ state: 'Open', tier: 'active' });
   expect(row(false).preview).toBeUndefined();
+  // A merge hold is In progress with no action control: nobody is asked.
+  const held = row(false, { ciRunning: true, actionTypes: ['blocked'] });
+  expect(held).toMatchObject({ state: 'Blocked', tier: 'active' });
+  expect(held.action).toBeUndefined();
 });
 
 it('sorts running work above idle pull requests, then by recency', () => {

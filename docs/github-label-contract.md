@@ -14,6 +14,13 @@ respective artifact facts.
 - `status:*` records durable workflow state. `status:needs-human` means a
   maintainer must take the next action; `status:blocked` means an external
   dependency or prerequisite is preventing progress. They are not aliases.
+  On a pull request either label holds the merge: auto-merge is disarmed
+  while the label is present and armed again when the last of them is
+  removed. To hold a pull request that waits on something other than a
+  person (a deployment, a published image, another merge), add
+  `status:blocked` and say in a comment what it waits on.
+  `status:needs-human` also puts the item in the Decision Inbox and in
+  Work's Needs you, so use it only when a maintainer must act.
   `status:ledger` marks an anchor kept open on purpose as a durable ledger or
   dashboard (an E2E failure ledger, an observation log); it is never a work
   item, so no surface counts it as pending or stale.
