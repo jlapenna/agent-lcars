@@ -94,11 +94,15 @@ export function fileSessionAttentionStore(
     for (const [sessionId, value] of Object.entries(
       asRecord(parsed?.['sessions']) ?? {},
     )) {
-      if (
-        agentEventSessionIdSchema.safeParse(sessionId).success &&
-        isReportedAttention(value)
-      )
-        entries.set(sessionId, value);
+      if (!agentEventSessionIdSchema.safeParse(sessionId).success) continue;
+      // An older agent kept a finished turn as `waiting`, in place of a dialog
+      // LCARS may still list: held as uncertain, its state is sent again.
+      const record = asRecord(value);
+      const entry =
+        record?.['attention'] === 'waiting'
+          ? { ...record, attention: 'blocked', uncertain: true }
+          : value;
+      if (isReportedAttention(entry)) entries.set(sessionId, entry);
     }
   } catch {
     // Start empty.

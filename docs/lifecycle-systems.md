@@ -623,11 +623,10 @@ runs in, after the same identity check a delivery makes (the terminal's
 foreground is still the session's recorded process; a Codex thread is the one
 its status line names):
 
-| herdr-core status                   | Attention | Reported for   |
-| ----------------------------------- | --------- | -------------- |
-| `blocked` (approval or question UI) | `blocked` | every terminal |
-
-| anything else, ended, terminal gone | `none` | a session reported before |
+| herdr-core status                   | Attention | Reported for              |
+| ----------------------------------- | --------- | ------------------------- |
+| `blocked` (approval or question UI) | `blocked` | every terminal            |
+| anything else, ended, terminal gone | `none`    | a session reported before |
 
 A session at its prompt (`done`, `error` or `idle`) needs nobody, whether or
 not anyone has read its last turn. A session outside a

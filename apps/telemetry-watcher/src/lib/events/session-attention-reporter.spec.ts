@@ -1014,6 +1014,25 @@ describe('fileSessionAttentionStore', () => {
       fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  it("clears what an older agent kept as a finished turn's wait", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attention-'));
+    dirs.push(dir);
+    const file = path.join(dir, 'session-attention.json');
+    const entry = {
+      attention: 'waiting',
+      since: '2026-12-25T11:00:00.000Z',
+      reportedAt: REPORTED,
+    };
+    fs.writeFileSync(file, JSON.stringify({ sessions: { [SESSION]: entry } }));
+    const t = harness({
+      stored: Object.fromEntries(fileSessionAttentionStore(file).entries),
+    });
+    t.setTerminal(terminal('done'));
+    await t.reporter.tick();
+    expect(t.reports.map(([, attention]) => attention)).toEqual(['none']);
+    expect(t.store.entries.has(SESSION)).toBe(false);
+  });
+
   it('round-trips reports and drops malformed entries', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attention-'));
     dirs.push(dir);
