@@ -81,7 +81,11 @@ import { reconcileWorkflows } from './workflow-engine';
 
 const utcClock: Clock = { now: () => new Date().toISOString() };
 
-let cached: OrchestratorRouteDeps | undefined;
+/** The route dependencies, plus the change listener only Firestore offers. */
+type OrchestratorRuntime = OrchestratorRouteDeps &
+  Pick<FirestoreStore, 'watchRun'>;
+
+let cached: OrchestratorRuntime | undefined;
 let cachedScheduleStore: ScheduleStore | undefined;
 let approvalRecoveryReceipts: Firestore | undefined;
 
@@ -245,7 +249,7 @@ export function orchestratorGithubRuntimeDeps(
       };
 }
 
-export function createOrchestratorRuntime(): OrchestratorRouteDeps {
+export function createOrchestratorRuntime(): OrchestratorRuntime {
   if (cached !== undefined) return cached;
 
   const reviewRounds = Number(
@@ -287,6 +291,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
 
   cached = {
     store,
+    watchRun: (...args) => store.watchRun(...args),
     orchestrator,
     sessionDocsForRuns,
     reconcileIssueTriage: (anchor, deleted) =>

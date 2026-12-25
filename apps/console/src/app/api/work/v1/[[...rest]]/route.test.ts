@@ -132,6 +132,21 @@ describe('GET /api/work/v1/items', () => {
   });
 });
 
+describe('GET /api/work/v1/runs/{runId}/control', () => {
+  it.each(['work%3Aunknown%2Fr1', '%zz'])(
+    'reaches the run control stream, which refuses %s without a run token',
+    async (runId) => {
+      const response = await GET(
+        new Request(`https://lcars.test/api/work/v1/runs/${runId}/control`),
+      );
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({
+        error: 'Invalid or expired run token',
+      });
+    },
+  );
+});
+
 describe('GET /api/work/v1/anchors/github/owner', () => {
   it("answers from the anchor repository's CLI session telemetry, uncached", async () => {
     const response = await GET(
@@ -186,6 +201,7 @@ describe('a work.reader-only principal (#2502)', () => {
   /** Well-formed bodies for the operations that validate input before they
    *  authorize, so the refusal below is authorization, not a 400. */
   const validBodies: Record<string, unknown> = {
+    acceptRunSteers: { ids: ['sub:e1'] },
     interactWithWork: { op: 'read', id: '01J5Z3K9QX8F0N2B4V6C8D1E3G' },
     changeCapacity: { action: 'register', producerId: 'producer-1' },
     reportRunEvidence: {
