@@ -73,6 +73,20 @@ export function evidence(
   }
 }
 
+/** Whether a verification's report is one LCARS can read and names no failed
+ * test. A report that names no test at all qualifies: it found no defect. */
+export function reportsNoFailure(message: string): boolean {
+  try {
+    const { tests } = receipt.parse(JSON.parse(message));
+    return (
+      new Set(tests.map((t) => t.index)).size === tests.length &&
+      tests.every((t) => t.status === 'passed')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function overlay<T extends { status: string; check?: string }>(
   rows: T[],
   tests: TestResult[],

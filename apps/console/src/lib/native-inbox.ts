@@ -18,6 +18,8 @@ import {
   REPORT_INBOX_WINDOW_MS,
 } from '../app/inbox-card';
 import { agentEventSubscriptionStore } from './agent-event-store';
+import { reportsNoFailure } from './factory';
+import { isVerificationWork } from './factory-work';
 import { readHandoffActions } from './handoff-summary-work';
 import { shareInFlight } from './in-flight';
 import { readNativeEventWait } from './native-event-wait';
@@ -181,6 +183,14 @@ async function cardFor(
   if (
     !('workId' in work.anchor) ||
     (work.state !== 'parked' && !freshReport && work.id !== selectedItemKey)
+  )
+    return undefined;
+  // LCARS reads a verification's report itself; only a failure is for people.
+  if (
+    freshReport &&
+    work.id !== selectedItemKey &&
+    isVerificationWork(work) &&
+    reportsNoFailure((await readFullRunMessage(store, report)) ?? '')
   )
     return undefined;
   const latest = work.runs.at(-1);

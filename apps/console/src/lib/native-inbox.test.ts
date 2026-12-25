@@ -36,19 +36,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+/** Work the scheduler admitted, as it admits its own follow-ups. */
+function scheduled(title: string) {
+  return {
+    origin: { principal: 'svc:job-scheduler', channel: 'cron' as const },
+    spec: { ...payload.spec, title },
+  };
+}
+
 async function seed(
   store: MemoryStore,
   taskId: TaskId,
   summary: string,
   at: string,
   message = 'Which storage should I use?',
+  work: typeof payload | ReturnType<typeof scheduled> = payload,
 ) {
   const orchestrator = new Orchestrator(store, { now: () => at });
   const admitted = await orchestrator.request({
     taskId,
     requestId: JSON.stringify(taskId),
     pipeline: 'claude',
-    work: payload,
+    work,
   });
   if ('refused' in admitted) throw new Error(admitted.reason);
   await orchestrator.confirmDispatch(admitted.run.runId);
@@ -436,4 +445,77 @@ it('lists Linear triage owner decisions with source links and no coding-reply co
       )
     )[0],
   ).toMatchObject({ queued: false, canReply: false });
+});
+
+describe('verification reports', () => {
+  const at = '2026-12-25T00:00:00Z';
+  const verify = scheduled('Verify PR #7');
+  const results = (...statuses: string[]) =>
+    JSON.stringify({
+      head: 'a'.repeat(40),
+      review: 1,
+      tests: statuses.map((status, i) => ({
+        index: i + 1,
+        status,
+        source: 'isolated',
+        test: `suite > case ${i}`,
+      })),
+    });
+  const listed = async (
+    message: string,
+    { summary = 'report', work = verify, selected = '' } = {},
+  ) => {
+    const store = new MemoryStore();
+    await seed(store, { workId: ID }, summary, at, message, work);
+    const cards = await getNativeInboxCards(
+      store,
+      operator,
+      selected || undefined,
+      Date.parse(at),
+    );
+    return cards.map((card) => card.kind);
+  };
+
+  it.each([
+    ['every test passed', results('passed', 'passed')],
+    ['no test was found', results()],
+  ])('leaves out a finished report when %s', async (_case, message) => {
+    expect(await listed(message)).toEqual([]);
+    expect(await listed(message, { selected: `work:${ID}` })).toEqual([
+      'report',
+    ]);
+  });
+
+  it.each([
+    ['names a failed test', results('passed', 'failed')],
+    ['cannot be read', 'The checkout was unavailable.'],
+  ])('lists a report that %s', async (_case, message) => {
+    expect(await listed(message)).toEqual(['report']);
+  });
+
+  it('lists a verification that stops for a person', async () => {
+    expect(
+      await listed('Which environment should I use?', { summary: 'park' }),
+    ).toEqual(['decision']);
+  });
+
+  it('lists the same report from any other work', async () => {
+    const message = results('passed');
+    for (const title of [
+      'Investigate scheduled failure nightly',
+      'nightly-fixture',
+    ])
+      expect(await listed(message, { work: scheduled(title) })).toEqual([
+        'report',
+      ]);
+    // A person's own work with the same title is not LCARS's follow-up.
+    expect(
+      await listed(message, {
+        work: {
+          ...payload,
+          spec: { ...payload.spec, title: 'Verify PR #7' },
+        } as never,
+      }),
+    ).toEqual(['report']);
+  });
 });

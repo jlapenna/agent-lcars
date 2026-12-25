@@ -29,6 +29,13 @@ export function isFollowUpWork(work: {
   );
 }
 
+/** The follow-up that verifies a merged pull request. */
+export function isVerificationWork(
+  work: Parameters<typeof isFollowUpWork>[0],
+): boolean {
+  return isFollowUpWork(work) && work.spec.title.startsWith(VERIFICATION_TITLE);
+}
+
 function report(repo: string, title: string, description: string[]): WorkSpec {
   return {
     target: { repo },
