@@ -38,11 +38,14 @@ function setup(doc: SessionDoc | 'unknown' = cliSession()) {
   let now = NOW;
   const store = new MemorySessionMessageStore();
   const published: { body: unknown; attributes: Record<string, string> }[] = [];
-  let publishFails = false;
+  let publishFails: 'rejected' | 'uncertain' | undefined;
   const deps: SessionMessageDeps = {
     store,
     publisher: {
       publish: async (data, attributes) => {
+        // PERMISSION_DENIED is a rejection; a lost connection is not.
+        if (publishFails === 'rejected')
+          throw Object.assign(new Error('denied'), { code: 7 });
         if (publishFails) throw new Error('pubsub down');
         published.push({ body: JSON.parse(data.toString('utf8')), attributes });
         return 'm1';
@@ -58,7 +61,7 @@ function setup(doc: SessionDoc | 'unknown' = cliSession()) {
     store,
     published,
     send,
-    failPublishing: (fails = true) => (publishFails = fails),
+    failPublishing: (how?: 'rejected' | 'uncertain') => (publishFails = how),
     advance: (ms: number) => (now = new Date(now.getTime() + ms)),
   };
 }
@@ -100,11 +103,25 @@ describe('sendSessionMessage', () => {
     ]);
   });
 
-  it('publishes a repeated request once', async () => {
+  it('stores a repeated request once, and publishes it again under its id while it has no outcome', async () => {
     const t = setup();
     await t.send('hello');
+    t.advance(20_000);
     expect((await t.send('hello')).ok).toBe(true);
-    expect(t.published).toHaveLength(1);
+    expect(await readSessionMessages(t.deps, SESSION)).toHaveLength(1);
+    // The same message both times, which its host types at most once.
+    expect(t.published).toHaveLength(2);
+    expect(t.published[1]).toEqual(t.published[0]);
+
+    await t.store.settle({
+      sessionId: SESSION,
+      messageId: FIRST,
+      host: 'pike',
+      outcome: 'delivered',
+      now: t.deps.now(),
+    });
+    expect((await t.send('hello')).ok).toBe(true);
+    expect(t.published).toHaveLength(2);
   });
 
   it('takes one message at a time, until the first has an outcome or lapses', async () => {
@@ -182,25 +199,27 @@ describe('sendSessionMessage', () => {
     });
   });
 
-  it('records a message the Console could not publish as not sent', async () => {
+  it('records a message the topic rejected as not sent', async () => {
     const t = setup();
-    t.failPublishing();
-    expect(await t.send('hello')).toEqual({
+    t.failPublishing('rejected');
+    const result = await t.send('hello');
+    expect(result).toMatchObject({
       ok: false,
       error: 'The message could not be sent. Nothing left the Console.',
     });
     const [message] = await readSessionMessages(t.deps, SESSION);
     expect(message?.status).toBe('unsent');
+    expect(result).toHaveProperty('messages', [message]);
     // It does not hold the session's one slot.
     expect(await sessionMessageInFlight(t.deps, SESSION)).toBe(false);
   });
 
-  it('publishes a message it could not publish when the same message is sent again', async () => {
+  it('publishes a rejected message when the same message is sent again', async () => {
     const t = setup();
-    t.failPublishing();
+    t.failPublishing('rejected');
     expect((await t.send('hello')).ok).toBe(false);
     expect(t.published).toEqual([]);
-    t.failPublishing(false);
+    t.failPublishing(undefined);
     t.advance(20_000);
     const result = await t.send('hello');
     expect(result.ok).toBe(true);
@@ -215,16 +234,90 @@ describe('sendSessionMessage', () => {
     });
     const messages = await readSessionMessages(t.deps, SESSION);
     expect(messages.map((message) => message.status)).toEqual(['sending']);
-    // Now it is an ordinary repeat.
+  });
+
+  it('keeps a message whose publication is uncertain in the session slot until its host answers', async () => {
+    const t = setup();
+    // Pub/Sub took the message, and the answer was lost on the way back.
+    t.failPublishing('uncertain');
+    const failed = await t.send('first wording');
+    expect(failed).toMatchObject({ ok: false });
+    expect(failed).toHaveProperty('messages.0.status', 'sending');
+    expect(failed).toHaveProperty('messages.0.sendUnconfirmed', true);
+    expect(await sessionMessageInFlight(t.deps, SESSION)).toBe(true);
+    t.failPublishing(undefined);
+
+    // An edited draft is a new message, and the host may hold the first.
+    expect(await t.send('second wording', SECOND)).toEqual({
+      ok: false,
+      error: 'An earlier message to this session is still on its way.',
+    });
+    expect(t.published).toEqual([]);
+
+    // The host did hold it, and its late answer is recorded.
+    expect(
+      await t.store.settle({
+        sessionId: SESSION,
+        messageId: FIRST,
+        host: 'pike',
+        outcome: 'delivered',
+        now: t.deps.now(),
+      }),
+    ).toBe('recorded');
+    const [message] = await readSessionMessages(t.deps, SESSION);
+    expect(message?.status).toBe('delivered');
+    // Only now does the session take the next one.
+    expect((await t.send('second wording', SECOND)).ok).toBe(true);
+    expect(t.published.map((entry) => entry.attributes['delivery_id'])).toEqual(
+      [SECOND],
+    );
+  });
+
+  it('publishes an uncertain message again as it was stored, and never calls it unsent', async () => {
+    const t = setup();
+    t.failPublishing('uncertain');
+    await t.send('hello');
+    t.advance(20_000);
+    // A rejection now proves nothing about the first publication.
+    t.failPublishing('rejected');
+    expect(await t.send('hello')).toMatchObject({ ok: false });
+    expect((await readSessionMessages(t.deps, SESSION))[0]).toMatchObject({
+      status: 'sending',
+      sendUnconfirmed: true,
+    });
+    t.failPublishing(undefined);
     expect((await t.send('hello')).ok).toBe(true);
+    // The stored message, with its first expiry: a retry extends nothing.
     expect(t.published).toHaveLength(1);
+    expect(t.published[0]?.body).toMatchObject({
+      messageId: FIRST,
+      createdAt: NOW.toISOString(),
+      expiresAt: '2026-12-25T12:05:00.000Z',
+    });
+    const [message] = await readSessionMessages(t.deps, SESSION);
+    expect(message).toMatchObject({ status: 'sending' });
+    expect(message).not.toHaveProperty('sendUnconfirmed');
+  });
+
+  it('does not publish an uncertain message again once it has expired', async () => {
+    const t = setup();
+    t.failPublishing('uncertain');
+    await t.send('hello');
+    t.failPublishing(undefined);
+    t.advance(7 * 60_000);
+    expect((await t.send('hello')).ok).toBe(true);
+    expect(t.published).toEqual([]);
+    expect((await readSessionMessages(t.deps, SESSION))[0]).toMatchObject({
+      status: 'unanswered',
+      sendUnconfirmed: true,
+    });
   });
 
   it('refuses an id that is stored with other text, and publishes nothing', async () => {
     const t = setup();
-    t.failPublishing();
+    t.failPublishing('rejected');
     await t.send('hello');
-    t.failPublishing(false);
+    t.failPublishing(undefined);
     expect(await t.send('hello, edited')).toEqual({
       ok: false,
       error:
@@ -326,10 +419,31 @@ describe('sessionMessageStatusLabel', () => {
       'interrupted',
       "Delivery failed: the workstation's agent restarted while delivering it. Open the session to check.",
     ],
+    [
+      'failed',
+      'codex-refused',
+      'Delivery failed: Codex refused the message. Open the session to check.',
+    ],
     ['failed', 'error', 'Delivery failed. Open the session to check.'],
   ] as const)('says what %s (%s) means', (status, reason, label) => {
     expect(sessionMessageStatusLabel({ status, reason, host: 'pike' })).toBe(
       label,
     );
+  });
+
+  it('says so while the Console cannot tell whether a message left', () => {
+    const uncertain = { host: 'pike', sendUnconfirmed: true } as const;
+    expect(sessionMessageStatusLabel({ ...uncertain, status: 'sending' })).toBe(
+      'The Console could not confirm this left. It may still be typed: waiting for pike to answer or for it to expire.',
+    );
+    expect(
+      sessionMessageStatusLabel({ ...uncertain, status: 'unanswered' }),
+    ).toBe(
+      'Probably not sent: the Console could not confirm it left, and pike never answered',
+    );
+    // Its host's answer says what happened, whatever the Console knew.
+    expect(
+      sessionMessageStatusLabel({ ...uncertain, status: 'delivered' }),
+    ).toBe('Typed into the session');
   });
 });

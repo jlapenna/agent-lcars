@@ -23,6 +23,8 @@ export interface SessionMessageView {
   createdAt: string;
   status: SessionMessageStatus;
   reason?: string;
+  /** The Console could not tell whether its publication left. */
+  sendUnconfirmed?: true;
 }
 
 export function sessionMessageStatus(
@@ -49,6 +51,7 @@ export function sessionMessageViews(
     createdAt: message.createdAt,
     status: sessionMessageStatus(message, now),
     ...(message.reason && { reason: message.reason }),
+    ...(message.publishUncertain && { sendUnconfirmed: true as const }),
   }));
 }
 
@@ -67,15 +70,21 @@ const FAILED: Readonly<Record<string, string>> = {
   'send-failed': 'the terminal did not confirm the text',
   'terminal-unavailable': 'the workstation could not read the terminal',
   'codex-unavailable': 'Codex could not be reached',
+  'codex-refused': 'Codex refused the message',
 };
 
 /** What became of a message, in words. */
 export function sessionMessageStatusLabel(
-  view: Pick<SessionMessageView, 'status' | 'reason' | 'host'>,
+  view: Pick<
+    SessionMessageView,
+    'status' | 'reason' | 'host' | 'sendUnconfirmed'
+  >,
 ): string {
   switch (view.status) {
     case 'sending':
-      return 'Sending…';
+      return view.sendUnconfirmed
+        ? `The Console could not confirm this left. It may still be typed: waiting for ${view.host} to answer or for it to expire.`
+        : 'Sending…';
     case 'delivered':
       return 'Typed into the session';
     case 'unconfirmed':
@@ -94,7 +103,9 @@ export function sessionMessageStatusLabel(
     case 'unsent':
       return 'Not sent: nothing left the Console';
     case 'unanswered':
-      return `No answer from ${view.host}: its agent is offline or out of date`;
+      return view.sendUnconfirmed
+        ? `Probably not sent: the Console could not confirm it left, and ${view.host} never answered`
+        : `No answer from ${view.host}: its agent is offline or out of date`;
   }
 }
 

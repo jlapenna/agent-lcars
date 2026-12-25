@@ -3,7 +3,11 @@ import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as core from '../hook/herdr-pane';
-import { deliverCodexNotice } from './codex-notice';
+import {
+  CodexRefusedError,
+  deliverCodexNotice,
+  submitCodexNotice,
+} from './codex-notice';
 import { codexTerminalTargets, visibleCodexThread } from './codex-target';
 
 const ids = [
@@ -343,5 +347,88 @@ describe('Codex session delivery', () => {
     ).toBe(true);
     expect(await deliverCodexNotice(rpc, id, ['one'], 0, render)).toBe(true);
     expect(rendered).toEqual([['one', 'two'], ['three']]);
+  });
+  it.each([
+    ['queued', () => ({}), 'accepted'],
+    [
+      'refused',
+      () => {
+        throw new CodexRefusedError('Codex refused request');
+      },
+      'Codex refused request',
+    ],
+    [
+      'unknown',
+      () => {
+        throw new Error('Codex disconnected');
+      },
+      'Codex disconnected',
+    ],
+  ] as const)(
+    'tells a queue request Codex %s from the others',
+    async (expected, add, failure) => {
+      const rpc = vi.fn(async (method: string) => {
+        if (method === 'thread/queue/add') return add();
+        return { data: [], nextCursor: null };
+      });
+      const seen: string[] = [];
+      // No receipt ever arrives, so the wait ends the attempt.
+      const attempt = deliverCodexNotice(
+        rpc,
+        ids[0]!,
+        ['one'],
+        0,
+        () => 'text',
+        async () => {
+          throw new Error('accepted');
+        },
+        (state) => seen.push(state),
+      );
+      await expect(attempt).rejects.toThrow(failure);
+      expect(seen).toEqual([expected]);
+    },
+  );
+
+  it('reports how far a Codex submission got', async () => {
+    type Send = NonNullable<Parameters<typeof submitCodexNotice>[5]>;
+    const submit = (send: Send, render = () => 'text' as string | undefined) =>
+      submitCodexNotice(
+        'codex',
+        ids[0]!,
+        ['one'],
+        0,
+        async () => render(),
+        send,
+      );
+    // Codex could not be started or its queue could not be read.
+    expect(await submit(async () => false)).toBe('unavailable');
+    expect(
+      await submit(
+        async (_binary, _thread, missing, _since, render) => {
+          await render(missing);
+          return false;
+        },
+        () => undefined,
+      ),
+    ).toBe('declined');
+    for (const state of ['queued', 'refused', 'unknown'] as const) {
+      expect(
+        await submit(
+          async (_binary, _thread, missing, _since, render, observe) => {
+            await render(missing);
+            observe?.(state);
+            return false;
+          },
+        ),
+      ).toBe(state);
+    }
+    expect(
+      await submit(
+        async (_binary, _thread, _missing, _since, _render, observe) => {
+          observe?.('queued');
+          return true;
+        },
+      ),
+    ).toBe('confirmed');
   });
 });

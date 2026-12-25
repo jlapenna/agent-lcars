@@ -49,7 +49,20 @@ export const defaultSessionMessageDeps: SessionMessageDeps = {
 };
 
 export type SendSessionMessageResult =
-  { ok: true; messages: SessionMessageView[] } | { ok: false; error: string };
+  | { ok: true; messages: SessionMessageView[] }
+  /** `messages` when the attempt changed what the session's page lists. */
+  | { ok: false; error: string; messages?: SessionMessageView[] };
+
+/** gRPC statuses with which the topic rejects a publication outright:
+ * INVALID_ARGUMENT, NOT_FOUND, PERMISSION_DENIED and UNAUTHENTICATED. Every
+ * other failure (a deadline, a lost connection, an unavailable service)
+ * leaves it unknown whether the message was accepted. */
+const REJECTED_PUBLICATION = new Set([3, 5, 7, 16]);
+
+function publicationRejected(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'number' && REJECTED_PUBLICATION.has(code);
+}
 
 /** The host a session can be messaged on: a CLI session its telemetry
  * shows as live or idle there. */
@@ -116,30 +129,65 @@ export async function sendSessionMessage(
       error:
         'This message was already sent with other text. Write it as a new message.',
     };
-  if (created === 'created') {
+  // `duplicate`: the same message sent twice. While it has no outcome it is
+  // published again, as it was stored and under the id its host types at
+  // most once, so this answer never rests on a publication nobody saw
+  // succeed.
+  const stored =
+    created === 'created'
+      ? undefined
+      : (await deps.store.list(sessionId)).find(
+          (entry) => entry.messageId === messageId,
+        );
+  const wire =
+    created === 'created'
+      ? message
+      : stored && sessionMessagePending(stored, now)
+        ? sessionMessageSchema.parse({
+            messageId,
+            sessionId,
+            host: stored.host,
+            author: stored.author,
+            text: stored.text,
+            createdAt: stored.createdAt,
+            expiresAt: stored.expiresAt,
+          } satisfies SessionMessage)
+        : undefined;
+  if (wire) {
     try {
-      await deps.publisher.publish(Buffer.from(JSON.stringify(message)), {
-        host,
+      await deps.publisher.publish(Buffer.from(JSON.stringify(wire)), {
+        host: wire.host,
         source: SESSION_MESSAGE_SOURCE,
         delivery_id: messageId,
       });
     } catch (error) {
       logger.error('agent-lcars: failed to publish a session message:', error);
-      await deps.store.settle({
-        sessionId,
-        messageId,
-        outcome: 'unsent',
-        now: deps.now(),
-      });
+      // Only a first publication the topic rejected is known not to have
+      // left. After an uncertain one, a later rejection proves nothing.
+      if (created === 'created' && publicationRejected(error)) {
+        await deps.store.settle({
+          sessionId,
+          messageId,
+          outcome: 'unsent',
+          now: deps.now(),
+        });
+        return {
+          ok: false,
+          error: 'The message could not be sent. Nothing left the Console.',
+          messages: await readSessionMessages(deps, sessionId),
+        };
+      }
+      await deps.store.markPublication(sessionId, messageId, true);
       return {
         ok: false,
-        error: 'The message could not be sent. Nothing left the Console.',
+        error:
+          'The Console could not confirm that the message left. It may still reach the session, so it is listed until its host answers or it expires. Send it again unchanged to retry.',
+        messages: await readSessionMessages(deps, sessionId),
       };
     }
+    if (stored?.publishUncertain)
+      await deps.store.markPublication(sessionId, messageId, false);
   }
-  // `duplicate`: the same message sent twice. It was stored and published
-  // once; answer with the session's messages as they stand. One the Console
-  // could not publish is not a duplicate: it was stored again above.
   return { ok: true, messages: await readSessionMessages(deps, sessionId) };
 }
 

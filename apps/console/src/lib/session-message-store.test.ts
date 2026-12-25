@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   addSessionMessage,
+  markSessionMessagePublication,
   MemorySessionMessageStore,
   SESSION_MESSAGES_KEPT,
   settleSessionMessage,
@@ -74,6 +75,27 @@ describe('session message store', () => {
     const edited = message(1, { text: 'edited' });
     expect(addSessionMessage([unsent], edited, later)).toBe('conflict');
     expect(addSessionMessage([message(1)], edited, later)).toBe('conflict');
+  });
+
+  it('marks and clears an uncertain publication, which keeps the session slot', () => {
+    const marked = markSessionMessagePublication(
+      [message(1)],
+      message(1).messageId,
+      true,
+    );
+    expect(marked).toEqual([{ ...message(1), publishUncertain: true }]);
+    // Nothing to write when it already says so, or names no message.
+    expect(
+      markSessionMessagePublication(marked!, message(1).messageId, true),
+    ).toBeUndefined();
+    expect(
+      markSessionMessagePublication(marked!, message(2).messageId, true),
+    ).toBeUndefined();
+    expect(addSessionMessage(marked!, message(2), NOW)).toBe('pending');
+    expect(addSessionMessage(marked!, message(1), NOW)).toBe('duplicate');
+    expect(
+      markSessionMessagePublication(marked!, message(1).messageId, false),
+    ).toEqual([message(1)]);
   });
 
   it('records the first outcome only, and only from the message host', () => {

@@ -8,6 +8,7 @@ import {
   sessionMessageSchema,
 } from '@agent-lcars/work';
 
+import type { CodexSubmission } from './codex-notice';
 import type { DeliveryLog, InboundDelivery } from './delivery-agent';
 import { turnStarted } from './delivery-agent';
 import { MAX_DELIVERY_BYTES } from './delivery-message';
@@ -94,7 +95,7 @@ export interface OperatorMessageHandlerDeps {
     ids: string[],
     since: number,
     render: (ids: readonly string[]) => Promise<string | undefined>,
-  ) => Promise<boolean>;
+  ) => Promise<CodexSubmission>;
   readonly report?: (
     report: SessionMessageReport,
   ) => Promise<ForwardResult<{ readonly recorded: boolean }>>;
@@ -247,16 +248,18 @@ export class OperatorMessageHandler {
         return { outcome: 'undeliverable', reason: check.reason };
       if (deps.now() >= deadline) return lapsed;
       let busy = check.kind === 'busy';
+      let unavailable = 'terminal-unavailable';
       if (check.kind === 'ready') {
         const typed = check.codex
           ? await this.queueCodex(message, text, check, deadline)
-          : await this.sendAtPrompt(message, text, check);
-        if (typed) return typed;
-        busy = true;
+          : ((await this.sendAtPrompt(message, text, check)) ?? 'busy');
+        if (typeof typed === 'object') return typed;
+        busy = typed === 'busy';
+        if (!busy) unavailable = 'codex-unavailable';
       }
       lapsed = busy
         ? { outcome: 'busy' }
-        : { outcome: 'failed', reason: 'terminal-unavailable' };
+        : { outcome: 'failed', reason: unavailable };
       if (deps.now() + OPERATOR_MESSAGE_POLL_MS >= deadline) return lapsed;
       await deps.sleep(OPERATOR_MESSAGE_POLL_MS);
     }
@@ -289,19 +292,19 @@ export class OperatorMessageHandler {
   }
 
   /** Codex takes text through its own queue, which answers by message id,
-   * so a message it already holds is never queued twice. */
+   * so a message it already holds is never queued twice. `busy` and
+   * `unavailable` submitted nothing, and the session may be tried again. */
   private async queueCodex(
     message: SessionMessage,
     text: string,
     check: Extract<TargetCheck, { kind: 'ready' }>,
     deadline: number,
-  ): Promise<Settlement | undefined> {
+  ): Promise<Settlement | 'busy' | 'unavailable'> {
     const { deps } = this;
     if (!deps.sendCodex)
       return { outcome: 'failed', reason: 'codex-unavailable' };
-    let submitted = false;
     let stopped: Settlement | undefined;
-    const confirmed = await deps.sendCodex(
+    const submission = await deps.sendCodex(
       message.sessionId,
       [message.messageId],
       Date.parse(message.createdAt),
@@ -324,12 +327,25 @@ export class OperatorMessageHandler {
           current.turn !== check.turn
         )
           return undefined;
-        submitted = true;
         return text;
       },
     );
-    if (confirmed) return { outcome: 'delivered' };
-    return submitted ? { outcome: 'unconfirmed' } : stopped;
+    switch (submission) {
+      case 'confirmed':
+        return { outcome: 'delivered' };
+      // Codex holds it and runs it when it reaches it.
+      case 'queued':
+        return { outcome: 'unconfirmed' };
+      case 'refused':
+        return { outcome: 'failed', reason: 'codex-refused' };
+      // Whether Codex took it is unknown: never queue it again.
+      case 'unknown':
+        return { outcome: 'failed', reason: 'send-failed' };
+      case 'declined':
+        return stopped ?? 'busy';
+      case 'unavailable':
+        return 'unavailable';
+    }
   }
 
   private settle(

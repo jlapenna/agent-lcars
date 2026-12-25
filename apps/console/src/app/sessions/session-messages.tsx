@@ -36,13 +36,14 @@ export function SessionMessageButton({
   target,
   label,
   disabledReason,
-  onSent,
+  onMessages,
 }: {
   target: SessionMessageTarget;
   label: string;
   /** Why the button cannot be used right now, if it cannot. */
   disabledReason?: string;
-  onSent?: (messages: SessionMessageView[]) => void;
+  /** The session's messages after a send that changed them. */
+  onMessages?: (messages: SessionMessageView[]) => void;
 }) {
   const [opened, setOpened] = useState(false);
   const [pending, setPending] = useState(false);
@@ -66,19 +67,21 @@ export function SessionMessageButton({
       });
       if (!result.ok) {
         setError(result.error);
+        // A failed send can still have changed what the session lists.
+        if (result.messages) onMessages?.(result.messages);
         return;
       }
       messageId.current = undefined;
       setText('');
       setOpened(false);
       setSent(true);
-      onSent?.(result.messages);
+      onMessages?.(result.messages);
     } catch {
       setError('The message could not be sent.');
     } finally {
       setPending(false);
     }
-  }, [onSent, target.sessionId, text]);
+  }, [onMessages, target.sessionId, text]);
 
   return (
     <>
@@ -100,7 +103,7 @@ export function SessionMessageButton({
             {disabledReason}
           </Text>
         )}
-        {sent && !onSent && (
+        {sent && !onMessages && (
           <Text size="xs" c="dimmed" role="status">
             Sent to {target.host}. Open the session to see what became of it.
           </Text>
@@ -154,6 +157,14 @@ export function SessionMessages({
   initial: SessionMessageView[];
 }) {
   const [messages, setMessages] = useState(initial);
+  // The page's own refresh brings messages sent elsewhere, such as an Inbox
+  // reply in another tab. One that raced a newer poll is corrected by the
+  // next poll, which runs while a message is still sending.
+  const [seen, setSeen] = useState(initial);
+  if (seen !== initial) {
+    setSeen(initial);
+    setMessages(initial);
+  }
   const sending = messages.some((message) => message.status === 'sending');
 
   useEffect(() => {
@@ -182,9 +193,12 @@ export function SessionMessages({
           target={target}
           label="Message session"
           disabledReason={
-            sending ? 'A message is on its way to this session.' : undefined
+            // One the Console could not confirm can be sent again unchanged.
+            sending && !messages.some((message) => message.sendUnconfirmed)
+              ? 'A message is on its way to this session.'
+              : undefined
           }
-          onSent={setMessages}
+          onMessages={setMessages}
         />
       )}
       {messages.length > 0 && (

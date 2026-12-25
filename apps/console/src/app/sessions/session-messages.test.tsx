@@ -168,6 +168,52 @@ describe('SessionMessages', () => {
     expect(second).toBe(first);
   });
 
+  it('lists a message whose send the Console could not confirm, and keeps the draft', async () => {
+    vi.mocked(sendSessionMessageAction).mockResolvedValue({
+      ok: false,
+      error: 'The Console could not confirm that the message left.',
+      messages: [
+        view({ text: 'Maybe sent.', status: 'sending', sendUnconfirmed: true }),
+      ],
+    });
+    vi.mocked(readSessionMessagesAction).mockResolvedValue(undefined);
+    show([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Message session' }));
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'Maybe sent.' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await within(dialog).findByRole('alert');
+    expect(field).toHaveValue('Maybe sent.');
+    expect(screen.getByTestId('session-message-status')).toHaveTextContent(
+      'The Console could not confirm this left.',
+    );
+    // It can be sent again unchanged, so the button stays usable.
+    expect(screen.getByTestId('session-message-open')).toBeEnabled();
+  });
+
+  it('follows the page refresh, which brings messages sent elsewhere', () => {
+    const shown = show([view({ messageId: 'm1', text: 'From this tab.' })]);
+    shown.rerender(
+      <MantineProvider>
+        <SessionMessages
+          sessionId="s1"
+          target={TARGET}
+          initial={[
+            view({ messageId: 'm2', text: 'From the Inbox.' }),
+            view({ messageId: 'm1', text: 'From this tab.' }),
+          ]}
+        />
+      </MantineProvider>,
+    );
+    expect(
+      screen.getAllByTestId('session-message').map((row) => row.textContent),
+    ).toEqual([
+      expect.stringContaining('From the Inbox.'),
+      expect.stringContaining('From this tab.'),
+    ]);
+  });
+
   it('sends an edited draft as a new message after a failed send', async () => {
     vi.mocked(sendSessionMessageAction).mockResolvedValue({
       ok: false,

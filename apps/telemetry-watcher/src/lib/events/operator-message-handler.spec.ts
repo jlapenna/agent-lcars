@@ -5,6 +5,7 @@ import {
 } from '@agent-lcars/work';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { CodexSubmission } from './codex-notice';
 import type { InboundDelivery } from './delivery-agent';
 import type { HerdrSendResult } from './herdr-core-send';
 import {
@@ -61,6 +62,8 @@ function harness(
     accepted?: boolean;
     /** Runs while the Codex queue looks the message up, before it renders. */
     codexLookup?: () => void;
+    /** What Codex makes of a rendered message. */
+    codex?: () => CodexSubmission;
   } = {},
 ) {
   let now = START;
@@ -89,10 +92,13 @@ function harness(
     },
     sendCodex: async (_sessionId, ids, _since, render) => {
       options.codexLookup?.();
+      const result = options.codex?.() ?? 'confirmed';
+      // The queue could not be read, so nothing is rendered.
+      if (result === 'unavailable') return result;
       const text = await render(ids);
-      if (text === undefined) return false;
-      typed.push(text);
-      return true;
+      if (text === undefined) return 'declined';
+      if (result !== 'refused') typed.push(text);
+      return result;
     },
     report: async (report) => {
       reports.push(report);
@@ -283,6 +289,45 @@ describe('OperatorMessageHandler', () => {
     await t.handler.handle(inbound());
     expect(t.typed).toHaveLength(1);
     expect(t.outcome()).toBe('delivered');
+  });
+
+  it.each([
+    ['queued', 'unconfirmed', undefined, 1],
+    ['refused', 'failed', 'codex-refused', 0],
+    ['unknown', 'failed', 'send-failed', 1],
+  ] as const)(
+    'settles a Codex message that was %s as %s (%s), once',
+    async (codex, outcome, reason, typed) => {
+      let attempts = 0;
+      const t = harness({
+        codex: () => {
+          attempts += 1;
+          return codex;
+        },
+      });
+      t.setCheck(CODEX_READY);
+      await t.handler.handle(inbound());
+      expect(attempts).toBe(1);
+      expect(t.typed).toHaveLength(typed);
+      expect(t.outcome()).toBe(outcome);
+      expect(t.reason()).toBe(reason);
+    },
+  );
+
+  it('keeps trying a Codex queue it cannot read, and says so when the message expires', async () => {
+    let attempts = 0;
+    const t = harness({
+      codex: () => {
+        attempts += 1;
+        return 'unavailable';
+      },
+    });
+    t.setCheck(CODEX_READY);
+    await t.handler.handle(inbound());
+    expect(attempts).toBeGreaterThan(1);
+    expect(t.typed).toEqual([]);
+    expect(t.outcome()).toBe('failed');
+    expect(t.reason()).toBe('codex-unavailable');
   });
 
   it('submits nothing to Codex when its queue lookup outlasts the expiry', async () => {

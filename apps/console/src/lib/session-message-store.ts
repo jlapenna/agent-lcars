@@ -21,7 +21,7 @@ export const SESSION_MESSAGES = 'sessionMessages';
 /** A session's document keeps this many messages, newest last. */
 export const SESSION_MESSAGES_KEPT = 20;
 
-/** `unsent`: the Console could not publish it; nothing left the Console. */
+/** `unsent`: the topic rejected it outright; nothing left the Console. */
 export type StoredSessionMessageOutcome = SessionMessageOutcome | 'unsent';
 
 export interface StoredSessionMessage extends SessionMessage {
@@ -30,6 +30,9 @@ export interface StoredSessionMessage extends SessionMessage {
   reason?: string;
   /** When the outcome was recorded, by the Console's clock. */
   settledAt?: string;
+  /** Its publication failed where the Console cannot tell whether it left.
+   * It stays pending: its host may hold it. */
+  publishUncertain?: true;
 }
 
 /** Whether a message may still be typed, or its host may still answer. */
@@ -60,6 +63,12 @@ export type SessionMessageCreated =
 export interface SessionMessageStore {
   /** Adds a message; see {@link addSessionMessage} for the refusals. */
   create(message: SessionMessage, now: Date): Promise<SessionMessageCreated>;
+  /** Records whether a message's last publication left its fate unknown. */
+  markPublication(
+    sessionId: string,
+    messageId: string,
+    uncertain: boolean,
+  ): Promise<void>;
   /** Records a message's outcome. The first outcome stands. `missing` when
    * there is no such message for that host. */
   settle(
@@ -87,7 +96,9 @@ function isStored(value: unknown): value is StoredSessionMessage {
     ) &&
     (record['outcome'] === undefined ||
       (typeof record['outcome'] === 'string' &&
-        OUTCOMES.has(record['outcome'])))
+        OUTCOMES.has(record['outcome']))) &&
+    (record['publishUncertain'] === undefined ||
+      record['publishUncertain'] === true)
   );
 }
 
@@ -104,9 +115,9 @@ function storedMessages(data: unknown): StoredSessionMessage[] {
  * - `conflict`: its id is stored with other text. An id names one text.
  * - `pending`: an earlier message to the session still awaits its outcome.
  *
- * A stored message the Console could not publish (`unsent`) is no
- * duplicate: the same message replaces it, to be published under the same
- * id, which its host types at most once.
+ * A stored message the topic rejected (`unsent`) is no duplicate: the same
+ * message replaces it, to be published under the same id, which its host
+ * types at most once.
  */
 export function addSessionMessage(
   current: readonly StoredSessionMessage[],
@@ -120,6 +131,22 @@ export function addSessionMessage(
   if (others.some((entry) => sessionMessagePending(entry, now)))
     return 'pending';
   return [...others, message].slice(-SESSION_MESSAGES_KEPT);
+}
+
+/** The document after marking one message's publication, or undefined
+ * when that changes nothing. */
+export function markSessionMessagePublication(
+  current: readonly StoredSessionMessage[],
+  messageId: string,
+  uncertain: boolean,
+): StoredSessionMessage[] | undefined {
+  const found = current.find((entry) => entry.messageId === messageId);
+  if (!found || Boolean(found.publishUncertain) === uncertain) return undefined;
+  return current.map((entry) => {
+    if (entry !== found) return entry;
+    const { publishUncertain: _, ...rest } = entry;
+    return uncertain ? { ...rest, publishUncertain: true as const } : rest;
+  });
 }
 
 /** The document after settling one message, or why nothing changed. */
@@ -161,6 +188,23 @@ export class FirestoreSessionMessageStore implements SessionMessageStore {
       if (typeof next === 'string') return next;
       transaction.set(ref, { sessionId: message.sessionId, messages: next });
       return 'created';
+    });
+  }
+
+  async markPublication(
+    sessionId: string,
+    messageId: string,
+    uncertain: boolean,
+  ): Promise<void> {
+    const db = this.firestore();
+    const ref = db.collection(SESSION_MESSAGES).doc(sessionId);
+    await db.runTransaction(async (transaction) => {
+      const next = markSessionMessagePublication(
+        storedMessages((await transaction.get(ref)).data()),
+        messageId,
+        uncertain,
+      );
+      if (next) transaction.set(ref, { sessionId, messages: next });
     });
   }
 
@@ -209,6 +253,19 @@ export class MemorySessionMessageStore implements SessionMessageStore {
     if (typeof next === 'string') return next;
     this.documents.set(message.sessionId, next);
     return 'created';
+  }
+
+  async markPublication(
+    sessionId: string,
+    messageId: string,
+    uncertain: boolean,
+  ): Promise<void> {
+    const next = markSessionMessagePublication(
+      this.documents.get(sessionId) ?? [],
+      messageId,
+      uncertain,
+    );
+    if (next) this.documents.set(sessionId, next);
   }
 
   async settle(

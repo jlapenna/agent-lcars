@@ -27,7 +27,7 @@ import {
   readTranscriptSharingConsent,
   transcriptSharingPath,
 } from '../transcript-sharing-consent';
-import { sendCodexNotice } from './codex-notice';
+import { sendCodexNotice, submitCodexNotice } from './codex-notice';
 import { codexTerminalTargets } from './codex-target';
 import { fileDeliveredStore } from './delivered-store';
 import {
@@ -684,7 +684,7 @@ export async function executeEventsAgentCommand(
       send: (address, text, condition) =>
         herdrCoreSend(defaultRunFile, config.hc, address, text, condition),
       sendCodex: (id, ids, since, render) =>
-        sendCodexNotice(codex, id, ids, since, render),
+        submitCodexNotice(codex, id, ids, since, render),
       ...(forwarder.reportSessionMessage && {
         report: forwarder.reportSessionMessage,
       }),
