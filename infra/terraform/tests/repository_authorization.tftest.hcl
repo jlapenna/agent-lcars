@@ -134,6 +134,11 @@ run "renders_exact_repository_authorization" {
     error_message = "The Work state filter needs its state and descending work-ID index in the dispatch database."
   }
 
+  assert {
+    condition     = google_firestore_index.runs_result_summary_updated_at.database == "dispatch-controller" && google_firestore_index.runs_result_summary_updated_at.collection == "orchestrator-runs" && [for field in google_firestore_index.runs_result_summary_updated_at.fields : "${field.field_path}:${field.order}"] == ["result.summary:ASCENDING", "updatedAt:ASCENDING"]
+    error_message = "The Inbox report window needs its result-summary and update-time index in the dispatch database."
+  }
+
   # #2502: interactive sessions ask Console who owns an issue through a
   # dedicated reader identity. Only the maintainer's Google account may mint
   # its tokens, and nothing here may widen that to another principal.
