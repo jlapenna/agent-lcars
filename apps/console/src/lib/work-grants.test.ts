@@ -231,7 +231,7 @@ describe('grant scopes', () => {
     );
     // The hosts of infra/terraform/agent_events.tf.
     expect(delivery).toEqual(
-      ['homelab', 'laforge', 'laptop', 'pike'].map((host) => ({
+      ['homelab', 'laforge', 'laptop', 'pike', 'worf'].map((host) => ({
         principal: `svc:agent-events-${host}`,
         subjects: [`agent-events-${host}@agent-lcars.iam.gserviceaccount.com`],
         pipelines: ['goose'],
