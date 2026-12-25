@@ -683,7 +683,7 @@ runners report failed stops only.
 **The terminal join.** Every harness above reports its program status to its
 terminal, and herdr-core publishes it. The host events agent already reads that
 status for [session attention](lifecycle-systems.md#session-attention), which
-lists the waiting sessions in the Inbox. In the same look it compares the status
+lists the blocked sessions in the Inbox. In the same look it compares the status
 with the session's last recorded event and appends what the hooks missed:
 
 | Terminal status                           | Session's last event                | Recorded as                              | Metric `kind` |
