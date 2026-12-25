@@ -214,6 +214,18 @@ describe('sendSessionMessage', () => {
     expect(await sessionMessageInFlight(t.deps, SESSION)).toBe(false);
   });
 
+  it('reports a definite rejection even when history cannot be read back', async () => {
+    const t = setup();
+    t.failPublishing('rejected');
+    vi.spyOn(t.store, 'list').mockRejectedValueOnce(new Error('read failed'));
+
+    expect(await t.send('hello')).toEqual({
+      ok: false,
+      error: 'The message could not be sent. Nothing left the Console.',
+    });
+    expect(await sessionMessageInFlight(t.deps, SESSION)).toBe(false);
+  });
+
   describe('two overlapping sends of one message', () => {
     // The browser lost the first answer and sent the message again while
     // the first publication was still under way.
