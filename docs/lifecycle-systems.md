@@ -623,22 +623,28 @@ with the time it began; `none` is reported at once. The agent keeps what it
 last reported in `session-attention.json` in its state directory, so a
 restart neither repeats a report nor strands a wait it can no longer see: a
 remembered session is looked at on every tick, however old its hook state,
-until it reports `none`.
+until it reports `none`. While a wait stands the agent confirms it every
+fifteen minutes by sending the same report again.
 
 `POST /events/session/attention` (`reportSessionAttention`, `events.deliver`)
 takes `{ sessionId, attention, occurredAt }`. The host comes from the
 caller's verified identity. `blocked` and `waiting` are accepted for a CLI
-session the telemetry attributes to that host and has not recorded as ended;
-`none` for any CLI session of that host. The Console keeps one
-`sessionAttention/<sessionId>` document per waiting session in the dispatch
-database and deletes it on `none`; a report older than the stored one is
-ignored. A refusal is not retried until the session's attention changes.
+session the telemetry attributes to that host and has not recorded as ended.
+`none` clears only a wait that host itself reported, and is accepted when
+there is none. The Console keeps one `sessionAttention/<sessionId>` document
+per waiting session in the dispatch database, with when the wait began and
+when its host last confirmed it, and deletes it on `none`; a report older
+than the stored one is ignored. A refusal is not retried until the session's
+attention changes.
 `lcars_events_agent_session_attention_reports_total{attention,outcome}`
-counts the reports.
+counts the reports, confirmations included.
 
 The Inbox reads the waiting documents with each session's own telemetry
 document and lists a session only while that document is a CLI session of
-the reporting host that has not recorded its end.
+the reporting host that has not recorded its end, and only while its host
+confirmed the wait within the last forty-five minutes. A host whose agent
+stopped therefore drops out of the Inbox instead of leaving waits nobody
+can clear.
 
 ## Workflow dependencies
 

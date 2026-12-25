@@ -1140,8 +1140,9 @@ from one nobody has read. Two reasons exist:
 A session leaves the Inbox when its operator looks at its terminal, it starts
 working again, it ends or its terminal closes. Nothing is dismissed from the
 Console except by Snooze, which binds to that one wait: a later wait on the
-same session is listed again. A wait reported more than seven days ago is
-not listed.
+same session is listed again. A wait its host has not confirmed for
+forty-five minutes is not listed, so a workstation that went offline leaves
+nothing behind.
 
 - **Row.** The reason, the session's title, its status line when it set one,
   then the repository (the host for a session outside every repository), the
