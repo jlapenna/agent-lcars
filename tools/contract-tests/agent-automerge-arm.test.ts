@@ -98,7 +98,7 @@ case "$args" in
     if is_armed "$3"; then late='live,armed'; fi
     out=$(jq --arg head "head-$3" --arg actor "$APP_ARM_ACTOR" --arg merge_state "$MERGE_STATE" \
       --arg pr "$3" --arg late "$late" --slurpfile labels "$STATE/late-labels.json" \
-      '.headRefOid = $head | .reviewDecision = "APPROVED" | .mergeStateStatus = $merge_state | .labels = [($late | split(",")[]) as $when | $labels[0][$when][$pr] // empty | {name: .}] | if .autoMergeRequest then .autoMergeRequest.enabledBy.login = $actor else . end' <<<"$out")
+      'if $late == "live,armed" and ($labels[0].merged // [] | index($pr | tonumber)) != null then .state = "MERGED" | .autoMergeRequest = null else . end | .headRefOid = $head | .reviewDecision = "APPROVED" | .mergeStateStatus = $merge_state | .labels = [($late | split(",")[]) as $when | $labels[0][$when][$pr] // empty | {name: .}] | if .autoMergeRequest then .autoMergeRequest.enabledBy.login = $actor else . end' <<<"$out")
     if [ -n "$jq_prog" ]; then jq -e "$jq_prog" <<<"$out"; else echo "$out"; fi ;;
   "api repos/o/r/pulls/"*"/requested_reviewers"*)
     pr="$(sed -E 's#.*/pulls/([0-9]+)/.*#\1#' <<<"$2")"
@@ -146,6 +146,8 @@ function runArm(
     live?: Record<string, string>;
     armed?: Record<string, string>;
     released?: number[];
+    /** Mergeable at the arm: the arm call merges them at once. */
+    merged?: number[];
   } = {},
 ) {
   const state = mkdtempSync(path.join(tmpdir(), 'automerge-arm-'));
@@ -243,16 +245,15 @@ describe('reconcile-automerge arm admission', () => {
   it.each(['status:blocked', 'status:needs-human'])(
     'holds a PR that gains %s after the open PRs were listed',
     (label) => {
-      // A CLEAN PR merges the moment it is armed, so the listing's labels
-      // are not enough: 1 is unarmed, 2 is armed, 3 gains the label while
-      // it is being armed.
+      // Checks are still pending, so an arm only queues: 1 is unarmed, 2 is
+      // armed, 3 gains the label while it is being armed.
       const { result, armed, disarmed } = runArm(
         [pull(1, 'jlapenna'), pull(2, 'jlapenna'), pull(3, 'jlapenna')],
         [2],
         undefined,
         {},
         'app/agent-lcars',
-        'CLEAN',
+        'BLOCKED',
         { live: { 1: label, 2: label }, armed: { 3: label } },
       );
       expect(result.status).toBe(0);
@@ -261,6 +262,23 @@ describe('reconcile-automerge arm admission', () => {
       expect(result.stdout).toContain('armed=0 failed=0');
     },
   );
+
+  it('cannot undo an arm that merged a mergeable PR at once', () => {
+    // The label read sits before the arm call, not inside it. A hold that
+    // lands in between is only reversible while the arm is pending.
+    const { result, disarmed } = runArm(
+      [pull(3, 'jlapenna')],
+      [],
+      undefined,
+      {},
+      'app/agent-lcars',
+      'CLEAN',
+      { armed: { 3: 'status:blocked' }, merged: [3] },
+    );
+    expect(result.status).toBe(0);
+    expect(disarmed).toEqual([]);
+    expect(result.stdout).toContain('armed=1 failed=0');
+  });
 
   it('admits a PR whose last hold was removed after the open PRs were listed', () => {
     // The unlabeled event may already have re-armed 2, and nothing else

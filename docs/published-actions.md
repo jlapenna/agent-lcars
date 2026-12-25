@@ -172,9 +172,12 @@ that asks nobody for anything: the
 [label contract](github-label-contract.md#shared-vocabulary) keeps it out of
 the Decision Inbox. Every disarm and every arm reads the live labels first:
 a label event or a sweep that starts from an older view neither disarms a PR
-whose last hold is gone nor arms one that gained a hold. A caller that does
-not yet subscribe to `unlabeled` re-arms at the PR's next push, label change,
-CI completion or the sweep.
+whose last hold is gone nor arms one that gained a hold. The read sits
+immediately before the call, not inside it. A hold added in the instant
+between them is undone while the arm is still pending, but a PR that is
+already mergeable merges with that call, so add a hold before the PR can
+merge. A caller that does not yet subscribe to `unlabeled` re-arms at the
+PR's next push, label change, CI completion or the sweep.
 
 `reconcile-automerge` is the repair path for an arm lost to event delivery: on
 a successful PR CI run, a push to the base branch, the daily schedule or a
