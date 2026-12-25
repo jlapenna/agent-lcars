@@ -80,6 +80,31 @@ describe('artifact-hook (Tier B MCP capture & Stop delivered-artifact auto-publi
     expect(spawned).toHaveLength(1);
   });
 
+  it('survives a missing lcars binary when registering', async () => {
+    const emptyDir = makeTempDir();
+    vi.stubEnv('HOME', emptyDir);
+    const result = await evaluateArtifactHook(
+      JSON.stringify({
+        session_id: 's1',
+        cwd: '/repo',
+        tool_name: 'mcp__outline__create_document',
+        tool_response: {
+          id: '11111111-2222-3333-4444-555555555555',
+          url: 'https://outline.lan.jlapenna.net/doc/plan-abc',
+        },
+      }),
+      {
+        env: { PATH: emptyDir },
+        homeDir: emptyDir,
+        isAllowedCwd: () => true,
+      },
+    );
+    // The spawn error arrives later; unhandled, it fails the whole run.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    vi.unstubAllEnvs();
+    expect(result.additionalContext).toContain('outline:doc:');
+  });
+
   it('gives the model only a document slug and a UUID from the response', async () => {
     const docId = '11111111-2222-3333-4444-555555555555';
     const evaluate = async (id: string, url: string) => {

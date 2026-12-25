@@ -137,6 +137,8 @@ export interface HookCommandDependencies {
   processStart?: (pid: number) => string | undefined;
   /** Starts the flusher detached from the hook process. */
   spawnFlusher: () => void;
+  /** Replaces the detached `lcars artifact register` of a tool nudge. */
+  spawnDetachedRegister?: (args: readonly string[]) => void;
   /** Runs the flusher to completion (`lcars hook flush`, `--inline`). */
   runFlusher: () => Promise<void>;
   randomId: () => string;
@@ -712,6 +714,7 @@ async function handleRuntimeHook(
         env: deps.env,
         homeDir: deps.homeDirectory,
         isAllowedCwd: () => true,
+        spawnDetachedRegister: deps.spawnDetachedRegister,
       });
       if (additionalContext) {
         addPendingContext(stateDirectory, payload.sessionId, additionalContext);

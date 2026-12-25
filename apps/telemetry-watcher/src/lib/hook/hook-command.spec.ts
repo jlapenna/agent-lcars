@@ -1928,8 +1928,12 @@ describe('Antigravity context', () => {
   it('holds a tool nudge for the next model request and delivers it once', async () => {
     const home = tempHome();
     const stdout = vi.fn();
+    const spawnDetachedRegister = vi.fn();
     const run = (event: string, stdin: string) =>
-      executeHookCommand(['agy', event], deps(home, stdin, { stdout }));
+      executeHookCommand(
+        ['agy', event],
+        deps(home, stdin, { stdout, spawnDetachedRegister }),
+      );
     const id = '0190a7c2-1111-7000-8000-000000000001';
 
     await run(
@@ -1944,6 +1948,7 @@ describe('Antigravity context', () => {
     );
     // Antigravity discards PostToolUse output that carries context.
     expect(stdout).not.toHaveBeenCalled();
+    expect(spawnDetachedRegister).toHaveBeenCalledOnce();
 
     await run('PreInvocation', agyPayload());
     expect(stdout).toHaveBeenCalledTimes(1);

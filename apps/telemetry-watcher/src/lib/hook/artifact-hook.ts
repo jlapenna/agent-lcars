@@ -218,6 +218,8 @@ function spawnDetachedLcars(
       stdio: 'ignore',
       env,
     });
+    // An async spawn failure would otherwise be an uncaught exception.
+    child.on('error', () => undefined);
     child.unref();
   } catch {
     // best-effort detached artifact operation
