@@ -32,6 +32,38 @@ const sse = (res, events) => {
 };
 const usage = { input_tokens: 1, output_tokens: 1 };
 
+/** An OpenAI-compatible reply: a tool call that holds the turn, or `ok`. */
+function chatCompletion(res, call, tool) {
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  const send = (delta, finish_reason = null) =>
+    res.write(
+      `data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'test', choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
+    );
+  send(
+    call
+      ? {
+          role: 'assistant',
+          tool_calls: [
+            {
+              index: 0,
+              id: `call_${randomUUID()}`,
+              type: 'function',
+              function: {
+                name: tool,
+                arguments: JSON.stringify({
+                  command: `sleep ${TOOL_SECONDS}`,
+                  description: 'Hold the turn',
+                }),
+              },
+            },
+          ],
+        }
+      : { role: 'assistant', content: 'ok' },
+  );
+  send({}, call ? 'tool_calls' : 'stop');
+  res.end('data: [DONE]\n\n');
+}
+
 /** One entry per driven harness: its command, environment and model API. */
 const HARNESSES = {
   claude: {
@@ -291,35 +323,39 @@ const HARNESSES = {
     route: '/v1/chat/completions',
     tool: '"name":"shell"',
     toolResult: '"role":"tool"',
-    reply(res, call) {
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      const send = (delta, finish_reason = null) =>
-        res.write(
-          `data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'test', choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
-        );
-      send(
-        call
-          ? {
-              role: 'assistant',
-              tool_calls: [
-                {
-                  index: 0,
-                  id: `call_${randomUUID()}`,
-                  type: 'function',
-                  function: {
-                    name: 'shell',
-                    arguments: JSON.stringify({
-                      command: `sleep ${TOOL_SECONDS}`,
-                      description: 'Hold the turn',
-                    }),
-                  },
-                },
-              ],
-            }
-          : { role: 'assistant', content: 'ok' },
+    reply: (res, call) => chatCompletion(res, call, 'shell'),
+  },
+  pi: {
+    command: () => [
+      process.env.PI_BIN ?? 'pi',
+      ...['--offline', '--no-approve', '--provider', 'fake', '--model', 'test'],
+    ],
+    env(home, url) {
+      const models = path.join(home, 'models.json');
+      writeFileSync(
+        models,
+        JSON.stringify({
+          providers: {
+            fake: {
+              baseUrl: `${url}/v1`,
+              api: 'openai-completions',
+              apiKey: 'test-key',
+              models: [{ id: 'test', contextWindow: 110_000, maxTokens: 8192 }],
+            },
+          },
+        }),
       );
-      send({}, call ? 'tool_calls' : 'stop');
-      res.end('data: [DONE]\n\n');
+      return { PI_CODING_AGENT_DIR: home };
+    },
+    route: '/v1/chat/completions',
+    tool: '"name":"bash"',
+    toolResult: '"role":"tool"',
+    // Pi settles normally and exits 0 after a refused model call.
+    refusal: /quota exceeded/u,
+    reply(res, call, body) {
+      if (!body.includes(REFUSE)) return chatCompletion(res, call, 'bash');
+      res.writeHead(429, { 'content-type': 'application/json' });
+      res.end('{"error":{"code":"429","message":"quota exceeded"}}');
     },
   },
 };

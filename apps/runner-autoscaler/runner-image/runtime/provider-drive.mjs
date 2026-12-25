@@ -7,12 +7,13 @@ import { agy } from './drive/agy.mjs';
 import { claude } from './drive/claude.mjs';
 import { codex } from './drive/codex.mjs';
 import { opencode } from './drive/opencode.mjs';
+import { pi } from './drive/pi.mjs';
 import { openRunControl } from './drive/run-control.mjs';
 
 // One provider round through the harness's programmatic mode
 // (docs/lifecycle-systems.md#provider-drive). Like the one-shot CLI, it writes
 // only the final message to stdout and answers with the round's exit status.
-const DRIVERS = { agy, claude, codex, opencode };
+const DRIVERS = { agy, claude, codex, opencode, pi };
 /** How long an interrupted turn may take to end before it is terminated. */
 const INTERRUPT_GRACE_MS = Number(
   process.env.PROVIDER_INTERRUPT_GRACE_MS ?? 10_000,

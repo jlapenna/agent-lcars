@@ -1441,12 +1441,16 @@ elif [ "$PIPELINE" = "pi" ]; then
     local remaining
     remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
     [ "$remaining" -gt 0 ] || return 124
+    local -r command=("${RUNNER_PI_BIN:-/usr/local/bin/pi}"
+      --offline --no-approve --provider homelab --model default
+      --skill "$HOME/.claude/plugins/marketplaces/egm/skills"
+      --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}")
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      run_timed_provider run_driven_round pi "$remaining" "$1" "$LAST_MESSAGE_FILE" "${command[@]}"
+      return
+    fi
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${RUNNER_PI_BIN:-/usr/local/bin/pi}" \
-      --offline --no-approve --provider homelab --model default \
-      --skill "$HOME/.claude/plugins/marketplaces/egm/skills" \
-      --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}" \
-      --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
+      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${command[@]}" --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
     return "${PIPESTATUS[0]}"
   }
   set +e
@@ -1462,6 +1466,7 @@ elif [ "$PIPELINE" = "pi" ]; then
     AGENT_EXIT=$?
     set -e
   fi
+  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
 elif [ "$PIPELINE" = "agy" ]; then
   AGY_TOKEN_FILE="${AGY_TOKEN_FILE:-/run/secrets/antigravity-oauth-token}"
   if [ ! -r "$AGY_TOKEN_FILE" ]; then

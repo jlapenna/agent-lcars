@@ -716,9 +716,34 @@ fi
 exit "${FAKE_WORKER_EXIT:-0}"
 FAKE
   chmod +x "$bindir/agy"
+  # `pi --mode rpc`, over the fake `pi --print` below.
+  cat > "$bindir/pi-rpc.mjs" <<'FAKE'
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+const send = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
+const [pi, ...args] = process.argv.slice(2);
+const settle = (stopReason, text = '') => {
+  send({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], stopReason, errorMessage: 'fake pi failed' } });
+  send({ type: 'agent_settled' });
+};
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { type, message } = JSON.parse(line);
+  if (type === 'abort') settle('aborted');
+  if (type !== 'prompt') return;
+  if (process.env.FAKE_PI_HOLD) return console.error('fake pi is holding its turn');
+  const child = spawn(pi, [...args.slice(0, args.indexOf('--mode')), '--print', '--', message], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let text = '';
+  child.stdout.on('data', (data) => (text += data));
+  child.on('close', (code) => settle(code === 0 ? 'stop' : 'error', text));
+}).on('close', () => process.exit(0));
+FAKE
   cat > "$bindir/pi" <<'FAKE'
 #!/usr/bin/env bash
 set -eu
+if [[ "$*" == *" --mode rpc" ]]; then
+  echo driven > "$HOME/pi-driven"
+  exec "$REAL_NODE" "${BASH_SOURCE[0]%/*}/pi-rpc.mjs" "$0" "$@"
+fi
 test -s "$PI_CODING_AGENT_DIR/models.json"
 test -d "$PI_CODING_AGENT_SESSION_DIR"
 [[ "$*" == *"--no-approve --provider homelab --model default"* ]]
@@ -3332,8 +3357,23 @@ jq -e '.outcome == "provider-limit" and (.message | endswith("provider failure e
 export FAKE_AGY_HOLD=1 FAKE_CANCEL_AT='fake agy is holding its turn'
 run_scenario agy-driven-cancel agy
 assert_driven_termination
-unset FAKE_AGY_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH
+unset FAKE_AGY_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH
 echo "scenario agy-driven: OK"
+
+# Pi through `pi --mode rpc`, with its session arguments unchanged.
+export FAKE_BRIEF_NO_RESUME=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2
+run_scenario pi-driven-correction pi
+unset FAKE_GH_MATCH_AFTER_WORKER_RUNS
+[ "$rc" -eq 0 ] || fail "pi-driven-correction: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
+[ -f "$dir/home/pi-driven" ] || fail "pi-driven-correction: not driven"
+[ "$(cat "$WORKER_RUN_COUNT_FILE")" = 2 ] || fail "pi-driven-correction: no second round in the same session"
+jq -e '.message == "pi final message"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "pi-driven-correction: final message was not reported ($(cat "$COMPLETE_LOG"))"
+export FAKE_GH_NO_MATCH=1 FAKE_PI_HOLD=1 FAKE_CANCEL_AT='fake pi is holding its turn'
+run_scenario pi-driven-cancel pi
+assert_driven_termination
+unset FAKE_PI_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH FAKE_BRIEF_NO_RESUME
+echo "scenario pi-driven: OK"
 
 # Without a resumable session the event round is a fresh briefing: it names
 # both protocol files, and the wait instructions point at the implementation
@@ -3966,6 +4006,7 @@ PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-process.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-drive.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/agy.test.mjs"
+"$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/pi.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/opencode.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/cap-output-lines.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-executor.test.mjs"
