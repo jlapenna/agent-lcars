@@ -67,6 +67,9 @@ export interface SessionAttentionCard {
   /** The session's preview, rendered on the server: its live view link is
    * built from deployment configuration the browser does not hold. */
   detail?: ReactNode;
+  /** The session's pane in its host's viewer, built on the server like
+   * `detail`. Absent when there is nothing live to open. */
+  liveViewUrl?: string;
 }
 
 export type InboxCard = BoardCard | NativeDecisionCard | SessionAttentionCard;

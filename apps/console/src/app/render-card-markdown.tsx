@@ -10,6 +10,7 @@ import {
   type NativeDecisionCard,
   type SessionAttentionCard,
 } from './inbox-card';
+import { sessionLiveViewUrl } from '../lib/deployment';
 import { SessionRow } from './session-row';
 
 /** Keep parsing server-known bodies out of the interactive card's client graph.
@@ -33,7 +34,12 @@ export function renderInboxCardMarkdown(card: InboxCard): InboxCard {
   if ('session' in card)
     return {
       ...card,
-      detail: <SessionRow form="preview" cliSession={card.session} />,
+      // The Inbox draws Open live as a button beside Reply, so the preview
+      // leaves its own link out.
+      detail: (
+        <SessionRow form="preview" cliSession={card.session} liveLink={false} />
+      ),
+      liveViewUrl: sessionLiveViewUrl(card.session),
     } satisfies SessionAttentionCard;
   if (!('work' in card)) return renderCardMarkdown(card);
   return {
