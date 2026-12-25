@@ -187,6 +187,15 @@ Decisions the prototype already carries:
   Session detail keeps the loaded-event controls
   and offers **Search full archive** and **Export full ATIF** while pages
   remain. Show progress and **Cancel** in place during a full read.
+- A session page (`#sessions/run`, `#sessions/failed`, `#sessions/local`)
+  reads in the developer's order: **Standing** (the state in a sentence, the
+  declared status, where it runs, and the page's only actions: Message
+  session, Open live ↗, Open task, Continue locally), **Latest** (the closing
+  message open, earlier ones folded), **Results** (pull requests, branch,
+  commits, artifacts, handoffs), **Plan**, **Transcript**, then **Session
+  details**, a closed disclosure holding identity, usage and environment.
+  The [session page](../docs/console-information-architecture.md#session-page)
+  owns the order and the sentences.
 - Sessions renders its newest ~200 sessions (whole issue groups, each
   capped at its 50 newest with the rest counted) and links **Show all** to
   the full window. Group headings always count the issue's real total.

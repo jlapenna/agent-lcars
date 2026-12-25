@@ -494,11 +494,69 @@ values. Keep the original transcript available in Sessions. A selected
 native item that has resumed follows its latest run. An old question and
 its snooze action must not appear as a current decision.
 
+### Session page
+
+`/sessions/<id>` is read by a developer steering or finishing work, so it
+answers their questions in order: where the session stands and what can be
+done about it, what it said last, what it produced, then how it got there.
+Usage, environment and archive figures come last. Six sections, in this
+order; one with nothing to show is omitted:
+
+| Section         | Shows                                                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Standing        | The state in a sentence, the agent's declared status with its age, the agent, repository, branch and task, the actions, and messages sent from here |
+| Latest          | The last messages of the conversation, the closing one open and earlier ones folded, each linking to its place in the transcript                    |
+| Results         | Pull requests, branch, commits, artifacts and Work handoffs                                                                                         |
+| Plan            | The structured [session plan](session-plans.md)                                                                                                     |
+| Transcript      | The recording (see "Session transcript")                                                                                                            |
+| Session details | Identity, model, usage, cost, times, host and paths, the run and issue on GitHub, and the archive's location                                        |
+
+The page subtitle names the kind of session, its agent and repository
+("Local session · claude-code · jlapenna/agent-lcars"). The session id is in
+Session details.
+
+Standing leads with one sentence built from the session's displayed liveness
+and recorded result. The liveness mark beside it keeps the word the lists use.
+
+| Session                            | Sentence                                           |
+| ---------------------------------- | -------------------------------------------------- |
+| live                               | Working · active \<age\>                           |
+| idle                               | Idle · no activity for \<age\>                     |
+| ended, result recorded as success  | Finished \<age\> after \<duration\>                |
+| ended, result recorded as an error | Failed \<age\> after \<duration\>, with the reason |
+| ended, no result recorded          | Ended \<age\> after \<duration\>                   |
+| stale                              | Not seen since \<age\>                             |
+
+A turn-limit result reads "stopped at the turn limit" and an execution error
+"failed during execution"; any other error subtype is shown as recorded.
+Idle never claims the session waits on a person: liveness decays with age and
+cannot tell a finished turn from a long tool call.
+
+Standing holds the page's only action controls, each shown only when it
+applies:
+
+- **Message session**, for a local session live on its workstation.
+- **Open live ↗**, for a session in a terminal its host's viewer can show.
+- **Open task**, the session's Work item: a fleet run's issue or native
+  item, through the one item address helper. Replies, retries and review
+  happen there, and the note that a reply continues the conversation points
+  at it.
+- **Continue locally**, the resume-from-archive command for a root Claude
+  fleet run, folded until asked for.
+
+Latest reads the same bounded tail as the Inbox preview and draws it with the
+Inbox's conversation component. It is omitted when no readable archive
+exists, and a failed read never takes the page down. A shared live window
+supplies it for a session being followed.
+
+Session details is a disclosure, closed on arrival. It carries every figure
+the page showed before this order existed, unchanged: none is removed.
+
 ### Session transcript
 
-On `/sessions/<id>`, when the session carries a structured [session plan](session-plans.md)
+On `/sessions/<id>`, a structured [session plan](session-plans.md)
 (EGM, OpenSpec, Claude, Codex, Antigravity, OpenCode, Superpowers, or Markdown
-checklist), a `Plan` panel sits between the `Session` summary panel and the
+checklist) draws a `Plan` panel between `Results` and the
 `Transcript` panel, showing the plan format, progress counter and bar,
 proof/review gates, and bounded step list. `SessionRow` shows only a compact
 progress indicator (`format · completed/total`) when a plan is present, leaving
