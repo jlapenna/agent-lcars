@@ -30,6 +30,9 @@ const workScopeSchema = z.enum([
    *  service-account email names (#3538). No Work API read or mutation. */
   'events.deliver',
   'slack.interact',
+  /** What an admin sees in the Console: every view and the Inbox
+   *  (docs/console-api.md). Changes also need `work.operator`. */
+  'console.admin',
 ]);
 
 /** A pipeline name checked against the same closed set `workSpecSchema`

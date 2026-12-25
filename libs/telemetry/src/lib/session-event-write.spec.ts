@@ -393,3 +393,96 @@ describe('sessionWriteForEvent herdr pane', () => {
     expect(write?.clearFields).toContain('herdrPaneId');
   });
 });
+
+describe('sessionWriteForEvent blocked and failed stops', () => {
+  const at = (minute: number) =>
+    `2026-10-12T12:${String(minute).padStart(2, '0')}:00.000Z`;
+  function apply(
+    stored: SessionDoc | undefined,
+    minute: number,
+    overrides: Partial<SessionEventV1>,
+  ) {
+    const write = sessionWriteForEvent(
+      event({ occurredAt: at(minute), ...overrides }),
+      stored,
+      at(minute),
+    );
+    if (!write) throw new Error('expected a write');
+    const doc = { ...stored, ...write.doc } as Record<string, unknown>;
+    for (const field of write.clearFields) delete doc[field];
+    return doc as unknown as SessionDoc;
+  }
+  const blocked = (reason: 'permission' | 'question') => ({
+    kind: 'blocked' as const,
+    summary: undefined,
+    blocked: { reason },
+  });
+
+  it('applies a block on top of the stored doc and keeps when it began', () => {
+    const working = apply(undefined, 0, {});
+    const first = apply(working, 1, blocked('permission'));
+    expect(first).toMatchObject({
+      liveness: 'blocked',
+      blocked: { reason: 'permission', since: at(1) },
+      turns: 3,
+    });
+    expect(apply(first, 2, blocked('question')).blocked).toEqual({
+      reason: 'question',
+      since: at(1),
+    });
+  });
+
+  it('stores what the latest block asks, and keeps it when a terminal only adds its address', () => {
+    const working = apply(undefined, 0, {});
+    const first = apply(working, 1, {
+      ...blocked('question'),
+      blocked: { reason: 'question', ask: 'Which one?' },
+    });
+    expect(first.blocked?.ask).toBe('Which one?');
+    const placed = apply(first, 2, {
+      ...blocked('question'),
+      blocked: { reason: 'question', standing: true },
+      herdrPane: { paneId: 't1' },
+    });
+    expect(placed.blocked?.ask).toBe('Which one?');
+    expect(
+      apply(placed, 3, blocked('permission')).blocked?.ask,
+    ).toBeUndefined();
+  });
+
+  it.each([
+    'prompt',
+    'tool',
+    'heartbeat',
+    'stop',
+    'stop-failed',
+    'end',
+  ] as const)('clears a block on %s', (kind) => {
+    const stored = apply(apply(undefined, 0, {}), 1, blocked('permission'));
+    const next = apply(stored, 2, { kind });
+    expect(next.liveness).not.toBe('blocked');
+    expect(next.blocked).toBeUndefined();
+  });
+
+  it('keeps a failed stop through the end and clears it on the next turn', () => {
+    const failed = apply(undefined, 0, {
+      kind: 'stop-failed',
+      stopFailure: { reason: 'rate_limit' },
+    });
+    expect(failed).toMatchObject({
+      liveness: 'idle',
+      stopFailure: { reason: 'rate_limit', at: at(0) },
+    });
+    expect(apply(failed, 1, { kind: 'end' }).stopFailure).toBeDefined();
+    expect(apply(failed, 1, { kind: 'prompt' }).stopFailure).toBeUndefined();
+    expect(
+      apply(apply(undefined, 0, { kind: 'end' }), 1, {
+        kind: 'end',
+        stopFailure: { reason: 'rate_limit' },
+      }),
+    ).toMatchObject({
+      liveness: 'ended',
+      stopFailure: { reason: 'rate_limit', at: at(1) },
+    });
+  });
+});

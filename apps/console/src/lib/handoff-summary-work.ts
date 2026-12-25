@@ -87,7 +87,11 @@ export async function admitHandoffSummary(
     pipeline: spec.pipeline,
     priority: spec.priority,
     work: {
-      origin: { principal: 'svc:handoff-summary', channel: 'console' },
+      origin: {
+        principal: 'svc:handoff-summary',
+        channel: 'console',
+        internal: true,
+      },
       spec,
     },
     sourceRevision: { key: input.messageHash, input },

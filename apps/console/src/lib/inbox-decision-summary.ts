@@ -11,6 +11,7 @@ import {
   type SessionAttentionCard,
 } from '../app/inbox-card';
 import { handoffSummaryConfig } from './human-needed-summary';
+import { shareInFlight } from './in-flight';
 import { admitInboxSummary, executeSummaries } from './inbox-summary-work';
 import { createOrchestratorRuntime } from './orchestrator-runtime';
 
@@ -67,6 +68,22 @@ export function inboxDecisionContext(
   });
 }
 
+/** One pass at a time on this instance. Each pending card of a render asks for
+ * one; separate passes contend for the same claims until Firestore aborts
+ * them. Maintenance recovers whatever a pass leaves queued. */
+function runSummaryPass(
+  runtime: ReturnType<typeof createOrchestratorRuntime>,
+): Promise<void> {
+  return shareInFlight('inbox-summary-pass', async () => {
+    try {
+      await runtime.drain();
+      await executeSummaries(runtime);
+    } catch (error) {
+      logger.warn('agent-lcars: inbox summary pass failed', error);
+    }
+  });
+}
+
 /** Admission is durable before the response. The framework-owned after callback
  * provides prompt execution; ordinary maintenance recovers interrupted requests. */
 export const getInboxDecisionSummary = cache(
@@ -78,11 +95,7 @@ export const getInboxDecisionSummary = cache(
       if (!handoffSummaryConfig()) return undefined;
       const runtime = createOrchestratorRuntime();
       const summary = await admitInboxSummary(runtime, context, observedAt);
-      if (summary.pending)
-        after(async () => {
-          await runtime.drain();
-          await executeSummaries(runtime);
-        });
+      if (summary.pending) after(() => runSummaryPass(runtime));
       return summary;
     } catch {
       logger.warn(

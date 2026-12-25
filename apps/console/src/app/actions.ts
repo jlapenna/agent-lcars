@@ -1,8 +1,5 @@
 'use server';
 
-import { createHash } from 'node:crypto';
-
-import { taskKey } from '@agent-lcars/orchestrator';
 import { revalidatePath } from 'next/cache';
 import type { Session } from 'next-auth';
 
@@ -33,12 +30,10 @@ import {
   updatePrBranch,
 } from '../lib/backend-actions';
 import { resolveWatchedRepo, type WatchedRepo } from '../lib/github-client';
-import { readGithubHumanDecision } from '../lib/github-human-decision';
 import { safeReturnPath } from '../lib/github-reauth';
-import { type HumanChoice, humanDecisionReply } from '../lib/human-ask';
+import type { HumanChoice } from '../lib/human-ask';
+import { answerGithubItem } from '../lib/inbox-answer';
 import type { Pipeline } from '../lib/primary-action';
-import { isWorkOperatorPrincipal } from '../lib/work-mint';
-import { requestReply } from '../lib/work-reply';
 import { replyAdmissionMessage } from './reply-admission-message';
 import { context } from './work/context';
 
@@ -239,77 +234,19 @@ async function submitGithubAnswer(
 ): Promise<ActionResult> {
   await requireAdmin();
   try {
-    const resolved = resolveWatchedRepo(repo);
-    const work = await context();
-    if (!isWorkOperatorPrincipal(work.principal))
-      throw new ActionError('Work operator access is required', 403);
-    const task = { repo: `${resolved.owner}/${resolved.name}`, issue: number };
-    const key = taskKey(task);
-    if (
-      !Number.isSafeInteger(number) ||
-      number < 1 ||
-      typeof runId !== 'string' ||
-      !runId.startsWith(`${key}/r`) ||
-      !/^\d+$/.test(runId.slice(key.length + 2))
-    )
-      throw new ActionError('Invalid parked run', 400);
-    let text: string;
-    let githubKind: 'pr' | 'issue' | undefined;
-    if ('selection' in answer) {
-      const { selection } = answer;
-      const run = await work.runtime.store.readRun(runId);
-      const decision =
-        run && taskKey(run.task) === key
-          ? await readGithubHumanDecision(work.runtime.store, run)
-          : undefined;
-      const choice = decision?.choices.find(
-        (candidate) =>
-          candidate.kind === selection?.kind &&
-          candidate.label === selection?.label,
-      );
-      if (!decision || !choice)
-        throw new ActionError(
-          'This decision changed. Refresh to see the current handoff.',
-          409,
-        );
-      text = humanDecisionReply(decision.ask, choice);
-    } else {
-      if (typeof answer.text !== 'string' || !answer.text.trim())
-        throw new ActionError('Enter instructions for the agent.', 400);
-      text = answer.text.trim();
-      const anchor = await work.runtime.store.readGithubAnchorProjection(task);
-      if (
-        !anchor ||
-        anchor.state !== 'open' ||
-        !anchor.labels.includes('status:needs-human')
-      )
-        throw new ActionError(
-          'This decision changed. Refresh to see the current question.',
-          409,
-        );
-      githubKind = anchor.kind;
-    }
-    // requestReply checks the latest run and label again at admission.
-    const reply = await requestReply(
-      work,
-      {
-        task,
-        text,
-        ...(githubKind && { githubKind }),
-        ...('fresh' in answer && answer.fresh === true && { resume: false }),
-        channel: 'console',
-        principal: work.principal.principal,
-        expectedParkedRunId: runId,
-        requestId: `inbox-decision:${createHash('sha256').update(runId).digest('hex')}`,
-      },
-      { kind: 'work-api-reply', principal: work.principal.principal },
+    const outcome = await answerGithubItem(
+      await context(),
+      resolveWatchedRepo(repo),
+      number,
+      runId,
+      answer,
     );
-    if (!reply.ok) return { ok: false, message: reply.message };
+    if (!outcome.ok) return { ok: false, message: outcome.message };
     revalidateDashboard();
     return {
       ok: true,
       note: replyAdmissionMessage(
-        reply.resumed,
+        outcome.resumed,
         'fresh' in answer && answer.fresh === true,
       ),
     };

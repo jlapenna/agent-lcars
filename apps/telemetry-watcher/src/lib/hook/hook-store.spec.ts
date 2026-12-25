@@ -2,6 +2,7 @@ import {
   buildSessionWrite,
   claudeCodeAdapter,
   type SessionEventV1,
+  sessionWriteForEvent,
 } from '@agent-lcars/telemetry';
 import { FieldValue } from '@google-cloud/firestore';
 import { describe, expect, it } from 'vitest';
@@ -28,6 +29,52 @@ it('explicitly deletes missing bridge and checkout fields from a merged Firestor
   });
   // Readers fetch only the sessions written since their last read.
   expect(payload['writtenAt']).toEqual(FieldValue.serverTimestamp());
+});
+
+it('deletes what an earlier prompt asked when the next one has no text', () => {
+  const [summary] = claudeCodeAdapter.reduce([
+    JSON.stringify({
+      type: 'user',
+      sessionId: 'session-a',
+      timestamp: '2026-10-16T21:00:00.000Z',
+      message: { role: 'user', content: [] },
+    }),
+  ]);
+  const at = '2026-10-16T21:00:05.000Z';
+  const block = (
+    seq: number,
+    blocked: SessionEventV1['blocked'],
+    stored: Parameters<typeof sessionWriteForEvent>[1],
+  ) =>
+    sessionWriteForEvent(
+      {
+        version: 1,
+        eventId: `e${seq}`,
+        seq,
+        occurredAt: at,
+        host: 'h',
+        agent: 'claude-code',
+        sessionId: 'session-a',
+        kind: 'blocked',
+        runtime: { name: 'claude-code', hookEvent: 'PermissionRequest' },
+        blocked,
+      },
+      stored,
+      at,
+    )!;
+  const asked = block(
+    2,
+    { reason: 'question', ask: 'Which database?' },
+    buildSessionWrite(summary, 'live').doc,
+  );
+  expect(hookEventPayload(asked)['blocked']).toMatchObject({
+    ask: 'Which database?',
+  });
+  const next = block(3, { reason: 'permission' }, asked.doc);
+  expect(hookEventPayload(next)['blocked']).toMatchObject({
+    reason: 'permission',
+    ask: FieldValue.delete(),
+  });
 });
 
 describe('isTransientFirestoreError', () => {

@@ -5,13 +5,15 @@ import {
   MemoryScheduleStore,
   MemoryStore,
   Orchestrator,
+  type TaskId,
 } from '@agent-lcars/orchestrator';
 import type { SessionDoc } from '@agent-lcars/telemetry';
 import { deriveItemState } from '@agent-lcars/work/derive';
 import { describe, expect, it, vi } from 'vitest';
 
+import { admitWaitingReply } from './reply-resume';
 import type { WorkContext } from './work-mint';
-import { requestReply } from './work-reply';
+import { type ReplyRequest, requestReply } from './work-reply';
 import {
   resumeUriFor,
   selectResumeSession,
@@ -698,5 +700,301 @@ describe('requestReply', () => {
         principal: 'github:jlapenna',
       }),
     ).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' });
+  });
+});
+
+describe('replies while a driven run works', () => {
+  const TOKEN = 'a'.repeat(64);
+
+  async function working(
+    over: Partial<WorkContext> = {},
+    task: TaskId = ANCHOR,
+  ) {
+    const f = fixture(over);
+    const outcome = await f.orchestrator.request({
+      taskId: task,
+      requestId: 'first',
+      pipeline: 'claude',
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'github:jlapenna', channel: 'github' },
+        spec,
+      },
+    });
+    if (isRefusal(outcome)) throw new Error(outcome.reason);
+    const { runId } = decidedRun(outcome);
+    await f.store.enqueueRun({ runId, now: NOW });
+    await f.orchestrator.confirmDispatch(runId);
+    await f.store.claimQueuedRun({
+      pipelines: ['claude'],
+      now: NOW,
+      claimedBy: 'runner-1',
+      claimedBySubject: 'google:executor',
+      tokenHash: TOKEN,
+    });
+    await f.orchestrator.renew(
+      runId,
+      TOKEN,
+      true,
+      undefined,
+      undefined,
+      'driver',
+    );
+    const reply = (over: Partial<ReplyRequest> = {}) =>
+      requestReply(f.context, {
+        task,
+        text: 'Use the other API.',
+        channel: 'github',
+        principal: 'github:jlapenna',
+        steer: true,
+        ...over,
+      });
+    const waiting = async () =>
+      (await f.store.readTask(task))?.task.waitingReplies ?? [];
+    return { ...f, runId, reply, waiting };
+  }
+
+  it('hands the reply to the live run, once per comment', async () => {
+    const f = await working();
+    const receipt = { ok: true, runId: f.runId, resumed: false, steered: true };
+    expect(await f.reply({ ref: 'comment-1' })).toEqual(receipt);
+    expect(await f.reply({ ref: 'comment-1' })).toEqual(receipt);
+    expect(await f.waiting()).toHaveLength(1);
+
+    // Still the same answer once the harness has it.
+    await f.orchestrator.acceptSteers(f.runId, TOKEN, ['reply:comment-1']);
+    expect(await f.reply({ ref: 'comment-1' })).toEqual(receipt);
+    expect(await f.waiting()).toEqual([]);
+  });
+
+  it('keeps two different messages and drops a double click', async () => {
+    const f = await working();
+    await f.reply();
+    await f.reply();
+    await f.reply({ text: 'And update the docs.' });
+    expect((await f.waiting()).map(({ params }) => params['reply'])).toEqual([
+      'Use the other API.',
+      'And update the docs.',
+    ]);
+  });
+
+  it('refuses a request ID reused for a different reply', async () => {
+    const f = await working();
+    expect(await f.reply({ requestId: 'k1' })).toMatchObject({ steered: true });
+    expect(await f.reply({ requestId: 'k1', text: 'Other.' })).toMatchObject({
+      ok: false,
+      code: 'CONFLICT',
+    });
+  });
+
+  it('keeps a request ID bound to its reply after the run settles', async () => {
+    const f = await working();
+    const receipt = await f.reply({ requestId: 'k1' });
+    await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+    expect(await f.reply({ requestId: 'k1' })).toEqual(receipt);
+    expect(await f.reply({ requestId: 'k1', text: 'Other.' })).toMatchObject({
+      ok: false,
+      code: 'CONFLICT',
+    });
+    expect((await f.waiting()).map(({ params }) => params['reply'])).toEqual([
+      'Use the other API.',
+    ]);
+  });
+
+  it('names the run that queued the reply when another took over', async () => {
+    const f = await working();
+    const { queueReply } = f.orchestrator;
+    let successor = '';
+    vi.spyOn(f.orchestrator, 'queueReply').mockImplementationOnce(
+      async (...args) => {
+        await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+        const next = await f.orchestrator.request({
+          taskId: ANCHOR,
+          requestId: 'second',
+          pipeline: 'claude',
+          params: { mode: 'implement' },
+        });
+        if (isRefusal(next)) throw new Error(next.reason);
+        successor = decidedRun(next).runId;
+        await f.store.enqueueRun({ runId: successor, now: NOW });
+        await f.orchestrator.confirmDispatch(successor);
+        await f.store.claimQueuedRun({
+          pipelines: ['claude'],
+          now: NOW,
+          claimedBy: 'runner-1',
+          claimedBySubject: 'google:executor',
+          tokenHash: TOKEN,
+        });
+        await f.orchestrator.renew(
+          successor,
+          TOKEN,
+          true,
+          undefined,
+          undefined,
+          'driver',
+        );
+        return queueReply.apply(f.orchestrator, args);
+      },
+    );
+    const receipt = await f.reply({ ref: 'comment-1' });
+    expect(receipt).toMatchObject({ runId: successor, steered: true });
+    expect(await f.reply({ ref: 'comment-1' })).toEqual(receipt);
+  });
+
+  it.each(['a successor', 'the parked item'])(
+    'starts nothing when %s is canceled while its session is chosen',
+    async (canceled) => {
+      const native = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' };
+      const f = await working({}, native);
+      await f.reply({ ref: 'comment-1' });
+      await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+      let latest = f.runId;
+      const sessionDocsForRuns = async () => {
+        if (canceled === 'a successor') {
+          const next = await f.orchestrator.request({
+            taskId: native,
+            requestId: 'second',
+            pipeline: 'claude',
+            params: { mode: 'implement' },
+          });
+          if (isRefusal(next)) throw new Error(next.reason);
+          latest = decidedRun(next).runId;
+        }
+        const outcome =
+          canceled === 'a successor'
+            ? await f.orchestrator.cancel(latest, undefined, native)
+            : await f.orchestrator.close(native);
+        if (isRefusal(outcome)) throw new Error(outcome.reason);
+        return [];
+      };
+      expect(
+        await admitWaitingReply({ ...f, sessionDocsForRuns }, native),
+      ).toBe('nothing');
+      expect(await f.store.readActiveRun(native)).toBeUndefined();
+      expect(await f.waiting()).toEqual([]);
+      expect((await f.store.readTask(native))?.task.runCount).toBe(
+        Number(latest.split('/r').at(-1)),
+      );
+    },
+  );
+
+  it('keeps the reply queued when a successor parks with a form during session selection', async () => {
+    const native = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' };
+    const f = await working({}, native);
+    await f.reply({ ref: 'comment-1' });
+    await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+    const queued = await f.waiting();
+    let formRunId: string | undefined;
+    const awaitingForm = async (_workId: string, runId: string) =>
+      runId === formRunId;
+    const sessionDocsForRuns = async () => {
+      const next = await f.orchestrator.request({
+        taskId: native,
+        requestId: 'second',
+        pipeline: 'claude',
+        params: { mode: 'implement' },
+      });
+      if (isRefusal(next)) throw new Error(next.reason);
+      formRunId = decidedRun(next).runId;
+      await f.orchestrator.report(formRunId, { ok: true, summary: 'park' });
+      return [];
+    };
+
+    expect(
+      await admitWaitingReply(
+        { ...f, awaitingForm, sessionDocsForRuns },
+        native,
+      ),
+    ).toBe('nothing');
+    expect(await admitWaitingReply({ ...f, awaitingForm }, native)).toBe(
+      'awaiting-form',
+    );
+    expect(await f.waiting()).toEqual(queued);
+    expect((await f.store.readTask(native))?.task.runCount).toBe(2);
+  });
+
+  it('waits behind an open form', async () => {
+    const native = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' };
+    const f = await working({}, native);
+    await f.reply({ ref: 'comment-1' });
+    await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+    const awaitingForm = vi.fn(async () => true);
+    expect(await admitWaitingReply({ ...f, awaitingForm }, native)).toBe(
+      'awaiting-form',
+    );
+    expect(awaitingForm).toHaveBeenCalledWith(native.workId, f.runId);
+    expect(await f.waiting()).toHaveLength(1);
+    expect(await f.store.readActiveRun(native)).toBeUndefined();
+  });
+
+  it('stays busy for a dispatch request, which nobody wrote to the agent', async () => {
+    const f = await working();
+    expect(await f.reply({ steer: undefined })).toMatchObject({
+      message: 'task-busy',
+    });
+    expect(await f.waiting()).toEqual([]);
+  });
+
+  it('stays busy for a fresh session, and forbids an ungranted provider', async () => {
+    const f = await working();
+    expect(await f.reply({ resume: false })).toMatchObject({
+      message: 'task-busy',
+    });
+    expect(await f.reply({ pipeline: 'codex' })).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(await f.waiting()).toEqual([]);
+  });
+
+  it('admits a reply nobody accepted as an ordinary run in the same session', async () => {
+    const f = await working();
+    await f.reply({ ref: 'comment-1' });
+    const settled = await f.orchestrator.report(f.runId, {
+      ok: true,
+      summary: 'park',
+    });
+    if (isRefusal(settled)) throw new Error(settled.reason);
+    const deps = {
+      ...f,
+      sessionDocsForRuns: async () => [
+        sessionDoc({
+          intentId: f.runId,
+          transcriptGcsUri: 'gs://b/r1/claude-code/sess-1.jsonl',
+        }),
+      ],
+    };
+    expect(await admitWaitingReply(deps, ANCHOR)).toBe('admitted');
+    expect(await f.store.readActiveRun(ANCHOR)).toMatchObject({
+      requestId: 'reply:comment-1',
+      requestSource: 'caller',
+      pipeline: 'claude',
+      params: {
+        mode: 'reply',
+        reply: 'Use the other API.',
+        replyPrincipal: 'github:jlapenna',
+        resumeSessionId: 'sess-1',
+      },
+    });
+    expect(await f.waiting()).toEqual([]);
+    expect(await admitWaitingReply(deps, ANCHOR)).toBe('nothing');
+    // The redelivered webhook now finds that run.
+    const replay = await f.reply({ ref: 'comment-1' });
+    expect(replay).toMatchObject({ ok: true, resumed: true });
+    expect(replay).not.toHaveProperty('steered');
+  });
+
+  it('becomes an ordinary reply when the run settles first', async () => {
+    const f = await working();
+    const { queueReply } = f.orchestrator;
+    vi.spyOn(f.orchestrator, 'queueReply').mockImplementationOnce(
+      async (...args) => {
+        await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+        return queueReply.apply(f.orchestrator, args);
+      },
+    );
+    const outcome = await f.reply({ ref: 'comment-1' });
+    expect(outcome).toMatchObject({ ok: true });
+    expect(outcome).not.toHaveProperty('steered');
+    expect((await f.store.readActiveRun(ANCHOR))?.runId).not.toBe(f.runId);
   });
 });

@@ -1,0 +1,255 @@
+import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  OPENCODE_NOTICES_MODULE,
+  OPENCODE_TELEMETRY_PLUGIN,
+} from './opencode-plugin-source';
+import { PI_EXTENSION } from './pi-extension-source';
+
+/** Runs the installed plugin sources against a fake `lcars` that records the
+ * payloads it is given, and a fake events agent that records the states. */
+let home: string;
+let events: http.Server;
+let states: string[];
+beforeEach(async () => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-plugin-'));
+  const bin = path.join(home, '.local/bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(
+    path.join(bin, 'lcars'),
+    // While `hold` exists a client has its payload but has recorded nothing.
+    `#!/bin/sh\nline="$(cat)"\n: >"${home}/started"\nwhile [ -e "${home}/hold" ]; do sleep 0.05; done\nprintf '%s\\n' "$line" >>"${home}/payloads"\n`,
+    { mode: 0o700 },
+  );
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('LCARS_RUN_ID', '');
+  // Never the host's own events agent.
+  vi.stubEnv('LCARS_EVENTS_SOCKET', path.join(home, 'events.sock'));
+  states = [];
+  events = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      const { state } = JSON.parse(body) as { state?: string };
+      if (state) states.push(state);
+      // An attached session's stream stays open.
+      if (request.url === '/attach') response.write('');
+      else response.end();
+    });
+  });
+  await new Promise<void>((resolve) =>
+    events.listen(path.join(home, 'notices.sock'), resolve),
+  );
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  events.closeAllConnections();
+  await new Promise((resolve) => events.close(resolve));
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+async function load(name: string, source: string) {
+  const file = path.join(home, name);
+  fs.writeFileSync(file, source);
+  // eslint-disable-next-line no-restricted-syntax -- loads the generated plugin source written to a temporary home.
+  return (await import(/* @vite-ignore */ pathToFileURL(file).href)).default;
+}
+
+function payloads(): Record<string, unknown>[] {
+  const file = path.join(home, 'payloads');
+  return fs.existsSync(file)
+    ? fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+    : [];
+}
+const names = () => payloads().map((p) => p['hook_event_name']);
+
+describe('OpenCode plugin', () => {
+  async function start() {
+    fs.writeFileSync(path.join(home, 'package.json'), '{"type":"module"}');
+    fs.writeFileSync(path.join(home, 'notices.js'), OPENCODE_NOTICES_MODULE);
+    const plugin = await load('plugin.mjs', OPENCODE_TELEMETRY_PLUGIN);
+    const queue: unknown[] = [];
+    let wake = () => undefined as void;
+    async function* subscribe({ signal }: { signal: AbortSignal }) {
+      signal.addEventListener('abort', () => wake());
+      while (!signal.aborted) {
+        const next = queue.shift();
+        if (next) yield next;
+        else await new Promise<void>((resolve) => (wake = resolve));
+      }
+    }
+    const dispose: () => Promise<void> = await plugin.setup({
+      location: { directory: '/w' },
+      event: { subscribe },
+      session: {
+        get: async ({ sessionID }: { sessionID: string }) => ({
+          id: sessionID,
+          directory: '/own',
+        }),
+        context: async () => [],
+      },
+    });
+    return { queue, wake: () => wake(), dispose };
+  }
+
+  it('holds a prompt until the first report of its session is recorded', async () => {
+    const hold = path.join(home, 'hold');
+    fs.writeFileSync(hold, '');
+    const { queue, wake, dispose } = await start();
+    queue.push(
+      { type: 'session.created', data: { sessionID: 'root' } },
+      { type: 'permission.asked', data: { id: 'p1', sessionID: 'root' } },
+      {
+        type: 'permission.replied',
+        data: { sessionID: 'root', requestID: 'p1' },
+      },
+    );
+    wake();
+    const started = path.join(home, 'started');
+    await vi.waitFor(() => expect(fs.existsSync(started)).toBe(true), 5_000);
+    fs.rmSync(started);
+    // Nothing else reaches the client while the first one still works.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(fs.existsSync(started)).toBe(false);
+    fs.rmSync(hold);
+    await vi.waitFor(() => expect(payloads()).toHaveLength(3), 5_000);
+    expect(names()[0]).toBe('SessionStart');
+    const at = (name: string) =>
+      String(
+        payloads().find((p) => p['hook_event_name'] === name)?.['occurred_at'],
+      );
+    expect(at('PermissionRequest') <= at('ElicitationResult')).toBe(true);
+    await dispose();
+  });
+
+  it('reports prompts for the root session, their answer, and a failed turn', async () => {
+    const { queue, wake, dispose } = await start();
+    const emit = async (type: string, data: unknown, count: number) => {
+      queue.push({ type, data });
+      wake();
+      await vi.waitFor(() => expect(payloads()).toHaveLength(count), 5_000);
+    };
+    await emit('session.created', { sessionID: 'root' }, 1);
+    queue.push({
+      type: 'session.created',
+      data: { sessionID: 'child', parentID: 'root' },
+    });
+    await emit(
+      'permission.asked',
+      { id: 'p1', sessionID: 'child', action: 'bash', resources: ['ls'] },
+      2,
+    );
+    const fields = [{ key: 'q0', type: 'string', description: 'Which?' }];
+    const form = { sessionID: 'root', title: 'Questions', fields };
+    await emit('form.created', { form: { id: 'f1', ...form } }, 3);
+    await emit('form.created', { form: { id: 'f2', ...form, title: 'x' } }, 4);
+    // The newest was answered, so the one before it is what still waits.
+    await emit('form.replied', { id: 'f2', sessionID: 'root' }, 5);
+    // Neither a parallel tool nor the first answer closes the question.
+    queue.push({
+      type: 'session.tool.success',
+      data: { id: 't1', sessionID: 'root' },
+    });
+    queue.push({
+      type: 'permission.replied',
+      data: { sessionID: 'child', requestID: 'p1', reply: 'once' },
+    });
+    await emit('form.replied', { id: 'f1', sessionID: 'root' }, 6);
+    queue.push({
+      type: 'session.execution.started',
+      data: { sessionID: 'root' },
+    });
+    wake();
+    await vi.waitFor(() => expect(states.at(-1)).toBe('working'), 5_000);
+    await emit('session.execution.failed', { sessionID: 'root' }, 7);
+    // A failed turn leaves the session free to take a notice.
+    await vi.waitFor(() => expect(states.at(-1)).toBe('idle'), 5_000);
+    await dispose();
+    expect(names()).toEqual([
+      'SessionStart',
+      'PermissionRequest',
+      'Elicitation',
+      'Elicitation',
+      'Elicitation',
+      'ElicitationResult',
+      'StopFailure',
+    ]);
+    expect(payloads()[1]).toMatchObject({
+      tool_name: 'bash',
+      tool_input: { resources: ['ls'] },
+    });
+    expect(
+      payloads()
+        .slice(2, 5)
+        .map((p) => p['form']),
+    ).toEqual([
+      { title: 'Questions', fields },
+      { title: 'x', fields },
+      { title: 'Questions', fields },
+    ]);
+    expect(new Set(payloads().map((p) => p['session_id']))).toEqual(
+      new Set(['root']),
+    );
+    // The client places the session by it, not by where OpenCode serves from.
+    expect(new Set(payloads().map((p) => p['cwd']))).toEqual(new Set(['/own']));
+  });
+});
+
+describe('Pi extension', () => {
+  it('reports prompts by kind with their title, and a failed turn', async () => {
+    const extension = await load('extension.mjs', PI_EXTENSION);
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
+    extension({
+      on: (name: string, handler: (event: unknown, ctx: unknown) => void) =>
+        handlers.set(name, handler),
+    });
+    const ctx = {
+      cwd: '/w',
+      sessionManager: {
+        getSessionId: () => 'pi-1',
+        getSessionFile: () => '/w/s.jsonl',
+      },
+    };
+    const emit = (name: string, event: unknown = {}) =>
+      handlers.get(name)?.(event, ctx);
+    emit('agent_start');
+    emit('ui_prompt_start', { kind: 'confirm', title: 'Run it?' });
+    emit('tool_execution_end');
+    // The newest is answered while the first still waits.
+    emit('ui_prompt_start', { kind: 'select', title: 'Which?' });
+    emit('ui_prompt_end', { kind: 'select', title: 'Which?' });
+    emit('ui_prompt_end', { kind: 'confirm', title: 'Run it?' });
+    emit('agent_before_settle', { outcome: 'error' });
+    emit('agent_settled', { aborted: false });
+    await vi.waitFor(() => expect(states).toEqual(['working', 'idle']), 5_000);
+    emit('agent_start');
+    emit('agent_before_settle', { outcome: 'completed' });
+    emit('agent_settled', { aborted: false });
+    await vi.waitFor(() => expect(payloads()).toHaveLength(8), 5_000);
+    expect(names()).toEqual([
+      'UserPromptSubmit',
+      'PermissionRequest',
+      'Elicitation',
+      'PermissionRequest',
+      'ElicitationResult',
+      'StopFailure',
+      'UserPromptSubmit',
+      'Stop',
+    ]);
+    expect(payloads().flatMap((p) => p['message'] ?? [])).toEqual([
+      'Run it?',
+      'Which?',
+      'Run it?',
+    ]);
+  });
+});

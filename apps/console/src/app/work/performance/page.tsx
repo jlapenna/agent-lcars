@@ -10,9 +10,8 @@ import {
 } from '@mantine/core';
 import Link from 'next/link';
 
+import { loadPerformance } from '@/lib/console-views';
 import type { Outcome } from '@/lib/factory';
-import { recentFactory } from '@/lib/factory-store';
-import { getSessionArchive } from '@/lib/session-archive';
 
 import { ConsoleMessage } from '../../console-message';
 import { consolePage } from '../../console-page';
@@ -20,7 +19,7 @@ import { ConsoleWorkspace } from '../../console-workspace';
 import { DataTable } from '../../data-table';
 import { OpsPanel, StateMark, UNAVAILABLE } from '../../ops-primitives';
 import { WorkSubnav } from '../work-subnav';
-import { metrics, week } from './metrics';
+import type { metrics } from './metrics';
 
 type Summary = ReturnType<typeof metrics>;
 const currentPeriod = 'Last 7 days';
@@ -140,17 +139,14 @@ function Receipt({ row }: { row: Outcome }) {
 }
 
 async function Performance() {
-  const now = Date.now();
-  const sample = await recentFactory(now).catch(() => null);
-  if (!sample)
+  const performance = await loadPerformance(Date.now());
+  if (!performance)
     return (
       <OpsPanel title="Factory records unavailable">
         Could not load outcomes.
       </OpsPanel>
     );
-  const rows = sample.rows.filter(
-    (r) => r.kind === 'delivery' || r.members.length > 1,
-  );
+  const { rows } = performance;
   if (!rows.length)
     return (
       <OpsPanel title="No outcomes yet">
@@ -158,27 +154,18 @@ async function Performance() {
         maintenance.
       </OpsPanel>
     );
-  const archive = await getSessionArchive(
-    { days: 14 },
-    { includeSpend: true },
-  ).catch(() => undefined);
-  const spend = archive?.spend?.deliverables ?? [];
-  const current = values(metrics(rows, spend, now));
-  const previous = values(metrics(rows, spend, now - week));
+  const current = values(performance.current);
+  const previous = values(performance.previous);
   return (
     <div className="ops-stack">
       <OpsPanel title="Delivery and recovery" meta="Rolling seven-day periods">
         <Stack gap="sm">
-          {sample.limited && (
+          {performance.limited && (
             <Text>
               Partial sample · latest 500 records including single failures.
             </Text>
           )}
-          {(!archive?.spend ||
-            archive.spend.coverageLimited ||
-            archive.warnings.length > 0) && (
-            <Text>Cost data is incomplete.</Text>
-          )}
+          {performance.costIncomplete && <Text>Cost data is incomplete.</Text>}
           <DataTable
             stack
             className="period-comparison"

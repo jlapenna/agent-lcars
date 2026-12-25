@@ -11,6 +11,8 @@ import {
   installIntegration,
   INTEGRATION_VERSION,
   integrationStatus,
+  managedHooksFile,
+  managedHooksState,
   opencodePluginDir,
   opencodePluginPath,
   stubCommand,
@@ -79,7 +81,7 @@ describe('lcars integration', () => {
     expect(status).toMatchObject({
       installed: true,
       stubVersion: INTEGRATION_VERSION,
-      entriesPresent: 6,
+      entriesPresent: 11,
     });
 
     const stub = fs.readFileSync(
@@ -340,7 +342,7 @@ describe('lcars integration', () => {
       }
       fs.writeFileSync(settingsPath, JSON.stringify(settings));
       const stopDuplicates = runtime === 'codex' ? 4 : 3;
-      const entriesExpected = runtime === 'codex' ? 7 : 6;
+      const entriesExpected = runtime === 'codex' ? 7 : 11;
       expect(integrationStatus(runtime, home, env)).toMatchObject({
         stubCurrent: true,
         entriesPresent: entriesExpected,
@@ -356,7 +358,10 @@ describe('lcars integration', () => {
         }),
       ).toBe(1);
       expect(stdout).toHaveBeenCalledWith(
-        `${runtime}: not installed (stub v${INTEGRATION_VERSION}, ${entriesExpected}/${entriesExpected} hook entries, ${stopDuplicates + 2} duplicates)`,
+        // Codex adds the state of this host's managed hooks file.
+        expect.stringContaining(
+          `${runtime}: not installed (stub v${INTEGRATION_VERSION}, ${entriesExpected}/${entriesExpected} hook entries, ${stopDuplicates + 2} duplicates`,
+        ),
       );
 
       expect(installIntegration(runtime, home, env)).toMatchObject({
@@ -386,7 +391,9 @@ describe('lcars integration', () => {
         }),
       ).toBe(0);
       expect(stdout).toHaveBeenCalledWith(
-        `${runtime}: installed (stub v${INTEGRATION_VERSION}, ${entriesExpected}/${entriesExpected} hook entries)`,
+        expect.stringContaining(
+          `${runtime}: installed (stub v${INTEGRATION_VERSION}, ${entriesExpected}/${entriesExpected} hook entries`,
+        ),
       );
     },
   );
@@ -487,6 +494,115 @@ describe('lcars integration', () => {
     expect(after.installed).toBe(false);
     expect(fs.existsSync(path.join(home, '.codex/lcars-hook.sh'))).toBe(false);
     expect(readJson(hooksPath)).toEqual({});
+  });
+
+  it('leaves managed Codex events to the host file and removes an earlier copy', () => {
+    const home = tempHome();
+    const hooksPath = path.join(home, '.codex/hooks.json');
+    fs.mkdirSync(path.dirname(hooksPath), { recursive: true });
+    const foreign = { type: 'command', command: 'other-tool' };
+    const ours = {
+      type: 'command',
+      command: stubCommand('codex', 'PermissionRequest'),
+      async: true,
+    };
+    // Codex records trust by position, so other groups must not move.
+    const stop = [{ hooks: [foreign] }, { hooks: [foreign] }];
+    fs.writeFileSync(
+      hooksPath,
+      JSON.stringify({
+        hooks: {
+          Stop: stop,
+          PermissionRequest: [
+            { hooks: [ours] },
+            { hooks: [foreign, ours] },
+            { hooks: [ours] },
+          ],
+        },
+      }),
+    );
+    const report = vi.fn();
+    // The second install finds the empty group the first one left.
+    for (let run = 0; run < 2; run++)
+      expect(installIntegration('codex', home, {}, report)).toMatchObject({
+        installed: true,
+        duplicateEntries: 0,
+      });
+    expect(report).not.toHaveBeenCalled();
+    const hooks = readJson(hooksPath)['hooks'] as Record<string, unknown[]>;
+    expect(hooks['PermissionRequest']).toEqual([
+      { hooks: [] },
+      { hooks: [foreign] },
+    ]);
+    expect(hooks['Stop'].slice(0, 2)).toEqual(stop);
+    // A complete installation is stale while an earlier CLI's copy remains.
+    hooks['PermissionRequest'].push({ hooks: [ours] });
+    fs.writeFileSync(hooksPath, JSON.stringify({ hooks }));
+    expect(integrationStatus('codex', home, {})).toMatchObject({
+      installed: false,
+      duplicateEntries: 1,
+    });
+    hooks['PermissionRequest'].pop();
+
+    const managed = JSON.parse(managedHooksFile('codex') ?? '') as {
+      hooks: Record<string, unknown>;
+    };
+    const command =
+      '[ -x "${CODEX_HOME:-$HOME/.codex}/lcars-hook.sh" ] && sh "${CODEX_HOME:-$HOME/.codex}/lcars-hook.sh" codex PermissionRequest || true';
+    expect(managed).toEqual({
+      hooks: { PermissionRequest: [{ hooks: [{ ...ours, command }] }] },
+    });
+    for (const event of Object.keys(managed.hooks)) {
+      expect(JSON.stringify(hooks[event])).not.toContain('lcars-hook.sh');
+    }
+  });
+
+  it("says so when removing a managed entry has to move another tool's hook", () => {
+    const home = tempHome();
+    const hooksPath = path.join(home, '.codex/hooks.json');
+    fs.mkdirSync(path.dirname(hooksPath), { recursive: true });
+    const foreign = { type: 'command', command: 'other-tool' };
+    const ours = {
+      type: 'command',
+      command: stubCommand('codex', 'PermissionRequest'),
+    };
+    fs.writeFileSync(
+      hooksPath,
+      JSON.stringify({
+        hooks: { PermissionRequest: [{ hooks: [ours, foreign] }] },
+      }),
+    );
+    const stderr = vi.fn();
+    executeIntegrationCommand(['install', 'codex', '--only', 'hooks'], {
+      homeDirectory: home,
+      env: {},
+      stdout: vi.fn(),
+      stderr,
+    });
+    expect(stderr).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('PermissionRequest'),
+    );
+    expect(readJson(hooksPath)['hooks']).toMatchObject({
+      PermissionRequest: [{ hooks: [foreign] }],
+    });
+  });
+
+  it('prints the managed Codex file and compares the installed one with it', () => {
+    const file = path.join(tempHome(), 'hooks.json');
+    expect(managedHooksState('codex', file)).toBe('missing');
+    const stdout = vi.fn();
+    expect(executeIntegrationCommand(['managed', 'codex'], { stdout })).toBe(0);
+    fs.writeFileSync(file, `${stdout.mock.calls[0]?.[0]}\n`);
+    expect(managedHooksState('codex', file)).toBe('current');
+    fs.appendFileSync(file, ' ');
+    expect(managedHooksState('codex', file)).toBe('different');
+
+    expect(managedHooksState('claude')).toBeUndefined();
+    const stderr = vi.fn();
+    expect(executeIntegrationCommand(['managed', 'claude'], { stderr })).toBe(
+      1,
+    );
+    expect(stderr).toHaveBeenCalled();
   });
 
   it('keeps a foreign hook that shares a group with ours, on install and uninstall', () => {
@@ -671,6 +787,50 @@ describe('lcars integration', () => {
     expect(fs.readdirSync(inflight)).toEqual([]);
   });
 
+  // `claude -p` exits without waiting for StopFailure hooks and kills them.
+  it('hands a Claude StopFailure to a detached client', async () => {
+    const home = tempHome();
+    installIntegration('claude', home, {});
+    const bin = path.join(home, 'bin');
+    fs.mkdirSync(bin);
+    const release = path.join(home, 'release');
+    const received = path.join(home, 'received');
+    fs.writeFileSync(
+      path.join(bin, 'lcars'),
+      `#!/bin/sh\nn=0\nwhile [ ! -e "${release}" ]; do\n  n=$((n + 1)); [ "$n" -le 200 ] || exit 1\n  sleep 0.05\ndone\ncat >"${received}"\n`,
+      { mode: 0o755 },
+    );
+    const inflight = path.join(
+      home,
+      '.local/state/agent-lcars',
+      HOOK_INFLIGHT_DIRECTORY,
+    );
+    const clientDone = () =>
+      vi.waitFor(() => expect(fs.readdirSync(inflight)).toEqual([]), {
+        timeout: 15_000,
+        interval: 50,
+      });
+    const failure = JSON.stringify({ hook_event_name: 'StopFailure' });
+    try {
+      const { status } = spawnSync(
+        'sh',
+        ['-c', stubCommand('claude', 'StopFailure')],
+        {
+          input: failure,
+          env: { PATH: `${bin}:${process.env['PATH']}`, HOME: home },
+          timeout: 10_000,
+        },
+      );
+      expect(status).toBe(0);
+      expect(fs.existsSync(received)).toBe(false);
+      expect(fs.readdirSync(inflight)).toHaveLength(1);
+    } finally {
+      fs.writeFileSync(release, '');
+      if (fs.existsSync(inflight)) await clientDone();
+    }
+    expect(fs.readFileSync(received, 'utf8')).toBe(failure);
+  });
+
   it.each(['claude', 'codex'] as const)(
     'replaces the %s stub process and leaves failures to the settings boundary',
     (runtime) => {
@@ -804,8 +964,8 @@ describe('lcars integration', () => {
     expect(stdout).toHaveBeenCalledWith(
       expect.stringContaining('codex: installed'),
     );
-    expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v4)');
-    expect(stdout).toHaveBeenCalledWith('pi: installed (plugin v2)');
+    expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v8)');
+    expect(stdout).toHaveBeenCalledWith('pi: installed (plugin v5)');
     expect(stdout).toHaveBeenCalledWith('codex MCP server: registered');
     expect(stdout).toHaveBeenLastCalledWith('pi MCP server: registered');
     expect(stdout).toHaveBeenCalledWith(
@@ -841,7 +1001,7 @@ describe('lcars integration', () => {
     expect(installIntegration('opencode', home, env)).toMatchObject({
       runtime: 'opencode',
       stubInstalled: true,
-      stubVersion: 4,
+      stubVersion: 8,
       installed: true,
     });
     expect(fs.readFileSync(pluginPath, 'utf8')).toBe(OPENCODE_TELEMETRY_PLUGIN);

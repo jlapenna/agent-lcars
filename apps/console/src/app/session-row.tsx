@@ -18,15 +18,15 @@ import {
 } from '../lib/session-archive';
 import {
   AgentBadge,
-  LIVENESS_LABELS,
   RepoBadge,
   RowTitle,
   SourceBadge,
 } from './agent-activity-panel';
 import { BridgePaneLink } from './bridge-pane-link';
 import { formatDuration } from './format';
-import { SESSION_LIVENESS_TONE, StateMark } from './ops-primitives';
 import { RelativeTime } from './relative-time';
+import { SessionAsk } from './session-ask';
+import { SessionLivenessMark } from './session-liveness-mark';
 import { SessionStatusLine } from './session-status-line';
 import { PlanProgressMark } from './sessions/[id]/session-plan-panel';
 
@@ -97,31 +97,29 @@ export function SessionRow(props: SessionRowProps) {
   );
 }
 
-function LivenessMark({
-  liveness,
-  testId,
-}: {
-  liveness: CliSession['liveness'];
-  testId: string;
-}) {
-  return (
-    <StateMark tone={SESSION_LIVENESS_TONE[liveness]} data-testid={testId}>
-      {LIVENESS_LABELS[liveness]}
-    </StateMark>
-  );
-}
+/** A list row's share of a long question. */
+const ROW_ASK_LINES = 3;
 
 function Status({
   session,
+  askLines,
 }: {
-  session: Pick<CliSession, 'status' | 'statusUpdatedAt' | 'liveness'>;
+  session: Pick<
+    CliSession,
+    'status' | 'statusUpdatedAt' | 'liveness' | 'blocked'
+  >;
+  /** At most this many lines of what the session asks; all by default. */
+  askLines?: number;
 }) {
   return (
-    <SessionStatusLine
-      status={session.status}
-      statusUpdatedAt={session.statusUpdatedAt}
-      liveness={session.liveness}
-    />
+    <>
+      <SessionAsk blocked={session.blocked} lines={askLines} />
+      <SessionStatusLine
+        status={session.status}
+        statusUpdatedAt={session.statusUpdatedAt}
+        liveness={session.liveness}
+      />
+    </>
   );
 }
 
@@ -204,7 +202,7 @@ function ArchivedSessionTableRow({
         >
           {row.title}
         </Anchor>
-        <Status session={row} />
+        <Status session={row} askLines={ROW_ASK_LINES} />
       </TableTd>
       <TableTd>
         {row.issueNumber !== undefined && row.issueUrl && (
@@ -223,7 +221,7 @@ function ArchivedSessionTableRow({
         <AgentBadge agent={row.agent} />
       </TableTd>
       <TableTd>
-        <LivenessMark liveness={row.liveness} testId="session-row-liveness" />
+        <SessionLivenessMark session={row} testId="session-row-liveness" />
         {row.plan && (
           <div style={{ marginTop: 4 }}>
             <PlanProgressMark plan={row.plan} />
@@ -285,10 +283,7 @@ function ArchivedSessionCard({ row }: { row: ArchivedSession }) {
             <AgentBadge agent={row.agent} />
             {row.repo && <RepoBadge repo={row.repo} />}
           </Group>
-          <LivenessMark
-            liveness={row.liveness}
-            testId="session-card-liveness"
-          />
+          <SessionLivenessMark session={row} testId="session-card-liveness" />
         </Group>
 
         <Anchor
@@ -303,7 +298,7 @@ function ArchivedSessionCard({ row }: { row: ArchivedSession }) {
           </Text>
         </Anchor>
 
-        <Status session={row} />
+        <Status session={row} askLines={ROW_ASK_LINES} />
         <PlanProgressMark plan={row.plan} />
 
         {(row.model || row.resolvedModel) && (
@@ -410,10 +405,10 @@ function CliSessionCard({
           mobileHref={`/sessions/${encodeURIComponent(session.sessionId)}`}
           selectHref={selectHref}
         />
-        <Status session={session} />
+        <Status session={session} askLines={ROW_ASK_LINES} />
         <Group gap="xs" wrap="wrap">
-          <LivenessMark
-            liveness={session.liveness}
+          <SessionLivenessMark
+            session={session}
             testId="cli-session-liveness"
           />
           <AgentBadge agent={session.agent} />
@@ -472,10 +467,7 @@ function CliSessionPreview({
       </Anchor>
       <Status session={session} />
       <Group gap="xs" wrap="wrap">
-        <LivenessMark
-          liveness={session.liveness}
-          testId="cli-session-liveness"
-        />
+        <SessionLivenessMark session={session} testId="cli-session-liveness" />
         <AgentBadge agent={session.agent} />
         {session.repo && <RepoBadge repo={session.repo} />}
         <PlanProgressMark plan={session.plan} />

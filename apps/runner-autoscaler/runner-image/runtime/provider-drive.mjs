@@ -3,14 +3,17 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { agy } from './drive/agy.mjs';
 import { claude } from './drive/claude.mjs';
 import { codex } from './drive/codex.mjs';
+import { opencode } from './drive/opencode.mjs';
+import { pi } from './drive/pi.mjs';
 import { openRunControl } from './drive/run-control.mjs';
 
 // One provider round through the harness's programmatic mode
 // (docs/lifecycle-systems.md#provider-drive). Like the one-shot CLI, it writes
 // only the final message to stdout and answers with the round's exit status.
-const DRIVERS = { claude, codex };
+const DRIVERS = { agy, claude, codex, opencode, pi };
 /** How long an interrupted turn may take to end before it is terminated. */
 const INTERRUPT_GRACE_MS = Number(
   process.env.PROVIDER_INTERRUPT_GRACE_MS ?? 10_000,
@@ -25,6 +28,7 @@ if (!driver || !promptFile || !command) process.exit(127);
 
 const child = spawn(command, [...args, ...driver.args], {
   stdio: ['pipe', 'pipe', 'inherit'],
+  env: { ...process.env, ...driver.env },
   // `timeout` signals its whole group; only the driver may stop the harness.
   detached: true,
 });
@@ -41,9 +45,10 @@ const session = driver.connect({
   onAccepted: (id) => accepted.push(control.accept(id)),
   // Structured harness errors only, one line each, written as they arrive: the
   // runner reads provider limits and burned credentials from this file even
-  // when the round is interrupted or killed.
+  // when the round is interrupted or killed. Without one they are only logged.
   onFailure(text) {
-    if (process.env.PROVIDER_FAILURE_FILE)
+    if (!process.env.PROVIDER_FAILURE_FILE) console.error(text);
+    else
       appendFileSync(
         process.env.PROVIDER_FAILURE_FILE,
         `${text.replace(/[\r\n]+/gu, ' ')}\n`,
@@ -55,6 +60,8 @@ const session = driver.connect({
       writeFileSync(process.env.PROVIDER_SESSION_FILE, `${id}\n`);
   },
   options: {
+    effort: process.env.PROVIDER_EFFORT,
+    model: process.env.PROVIDER_MODEL,
     resume: process.env.PROVIDER_RESUME_SESSION,
     bypassHookTrust: process.env.PROVIDER_BYPASS_HOOK_TRUST === '1',
   },

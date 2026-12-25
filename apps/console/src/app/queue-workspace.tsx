@@ -18,7 +18,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { ActionType } from '../lib/action-items';
 import { SNOOZE_DURATIONS } from '../lib/decision-snooze-values';
 import { itemHref } from '../lib/item-href';
 import type { WatchedRepo } from '../lib/watched-repo';
@@ -41,6 +40,13 @@ import {
   sessionCardReason,
   sessionCardTitle,
 } from './inbox-card';
+import {
+  filterInboxCards,
+  INBOX_WINDOWS,
+  type QueueFilter,
+  type QueueSort,
+  windowMs,
+} from './inbox-filter';
 import { InboxMobileCommandDeck } from './inbox-mobile-command-deck';
 import { NativeDecisionDetail } from './native-decision';
 import { PersistedDetails } from './persisted-details';
@@ -49,9 +55,6 @@ import { RelativeTime } from './relative-time';
 import { SessionMessageButton } from './sessions/session-messages';
 import { useDecisionSnoozes } from './use-decision-snoozes';
 import type { ReplyAction } from './work/work-actions';
-
-type QueueFilter = 'decisions' | 'all' | ActionType;
-type QueueSort = 'priority' | 'newest' | 'oldest';
 
 // Derived from queue-reason.ts's canonical map so the menu can never
 // drift from what the rows and cards call the same reason.
@@ -78,16 +81,6 @@ const SORT_PARAM = 'sort';
 const SEARCH_PARAM = 'q';
 const AGENT_PARAM = 'agent';
 const WINDOW_PARAM = 'window';
-/** The toolbar's activity window (design/fleet-console.html). It defaults to
- * all, so no pending decision is ever hidden unless asked. */
-const INBOX_WINDOWS = [
-  { value: '1h', ms: 3_600_000 },
-  { value: '24h', ms: 86_400_000 },
-  { value: '7d', ms: 7 * 86_400_000 },
-] as const;
-const windowMs = (value: string) =>
-  INBOX_WINDOWS.find((option) => option.value === value)?.ms;
-
 export function parseQueueFilter(value: string | null): QueueFilter {
   return (
     FILTER_OPTIONS.find((option) => option.value === value)?.value ??
@@ -281,44 +274,14 @@ export function QueueWorkspace({
   );
 
   const visibleCards = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    const windowLimit = windowMs(activityWindow);
-    const windowStart =
-      windowLimit === undefined ? undefined : Date.now() - windowLimit;
-    const filtered = cards.filter((card) => {
-      const meta = inboxCardMetadata(card);
-      if (filter === 'decisions' && 'work' in card && card.kind === 'report')
-        return false;
-      if (isSnoozed(inboxCardKey(card), inboxCardSignature(card))) return false;
-      if (needle && !meta.search.toLowerCase().includes(needle)) return false;
-      if (agent && inboxCardAgent(card) !== agent) return false;
-      if (
-        windowStart !== undefined &&
-        new Date(meta.updatedAt).getTime() < windowStart
-      )
-        return false;
-      return (
-        filter === 'decisions' ||
-        filter === 'all' ||
-        meta.actionTypes.some((type) => type === filter)
-      );
-    });
-
-    return [...filtered].sort((a, b) => {
-      if (sort === 'newest' || sort === 'oldest') {
-        const delta =
-          new Date(inboxCardMetadata(b).updatedAt).getTime() -
-          new Date(inboxCardMetadata(a).updatedAt).getTime();
-        return sort === 'newest' ? delta : -delta;
-      }
-      // Equal priority: the one waiting longest first.
-      const metaA = inboxCardMetadata(a);
-      const metaB = inboxCardMetadata(b);
-      return (
-        metaA.rank - metaB.rank ||
-        new Date(metaA.updatedAt).getTime() -
-          new Date(metaB.updatedAt).getTime()
-      );
+    return filterInboxCards(cards, {
+      reason: filter,
+      sort,
+      find: search,
+      agent,
+      windowMs: windowMs(activityWindow),
+      isSnoozed: (card) =>
+        isSnoozed(inboxCardKey(card), inboxCardSignature(card)),
     });
   }, [activityWindow, agent, cards, filter, isSnoozed, search, sort]);
 

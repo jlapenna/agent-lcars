@@ -12,8 +12,8 @@ import {
   authenticateWorkRequest,
   googleIdTokenVerifier,
 } from '@/lib/work-auth';
+import { awaitingForm } from '@/lib/work-form';
 import { workGrants } from '@/lib/work-grants';
-import { awaitingForm } from '@/lib/work-interactions-router';
 import type { WorkContext } from '@/lib/work-mint';
 import {
   sessionDocsForRuns,

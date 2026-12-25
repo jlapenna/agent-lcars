@@ -35,6 +35,7 @@ interface Screen {
   address: string;
   status?: string;
   turn: number;
+  pid?: number;
 }
 
 async function snapshot(socket: string) {
@@ -54,7 +55,7 @@ async function snapshot(socket: string) {
       const address = terminal?.['address'];
       if (terminal?.['state'] !== 'live') return;
       const app = status?.['app'];
-      const foreground = asRecord(terminal['foreground'])?.['name'];
+      const { name: foreground, pid } = asRecord(terminal['foreground']) ?? {};
       // A stale app status can disagree with the foreground. Such a screen
       // can contradict uniqueness or absence, but cannot authorize a send.
       if (app !== 'codex' && foreground !== 'codex') return;
@@ -101,6 +102,7 @@ async function snapshot(socket: string) {
         address,
         status: complete && valid ? state : undefined,
         turn: valid ? turn : 0,
+        ...(typeof pid === 'number' && { pid }),
       });
     }),
   );
@@ -112,6 +114,9 @@ async function snapshot(socket: string) {
 export function codexTerminalTargets(socket: string, cacheMs = 0) {
   let cached: ReturnType<typeof snapshot> | undefined;
   let expires = 0;
+  // A dialog hides the status line that names the thread, so each terminal's
+  // thread is remembered from before it, for as long as its process runs.
+  const lastThread = new Map<string, { id: string; pid: number }>();
   return async (id: string, fresh = false): Promise<TargetCheck> => {
     if (fresh || !cached || !cacheMs || Date.now() >= expires) {
       cached = snapshot(socket);
@@ -124,10 +129,32 @@ export function codexTerminalTargets(socket: string, cacheMs = 0) {
         reason: 'codex-identity-unknown',
         scanIssues: { listFailed: 1 },
       };
+    for (const { address, ids, pid } of scan.screens) {
+      const [thread] = ids;
+      if (thread && ids.length === 1 && pid !== undefined)
+        lastThread.set(address, { id: thread, pid });
+    }
     const matches = scan.screens.filter((s) => s.ids.includes(id));
     const match = matches[0];
     if (matches.length > 1 || (match && match.ids.length !== 1))
       return { kind: 'unavailable', reason: 'codex-ambiguous' };
+    if (!match) {
+      const behindDialog = scan.screens.filter(
+        ({ address, ids, status, pid }) =>
+          status === 'blocked' &&
+          ids.length === 0 &&
+          lastThread.get(address)?.id === id &&
+          lastThread.get(address)?.pid === pid,
+      );
+      const [dialog] = behindDialog;
+      if (dialog && behindDialog.length === 1)
+        return {
+          kind: 'busy',
+          address: dialog.address,
+          turn: dialog.turn,
+          status: 'blocked',
+        };
+    }
     if (!match?.status) {
       // Only a complete negative can start the stale-session expiry path.
       return Object.values(scan.issues).some(Boolean)

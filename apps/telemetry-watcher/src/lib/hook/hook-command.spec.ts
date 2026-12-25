@@ -14,7 +14,11 @@ import {
   type HookCommandDependencies,
   opencodeSnapshotDirectory,
 } from './hook-command';
-import { readHookSessionState, readSessionScope } from './hook-state';
+import {
+  hadSubagentOutside,
+  readHookSessionState,
+  readSessionScope,
+} from './hook-state';
 import { spoolPath } from './spool';
 
 const FIXTURE = path.join(
@@ -2104,6 +2108,270 @@ describe('lcars hook herdr pane', () => {
     );
     expect(resolveHerdrPane).not.toHaveBeenCalled();
     expect(spooledEvents(home)[0].summary?.herdrPaneId).toBeUndefined();
+  });
+});
+
+describe('blocked sessions and failed stops', () => {
+  const at = (time: string) => () => new Date(`2026-10-10T${time}.000Z`);
+  const SECRET = 'rm -rf the-secret-directory';
+  async function run(
+    home: string,
+    time: string,
+    event: string,
+    overrides: Record<string, unknown> = {},
+    runtime = 'claude',
+    owner = 'jlapenna',
+  ) {
+    return executeHookCommand(
+      [runtime],
+      deps(
+        home,
+        payload(event, { tool_input: { command: SECRET }, ...overrides }),
+        {
+          now: at(time),
+          resolveGitRepo: async () => ({ owner, name: 'agent-lcars' }),
+        },
+      ),
+    );
+  }
+  const kinds = (home: string) => spooledEvents(home).map((e) => e.kind);
+
+  it.each([
+    [
+      'PermissionRequest',
+      { tool_name: 'Bash' },
+      'permission',
+      `Bash: ${SECRET}`,
+    ],
+    [
+      'PermissionRequest',
+      {
+        tool_name: 'AskUserQuestion',
+        tool_input: { questions: [{ question: 'Which?' }] },
+      },
+      'question',
+      'Which?',
+    ],
+    ['Elicitation', { message: 'Your name?' }, 'question', 'Your name?'],
+  ])('ships %s as a summary-less block', async (event, extra, reason, ask) => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    await run(home, '12:00:05', event, extra);
+    const last = spooledEvents(home).at(-1);
+    expect(last?.kind).toBe('blocked');
+    expect(last?.blocked).toEqual({ reason, ask });
+    expect(last?.summary).toBeUndefined();
+    // The text goes only into the event: not the hook state or the log.
+    const kept = path.join(home, STATE_DIR);
+    expect(
+      JSON.stringify(readHookSessionState(kept, SESSION_ID)) +
+        fs.readFileSync(path.join(kept, 'hook.log'), 'utf8'),
+    ).not.toContain(ask);
+    // A finished tool call's input still stays on the host.
+    await run(home, '12:01:00', 'PostToolUse');
+    expect(JSON.stringify(spooledEvents(home).at(-1))).not.toContain('secret');
+  });
+
+  it.each([
+    ['jlapenna', `Bash: ${SECRET}`],
+    ['someone', undefined],
+  ])(
+    'ships what a subagent asks from a checkout of %s only when it is listed',
+    async (owner, ask) => {
+      const home = tempHome();
+      await run(home, '12:00:00', 'UserPromptSubmit');
+      await run(
+        home,
+        '12:00:05',
+        'PermissionRequest',
+        { tool_name: 'Bash', agent_id: 'child-a' },
+        'claude',
+        owner,
+      );
+      expect(spooledEvents(home).at(-1)?.blocked).toEqual({
+        reason: 'permission',
+        ...(ask && { ask }),
+      });
+      // Kept through the answer, the session's own events and a throttled one.
+      await run(home, '12:00:06', 'ElicitationResult');
+      await run(home, '12:00:07', 'UserPromptSubmit');
+      await run(home, '12:00:08', 'PostToolUse');
+      expect(hadSubagentOutside(path.join(home, STATE_DIR), SESSION_ID)).toBe(
+        !ask,
+      );
+    },
+  );
+
+  it('never starts a session from a block', async () => {
+    const home = tempHome();
+    expect((await run(home, '12:00:00', 'PermissionRequest')).action).toBe(
+      'ignored',
+    );
+    expect(spooledEvents(home)).toEqual([]);
+  });
+
+  it('reports no prompt or failure from an unlisted checkout the session moved to', async () => {
+    const home = tempHome();
+    const state = () =>
+      readHookSessionState(path.join(home, STATE_DIR), SESSION_ID);
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    for (const [second, event] of [
+      ['01', 'PermissionRequest'],
+      ['02', 'Elicitation'],
+      ['03', 'ElicitationResult'],
+      ['04', 'StopFailure'],
+    ] as const)
+      expect(
+        (await run(home, `12:00:${second}`, event, {}, 'claude', 'someone'))
+          .action,
+      ).toBe('skipped-unlisted');
+    expect(kinds(home)).toEqual(['prompt']);
+    expect(state()?.outsideAt).toBe('2026-10-10T12:00:04.000Z');
+    // Its subagents' prompts are the parent's, so they are not reported either.
+    // None of them shows the session came back, nor does an earlier event of
+    // its own that is recorded late.
+    const child = { agent_id: 'child-a' };
+    await run(home, '12:00:05', 'ElicitationResult', child);
+    await run(home, '12:00:06', 'PermissionRequest', child);
+    expect(kinds(home)).toEqual(['prompt']);
+    await run(home, '12:00:03', 'ElicitationResult');
+    await run(home, '12:00:03', 'PostToolUse');
+    expect(state()?.outsideAt).toBeDefined();
+    await run(home, '12:00:07', 'PermissionRequest', child);
+    expect(kinds(home)).not.toContain('blocked');
+    await run(home, '12:00:08', 'PermissionRequest');
+    expect(kinds(home).at(-1)).toBe('blocked');
+    expect(state()?.outsideAt).toBeUndefined();
+  });
+
+  it('drops a failure recorded after the next prompt', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    await run(home, '12:00:05', 'UserPromptSubmit');
+    await run(home, '12:00:04', 'StopFailure', { error: 'rate_limit' });
+    expect(kinds(home)).toEqual(['prompt', 'prompt']);
+    await run(home, '12:00:06', 'StopFailure', { error: 'rate_limit' });
+    expect(kinds(home)).toEqual(['prompt', 'prompt', 'stop-failed']);
+  });
+
+  it('clears a block with the approved tool inside the throttle window', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'PostToolUse');
+    await run(home, '12:00:02', 'PermissionRequest');
+    // A parallel tool that started before the prompt finishes after it.
+    await run(home, '12:00:03', 'PostToolUse', { duration_ms: 2_500 });
+    expect(kinds(home)).toEqual(['tool', 'blocked']);
+    await run(home, '12:00:06', 'PostToolUse', { duration_ms: 500 });
+    expect(kinds(home)).toEqual(['tool', 'blocked', 'tool']);
+    expect(
+      readHookSessionState(path.join(home, STATE_DIR), SESSION_ID)?.blocked,
+    ).toBeUndefined();
+  });
+
+  it('drops a block that was already answered when its hook ran', async () => {
+    const home = tempHome();
+    await run(home, '12:00:05', 'Stop');
+    await run(home, '12:00:04', 'PermissionRequest');
+    expect(kinds(home)).toEqual(['stop']);
+  });
+
+  it("reports a subagent's block for its parent until that subagent's tool runs", async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    await run(home, '12:00:05', 'PermissionRequest', { agent_id: 'child-a' });
+    await run(home, '12:00:06', 'PostToolUse', { agent_id: 'child-b' });
+    await run(home, '12:00:07', 'PostToolUse');
+    expect(kinds(home)).toEqual(['prompt', 'blocked']);
+    await run(home, '12:00:08', 'PostToolUse', { agent_id: 'child-a' });
+    expect(spooledEvents(home).map((e) => [e.kind, e.sessionId])).toEqual([
+      ['prompt', SESSION_ID],
+      ['blocked', SESSION_ID],
+      ['tool', SESSION_ID],
+    ]);
+  });
+
+  it('gives a Codex subagent block to the thread that shows it', async () => {
+    const home = tempHome();
+    const base = { transcript_path: null };
+    await run(home, '12:00:00', 'UserPromptSubmit', base, 'codex');
+    const child = { ...base, agent_id: 'child-thread' };
+    await run(home, '12:00:05', 'PermissionRequest', child, 'codex');
+    await run(home, '12:00:08', 'PostToolUse', child, 'codex');
+    expect(spooledEvents(home).map((e) => [e.kind, e.sessionId])).toEqual([
+      ['prompt', SESSION_ID],
+      ['blocked', SESSION_ID],
+      ['tool', SESSION_ID],
+    ]);
+  });
+
+  it('records a failed turn with its reason and summary, once', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'StopFailure', {
+      error: 'rate_limit',
+      error_details: SECRET,
+    });
+    await run(home, '12:00:01', 'Stop');
+    const [failed, ...rest] = spooledEvents(home);
+    expect(failed).toMatchObject({
+      kind: 'stop-failed',
+      stopFailure: { reason: 'rate_limit' },
+      summary: { sessionId: SESSION_ID },
+    });
+    expect(JSON.stringify(failed)).not.toContain('secret');
+    expect(rest).toEqual([]);
+  });
+
+  it('drops a prompt recorded after its own answer', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    await run(home, '12:00:06', 'ElicitationResult');
+    await run(home, '12:00:07', 'PostToolUse', { duration_ms: 500 });
+    await run(home, '12:00:05', 'Elicitation');
+    expect(kinds(home)).toEqual(['prompt']);
+    // The approved tool began after the prompt it ran for.
+    await run(home, '12:00:30', 'PostToolUse', { duration_ms: 2_000 });
+    await run(home, '12:00:27', 'PermissionRequest');
+    expect(kinds(home)).toEqual(['prompt', 'tool']);
+    await run(home, '12:00:29', 'PermissionRequest');
+    expect(kinds(home)).toEqual(['prompt', 'tool', 'blocked']);
+  });
+
+  it('adds a failure recorded after the end to the end', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    await run(home, '12:00:02', 'SessionEnd');
+    await run(home, '12:00:02', 'StopFailure', { error: 'model_not_found' });
+    expect(kinds(home)).toEqual(['prompt', 'end', 'end']);
+    expect(spooledEvents(home).at(-1)?.stopFailure).toEqual({
+      reason: 'model_not_found',
+    });
+  });
+
+  it("reads Antigravity's failed stop from its termination reason", async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'Stop', { terminationReason: 'ERROR' }, 'agy');
+    await run(
+      home,
+      '12:01:00',
+      'Stop',
+      { terminationReason: 'NO_TOOL_CALL' },
+      'agy',
+    );
+    expect(kinds(home)).toEqual(['stop-failed', 'stop']);
+  });
+
+  it("uses a plugin's own event time, within reason", async () => {
+    const home = tempHome();
+    await run(home, '12:00:10', 'Stop', {
+      occurred_at: '2026-10-10T12:00:08.000Z',
+    });
+    await run(home, '12:00:20', 'UserPromptSubmit', {
+      occurred_at: '2027-01-01T00:00:00.000Z',
+    });
+    expect(spooledEvents(home).map((e) => e.occurredAt)).toEqual([
+      '2026-10-10T12:00:08.000Z',
+      '2026-10-10T12:00:20.000Z',
+    ]);
   });
 });
 

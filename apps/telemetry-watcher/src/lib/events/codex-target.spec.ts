@@ -63,6 +63,41 @@ describe('Codex session delivery', () => {
     expect(list).toHaveBeenCalledTimes(1);
   });
 
+  it('remembers whose dialog hides the status line, while its process runs', async () => {
+    const { entries, screens } = terminals();
+    const entry = Object.assign(entries[0]!, {
+      foreground: { name: 'codex', pid: 7 },
+    });
+    const target = codexTerminalTargets('local');
+    const showDialog = () => {
+      entry.status.state = 'blocked';
+      screens[0]!.text = '  Allow this command?';
+    };
+
+    // Never seen before the dialog: nothing says whose it is.
+    showDialog();
+    expect((await target(ids[0]!)).kind).toBe('unavailable');
+
+    entry.status.state = 'working';
+    screens[0]!.text = screen(ids[0]!);
+    await target(ids[0]!);
+    showDialog();
+    expect(await target(ids[0]!)).toEqual({
+      kind: 'busy',
+      address: addresses[0],
+      turn: 4,
+      status: 'blocked',
+    });
+
+    // A hidden status line without a dialog proves nothing.
+    entry.status.state = 'working';
+    expect((await target(ids[0]!)).kind).toBe('unavailable');
+
+    entry.status.state = 'blocked';
+    entry.foreground.pid = 8;
+    expect((await target(ids[0]!)).kind).toBe('unavailable');
+  });
+
   it.each(['← for agents', '? for shortcuts', 'tab to queue message'])(
     'accepts a full ID above %s',
     (hint) => {

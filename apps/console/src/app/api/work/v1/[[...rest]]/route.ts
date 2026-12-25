@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { after } from 'next/server';
+import type { Session } from 'next-auth';
 
 import { auth } from '@/auth';
 import {
@@ -14,7 +15,10 @@ import { anchorSessionReads } from '@/lib/anchor-sessions';
 import { createArtifactsHandler } from '@/lib/artifacts-router';
 import { artifactStore } from '@/lib/artifacts-store';
 import { codexAuthStore } from '@/lib/codex-auth-store';
+import { createConsoleHandler } from '@/lib/console-router';
+import { consoleViewer } from '@/lib/console-viewer';
 import { costBudgetResponse } from '@/lib/cost-budget-readout';
+import { getDecisionSnoozeStore } from '@/lib/decision-snooze-store';
 import {
   controlPlaneRepositories,
   controlPlaneRepository,
@@ -53,9 +57,9 @@ import {
 } from '@/lib/work-auth';
 import { workRequestForbiddenReason } from '@/lib/work-authorization';
 import { queueWorkEventResume } from '@/lib/work-event-resume';
+import { awaitingForm } from '@/lib/work-form';
 import { workGrants } from '@/lib/work-grants';
 import {
-  awaitingForm,
   interactionsHandler,
   reconcileInteractions,
 } from '@/lib/work-interactions-router';
@@ -77,6 +81,7 @@ const handler = createWorkHandler();
 const runsHandler = createRunsHandler();
 const agentEventsHandler = createAgentEventsHandler();
 const artifactsHandler = createArtifactsHandler();
+const consoleHandler = createConsoleHandler();
 const verifyGoogleIdToken = googleIdTokenVerifier(
   process.env['AGENT_LCARS_WORK_AUDIENCE'] ?? 'agent-lcars-work',
 );
@@ -106,6 +111,7 @@ const verifyGoogleIdToken = googleIdTokenVerifier(
 async function handle(request: Request): Promise<Response> {
   const bearerToken = rawBearerToken(request);
   let viewerLogin: string | undefined;
+  let session: Session | null | undefined;
   const principal = await authenticateWorkRequest(request, {
     verifyGoogleIdToken,
     verifySessionExpiryOidcToken: (token) =>
@@ -121,9 +127,9 @@ async function handle(request: Request): Promise<Response> {
       };
     },
     session: async () => {
-      const s = await auth();
-      viewerLogin = s?.user?.login;
-      return s;
+      session = await auth();
+      viewerLogin = session?.user?.login;
+      return session;
     },
     grants: workGrants,
   });
@@ -329,6 +335,18 @@ async function handle(request: Request): Promise<Response> {
     grants: workGrants,
     now: () => new Date(),
   };
+  if (/^\/api\/work\/v1\/(?:inbox|views)(?:\/|$)/u.test(pathname)) {
+    const viewer = consoleViewer(principal, session);
+    const result = await consoleHandler.handle(request, {
+      prefix: PREFIX,
+      context: {
+        ...(viewer && { viewer }),
+        work: workContext,
+        snoozes: getDecisionSnoozeStore,
+      },
+    });
+    return withNoStore(result.response ?? new Response(null, { status: 404 }));
+  }
   if (pathname === PREFIX + '/interactions') {
     const result = await interactionsHandler.handle(request, {
       prefix: PREFIX,

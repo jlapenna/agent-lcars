@@ -40,7 +40,8 @@ Select `pi` explicitly for Work, including as an ordered fallback. Pi uses
 the native coding run contract and the existing Homelab LiteLLM default
 route. Both clients share one live inference slot, even when only one is
 granted to an executor. Pi does not change automatic reviewer order or the default pipeline.
-The direct runner uses a pinned Pi CLI in print mode, a run-local session
+The direct runner uses a pinned Pi CLI in print mode, or in RPC mode when
+[driven](#provider-drive), a run-local session
 directory and a single session for continuation rounds. Only a validated
 same-provider archive can seed a resumed round. The normal attempt evidence,
 hook drain and finalization rules apply.
@@ -578,9 +579,12 @@ counts each notice it cannot deliver in
 `lcars_events_agent_session_reports_total{kind,outcome}`.
 `lcars_events_agent_deliveries_total{outcome,channel}` says how a delivered
 notice arrived: `native` (an [attached session](event-subscriptions.md#attached-sessions)),
-`hook`, `codex-queue` or `terminal`. Other outcomes have `channel="none"`.
+`codex-steer`, `codex-queue`, `hook` or `terminal`. Other outcomes have
+`channel="none"`.
 `lcars_events_agent_attached_sessions{runtime}` is how many sessions are
 attached now; zero with no such session running is idle, not a failure.
+`lcars_events_agent_notices_socket_up` is 1 while sessions can attach. At 0, on
+a host with a credential, every notice falls back to another channel.
 
 A notice waits as `native-receipt-pending` while its session holds it without
 having taken it in, and `native-refused` means the harness turned it down. Both
@@ -595,8 +599,9 @@ Some undeliverable notices and reports are expected:
   refused rather than typed into another program. The terminal does not name
   its session, so delivery cannot re-record the process itself.
 - `not-addressable`, `terminal-gone` and `session-ended`: the session was not
-  attached and was never in a herdr-core terminal, its terminal closed, or it
-  ended before the notice arrived. These follow from how the operator ran the
+  attached and had no herdr-core terminal or
+  [other way in](event-subscriptions.md#sessions-without-a-terminal), its
+  terminal closed, or it ended before the notice arrived. These follow from how the operator ran the
   session.
 - `ended` reports go only for sessions LCARS can have seen: one with more than
   its end event recorded, or with a delivered hook event. A short-lived
@@ -627,7 +632,11 @@ its status line names):
 herdr-core decides what "seen" means: looking at the terminal in Herdr or
 Ovis turns `done` into `idle`, which clears the wait. A session outside a
 herdr-core terminal has no status to read and is never reported, and neither
-is a Claude Code subagent, which shares its parent's terminal.
+is a Claude Code subagent, which shares its parent's terminal. A session whose
+own last hook event came from a checkout outside the telemetry allowlist
+([hooks-telemetry-design.md](hooks-telemetry-design.md#41-client-lcars-hook))
+reports `none`, so a wait it already had is cleared, until an admitted event of
+its own shows that it came back.
 
 A new `blocked` or `waiting` must hold for ten seconds before it is reported,
 with the time it began; `none` is reported at once. The agent keeps what it
@@ -1038,9 +1047,10 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events, and the worker has drivers for Claude and Codex. Reply steering and the
-other drivers are not yet implemented. Until a harness is armed (see
-[Rollout](#rollout)) its runs use the one-shot CLI described in the
+events and replies, and the worker has a driver for all five harnesses. The
+Console's own reply control for a live run is not yet implemented. Until a
+harness is armed (see [Rollout](#rollout)) its runs use the one-shot CLI
+described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
 The direct runner starts each provider round through a **driver**, a Node
@@ -1081,12 +1091,35 @@ Constraints these probes established:
   configuration instead.
 - OpenCode's ACP server refuses a second prompt during a turn, so OpenCode
   uses its HTTP API. The server binds loopback with a random per-round
-  password.
+  password and exits when the driver closes its stdin. The driver approves
+  permission requests as `run --auto` does, and declines a question with a
+  reason: a question cancelled without one ends the turn. A message counts as
+  accepted when the session takes it from its inbox. One that arrives as the
+  turn ends starts another turn, which belongs to the same round.
 - With agy, a prompt response does not mean the work is finished. The round
-  ends when every prompt sent has returned. An agy conversation started by the
+  ends when every prompt sent has returned, which is after its background
+  commands finish. An agy conversation started by the
   CLI resumed over ACP, and its hooks fired there.
-- Pi and agy take no message ID from the caller, so delivery to them is
-  confirmed by the command response, or by the superseded prompt's return.
+- agy reports a refused model call, such as an exhausted quota, as assistant
+  text in a turn that ends normally. Usage follows every text the model wrote
+  but never this one, so the driver fails the round on error text without
+  usage, and an agent that quotes the error does not. The image gate checks a
+  refused call.
+- `agy acp` has no `--effort`. Each effort is a model of its own, so a review
+  selects the low variant of the account's model.
+- agy takes no message ID from the caller, and an earlier prompt's return does
+  not show whether a message took its turn over or the turn ended by itself.
+  Delivery is confirmed when the model's usage arrives after every earlier
+  prompt returned, or when the message's own prompt returns.
+- Pi answers a `steer` as soon as it is queued, and one sent as the session
+  settles stays queued for good. Delivery is confirmed when the message joins
+  the conversation, one user message for each steer in order. `abort` alone
+  goes on with queued messages, so the driver clears the queue first.
+- Pi reports a failed model call as the `error` stop reason of its last message
+  and still exits 0, so the driver fails the round on it.
+- Records are split on line feeds only. Node's `readline` also splits at U+2028
+  and U+2029, which JSON strings may contain; the driver escapes both in what
+  it writes.
 
 The per-harness channel (mode, steer, interrupt, whether a caller message ID
 is echoed) belongs in the shared harness capability record,
@@ -1104,7 +1137,8 @@ round's remaining time. It produces:
   before the round starts;
 - the harness's structured errors in `PROVIDER_FAILURE_FILE`, which the
   existing provider-limit and capacity classification reads. Assistant text and
-  tool output never enter that file;
+  tool output never enter that file. OpenCode's errors are only logged,
+  because its proxy's own record classifies a provider stop;
 - the exit status the runner already interprets: 0 for a completed turn, 124
   at the deadline, 143 after a cancel, and nonzero for a failed turn.
 
@@ -1141,19 +1175,42 @@ takes them.
 
 ### What can steer a run
 
-| Input                                         | While a driven run is live                                | If the run settles before accepting it                     |
-| --------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
-| Event for native Work with a run subscription | Taken from the existing `eventResumes.pending` list       | Existing [event-resume](#event-resume-for-dispatched-work) |
-| Tagged GitHub reply, or Console or API reply  | Queued for the run after the ordinary reply authorization | Admitted as an ordinary reply run                          |
-| Cancel, supersede or loss of the task         | `interrupt`                                               | Not applicable                                             |
+| Input                                                | While a driven run is live                                | If the run settles before accepting it                     |
+| ---------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
+| Event for native Work with a run subscription        | Taken from the existing `eventResumes.pending` list       | Existing [event-resume](#event-resume-for-dispatched-work) |
+| Tagged GitHub reply, or Console, API or Linear reply | Queued for the run after the ordinary reply authorization | Admitted as an ordinary reply run                          |
+| Cancel, supersede or loss of the task                | `interrupt`                                               | Not applicable                                             |
 
 - A reply that asks for a different provider, or for a fresh session, is not a
-  steer; the existing busy handling applies.
+  steer; the existing busy handling applies. Neither is one over 16 KiB, because
+  a waiting reply is stored on the task.
+- Only a message a person wrote to the agent steers. Dispatch requests, form
+  answers, Inbox decisions and Slack buttons act on a stopped item, so they are
+  refused while a run works.
+- A reply is offered only to a run on the provider it was authorized for. If
+  another provider takes over, the reply waits for that run to settle.
+- The answer to a steering reply names the live run and says `steered`. A
+  repeat, by its request ID, comment URL, or the same text from the same person
+  to the same run, returns that answer and changes nothing. The target run is
+  stored with the reply, so the answer holds after that run settles. Reusing a
+  request ID for a different reply is refused, also while the reply waits
+  between runs. Once the reply starts a run of its own, the answer names that
+  run.
+- Each reply that is still waiting when the run settles starts a run of its own,
+  oldest first and ahead of waiting events, and the rest may steer that run.
+  Its session is chosen then. Events are not admitted while a reply waits; the
+  run the reply starts hands them on.
+- A reply cannot skip an open form. If the settled run parked with one, the
+  reply waits for the answer, and the run that answer starts takes it.
+- A waiting reply starts a run only if it is still first in line and no run
+  started since the drain read the task, checked in the admission transaction.
+- Canceling the run drops the replies waiting on it, so nothing restarts what an operator stopped.
 - Review runs and repository-job occurrences accept `interrupt` only. A review
   judges a fixed commit, and an occurrence runs a pinned definition.
 - A steer can change what the agent works on. It cannot change the
   deliverable, attempt, deadline or authority of the run.
-- At most eight messages wait for a run. A further reply is refused as busy.
+- At most eight messages, replies and events together, wait for a run when a
+  reply arrives; one more is refused as busy.
 - A run accepts at most eight messages. Later ones wait for it to settle.
 - A run on the one-shot CLI is not steerable, and replies to it are refused as
   busy exactly as today.
@@ -1182,9 +1239,11 @@ retirement of the settled claim is unchanged and remains the backstop.
 The driver and any harness server run inside the existing worker container and
 count toward its unchanged limits. Peak resident memory of the whole process
 tree on a trivial prompt, one-shot against driven: Claude 176 and 245 MiB,
-Codex 482 and 553 MiB, agy 505 and 531 MiB. The driven figures include the
-probe's own Node process. OpenCode's `run --standalone` already starts a
-private server; OpenCode and Pi are measured before they are armed. A harness
+Codex 482 and 553 MiB, agy 505 and 531 MiB,
+Pi 123 and 174 MiB. The driven figures include the
+probe's own Node process. OpenCode alone peaks at 564 MiB one-shot, because
+`run --standalone` starts a private server beside its client, and at 507 MiB
+driven. A harness
 that does not fit its lane is a blocker to report, not a reason to raise the
 limit.
 

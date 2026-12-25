@@ -305,6 +305,39 @@ describe('SessionHeader', () => {
     );
   });
 
+  it('leads a blocked session with what it waits for, and marks a failed turn', () => {
+    renderHeader(
+      cliDoc({
+        liveness: 'blocked',
+        lastActivityAt: '2026-07-10T10:08:00.000Z',
+        blocked: {
+          reason: 'question',
+          since: '2026-07-10T10:08:00.000Z',
+          ask: 'Which **one**?\nOptions: A · B',
+        },
+      }),
+    );
+    expect(screen.getByTestId('session-ask').textContent).toBe(
+      'Which **one**?\nOptions: A · B',
+    );
+    expect(screen.getByTestId('session-standing').textContent).toContain(
+      'Waiting for an answer · since',
+    );
+    expect(screen.getByTestId('session-header-liveness').textContent).toBe(
+      'needs answer',
+    );
+    cleanup();
+    renderHeader(
+      cliDoc({
+        lastActivityAt: NOW,
+        stopFailure: { reason: 'rate_limit', at: NOW },
+      }),
+    );
+    expect(
+      screen.getByTestId('session-header-liveness-stop-failure').textContent,
+    ).toBe('turn failed: rate limit');
+  });
+
   it('renders the agent-declared status with its own age under the badges', () => {
     renderHeader(
       cliDoc({

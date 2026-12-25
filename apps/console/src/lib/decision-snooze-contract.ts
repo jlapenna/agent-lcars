@@ -1,3 +1,8 @@
+import {
+  inboxItemKeySchema,
+  inboxSignatureSchema,
+  snoozeMinutesSchema,
+} from '@agent-lcars/work';
 import { z } from 'zod';
 
 export {
@@ -6,23 +11,11 @@ export {
 } from './decision-snooze-values';
 
 export const decisionSnoozeAnchorSchema = z.strictObject({
-  anchor: z
-    .string()
-    .max(256)
-    .regex(
-      // A GitHub item, a native work item, or a local session waiting on its
-      // operator (a telemetry session id).
-      /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]*|work:[0-9A-Z]{26}|session:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127})$/,
-    ),
-  signature: z.string().min(1).max(1024),
+  anchor: inboxItemKeySchema,
+  signature: inboxSignatureSchema,
 });
 export const snoozeDecisionSchema = decisionSnoozeAnchorSchema.extend({
-  minutes: z.union([
-    z.literal(15),
-    z.literal(60),
-    z.literal(1440),
-    z.literal(10080),
-  ]),
+  minutes: snoozeMinutesSchema,
 });
 export const decisionSnoozeSchema = z.strictObject({
   signature: z.string().min(1).max(1024),

@@ -15,6 +15,11 @@ export interface HarnessLifecycleEvent {
   readonly async?: true;
   /** Settings hooks only: the entry's timeout in seconds. */
   readonly timeout?: number;
+  /** Settings hooks only: the root-owned `managedSettingsFile` registers the
+   * entry, never `lcars integration install`. Codex asks a person to review
+   * every new user-level entry, so new Codex events belong here
+   * (docs/hooks-telemetry-design.md §4.6). */
+  readonly managed?: true;
 }
 
 export interface HarnessLifecycle {
@@ -60,6 +65,38 @@ export const HARNESS_LIFECYCLE: Readonly<
         reportedAs: 'SubagentStop',
         kind: 'stop',
         subagent: true,
+        async: true,
+      },
+      // Runs instead of Stop when the turn ends in an API error.
+      {
+        native: 'StopFailure',
+        reportedAs: 'StopFailure',
+        kind: 'stop-failed',
+        timeout: 5,
+      },
+      {
+        native: 'Interrupt',
+        reportedAs: 'Interrupt',
+        kind: 'stop',
+        timeout: 5,
+      },
+      // Asynchronous and silent, so telemetry never decides a prompt.
+      {
+        native: 'PermissionRequest',
+        reportedAs: 'PermissionRequest',
+        kind: 'blocked',
+        async: true,
+      },
+      {
+        native: 'Elicitation',
+        reportedAs: 'Elicitation',
+        kind: 'blocked',
+        async: true,
+      },
+      {
+        native: 'ElicitationResult',
+        reportedAs: 'ElicitationResult',
+        kind: 'heartbeat',
         async: true,
       },
       // The default budget is 1.5 s; a per-hook timeout raises it.
@@ -108,6 +145,13 @@ export const HARNESS_LIFECYCLE: Readonly<
         kind: 'stop',
         timeout: 1,
       },
+      {
+        native: 'PermissionRequest',
+        reportedAs: 'PermissionRequest',
+        kind: 'blocked',
+        async: true,
+        managed: true,
+      },
       // Codex kills SessionEnd hooks at 3 s whatever their timeout.
       {
         native: 'SessionEnd',
@@ -142,7 +186,32 @@ export const HARNESS_LIFECYCLE: Readonly<
         reportedAs: 'Stop',
         kind: 'stop',
       },
-      { native: 'session.execution.failed', reportedAs: 'Stop', kind: 'stop' },
+      {
+        native: 'session.execution.failed',
+        reportedAs: 'StopFailure',
+        kind: 'stop-failed',
+      },
+      {
+        native: 'permission.asked',
+        reportedAs: 'PermissionRequest',
+        kind: 'blocked',
+      },
+      {
+        native: 'permission.replied',
+        reportedAs: 'ElicitationResult',
+        kind: 'heartbeat',
+      },
+      { native: 'form.created', reportedAs: 'Elicitation', kind: 'blocked' },
+      {
+        native: 'form.replied',
+        reportedAs: 'ElicitationResult',
+        kind: 'heartbeat',
+      },
+      {
+        native: 'form.cancelled',
+        reportedAs: 'ElicitationResult',
+        kind: 'heartbeat',
+      },
       {
         native: 'session.execution.interrupted',
         reportedAs: 'Stop',
@@ -184,6 +253,23 @@ export const HARNESS_LIFECYCLE: Readonly<
       { native: 'agent_start', reportedAs: 'UserPromptSubmit', kind: 'prompt' },
       { native: 'tool_execution_end', reportedAs: 'PostToolUse', kind: 'tool' },
       { native: 'agent_settled', reportedAs: 'Stop', kind: 'stop' },
+      // agent_before_settle, which names the outcome, picks between these.
+      {
+        native: 'agent_settled',
+        reportedAs: 'StopFailure',
+        kind: 'stop-failed',
+      },
+      {
+        native: 'ui_prompt_start',
+        reportedAs: 'PermissionRequest',
+        kind: 'blocked',
+      },
+      { native: 'ui_prompt_start', reportedAs: 'Elicitation', kind: 'blocked' },
+      {
+        native: 'ui_prompt_end',
+        reportedAs: 'ElicitationResult',
+        kind: 'heartbeat',
+      },
       { native: 'session_shutdown', reportedAs: 'SessionEnd', kind: 'end' },
     ],
     sessionEnd: 'process-exit',

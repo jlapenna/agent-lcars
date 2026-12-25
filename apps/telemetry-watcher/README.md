@@ -402,6 +402,13 @@ always exits 0. Every decision is one line in
    hook. Review new or changed Codex handlers with `/hooks`. Until the
    notice hook is trusted, a watch waits for the prompt.
 
+   Codex's `PermissionRequest` handler is not installed here, because Codex
+   would stop every interactive start until someone reviewed it. Homelab
+   installs it in `/etc/codex/hooks.json` from the output of
+   `lcars integration managed codex`, and `lcars integration status codex`
+   says whether that file is current
+   ([why](../../docs/hooks-telemetry-design.md#46-workstation-distribution-homegit)).
+
 `lcars hook flush` drains the spool by hand (`~/.local/state/agent-lcars/spool/`),
 and `lcars hook <runtime> --inline` posts synchronously for debugging.
 
@@ -559,9 +566,12 @@ launcher sends `lcars events ...` to its own bundle
   other harnesses wait for a prompt. A blocked dialog always defers delivery.
   The agent holds a busy receipt for up to ten minutes before releasing it
   back to Pub/Sub.
-- **Delivery:** a running Claude Code or Codex turn receives a notice as
-  informational context from its synchronous LCARS `PostToolUse` hook, and a
-  running Antigravity turn from its `PreInvocation` hook. The
+- **Delivery:** a running Codex turn is
+  [steered](../../docs/event-subscriptions.md#steering-a-codex-turn) through
+  Codex's app-server daemon when that daemon holds the thread. Otherwise a
+  running Claude Code or Codex turn receives a notice as informational context
+  from its synchronous LCARS `PostToolUse` hook, and a running Antigravity turn
+  from its `PreInvocation` hook. The
   hook claims the notice for its session (and, for Claude, its terminal) over the private local
   socket and confirms after it writes the JSON response. It retries a failed
   confirmation with the same receipt. If the host loses all confirmations,

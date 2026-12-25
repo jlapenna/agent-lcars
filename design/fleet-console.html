@@ -300,7 +300,7 @@ td.num { font-family: var(--f-mono); font-size: var(--text-md); }
 .links { display: block; margin-top: var(--space-1); font-size: var(--text-sm); color: var(--ink-dim); }
 .tag { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--hairline); font: 500 var(--text-xs)/var(--leading-flat) var(--f-mono); text-transform: uppercase; letter-spacing: var(--tracking-display); color: var(--ink-dim); }
 .tag.live { background: color-mix(in srgb, var(--ok) 55%, var(--surface)); border-color: transparent; color: var(--ink); }
-.tag.idle { background: color-mix(in srgb, var(--warn) 60%, var(--surface)); border-color: transparent; color: var(--ink); }
+.tag.idle, .tag.blocked { background: color-mix(in srgb, var(--warn) 60%, var(--surface)); border-color: transparent; color: var(--ink); }
 .tag.badge { border-color: var(--ink-dim); color: var(--ink); }
 table.sess { table-layout: fixed; }
 table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
@@ -402,6 +402,7 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 /* ---- Session page: standing, latest, results, plan, transcript, details ---- */
 .session-page { display: grid; gap: var(--space-6); }
 .session-standing { display: grid; gap: var(--space-3); }
+.session-ask { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .session-standing .sentence { margin: 0; font-size: var(--text-lg); font-weight: 600; overflow-wrap: anywhere; }
 .session-standing .where { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; color: var(--ink-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .session-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
@@ -970,7 +971,7 @@ const CLI = [
   // also offers the live view. A row without one keeps the single action.
   { title: 'Console restyle to design mockup', live: 'live', agent: 'claude code', repo: 'agent-lcars', pane: true },
   { title: 'Review product specs and file issues', live: 'live', agent: 'codex', repo: 'agent-lcars' },
-  { title: 'Wedding invite delivery verification', live: 'idle', agent: 'claude code', repo: 'jlapenna/wedding' },
+  { title: 'Wedding invite delivery verification', live: 'blocked', label: 'needs approval', ask: 'Bash: ./send-invites --only bounced', agent: 'claude code', repo: 'jlapenna/wedding', pane: true },
 ];
 const CLAIMED = [
   { kind: 'Issue', repo: 'homelab', n: 2536, title: 'homelab: DeliveryRevisionLag firing again', meta: 'updated 7 hours ago · by jclaw-bot · type:bug, agent:claude', reason: 'finished, not closed', close: true },
@@ -1127,8 +1128,8 @@ function fleetPanel() {
 
 function cliPanel() {
   const rows = CLI.map((c, i) => `<div class="op-row" data-od-id="cli-session-${i + 1}">
-    <div><div class="t">${c.title}</div><div class="line"><span class="tag ${c.live}">${c.live}</span><span class="tag">${c.agent}</span><span class="tag">${c.repo}</span></div></div>
-    <div class="acts cli-actions">${c.pane ? '<a class="live-view" href="#sessions" target="_blank" rel="noreferrer">Open live ↗</a>' : ''}<a class="btn btn-secondary btn-sm" href="#sessions/local">Open session</a></div></div>`).join('');
+    <div><div class="t">${c.title}</div>${c.ask ? `<p class="session-ask">${c.ask}</p>` : ''}<div class="line"><span class="tag ${c.live}">${c.label || c.live}</span><span class="tag">${c.agent}</span><span class="tag">${c.repo}</span></div></div>
+    <div class="acts cli-actions">${c.pane ? '<a class="live-view" href="#sessions" target="_blank" rel="noreferrer">Open live ↗</a>' : ''}<a class="btn btn-secondary btn-sm" href="#sessions/${c.live === 'blocked' ? 'blocked' : 'local'}">Open session</a></div></div>`).join('');
   return `<section class="panel" data-od-id="panel-cli-sessions"><div>
     <div class="panel-head"><h2>CLI sessions</h2><span class="count">${CLI.length}</span></div>
     <div class="ops-rows">${rows}</div>
@@ -1302,6 +1303,15 @@ const SESSION_DETAIL = {
     results: [['Took over', '<a href="#work/items">work:01M91C0BQF…</a> · 5m ago'], ['Artifacts', '<a href="#">report.md</a>']],
     facts: [['Session', '5c1e…77d0'], ['Model', 'claude-opus-5'], ['Permission mode', 'acceptEdits'], ['Turns', '6'], ['Cost-weighted tokens', '188,410'], ['Cost', '—'], ['Started', '18m ago'], ['Host', 'pike'], ['Cwd', '~/p/messages-control-importer']],
   },
+  blocked: {
+    title: 'Wedding invite delivery verification', sub: 'Local session · claude-code · jlapenna/wedding',
+    tone: 'warn', mark: 'needs approval', sentence: 'Waiting for approval · since 2m ago', ask: 'Bash: ./send-invites --only bounced',
+    where: ['claude-code', 'jlapenna/wedding', 'pike'],
+    actions: '<a class="btn btn-secondary btn-sm" href="#sessions/blocked" target="_blank" rel="noreferrer">Open live ↗</a>',
+    latest: [['User', 'Check that every invite was delivered.'], ['Agent', 'Three bounced. I will look up their current addresses next.']],
+    results: [['Branch', 'verify-invites']],
+    facts: [['Session', '91ab…04ce'], ['Turns', '3'], ['Started', '12m ago'], ['Host', 'pike']],
+  },
 };
 function sessionPage(id) {
   const d = SESSION_DETAIL[id] || SESSION_DETAIL.run;
@@ -1309,6 +1319,7 @@ function sessionPage(id) {
   return `<div class="session-page" data-od-id="session-page">
   ${panel('standing', 'Standing', `<div class="session-standing">
     <p class="sentence">${d.sentence}</p>
+    ${d.ask ? `<p class="session-ask">${d.ask}</p>` : ''}
     ${d.status ? `<p class="dim" style="margin:0">↳ ${d.status}</p>` : ''}
     <p class="where"><span class="state ${d.tone}">${d.mark}</span>${d.where.map((w) => `<span>${w}</span>`).join('')}</p>
     <div class="session-actions">${d.actions}</div>

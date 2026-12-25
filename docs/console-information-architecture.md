@@ -1,7 +1,9 @@
 # Console information architecture
 
 This document owns what each Console destination shows and where a thing can be
-opened. [`design/DESIGN.md`](../design/DESIGN.md) owns how it looks.
+opened. [`design/DESIGN.md`](../design/DESIGN.md) owns how it looks, and
+[`console-api.md`](console-api.md) owns the HTTP interface to each view. A new
+destination ships with its API path.
 
 The rule: **each thing has one list and one detail page. Every other screen
 links to it with a count.** A second rendering of a list, or a second page for
@@ -271,6 +273,17 @@ for its own operation:
 Work a developer defined or started is never internal: scheduled jobs and
 schedules, job invocations, quick tasks, and Slack, GitHub and agent work.
 
+Internal work is a stored fact, not an inference. LCARS marks each such item
+when it admits it (`origin.internal`, see
+[`libs/work/README.md`](../libs/work/README.md#work-origin)), and every list
+reads that marker. Nothing decides it from a title, a pipeline or a
+principal, so a new kind of built-in maintenance is hidden as soon as its
+admitter sets the marker, with no change to the lists. The one exception is
+temporary: items stored before the marker existed are recognised by the
+earlier rule until the
+[backfill](../libs/orchestrator/README.md#backfill-the-internal-work-marker)
+has marked them, and that rule is then removed.
+
 Items hides internal work until the reader asks for it. The Activity control
 reads "Hide internal work" (the default), "Event-driven work"
 (`activity=events`) and "All work" (`activity=all`). Event-driven work
@@ -279,7 +292,11 @@ the list counts the internal items it left out and links to the same view
 with all work. The hidden items still count toward the tasks that line says
 it examined, and the list reads on past pages they empty. The item pages,
 Inbox decisions and every link to an internal item are unaffected: only the
-lists omit them. The stopped section follows the same rule: it leaves out
+lists omit them. The Inbox makes one exception: it leaves out the finished
+report of a merged pull request's verification when the report names no failed
+test. It still lists a report that names one, a report LCARS cannot read, and
+a verification that stops for a person. The reports left out stay readable
+from All work. The stopped section follows the same rule: it leaves out
 internal work under the default and lists it under "All work", and Bridge's
 stopped count leaves it out too, so the number matches what its link opens.
 The idle section is drawn under "All work" as it is under the default.
@@ -494,6 +511,24 @@ values. Keep the original transcript available in Sessions. A selected
 native item that has resumed follows its latest run. An old question and
 its snooze action must not appear as a current decision.
 
+### Blocked sessions in session lists
+
+A session waiting on a permission prompt or a question is `blocked`
+([hooks-telemetry-design.md](hooks-telemetry-design.md#48-blocked-sessions-and-failed-stops)).
+The Inbox lists the ones its host reports, as
+[Local sessions that need you](#local-sessions-that-need-you) describes.
+
+Session lists, Bridge's CLI sessions and the session page show the state
+as "needs approval", "needs answer", "needs sign-in" or "blocked". Bridge lists
+blocked sessions first. A session whose last turn failed also shows "turn
+failed" with the reason, until its next turn.
+
+Beside the state they show what the session asks, with its choices, when its
+harness reported it: in full on the session page, under the standing sentence,
+and in previews; at most three lines in a list row. An approval shows the
+command, path or other input that waits for it. The text is plain, never
+rendered as Markdown. Answering still happens in the session's terminal.
+
 ### Session page
 
 `/sessions/<id>` is read by a developer steering or finishing work, so it
@@ -516,16 +551,18 @@ The page subtitle names the kind of session, its agent and repository
 Session details.
 
 Standing leads with one sentence built from the session's displayed liveness
-and recorded result. The liveness mark beside it keeps the word the lists use.
+and recorded result. The liveness mark beside it keeps the word the lists use,
+and a last turn that failed is marked beside that.
 
-| Session                            | Sentence                                           |
-| ---------------------------------- | -------------------------------------------------- |
-| live                               | Working · active \<age\>                           |
-| idle                               | Idle · last active \<age\>                         |
-| stale                              | Stale · last active \<age\>                        |
-| ended, result recorded as success  | Finished \<age\> after \<duration\>                |
-| ended, result recorded as an error | Failed \<age\> after \<duration\>, with the reason |
-| ended, no result recorded          | Ended \<age\> after \<duration\>                   |
+| Session                            | Sentence                                                                      |
+| ---------------------------------- | ----------------------------------------------------------------------------- |
+| blocked                            | Waiting for approval · since \<age\>, or "an answer", "sign-in" or "a person" |
+| live                               | Working · active \<age\>                                                      |
+| idle                               | Idle · last active \<age\>                                                    |
+| stale                              | Stale · last active \<age\>                                                   |
+| ended, result recorded as success  | Finished \<age\> after \<duration\>                                           |
+| ended, result recorded as an error | Failed \<age\> after \<duration\>, with the reason                            |
+| ended, no result recorded          | Ended \<age\> after \<duration\>                                              |
 
 A turn-limit result reads "stopped at the turn limit" and an execution error
 "failed during execution"; any other error subtype is shown as recorded.
@@ -619,7 +656,8 @@ Show tool errors and explicit turn outcomes separately, so a failed tool
 can be followed by a successful turn.
 Label the chosen file separately from the session archive. Never merge its
 events with the archive, upload them or persist the handle. Stop returns to
-the archive. Local reads show up to 250 recent events from the last 2 MiB
+the archive. Opening a turn link also returns to the archive, where the
+turn is. Local reads show up to 250 recent events from the last 2 MiB
 of a JSONL file or a complete OpenCode export up to 2 MiB. This local view is independent of remote terminal access and
 does not change archive consent or turn metadata-only hooks into a content
 stream.
@@ -923,17 +961,17 @@ light mode; the chosen mix clears 5.7:1 everywhere.
 
 A thing's state maps to one tone wherever it is drawn:
 
-| Thing             | State → tone                                                                                                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                           |
-| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                  |
-| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                        |
-| Session           | live `busy`; idle `warn` (waiting on its user); stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
-| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                            |
-| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                    |
-| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
-| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
-| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                          |
+| Thing             | State → tone                                                                                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                                                                                                                   |
+| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                                                                                                          |
+| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                                                                                                                |
+| Session           | live `busy`; blocked `warn` (named for what it needs); idle `warn` (waiting on its user); last turn failed `fail`, beside the liveness; stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
+| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                                                                                                                    |
+| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                                                                                                            |
+| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                                                                                                              |
+| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                                                                                                        |
+| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                                                                                                                  |
 
 What folding the rows changed on screen: nothing visible. Each list and preview draws the fields, links, marks, test ids
 and classes it drew before. Two attributes were added: `data-status` on the
@@ -1236,7 +1274,8 @@ same session is listed again. A wait its host has not confirmed for
 forty-five minutes is not listed, so a workstation that went offline leaves
 nothing behind.
 
-- **Row.** The reason, the session's title, its status line when it set one,
+- **Row.** The reason, the session's title, what a blocked session asks, or
+  the status line a session set when there is no question to show,
   then the repository (the host for a session outside every repository), the
   harness, the host and how long it has waited. Blocked sorts with human
   decisions; waiting sorts after them.

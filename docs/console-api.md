@@ -1,0 +1,115 @@
+# Console API
+
+Every Console view has an HTTP interface under `/api/work/v1`, so an agent or a
+script can read what a page shows and act on the Inbox without a browser. The
+page and the API share one loader: a figure that differs between them is a bug.
+
+[`api/work-v1.openapi.json`](api/work-v1.openapi.json) is the generated schema.
+[`console-information-architecture.md`](console-information-architecture.md)
+owns what each view shows, and [`OPERATIONS.md`](../OPERATIONS.md) owns how a
+caller authenticates.
+
+## Who may call it
+
+`/inbox` and `/views` carry what an admin sees in the Console, including
+session transcripts and spend.
+
+- A **browser session** needs a login on the current admin list, as the pages
+  do.
+- A **bearer caller** needs the `console.admin` scope. `work.operator` alone is
+  refused, so automation that dispatches work cannot read the Console. Only
+  `svc:work-reader`, which the maintainer's Google account alone may
+  impersonate, holds it.
+- Run tokens and repository-bound identities (GitHub Actions) are refused.
+
+A caller without credentials gets 401; an authenticated one without access gets 403.
+
+Every Inbox change also needs `work.operator`, and an answer is admitted under
+the caller's own pipeline grants. A cookie caller must send the Console's
+`Origin`.
+
+## Views
+
+`GET /views` lists every Console view with the API path that serves it. Work,
+Schedules, Workflows, Jobs and Issue sources already have their own resources;
+the list points to them.
+
+| Path                                  | Page                           | Filters                                                  |
+| ------------------------------------- | ------------------------------ | -------------------------------------------------------- |
+| `/views/bridge`                       | `/`                            | `repo`, `agent`, `q`                                     |
+| `/views/agents`                       | `/agents`                      | `agent`, `q`                                             |
+| `/views/sessions`                     | `/sessions`                    | `days`, `source`, `repo`, `agent`, `issue`, `q`, `limit` |
+| `/views/sessions/{id}`                | `/sessions/<id>`               |                                                          |
+| `/views/shuttlebay`                   | `/shuttlebay`                  | `repo`, `agent`, `q`                                     |
+| `/views/costs`                        | `/costs`                       | `days`, `source`, `repo`, `agent`, `issue`, `q`          |
+| `/views/performance`                  | `/work/performance`            |                                                          |
+| `/views/settings`                     | `/settings`                    |                                                          |
+| `/views/tasks/{owner}/{repo}/{issue}` | `/task/<owner>/<repo>/<issue>` |                                                          |
+
+Each answers `{ view, observedAt, warnings, data }`. `data` is the page's view
+model: it follows the page and is not a versioned schema. `warnings` holds the
+same notes the page's banner shows. A source that could not be read is absent
+from `data` or named in `warnings`, never reported as zero.
+
+A filter value the page would ignore is refused with 400 here. A script that
+misspells a repository must not receive every repository.
+
+`/views/sessions` returns the newest 100 sessions by default and 500 at most,
+with `total` for the whole match. `/views/sessions/{id}` returns the latest
+transcript page. Views are read-only.
+
+## Inbox
+
+An Inbox item is named by `item`, the value of the page's `?item=`:
+`owner/repo#123`, `work:<id>` or `session:<id>`. Percent-encode it in a query.
+
+| Request                | Effect                                                      |
+| ---------------------- | ----------------------------------------------------------- |
+| `GET /inbox`           | The queue, filtered and sorted as the page does             |
+| `GET /inbox/item`      | One item with its whole question or report                  |
+| `POST /inbox/answer`   | Answer a parked question, or follow up on a report          |
+| `POST /inbox/snooze`   | Hide an item until a time, or until it changes              |
+| `POST /inbox/unsnooze` | Show it again                                               |
+| `POST /inbox/resolve`  | Clear a GitHub item's `status:needs-human` without replying |
+
+**List.** `reason` is `decisions` (the default, everything but finished
+reports), `all`, or one reason such as `needs-human` or `report-ready`. `repo`,
+`agent`, `window` (`1h`, `24h`, `7d`), `q` and `sort` (`priority`, `newest`,
+`oldest`) match the page's controls. `snoozed` is `exclude` (default), `include`
+or `only`. `complete: false` means a source could not be read in full: an empty
+list is then unknown, not empty. Reading or changing an item whose source could
+not be read answers 503, never 404.
+
+Each item carries `signature`, which changes whenever the item does, `runId`
+when a parked run asked the question or wrote the report, and `actions`, the changes this caller can make
+to it.
+
+**Answer.** Send `runId` from the item and either `text` or `choice`, the label
+of one of the offered choices. A decision that has moved on is refused with 409.
+Repeating the same answer returns the original receipt; a different answer to
+the same run is refused. `fresh: true` starts a new session instead of resuming.
+`GET /inbox/item` marks an item that waits on a form with `awaitingForm: true`;
+it offers no `answer` action and is answered through `POST /interactions`.
+
+**Snooze.** `minutes` is 15, 60, 1440 or 10080. A stale `signature` is refused
+with 409. Dismissing a report is a 10080-minute snooze, as on the page.
+Snoozes are personal. A bearer caller acts on the maintainer's, so they show in
+the maintainer's Inbox.
+
+**Not offered.** A change made with a person's own GitHub authorization (merge,
+approve, public comment) needs that person's browser session; use `gh`. Local
+sessions are listed and can be snoozed, but typing into a workstation terminal
+stays with a signed-in admin.
+
+## Example
+
+```bash
+token=$(gcloud auth print-identity-token \
+  --impersonate-service-account=work-reader@agent-lcars.iam.gserviceaccount.com \
+  --audiences=agent-lcars-work --include-email)
+api=https://lcars.jlapenna.net/api/work/v1
+curl -sS -H "Authorization: Bearer $token" "$api/inbox"
+curl -sS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+  -d '{"item":"work:<id>","runId":"work:<id>/r1","choice":"Ship it"}' \
+  "$api/inbox/answer"
+```

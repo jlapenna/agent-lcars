@@ -92,6 +92,8 @@ export interface ActionItem {
 
 export interface ActionItemsResult {
   items: ActionItem[];
+  /** Reads that failed, leaving some items without their question. */
+  warnings?: string[];
 }
 
 const ACTION_PRIORITY: Record<ActionType, number> = {

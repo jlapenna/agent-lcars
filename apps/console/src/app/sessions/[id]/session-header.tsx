@@ -16,19 +16,13 @@ import {
   shareArtifactUrl,
 } from '../../../lib/deployment';
 import { sessionDurationSeconds } from '../../../lib/session-archive';
-import {
-  AgentBadge,
-  LIVENESS_LABELS,
-  SourceBadge,
-} from '../../agent-activity-panel';
+import { AgentBadge, SourceBadge } from '../../agent-activity-panel';
 import { Eyebrow } from '../../eyebrow';
 import { formatCost, formatDuration } from '../../format';
-import {
-  OpsPanel,
-  SESSION_LIVENESS_TONE,
-  StateMark,
-} from '../../ops-primitives';
+import { OpsPanel } from '../../ops-primitives';
 import { RelativeTime } from '../../relative-time';
+import { SessionAsk } from '../../session-ask';
+import { SessionLivenessMark } from '../../session-liveness-mark';
 import { SessionStatusLine } from '../../session-status-line';
 import { TakeoverCommand } from '../../takeover-command';
 import { sessionStanding, sessionTaskHref } from './session-standing';
@@ -129,6 +123,8 @@ export function SessionStanding({
           {standing.reason && `: ${standing.reason}`}
         </Text>
 
+        <SessionAsk blocked={doc.blocked} />
+
         <SessionStatusLine
           status={doc.status}
           statusUpdatedAt={doc.statusUpdatedAt}
@@ -136,12 +132,10 @@ export function SessionStanding({
         />
 
         <Group gap="sm" wrap="wrap" align="center">
-          <StateMark
-            tone={SESSION_LIVENESS_TONE[liveness]}
-            data-testid="session-header-liveness"
-          >
-            {LIVENESS_LABELS[liveness]}
-          </StateMark>
+          <SessionLivenessMark
+            session={{ ...doc, liveness }}
+            testId="session-header-liveness"
+          />
           <SourceBadge source={doc.source} />
           <AgentBadge agent={doc.agent} />
           {doc.repo && (

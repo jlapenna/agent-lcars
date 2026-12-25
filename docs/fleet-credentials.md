@@ -224,7 +224,8 @@ Interactive Claude and Codex sessions ask Console who owns an issue before
 starting work (#2502) with `lcars work owner <owner/repo>#<n>`. They
 authenticate as `work-reader@agent-lcars.iam.gserviceaccount.com`, a dedicated
 identity with no stored key and no project role. Its Console Work grant,
-`svc:work-reader`, carries `work.reader`, `costs.reader` and `work.operator`
+`svc:work-reader`, carries `work.reader`, `costs.reader`, `work.operator` and
+`console.admin` (the [Console views and Inbox](console-api.md))
 for `claude`, `codex`, `opencode`, `agy`, `pi` and `goose`. Despite its historical
 name, it permits issue inspection, dispatch, item reads, Work management and
 repository jobs on the built-in `repository` profile

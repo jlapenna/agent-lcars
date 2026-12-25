@@ -1,5 +1,10 @@
+import { sessionAsk } from './session-ask';
 import { buildSessionWrite } from './session-doc';
-import { livenessForSessionEvent, type SessionEventV1 } from './session-event';
+import {
+  livenessForSessionEvent,
+  type SessionEventKind,
+  type SessionEventV1,
+} from './session-event';
 import { nextTokenMinutes } from './token-minutes';
 import {
   isPublicationCheckout,
@@ -101,6 +106,14 @@ export function isNewerHookWrite(
   );
 }
 
+/** Kinds that say nothing about whether the session works again: an ended
+ *  session still shows that its last turn failed. */
+const KEEPS_STOP_FAILURE: ReadonlySet<SessionEventKind> = new Set([
+  'stop-failed',
+  'heartbeat',
+  'end',
+]);
+
 /** Builds the write for one event, or `undefined` when the event carries no
  *  summary and nothing is stored to apply it on top of. */
 export function sessionWriteForEvent(
@@ -112,6 +125,11 @@ export function sessionWriteForEvent(
     event.summary ?? (existing ? lifecycleSummary(existing, event) : undefined);
   if (!summary) return undefined;
   const liveness = livenessForSessionEvent(event.kind);
+  const standing =
+    existing?.liveness === 'blocked' ? existing.blocked : undefined;
+  const ask =
+    sessionAsk(event.blocked?.ask) ??
+    (event.blocked?.standing ? standing?.ask : undefined);
   // The retired host daemon archived CLI transcripts and recorded the
   // pointer on the doc. A hook write must carry an existing pointer forward,
   // or buildSessionWrite would clear it.
@@ -129,6 +147,19 @@ export function sessionWriteForEvent(
   const write = buildSessionWrite({ ...summary, host: event.host }, liveness, {
     observedAt: now,
     ...archive,
+    ...(event.kind === 'blocked' && {
+      blocked: {
+        reason: event.blocked?.reason ?? 'unknown',
+        since: standing?.since || event.occurredAt,
+        ...(ask && { ask }),
+      },
+    }),
+    ...((event.kind === 'stop-failed' || event.stopFailure) && {
+      stopFailure: {
+        reason: event.stopFailure?.reason ?? 'unknown',
+        at: event.occurredAt,
+      },
+    }),
     // Runner context, not the summary's own `source`, decides the source.
     forceSource: event.runner ? 'issue-agent' : 'cli',
     ...(event.runner && {
@@ -201,6 +232,8 @@ export function sessionWriteForEvent(
   );
   return {
     doc: { ...write.doc, observer, ...credited },
-    clearFields: write.clearFields,
+    clearFields: KEEPS_STOP_FAILURE.has(event.kind)
+      ? write.clearFields
+      : [...write.clearFields, 'stopFailure'],
   };
 }
