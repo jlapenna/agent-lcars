@@ -7,8 +7,7 @@ the runner image beside the other `lcars` bundles. `<runtime>` is one of
 `claude`, `codex`, `opencode`, `agy` or `pi`, and names the harness that
 started the server.
 
-`lcars integration` does not register the server in a harness yet; until it
-does, add it to the harness's own MCP configuration.
+[Registration](#3-registration) is how a harness learns to start it.
 
 The server is another front end to the `lcars` commands, not a second
 implementation. A tool turns its input into the arguments of the command
@@ -46,7 +45,7 @@ command's.
 - Input the command could not tell from a flag is refused before it runs.
 - Read-only tools carry `readOnlyHint`. No tool approves itself; each harness
   applies its own permission policy.
-- Work creation, cancellation, redispatch and replies stay in the CLI. They
+- Work creation, cancellation, redispatch, replies, handoff and takeover stay in the CLI. They
   need authorization in the request, and a standing tool would invite use
   without it.
 
@@ -96,3 +95,49 @@ artifact pointers belong to the run's Work, as they do for the CLI.
   process of the same user can reach. A cloud session holds neither that
   socket nor a run token, and [Artifacts §4.2](artifacts.md#42-work-api-routes-and-per-caller-authorization)
   defines no route that would let one act as a session.
+
+## 3. Registration
+
+`lcars integration install|uninstall|status <harness|all>` manages the server
+together with the [hook integration](hooks-telemetry-design.md#47-patterns-borrowed-from-herdr).
+`--only mcp` or `--only hooks` limits the command to one of them. Installing
+twice changes nothing, and `uninstall` removes only what `install` wrote.
+
+| Harness     | What `install` writes                                                                                                    | Relocated by             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| Claude Code | The user-scope `lcars` server, through `claude mcp add-json` and `claude mcp remove`                                     | `CLAUDE_CONFIG_DIR`      |
+| Codex       | The `[mcp_servers.lcars]` table in `~/.codex/config.toml`                                                                | `CODEX_HOME`             |
+| OpenCode    | The plugin `~/.config/opencode/plugins/lcars-mcp.js`, which adds the server through `ctx.mcp.transform`                  | `XDG_CONFIG_HOME`        |
+| Antigravity | `mcpServers.lcars` in `~/.gemini/config/mcp_config.json`                                                                 | `ANTIGRAVITY_CONFIG_DIR` |
+| Pi          | The extension `~/.pi/agent/extensions/lcars-mcp.ts`, which registers the server with the session's ID on `session_start` | `PI_CODING_AGENT_DIR`    |
+
+- The registered command is a constant that finds `lcars` on `PATH`, else in
+  `~/.local/bin`. Behavior ships in the bundle, so an update never rewrites a
+  harness's configuration.
+- Claude Code rewrites its state file while sessions run, so only its own CLI
+  changes it. On a host without that CLI the registration is skipped and
+  reported, not failed.
+- Codex starts a server with an almost empty environment. The table's
+  `env_vars` names the variables the commands read; it never holds a value.
+- A person's own server named `lcars` is left alone by both `install` and
+  `uninstall`, and wins over the installed one in OpenCode and Pi.
+- Settings a person or harness adds to the installed entry, such as Codex's
+  per-tool approvals, survive a reinstall. An edit of Codex's file that would
+  change anything else is refused.
+- No registration approves a tool. The harness's permission policy decides.
+- `opencode mcp list` and `pi mcp list` do not show the server, because
+  neither command loads plugins or extensions. `lcars integration status`
+  does.
+
+Homegit runs `lcars integration install all` after each CLI update and manages
+none of these entries. Its Codex and Antigravity configuration keeps servers it
+does not know.
+
+### Dispatched runs
+
+The runner registers the server for the run's harness before it starts, whether
+or not the run has telemetry credentials. A failed registration is a warning:
+the CLI still does everything the tools do. OpenCode's entry is static in the
+image's `agents/opencode/opencode.json`. Pi runs without `--no-mcp` so that its
+extension can register the server; `--no-approve` still keeps the target
+repository's own MCP configuration from loading.

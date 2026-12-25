@@ -5,6 +5,13 @@
   "small_model": "homelab/default",
   "instructions": ["~/.config/opencode/instructions.md"],
   "plugin": ["./context-lifecycle", "./lcars-telemetry", "./hindsight"],
+  "mcp": {
+    "lcars": {
+      "type": "local",
+      "command": ["lcars", "mcp", "opencode"],
+      "enabled": true
+    }
+  },
   "skills": [
     "/opt/repo-tools/plugins/repo-tools/skills",
     "/home/runner/.claude/plugins/marketplaces/egm/skills",

@@ -10,6 +10,7 @@ import {
 } from '@agent-lcars/telemetry';
 
 import { writeFileAtomic } from '../atomic-file';
+import { manageMcpRegistration } from '../mcp/registration';
 import { HOOK_RUNTIMES, type HookRuntime, isHookRuntime } from './hook-payload';
 import {
   OPENCODE_TELEMETRY_PLUGIN,
@@ -189,7 +190,7 @@ export interface IntegrationStatus {
   readonly installed: boolean;
 }
 
-export const INTEGRATION_CLI_USAGE = `usage: lcars integration (install|uninstall|status) (${HOOK_RUNTIMES.join('|')}|all)`;
+export const INTEGRATION_CLI_USAGE = `usage: lcars integration (install|uninstall|status) (${HOOK_RUNTIMES.join('|')}|all) [--only hooks|mcp]`;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -737,7 +738,7 @@ export function executeIntegrationCommand(
     dependencies.stdout ?? ((line) => process.stdout.write(`${line}\n`));
   const stderr =
     dependencies.stderr ?? ((line) => process.stderr.write(`${line}\n`));
-  const [action, runtimeArg] = argv;
+  const [action, runtimeArg, onlyFlag, only] = argv;
   const runtimes: HookRuntime[] = isHookRuntime(runtimeArg)
     ? [runtimeArg]
     : runtimeArg === 'all'
@@ -745,26 +746,50 @@ export function executeIntegrationCommand(
       : [];
   if (
     (action !== 'install' && action !== 'uninstall' && action !== 'status') ||
-    runtimes.length === 0
+    runtimes.length === 0 ||
+    argv.length > 4 ||
+    (onlyFlag !== undefined &&
+      (onlyFlag !== '--only' || (only !== 'hooks' && only !== 'mcp')))
   ) {
     stderr(INTEGRATION_CLI_USAGE);
     return 1;
   }
   let exitCode = 0;
-  for (const runtime of runtimes) {
+  const attempt = (subject: string, run: () => boolean) => {
     try {
-      const status =
-        action === 'install'
-          ? installIntegration(runtime, home, env)
-          : action === 'uninstall'
-            ? uninstallIntegration(runtime, home, env)
-            : integrationStatus(runtime, home, env);
-      stdout(formatStatus(status));
-      if (action === 'status' && !status.installed) exitCode = 1;
+      if (!run() && action === 'status') exitCode = 1;
     } catch (error) {
-      stderr(`${runtime}: ${action} failed: ${(error as Error).message}`);
+      stderr(`${subject}: ${action} failed: ${(error as Error).message}`);
       exitCode = 1;
     }
+  };
+  for (const runtime of runtimes) {
+    if (only !== 'mcp')
+      attempt(runtime, () => {
+        const status =
+          action === 'install'
+            ? installIntegration(runtime, home, env)
+            : action === 'uninstall'
+              ? uninstallIntegration(runtime, home, env)
+              : integrationStatus(runtime, home, env);
+        stdout(formatStatus(status));
+        return status.installed;
+      });
+    if (only !== 'hooks')
+      attempt(`${runtime} MCP server`, () => {
+        const state = manageMcpRegistration(action, runtime, {
+          homeDirectory: home,
+          env,
+        });
+        const note = {
+          custom: 'your own entry, left as it is',
+          unavailable: 'skipped, its CLI is not installed',
+        };
+        stdout(
+          `${runtime} MCP server: ${state === 'custom' || state === 'unavailable' ? note[state] : state}`,
+        );
+        return state !== 'missing' && state !== 'outdated';
+      });
   }
   return exitCode;
 }
