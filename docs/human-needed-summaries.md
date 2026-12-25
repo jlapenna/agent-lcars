@@ -154,7 +154,9 @@ the maintenance tick recovers any that callback did not finish.
 
 Summary Work uses the same durable claims, token fencing and completion
 transactions as coding work. Console itself claims it (`console-model-call`),
-at most four attempts per background pass and one per maintenance tick. The
+at most four attempts per background pass and one per maintenance tick. Each
+instance runs one background pass at a time: every pending card of a render
+joins it, because separate passes would only contend for the same claims. The
 queue's live-claim ceilings are 3 for `inbox-summary` and 1 for
 `handoff-summary` (`QUEUE_PIPELINE_MAX_LIVE_CLAIMS`).
 
