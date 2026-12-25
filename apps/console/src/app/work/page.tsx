@@ -82,10 +82,10 @@ const readWorkView = cache(async (key: string) => {
     },
     cursor: input.cursor,
     matches: (item) => view.matches(item),
-    // Hiding internal work can empty a store page like any other filter.
+    // Listing developer work only can empty a store page like any filter.
     scan: filtered || filters.activity === undefined,
   });
-  return { input, filtered, scan, hiddenInternal: view.hiddenInternal };
+  return { input, filtered, scan, hidden: view.hidden };
 });
 
 async function WorkBody({
@@ -104,7 +104,7 @@ async function WorkBody({
       </Text>
     );
   }
-  const { input, filtered, scan, hiddenInternal } = view;
+  const { input, filtered, scan, hidden } = view;
   if ('error' in scan) {
     const err = scan.error;
     return (
@@ -149,9 +149,9 @@ async function WorkBody({
             ? `Searched ${examined}${scan.nextCursor ? '; older work continues on the next page.' : ', through the oldest.'}`
             : `Showing ${examined}.`}
         </Text>
-        {hiddenInternal > 0 && (
-          <Text size="xs" c="dimmed" data-testid="work-internal-hidden">
-            {hiddenInternal} internal {hiddenInternal === 1 ? 'item' : 'items'}{' '}
+        {hidden > 0 && (
+          <Text size="xs" c="dimmed" data-testid="work-hidden">
+            {hidden} automated and internal {hidden === 1 ? 'item' : 'items'}{' '}
             hidden.{' '}
             <Anchor
               href={workListHref({
@@ -242,7 +242,7 @@ function WorkViewContent({
                     label="Activity"
                     value={query.activity}
                     options={[
-                      { value: '', label: 'Hide internal work' },
+                      { value: '', label: 'Developer work' },
                       { value: 'events', label: 'Event-driven work' },
                       { value: 'all', label: 'All work' },
                     ]}

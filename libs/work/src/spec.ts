@@ -206,7 +206,7 @@ export function readStoredWorkSpec(
 
 /** Work LCARS admits for its own operation rather than for a person: the
  * summaries it writes and its issue triage. Lists leave it out by default
- * (docs/console-information-architecture.md, "Internal work"). */
+ * (docs/console-information-architecture.md, "Developer work in Items"). */
 export function isInternalWork(work: {
   origin: { principal: string };
   spec: { pipeline: string };
@@ -215,6 +215,16 @@ export function isInternalWork(work: {
     (SUMMARY_PIPELINES as readonly string[]).includes(work.spec.pipeline) ||
     work.origin.principal === 'svc:fleet-triage'
   );
+}
+
+/** Work a schedule or a job started rather than a person: scheduled work,
+ * automated follow-ups and job invocations. Lists leave it out by default
+ * beside internal work. */
+export function isAutomatedWork(work: {
+  origin: { channel: string };
+  spec: { pipeline: string };
+}): boolean {
+  return work.origin.channel === 'cron' || work.spec.pipeline === 'goose';
 }
 
 /** Event-owned operations advance through their source, never manual replies. */

@@ -18,7 +18,7 @@ const item = {
     pipeline: 'claude',
     target: { repo: 'jlapenna/agent-lcars' },
   },
-  origin: { principal: 'user:jlapenna' },
+  origin: { principal: 'user:jlapenna', channel: 'console' },
   runs: [{ pipeline: 'codex' }],
 };
 
@@ -123,14 +123,14 @@ describe('Work view filters', () => {
   });
 });
 
-describe('internal work', () => {
+describe('internal and automated work', () => {
   const summary = {
     ...item,
     spec: {
       title: 'Inbox summary: Verify PR #7532',
       pipeline: 'inbox-summary',
     },
-    origin: { principal: 'svc:inbox-summary' },
+    origin: { principal: 'svc:inbox-summary', channel: 'console' },
     runs: [
       {
         pipeline: 'inbox-summary',
@@ -138,29 +138,52 @@ describe('internal work', () => {
       },
     ],
   };
-  const triage = { ...item, origin: { principal: 'svc:fleet-triage' } };
+  const triage = {
+    ...item,
+    origin: { principal: 'svc:fleet-triage', channel: 'github' },
+  };
+  const followUp = {
+    ...item,
+    spec: { ...item.spec, title: 'Verify PR #7579', pipeline: 'codex' },
+    origin: { principal: 'svc:scheduler', channel: 'cron' },
+  };
+  const job = { ...item, spec: { ...item.spec, pipeline: 'goose' } };
 
   it('is hidden and counted until an activity asks for it', () => {
     const view = workViewMatcher(parseWorkViewFilters({}), now);
-    expect([item, summary, triage].map((row) => view.matches(row))).toEqual([
-      true,
-      false,
-      false,
-    ]);
-    expect(view.hiddenInternal).toBe(2);
+    expect(
+      [item, summary, triage, followUp, job].map((row) => view.matches(row)),
+    ).toEqual([true, false, false, false, false]);
+    expect(view.hidden).toBe(4);
   });
 
   it.each(['all', 'events'])('is listed under activity=%s', (activity) => {
     const view = workViewMatcher(parseWorkViewFilters({ activity }), now);
     expect(view.matches(summary)).toBe(true);
-    expect(view.hiddenInternal).toBe(0);
+    expect(view.hidden).toBe(0);
+  });
+
+  it('lists automated work under All work, not under Event-driven work', () => {
+    const all = workViewMatcher(parseWorkViewFilters({ activity: 'all' }), now);
+    expect([followUp, job].map((row) => all.matches(row))).toEqual([
+      true,
+      true,
+    ]);
+    // A follow-up has no source revision, so it is not event-driven.
+    const events = workViewMatcher(
+      parseWorkViewFilters({ activity: 'events' }),
+      now,
+    );
+    expect(events.matches(followUp)).toBe(false);
+    expect(events.hidden).toBe(0);
   });
 
   it('counts only the hidden items the other filters would have listed', () => {
     const view = workViewMatcher(parseWorkViewFilters({ q: 'healthz' }), now);
     expect(view.matches(summary)).toBe(false);
+    expect(view.matches(followUp)).toBe(false);
     expect(view.matches(triage)).toBe(false);
-    expect(view.hiddenInternal).toBe(1);
+    expect(view.hidden).toBe(1);
   });
 
   it('treats All work as no narrowing, and an unknown activity as the default', () => {

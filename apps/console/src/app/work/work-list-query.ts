@@ -1,4 +1,5 @@
 import {
+  isAutomatedWork,
   isInternalWork,
   itemStateSchema,
   workIdSchema,
@@ -44,7 +45,8 @@ const WINDOW_MS: Record<WorkWindow, number> = {
 };
 
 export interface WorkViewFilters {
-  /** Absent hides internal work; `events` and `all` include it. */
+  /** Absent lists developer work only; `events` and `all` include internal
+   * and automated work. */
   activity?: 'events' | 'all';
   agent?: string;
   window?: WorkWindow;
@@ -74,7 +76,7 @@ export function parseWorkViewFilters(params: WorkListParams): WorkViewFilters {
 }
 
 /** True when a filter narrows the view. All work only stops hiding internal
- * work, so it narrows nothing. */
+ * and automated work, so it narrows nothing. */
 export function narrowsWorkView(filters: WorkViewFilters): boolean {
   return Boolean(
     filters.activity === 'events' ||
@@ -84,20 +86,28 @@ export function narrowsWorkView(filters: WorkViewFilters): boolean {
   );
 }
 
-/** The view's row test, counting the internal work it left out: items that
- * pass every other filter and are hidden only because no activity asked for
- * them. */
+/** The view's row test, counting the internal and automated work it left
+ * out: items that pass every other filter and are hidden only because no
+ * activity asked for them. */
 export function workViewMatcher(filters: WorkViewFilters, now: number) {
-  let hiddenInternal = 0;
+  let hidden = 0;
   return {
-    matches(item: Parameters<typeof matchesWorkView>[0]): boolean {
+    matches(
+      item: Parameters<typeof matchesWorkView>[0] & {
+        origin: { channel: string };
+      },
+    ): boolean {
       if (!matchesWorkView(item, filters, now)) return false;
-      if (filters.activity !== undefined || !isInternalWork(item)) return true;
-      hiddenInternal += 1;
+      if (
+        filters.activity !== undefined ||
+        !(isInternalWork(item) || isAutomatedWork(item))
+      )
+        return true;
+      hidden += 1;
       return false;
     },
-    get hiddenInternal() {
-      return hiddenInternal;
+    get hidden() {
+      return hidden;
     },
   };
 }

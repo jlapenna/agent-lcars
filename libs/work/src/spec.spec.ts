@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   clawWorkSpecSchema,
+  isAutomatedWork,
   isInternalWork,
   isSourceManagedWork,
   PIPELINES,
@@ -284,6 +285,37 @@ describe('isInternalWork', () => {
       isInternalWork({
         origin: { principal: 'svc:scheduler' },
         spec: { pipeline: 'codex' },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('isAutomatedWork', () => {
+  it('names what a schedule or a job started', () => {
+    expect(
+      isAutomatedWork({
+        origin: { channel: 'cron' },
+        spec: { pipeline: 'codex' },
+      }),
+    ).toBe(true);
+    expect(
+      isAutomatedWork({
+        origin: { channel: 'api' },
+        spec: { pipeline: 'goose' },
+      }),
+    ).toBe(true);
+  });
+
+  it('leaves requested work and internal summaries to their own rules', () => {
+    for (const channel of ['console', 'api', 'slack', 'github']) {
+      expect(
+        isAutomatedWork({ origin: { channel }, spec: { pipeline: 'claude' } }),
+      ).toBe(false);
+    }
+    expect(
+      isAutomatedWork({
+        origin: { channel: 'console' },
+        spec: { pipeline: 'inbox-summary' },
       }),
     ).toBe(false);
   });

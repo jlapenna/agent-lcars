@@ -254,3 +254,27 @@ export async function seedInternalWork() {
   });
   if ('refused' in result) throw new Error(result.reason);
 }
+
+/** One item of automated work: a follow-up the scheduler admitted. */
+export const AUTOMATED_WORK_TITLE = 'Automated follow-up fixture';
+export async function seedAutomatedWork() {
+  const workId = '00000000000000000000000ATM';
+  const orchestrator = new Orchestrator(firestoreStore(), {
+    now: () => new Date(Date.UTC(2000, 0, 3)).toISOString(),
+  });
+  const result = await orchestrator.request({
+    taskId: { workId },
+    requestId: workId,
+    pipeline: 'codex',
+    work: {
+      origin: { principal: 'svc:scheduler', channel: 'cron' },
+      spec: {
+        title: AUTOMATED_WORK_TITLE,
+        description: 'Automated work fixture',
+        pipeline: 'codex',
+        target: { repo: E2E_FIXTURE_REPOSITORY },
+      },
+    },
+  });
+  if ('refused' in result) throw new Error(result.reason);
+}
