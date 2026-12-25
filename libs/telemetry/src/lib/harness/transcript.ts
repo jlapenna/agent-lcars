@@ -1,0 +1,26 @@
+import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
+
+import { type SessionAgent } from '../types';
+
+export interface HarnessTranscript {
+  /** Name on session documents; `getTranscriptAdapter(agent)` parses it. */
+  readonly agent: SessionAgent;
+  /** `json-export` is one `{ info, messages }` document, not lines. */
+  readonly format: 'jsonl' | 'json-export';
+  /** The payload may omit the path; the file is then found by session id. */
+  readonly locateBySessionId: boolean;
+}
+
+export const HARNESS_TRANSCRIPT: Readonly<
+  Record<AgentPipeline, HarnessTranscript>
+> = {
+  claude: { agent: 'claude-code', format: 'jsonl', locateBySessionId: false },
+  codex: { agent: 'codex', format: 'jsonl', locateBySessionId: true },
+  opencode: {
+    agent: 'opencode',
+    format: 'json-export',
+    locateBySessionId: false,
+  },
+  agy: { agent: 'antigravity', format: 'jsonl', locateBySessionId: false },
+  pi: { agent: 'pi', format: 'jsonl', locateBySessionId: false },
+};
