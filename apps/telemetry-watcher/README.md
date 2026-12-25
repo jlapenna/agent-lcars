@@ -219,21 +219,27 @@ hooks reported in the last 24 hours. It follows one when all of these hold:
 - it exists in telemetry as a CLI session of this host, in a repository the
   consent covers and the allowlist lists. A session without a repository is
   never shared;
-- the consent and the allowlist cover every repository its hooks saw it
-  work in, and its hooks never saw it in a checkout the allowlist does not
-  list. A session seen there once is never shared again, and neither is one
-  seen in more than eight repositories;
+- this host recorded where it worked from its first hook event on, and the
+  consent and the allowlist cover every repository on that record. A
+  subagent's checkout counts against its parent. A session is never shared
+  again once a hook saw it in a checkout the allowlist does not list,
+  outside every checkout, or in more than eight repositories. Neither is
+  one that was already running when the host began keeping the record, or
+  one with no record at all;
 - the operator has not revoked it. `lcars session archive --revoke` keeps
   that session unshared until the operator runs `lcars session archive
 --consent` for it again;
 - the operator is not following it with `--consent <path> --follow`. The
   sharer leaves that window alone and takes over once it has lapsed.
 
-The hook keeps the transcript path, the repositories it saw the session in
-and the mark for a session seen outside the allowlist in the session's
-local state only; none of it is sent. The consent and the allowlist are read
-again on every look and before every upload and publication, so narrowing
-either one stops sharing within about ten seconds, without a snapshot.
+The hook keeps the transcript path in the session's local state file, and
+where it saw the session in two files beside it that only ever grow:
+`<session>.scope`, one repository a line, and the empty mark
+`<session>.left-scope`. It writes them for every event that names a
+directory, before it decides whether to send anything, and none of it is
+sent. The consent and the allowlist are read again on every look and before
+every upload and publication, so narrowing either one stops sharing within
+about ten seconds, without a snapshot.
 
 Following is the same publisher as `--consent <path> --follow`, with the
 same validation, pinning, 512 KiB window, two-minute lease and fencing. It
