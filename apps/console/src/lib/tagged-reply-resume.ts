@@ -83,6 +83,7 @@ export async function attemptTaggedReplyResume(
       pipeline: input.pipeline,
       channel: 'github',
       principal: `github:${sender.login}`,
+      steer: true,
       // The comment's own URL: an idempotent request id, so a redelivery of
       // this webhook maps back to the run it already minted rather than
       // minting a second one.

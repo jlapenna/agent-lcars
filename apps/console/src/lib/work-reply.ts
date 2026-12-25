@@ -57,6 +57,9 @@ export interface ReplyRequest {
   pipeline?: string;
   resume?: boolean;
   fallbackPipelines?: readonly string[];
+  /** A person wrote `text` to the agent, so a working run may take it. Not
+   *  set for a dispatch request or a decision, which act on a stopped item. */
+  steer?: true;
 }
 
 export type ReplyOutcome =
@@ -350,14 +353,14 @@ export async function requestReply(
     ) {
       return staleDecision;
     }
-    // A run is working. Its driver can take a reply that continues it; a
-    // fresh session, or an answer to a decision already left behind, cannot.
+    // A run is working. Its driver can take a message that continues it, but
+    // not a fresh session or an answer to a decision already left behind.
     if (
+      request.steer &&
       outcome.reason === 'task-busy' &&
       outcome.existingRun !== undefined &&
       request.resume !== false &&
-      request.expectedParkedRunId === undefined &&
-      context.expectedWork === undefined
+      request.expectedParkedRunId === undefined
     ) {
       const { existingRun } = outcome;
       const waiting = {

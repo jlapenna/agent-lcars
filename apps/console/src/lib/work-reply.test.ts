@@ -742,6 +742,7 @@ describe('replies while a driven run works', () => {
         text: 'Use the other API.',
         channel: 'github',
         principal: 'github:jlapenna',
+        steer: true,
         ...over,
       });
     const waiting = async () =>
@@ -780,6 +781,14 @@ describe('replies while a driven run works', () => {
       ok: false,
       code: 'CONFLICT',
     });
+  });
+
+  it('stays busy for a dispatch request, which nobody wrote to the agent', async () => {
+    const f = await working();
+    expect(await f.reply({ steer: undefined })).toMatchObject({
+      message: 'task-busy',
+    });
+    expect(await f.waiting()).toEqual([]);
   });
 
   it('stays busy for a fresh session, and forbids an ungranted provider', async () => {
