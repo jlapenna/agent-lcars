@@ -52,9 +52,11 @@ export function stoppedStateFilter(
 /** Work's event-activity and principal filters narrow the list to work
  * these sections cannot be matched against (event origin, the requesting
  * principal), so either filter hides both sections rather than listing
- * unrelated rows under a narrowed list. */
+ * unrelated rows under a narrowed list. All work narrows nothing. */
 export function hiddenByWorkListFilters(query: WorkListParams): boolean {
-  return Boolean(query.activity?.trim() || query.principal?.trim());
+  return Boolean(
+    query.activity?.trim() === 'events' || query.principal?.trim(),
+  );
 }
 
 export const CLAIMED_IDLE_UNAVAILABLE =
