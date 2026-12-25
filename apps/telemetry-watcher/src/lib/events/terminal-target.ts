@@ -1,5 +1,6 @@
 import {
   asRecord,
+  HARNESS_CONTEXT,
   HARNESS_TERMINAL,
   HARNESS_TRANSCRIPT,
   isClaudeSubagentSessionId,
@@ -43,7 +44,15 @@ export function isCodexThread(runtime: HookRuntime | undefined): boolean {
 export type TargetCheck =
   | {
       readonly kind: 'ready';
-      readonly codex?: true;
+      readonly codex: true;
+      /** Absent for a session without a terminal; Codex's queue needs none. */
+      readonly address?: string;
+      readonly turn: number;
+      readonly condition?: 'idle';
+    }
+  | {
+      readonly kind: 'ready';
+      readonly codex?: undefined;
       readonly address: string;
       readonly turn: number;
       readonly condition?: 'idle';
@@ -51,7 +60,8 @@ export type TargetCheck =
   | {
       readonly kind: 'busy';
       readonly codex?: true;
-      readonly address: string;
+      /** Absent for a session without a terminal, which only hooks reach. */
+      readonly address?: string;
       readonly turn: number;
       readonly status: string;
       readonly acceptsRunning?: true;
@@ -93,6 +103,41 @@ const CODEX_GONE_AFTER_MS = 15 * 60 * 1000;
 /** How long an invisible Codex session with no hook activity can remain
  * before it is treated as gone even if a sibling still holds its old pane. */
 const CODEX_ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** How long a session without a terminal counts as mid-turn after its last
+ * hook event. One that died mid-turn records no end. */
+const HOOK_TURN_MS = 60 * 60 * 1000;
+
+/**
+ * A session LCARS found in no herdr-core terminal, told from its own hooks.
+ * Mid-turn, a hook can hand it a notice; idle, only Codex's queue can. The
+ * hook sequence stands in for the terminal's turn count.
+ */
+function checkWithoutTerminal(
+  session: HookSessionState,
+  now: number,
+): TargetCheck | undefined {
+  if (session.herdrPaneId || !session.herdrPaneResolved) return undefined;
+  const codex = isCodexThread(session.runtime) && { codex: true as const };
+  const hooks =
+    session.runtime !== undefined &&
+    typeof HARNESS_CONTEXT[session.runtime].afterTool === 'string';
+  // A prompt that waits on a person holds the turn, and every notice.
+  const blocked = session.lastKind === 'blocked';
+  const midTurn =
+    blocked || session.lastKind === 'prompt' || session.lastKind === 'tool';
+  if (hooks && midTurn && now - Date.parse(session.updatedAt) < HOOK_TURN_MS) {
+    return {
+      kind: 'busy',
+      ...codex,
+      turn: session.seq,
+      ...(blocked
+        ? { status: 'blocked' }
+        : { status: 'working', acceptsRunning: true }),
+    };
+  }
+  return codex ? { kind: 'ready', ...codex, turn: session.seq } : undefined;
+}
 
 export interface TerminalTargetDependencies {
   readonly findCodex?: (id: string, fresh?: boolean) => Promise<TargetCheck>;
@@ -147,6 +192,8 @@ async function lookupTarget(
       if (ageMs >= CODEX_ABANDONED_AFTER_MS) {
         return { kind: 'gone', reason: 'terminal-gone' };
       }
+      const direct = checkWithoutTerminal(session, nowMs);
+      if (direct) return direct;
       if (ageMs >= CODEX_GONE_AFTER_MS && session.herdrPaneId) {
         const pane = await deps.getTerminal(session.herdrPaneId);
         const paneGone = !pane.ok
@@ -170,7 +217,13 @@ async function lookupTarget(
   }
   const address = session.herdrPaneId;
   const recorded = session.herdrForeground;
-  if (!address || !recorded) return { kind: 'gone', reason: 'not-addressable' };
+  if (!address || !recorded)
+    return (
+      checkWithoutTerminal(session, (deps.now ?? Date.now)()) ?? {
+        kind: 'gone',
+        reason: 'not-addressable',
+      }
+    );
 
   const answer = await deps.getTerminal(address);
   if (!answer.ok) {

@@ -395,6 +395,87 @@ describe('checkTerminalTarget', () => {
     },
   );
 
+  describe('a session without a terminal', () => {
+    const now = Date.parse('2026-12-25T12:00:00.000Z');
+    const check = (over: Partial<HookSessionState>, ageMs = 1_000) => {
+      const updatedAt = new Date(now - ageMs).toISOString();
+      const d = {
+        ...deps(
+          state({
+            herdrPaneId: undefined,
+            herdrForeground: undefined,
+            herdrPaneResolved: true,
+            seq: 7,
+            lastShippedAt: updatedAt,
+            updatedAt,
+            ...over,
+          }),
+          terminal(),
+        ),
+        now: () => now,
+        findCodex: async () =>
+          ({ kind: 'unavailable', reason: 'codex-not-visible' }) as const,
+      };
+      return checkTerminalTarget(d, SESSION);
+    };
+    const gone = { kind: 'gone', reason: 'not-addressable' };
+
+    it.each(['claude', 'agy', 'codex', 'opencode'] as const)(
+      'reaches %s through its hooks while a turn runs',
+      async (runtime) => {
+        expect(await check({ runtime, lastKind: 'tool' })).toEqual({
+          kind: 'busy',
+          ...(runtime === 'codex' && { codex: true }),
+          turn: 7,
+          status: 'working',
+          acceptsRunning: true,
+        });
+      },
+    );
+
+    it.each(['claude', 'codex'] as const)(
+      'holds notices while %s waits on a prompt',
+      async (runtime) => {
+        expect(await check({ runtime, lastKind: 'blocked' })).toEqual({
+          kind: 'busy',
+          ...(runtime === 'codex' && { codex: true }),
+          turn: 7,
+          status: 'blocked',
+        });
+      },
+    );
+
+    it('queues for an idle Codex thread only', async () => {
+      expect(await check({ runtime: 'codex', lastKind: 'stop' })).toEqual({
+        kind: 'ready',
+        codex: true,
+        turn: 7,
+      });
+      expect(await check({ runtime: 'agy', lastKind: 'stop' })).toEqual(gone);
+      expect(await check({ runtime: 'pi', lastKind: 'tool' })).toEqual(gone);
+    });
+
+    it('stops waiting for a turn that went quiet', async () => {
+      const hour = 60 * 60 * 1000;
+      expect(await check({ runtime: 'agy', lastKind: 'tool' }, hour)).toEqual(
+        gone,
+      );
+      expect(
+        await check({ runtime: 'codex', lastKind: 'stop' }, 24 * hour),
+      ).toEqual({ kind: 'gone', reason: 'terminal-gone' });
+    });
+
+    it('does not guess before the terminal lookup answered', async () => {
+      expect(
+        await check({
+          runtime: 'agy',
+          lastKind: 'tool',
+          herdrPaneResolved: undefined,
+        }),
+      ).toEqual(gone);
+    });
+  });
+
   it.each<[string, HookSessionState | undefined, string]>([
     ['no hook state', undefined, 'unknown-session'],
     ['an ended session', state({ lastKind: 'end' }), 'session-ended'],

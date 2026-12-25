@@ -1,6 +1,6 @@
 import { OPENCODE_NOTICES_MODULE } from './opencode-plugin-source';
 
-const EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=3
+const EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=4
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
