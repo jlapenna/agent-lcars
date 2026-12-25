@@ -94,3 +94,20 @@ export function collectStrings(value: unknown, out: string[]): void {
     }
   }
 }
+
+/** The message of a Claude transcript line that is part of the conversation.
+ * The CLI also logs what it sent to the API (`api-request-blob`), which repeats
+ * earlier messages in the same `message` field. */
+export function claudeMessage(
+  raw: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  if (raw['type'] === 'user' || raw['type'] === 'assistant')
+    return asRecord(raw['message']);
+  // A message the agent took during a turn has no `user` line.
+  const attachment =
+    raw['type'] === 'attachment' ? asRecord(raw['attachment']) : undefined;
+  return attachment?.['type'] === 'queued_command' &&
+    attachment['commandMode'] === 'prompt'
+    ? { role: 'user', content: attachment['prompt'] }
+    : undefined;
+}
