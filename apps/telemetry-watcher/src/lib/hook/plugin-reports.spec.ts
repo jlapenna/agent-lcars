@@ -74,6 +74,11 @@ function payloads(): Record<string, unknown>[] {
 const names = () => payloads().map((p) => p['hook_event_name']);
 
 describe('OpenCode plugin', () => {
+  let childDirectory = '/child';
+  beforeEach(() => {
+    childDirectory = '/child';
+  });
+
   async function start() {
     fs.writeFileSync(path.join(home, 'package.json'), '{"type":"module"}');
     fs.writeFileSync(path.join(home, 'notices.js'), OPENCODE_NOTICES_MODULE);
@@ -96,7 +101,7 @@ describe('OpenCode plugin', () => {
           if (sessionID === 'unreadable') throw new Error('no such session');
           return {
             id: sessionID,
-            directory: sessionID === 'child' ? '/child' : '/own',
+            directory: sessionID === 'child' ? childDirectory : '/own',
           };
         },
         context: async () => [],
@@ -153,6 +158,8 @@ describe('OpenCode plugin', () => {
       emit('permission.asked', { id, sessionID, ...asked }, count);
     await ask('p1', 'child', 2);
     await ask('p2', 'root', 3);
+    // Moved while it waits: the repeated report keeps where it asked from.
+    childDirectory = '/moved';
     await emit('permission.replied', { sessionID: 'root', requestID: 'p2' }, 4);
     await ask('p3', 'unreadable', 5);
     await dispose();
