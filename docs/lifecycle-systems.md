@@ -1026,7 +1026,7 @@ runner-variable ownership.
 
 ## Provider drive
 
-Status: specified, not yet implemented. Until a harness is armed (see
+Status: the worker has a driver for Claude only, and no harness is armed. Until a harness is armed (see
 [Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
@@ -1149,8 +1149,8 @@ the settled claim while the run is still finalizing. The runner drains hook
 events and runs `finalize`, so a
 canceled run has its archive and authoritative ended doc. The Console already
 settled the run, so its completion callback is refused as before. Codex still
-persists its rotated credential before exit. The Pod's termination grace period
-must cover interrupt, credential persistence and finalize; QueueExecutor
+persists its rotated credential before exit. The Pod's termination grace period,
+240 seconds, covers interrupt, credential persistence and finalize; QueueExecutor
 retirement of the settled claim is unchanged and remains the backstop.
 
 ### Resource envelope
