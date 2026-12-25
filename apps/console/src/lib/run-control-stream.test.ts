@@ -1,6 +1,7 @@
 import {
   decidedRun,
   isRefusal,
+  MAX_ACCEPTED_STEERS,
   MemoryStore,
   Orchestrator,
 } from '@agent-lcars/orchestrator';
@@ -63,6 +64,7 @@ async function working() {
       },
     );
   return {
+    memory,
     orchestrator,
     runId,
     hash,
@@ -109,7 +111,7 @@ describe('runControlStream', () => {
         await runControlStream(new Request('http://console/control'), {
           encodedRunId,
           bearerToken,
-          store: { readRun, readTask: vi.fn() },
+          store: { readRun, readRunWithTask: vi.fn() },
           watchRun: vi.fn(),
           now: () => new Date(NOW),
         })
@@ -156,6 +158,42 @@ describe('runControlStream', () => {
     const third = reader(await f.open());
     await third();
     expect(await third()).toContain('"id":"e2"');
+  });
+
+  it('offers nothing more when the last acknowledgement lands mid-refresh', async () => {
+    const f = await working();
+    const ids = Array.from(
+      { length: MAX_ACCEPTED_STEERS },
+      (_, index) => `e${index}`,
+    );
+    for (const id of ids) {
+      await f.event(id);
+      if (id !== ids.at(-1))
+        await f.orchestrator.acceptSteers(f.runId, f.hash, [id]);
+    }
+    const read = reader(await f.open());
+    await read();
+    expect(await read()).toContain(`"id":"${ids.at(-1)}"`);
+
+    // The acknowledgement commits between any two reads of this refresh.
+    await f.event('ninth');
+    for (const method of ['readRun', 'readRunWithTask'] as const) {
+      const original = f.memory[method].bind(f.memory);
+      vi.spyOn(f.memory, method).mockImplementationOnce(async (runId) => {
+        const found = await original(runId);
+        await f.orchestrator.acceptSteers(f.runId, f.hash, ids);
+        return found as never;
+      });
+    }
+    f.change();
+    await vi.waitFor(() =>
+      expect(f.memory.readRunWithTask).toHaveBeenCalledOnce(),
+    );
+    // Let that refresh finish before the run ends.
+    await new Promise((resolve) => setImmediate(resolve));
+    await f.orchestrator.cancel(f.runId);
+    f.change();
+    expect(await read()).toContain('event: interrupt');
   });
 
   it('tells a late reconnect that its run already settled', async () => {

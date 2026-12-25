@@ -657,6 +657,24 @@ export class FirestoreStore implements OrchestratorStore {
     return snapshot.exists ? runSchema.parse(snapshot.data()) : undefined;
   }
 
+  async readRunWithTask(
+    runId: string,
+  ): Promise<{ run: Run; task: Task | undefined } | undefined> {
+    return this.#firestore.runTransaction(
+      async (tx) => {
+        const runSnapshot = await tx.get(this.#runRef(runId));
+        if (!runSnapshot.exists) return undefined;
+        const run = runSchema.parse(runSnapshot.data());
+        const task = await tx.get(this.#taskRef(run.task));
+        return {
+          run,
+          task: task.exists ? taskDocSchema.parse(task.data()).task : undefined,
+        };
+      },
+      { readOnly: true },
+    );
+  }
+
   async claimPausedApproval(id: TaskId, head: string): Promise<boolean> {
     const task = this.#taskRef(id);
     const claim = task.collection('paused-approvals').doc(head);

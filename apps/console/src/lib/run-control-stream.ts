@@ -41,7 +41,7 @@ export async function runControlStream(
     /** The path segment as received; run ids contain `/`. */
     encodedRunId: string;
     bearerToken: string | undefined;
-    store: Pick<OrchestratorStore, 'readRun' | 'readTask'>;
+    store: Pick<OrchestratorStore, 'readRun' | 'readRunWithTask'>;
     watchRun: FirestoreStore['watchRun'];
     now: () => Date;
   },
@@ -92,13 +92,12 @@ export async function runControlStream(
   };
 
   const send = async () => {
-    // Run before task: a run that settles in between reads as interrupted,
-    // never as live with another run's messages.
-    const current = await store.readRun(runId);
+    // One snapshot: an acknowledgement moves a message from the task to the
+    // run, and reading them apart could offer more than the run may accept.
+    const current = await store.readRunWithTask(runId);
     if (current === undefined) return close();
-    const task = await store.readTask(current.task);
     if (closed) return;
-    const control = runControl(task?.task, current, claimFingerprint);
+    const control = runControl(current.task, current.run, claimFingerprint);
     if ('interrupt' in control) {
       controller?.enqueue(frame('interrupt', { reason: control.interrupt }));
       return close();

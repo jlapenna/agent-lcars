@@ -159,6 +159,11 @@ export function runOrchestratorStoreContract(
       if (isRefusal(admission)) throw new Error(admission.reason);
       const first = await store.readRun(decidedRun(admission).runId);
       assert(first?.issueSnapshot);
+      expect(await store.readRunWithTask(first.runId)).toEqual({
+        run: first,
+        task: (await store.readTask(TASK))?.task,
+      });
+      expect(await store.readRunWithTask('missing')).toBeUndefined();
       expect(first).not.toHaveProperty('issue');
       expect(first.issueSnapshot).toEqual({
         id: expect.stringMatching(/^[a-f0-9]{64}$/u),
