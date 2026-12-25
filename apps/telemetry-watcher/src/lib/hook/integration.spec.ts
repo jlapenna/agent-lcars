@@ -805,7 +805,7 @@ describe('lcars integration', () => {
       expect.stringContaining('codex: installed'),
     );
     expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v5)');
-    expect(stdout).toHaveBeenLastCalledWith('pi: installed (plugin v2)');
+    expect(stdout).toHaveBeenLastCalledWith('pi: installed (plugin v3)');
     expect(stdout).toHaveBeenCalledWith(
       `agy: installed (stub v${INTEGRATION_VERSION}, 4/4 hook entries)`,
     );
