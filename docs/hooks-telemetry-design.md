@@ -464,16 +464,17 @@ them:
 - **Constant hook entry, versioned script.** The settings entry invokes the
   versioned stub with the runtime (and event or `notice`):
   `[ -x "$HOME/.claude/hooks/lcars-hook.sh" ] && sh "$HOME/.claude/hooks/lcars-hook.sh" claude || true`
-  for Claude (and `claude notice` on `PostToolUse`),
+  for Claude (`claude StopFailure` on `StopFailure`, which the stub hands over as
+  section 4.8 describes, and `claude notice` on `PostToolUse`),
   `[ -x "$HOME/.codex/lcars-hook.sh" ] && sh "$HOME/.codex/lcars-hook.sh" codex <Event> || true`
   for Codex (`codex` without event on `SessionEnd`, and `codex notice` on
   `PostToolUse`), and
   `[ -x "$HOME/.gemini/config/hooks/lcars-hook.sh" ] && sh "$HOME/.gemini/config/hooks/lcars-hook.sh" agy <Event> || printf '{}\n'`
   for Antigravity. The script execs the `lcars` bundle. Behavior lives in the
   bundle, so Codex trust is granted once and entries never drift between hosts.
-- **Stdin buffering for Codex `SessionEnd`.** For Codex `SessionEnd` hooks, the
-  stub copies stdin to `mktemp` before handing off and deletes it on exit;
-  ordinary Claude, Antigravity, and non-`SessionEnd` Codex hooks pass stdin
+- **Stdin buffering for the detached events.** For Codex `SessionEnd` and Claude
+  `StopFailure` hooks, the stub copies stdin to `mktemp` before handing off and
+  deletes it on exit; ordinary Claude, Antigravity, and non-`SessionEnd` Codex hooks pass stdin
   directly to `exec "$lcars_bin" hook ...`.
 - **Skip what is not a session.** OpenCode payloads and mid-turn Claude
   `PostToolUse` payloads with `agent_id` remain parent-owned. A mid-turn
@@ -782,7 +783,7 @@ link to its pane.
         "hooks": [
           {
             "type": "command",
-            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude StopFailure || true",
             "timeout": 5
           }
         ]
