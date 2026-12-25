@@ -224,7 +224,11 @@ Pipeline per invocation, target under 300 ms for the hot path:
    outside every checkout ships without a repo only when it is at or below a
    configured `workspaces` root; otherwise it is dropped the same way. A
    session that shipped under a repository and then moved to a workspace
-   root ships summary-less liveness events applied on top of its stored doc (a definite herdr pane observation rides on the event as `herdrPane`). This replaces the checkout-root path allowlist with the same
+   root ships summary-less liveness events applied on top of its stored doc (a definite herdr pane observation rides on the event as `herdrPane`). A
+   session's own prompt, answer and failure events pass the same gate. When one
+   of its events is refused, its local state is marked, and the reports that
+   name no directory of their own, from its terminal (4.8) and from its
+   subagents, are refused until an admitted event clears the mark. This replaces the checkout-root path allowlist with the same
    identity the daemon already resolves per tick (`SessionSummary.repo`).
    Runner mode (`LCARS_RUN_ID` set) bypasses the gate, exactly as
    `runnerWatchRoots` allowlists `['*']` today.
@@ -648,7 +652,8 @@ harness reports one): that is a parallel tool finishing, not an answer. A
 subagent's block is its parent's, because the prompt appears in the parent's
 terminal. A tool call clears only a block raised by the same agent, or one only
 the terminal reported; every other event of the session clears it. An answer
-recorded before its own prompt is remembered, so the late prompt is dropped.
+recorded before its own prompt is remembered, so the late prompt is dropped, and
+so is a failure older than the user's next message.
 OpenCode and Pi give no tool duration, so their plugins report no finished tool
 while a prompt is open.
 

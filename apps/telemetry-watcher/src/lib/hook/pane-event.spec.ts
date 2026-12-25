@@ -22,7 +22,10 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(stateDirectory, { recursive: true, force: true }));
 
-function store(lastKind: HookSessionState['lastKind']) {
+function store(
+  lastKind: HookSessionState['lastKind'],
+  more: Partial<HookSessionState> = {},
+) {
   writeHookSessionState(stateDirectory, {
     version: 1,
     sessionId: 's1',
@@ -32,6 +35,7 @@ function store(lastKind: HookSessionState['lastKind']) {
     ...(lastKind === 'blocked' && { blocked: { at: T0 } }),
     lastShippedAt: T0,
     updatedAt: T0,
+    ...more,
   });
 }
 
@@ -92,5 +96,16 @@ describe('recordPaneChange', () => {
     const state = readHookSessionState(stateDirectory, 's1');
     expect(state?.lastKind).toBe('heartbeat');
     expect(state?.blocked).toBeUndefined();
+    // The prompt's own hook, recorded late, must not bring it back.
+    expect(state?.answeredAt).toBe(at(1));
+  });
+
+  it('reports nothing while the session works outside the allowlist', async () => {
+    store('tool', { outside: true });
+    expect(await record({ kind: 'blocked', reason: 'question' }, at(1))).toBe(
+      false,
+    );
+    expect(await record({ kind: 'failed' }, at(1))).toBe(false);
+    expect(fs.existsSync(spoolPath(stateDirectory))).toBe(false);
   });
 });

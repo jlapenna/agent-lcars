@@ -2116,6 +2116,7 @@ describe('blocked sessions and failed stops', () => {
     event: string,
     overrides: Record<string, unknown> = {},
     runtime = 'claude',
+    owner = 'jlapenna',
   ) {
     return executeHookCommand(
       [runtime],
@@ -2124,6 +2125,7 @@ describe('blocked sessions and failed stops', () => {
         payload(event, { tool_input: { command: SECRET }, ...overrides }),
         {
           now: at(time),
+          resolveGitRepo: async () => ({ owner, name: 'agent-lcars' }),
         },
       ),
     );
@@ -2151,6 +2153,41 @@ describe('blocked sessions and failed stops', () => {
       'ignored',
     );
     expect(spooledEvents(home)).toEqual([]);
+  });
+
+  it('reports no prompt or failure from an unlisted checkout the session moved to', async () => {
+    const home = tempHome();
+    const state = () =>
+      readHookSessionState(path.join(home, STATE_DIR), SESSION_ID);
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    for (const [second, event] of [
+      ['01', 'PermissionRequest'],
+      ['02', 'Elicitation'],
+      ['03', 'ElicitationResult'],
+      ['04', 'StopFailure'],
+    ] as const)
+      expect(
+        (await run(home, `12:00:${second}`, event, {}, 'claude', 'someone'))
+          .action,
+      ).toBe('skipped-unlisted');
+    expect(kinds(home)).toEqual(['prompt']);
+    expect(state()?.outside).toBe(true);
+    // Its subagents' prompts are the parent's, so they are not reported either.
+    await run(home, '12:00:05', 'PermissionRequest', { agent_id: 'child-a' });
+    expect(kinds(home)).toEqual(['prompt']);
+    await run(home, '12:00:06', 'PermissionRequest');
+    expect(kinds(home)).toEqual(['prompt', 'blocked']);
+    expect(state()?.outside).toBeUndefined();
+  });
+
+  it('drops a failure recorded after the next prompt', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    await run(home, '12:00:05', 'UserPromptSubmit');
+    await run(home, '12:00:04', 'StopFailure', { error: 'rate_limit' });
+    expect(kinds(home)).toEqual(['prompt', 'prompt']);
+    await run(home, '12:00:06', 'StopFailure', { error: 'rate_limit' });
+    expect(kinds(home)).toEqual(['prompt', 'prompt', 'stop-failed']);
   });
 
   it('clears a block with the approved tool inside the throttle window', async () => {

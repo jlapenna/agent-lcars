@@ -68,6 +68,7 @@ import {
   type HookSessionState,
   isCurrentEvent,
   isHookFenced,
+  markSessionOutside,
   readHookSessionState,
   recordSessionScope,
   SESSION_ITSELF,
@@ -753,7 +754,7 @@ async function handleRuntimeHook(
   let repo: { owner: string; name: string } | undefined;
   if (config.runner) {
     repo = config.runner.repo;
-  } else if (parentLiveness || attention) {
+  } else if (parentLiveness) {
     // A liveness-only event carries no repository or branch, and the
     // subagent may work in a checkout its parent never named. The parent's
     // own hook state, checked under the lock, is the admission.
@@ -767,6 +768,8 @@ async function handleRuntimeHook(
         matchesWorkspaceAllowlist(payload.cwd, config.workspaces) &&
         !deps.isInsideGitCheckout(payload.cwd);
     if (!admitted) {
+      if (!payload.isSubagent)
+        await markSessionOutside(stateDirectory, payload.sessionId);
       log(
         'skipped-unlisted',
         `session=${sessionTag} event=${payload.hookEventName}`,
@@ -880,6 +883,7 @@ async function handleRuntimeHook(
         writeHookSessionState(stateDirectory, {
           ...state,
           ...answeredAfter(state, observed),
+          outside: undefined,
         });
       log('superseded', `session=${sessionTag} event=${payload.hookEventName}`);
       return { action: 'ignored', detail: 'superseded' };
@@ -889,6 +893,10 @@ async function handleRuntimeHook(
       // start a summary-less parent from a child's tool call.
       log('skipped-subagent', `session=${sessionTag} no parent state`);
       return { action: 'skipped-subagent', detail: 'no parent state' };
+    }
+    if (parentLiveness && state?.outside) {
+      log('skipped-unlisted', `session=${sessionTag} parent outside`);
+      return { action: 'skipped-unlisted' };
     }
     if (parentLiveness && state?.lastKind === 'end') {
       // A child's tool call that lost the race with its parent's end must
@@ -1123,8 +1131,8 @@ async function handleRuntimeHook(
       lastKind: recordedKind,
       ...(kind === 'blocked' && { blocked: { at: now, by: observed.by } }),
       ...answeredAfter(state, observed),
-      // A child's checkout says nothing about where its parent shipped.
-      ...(((repo && !parentLiveness) || state?.repoScoped) && {
+      // Only a summary carries the repository to the stored doc.
+      ...(((repo && !livenessOnly) || state?.repoScoped) && {
         repoScoped: true,
       }),
       ...herdrPane,

@@ -9,6 +9,7 @@ import {
 } from '@agent-lcars/telemetry';
 
 import { writeJsonAtomic } from '../atomic-file';
+import { acquireFileLock, releaseFileLock } from './file-lock';
 import type { HerdrForegroundProcess } from './herdr-pane';
 import { type HookRuntime, isHookRuntime } from './hook-payload';
 
@@ -49,6 +50,10 @@ export interface HookSessionState {
   /** Prompts raised up to this time are answered, ISO. Kept because an
    * answer's hook can be recorded before the prompt's own. */
   readonly answeredAt?: string;
+  /** Set while the session's own last event came from outside the allowlist.
+   * Reports that name no directory, the terminal's and a subagent's, are
+   * refused until an admitted event removes it. Never sent. */
+  readonly outside?: true;
   /** Set once an event shipped with a repository. Such a session never
    * reverts to host-scoped: a later event from a workspace root is skipped
    * so it cannot clear the repository evidence the stored doc holds. */
@@ -353,6 +358,26 @@ export function writeHookSessionState(
   writeJsonAtomic(path.join(directory, `${state.sessionId}.json`), state);
 }
 
+/** Notes that a session this host reports now works outside the allowlist. A
+ * session with no state has nothing to note. */
+export async function markSessionOutside(
+  stateDirectory: string,
+  sessionId: string,
+): Promise<void> {
+  const current = readHookSessionState(stateDirectory, sessionId);
+  if (!current || current.outside) return;
+  const lockPath = hookSessionLockPath(stateDirectory, sessionId);
+  if (!(await acquireFileLock(lockPath, { waitMs: 5_000, staleMs: 30_000 })))
+    return;
+  try {
+    const state = readHookSessionState(stateDirectory, sessionId);
+    if (state)
+      writeHookSessionState(stateDirectory, { ...state, outside: true });
+  } finally {
+    releaseFileLock(lockPath);
+  }
+}
+
 /** Whether this event kind should be appended now, given the last ship. */
 export function shouldShipEvent(
   kind: SessionEventKind,
@@ -402,6 +427,13 @@ export function isCurrentEvent(
   const { kind } = event;
   if (!state) return kind !== 'blocked' && kind !== 'heartbeat';
   const at = Date.parse(event.at);
+  // A failure from before the last prompt or answer is an earlier turn's.
+  if (
+    kind === 'stop-failed' &&
+    state.answeredAt &&
+    at < Date.parse(state.answeredAt)
+  )
+    return false;
   const last = lastEventMs(state);
   if (kind === 'blocked') {
     if (state.lastKind === 'end') return false;
@@ -428,8 +460,9 @@ export function isCurrentEvent(
   return true;
 }
 
-/** The state's `answeredAt` once this event is known. An answer covers every
- * prompt before it, and a tool the prompts before the tool started. */
+/** The state's `answeredAt` once this event is known. An answer or the user's
+ * next message covers every prompt before it, and a tool the prompts before
+ * the tool started. */
 export function answeredAfter(
   state: HookSessionState | undefined,
   event: ObservedEvent,
@@ -437,7 +470,8 @@ export function answeredAfter(
   const known = state?.answeredAt;
   let ms: number | undefined;
   if (event.by === SESSION_ITSELF) {
-    if (event.kind === 'heartbeat') ms = Date.parse(event.at);
+    if (event.kind === 'heartbeat' || event.kind === 'prompt')
+      ms = Date.parse(event.at);
     else if (event.kind === 'tool' && event.durationMs !== undefined)
       ms = Date.parse(event.at) - event.durationMs;
   }

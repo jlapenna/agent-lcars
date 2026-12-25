@@ -9,11 +9,13 @@ import {
 
 import { acquireFileLock, releaseFileLock } from './file-lock';
 import {
+  answeredAfter,
   hookSessionLockPath,
   isCurrentEvent,
   isHookFenced,
   lastEventMs,
   readHookSessionState,
+  SESSION_ITSELF,
   writeHookSessionState,
 } from './hook-state';
 import { appendToSpool, spoolPath } from './spool';
@@ -69,6 +71,7 @@ export async function recordPaneChange(
     if (isHookFenced(stateDirectory)) return false;
     const state = readHookSessionState(stateDirectory, sessionId);
     if (!state || state.seq === 0 || state.lastKind === 'end') return false;
+    if (state.outside) return false;
     const wasBlocked = state.lastKind === 'blocked';
     const kind = EVENT_KINDS[change.kind];
     let at = occurredAt;
@@ -121,6 +124,7 @@ export async function recordPaneChange(
       ...(kind === 'blocked' || kind === 'heartbeat'
         ? { lastLivenessAt: at }
         : { lastShippedAt: at }),
+      ...answeredAfter(state, { kind, at, by: SESSION_ITSELF }),
       updatedAt: at,
     });
     return true;
