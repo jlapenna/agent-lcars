@@ -11,13 +11,12 @@ export const agy = {
   connect({ write, end, onAccepted, onFailure, onSession, options }) {
     const calls = new Map();
     const waiting = [];
-    /** Messages sent as prompts and not yet known to have been taken. */
-    const steers = new Set();
+    /** Prompts that have not returned, oldest first. A message has an ID. */
+    const prompts = new Set();
     let open = true;
     let session;
     let prompted = false;
     let interrupted = false;
-    let running = 0;
     let stopReason;
     let failed = false;
     let step;
@@ -40,33 +39,29 @@ export const agy = {
       failed = true;
       onFailure(text);
     };
-    const accept = (steer) => {
-      if (steers.delete(steer)) onAccepted(steer.id);
+    const accept = (entry) => {
+      if (!entry?.id || entry.accepted) return;
+      entry.accepted = true;
+      onAccepted(entry.id);
     };
     const cancel = () =>
       send({ method: 'session/cancel', params: { sessionId: session } });
 
-    const prompt = async (text, steer) => {
-      if (steer) steers.add(steer);
-      running += 1;
+    const prompt = async (entry) => {
+      prompts.add(entry);
       try {
         const result = await call('session/prompt', {
           sessionId: session,
-          prompt: [{ type: 'text', text }],
+          prompt: [{ type: 'text', text: entry.text }],
         });
         ({ stopReason } = result);
-        if (stopReason !== 'cancelled') {
-          if (steer) accept(steer);
-          // The next message in line is what ended this prompt early.
-          if (running > 1) accept(steers.values().next().value);
-        }
+        if (stopReason !== 'cancelled') accept(entry);
       } catch (error) {
         // A refused message waits for the next run; the turn itself goes on.
-        if (steer) steers.delete(steer);
-        else fail(error.message);
+        if (!entry.id) fail(error.message);
       }
-      running -= 1;
-      if (running > 0) return;
+      prompts.delete(entry);
+      if (prompts.size > 0) return;
       if (errorText !== undefined)
         // The form the runner reads a quota stop and its reset from.
         fail(
@@ -101,9 +96,9 @@ export const agy = {
           ),
         });
       if (interrupted) return close();
-      void prompt(text);
+      void prompt({ text });
       prompted = true;
-      for (const steer of waiting.splice(0)) void prompt(steer.text, steer);
+      for (const entry of waiting.splice(0)) void prompt(entry);
     };
 
     return {
@@ -114,9 +109,8 @@ export const agy = {
         }),
       steer(id, text) {
         if (!open) return;
-        const steer = { id, text };
-        if (prompted) void prompt(text, steer);
-        else waiting.push(steer);
+        if (prompted) void prompt({ id, text });
+        else waiting.push({ id, text });
       },
       interrupt() {
         interrupted = true;
@@ -158,7 +152,12 @@ export const agy = {
         }
         // Text the model wrote is always followed by its usage; agy's own
         // error text never is, so quoting an error cannot fail the round.
-        if (update._meta?.antigravity?.turnUsage) errorText = undefined;
+        if (update._meta?.antigravity?.turnUsage) {
+          errorText = undefined;
+          // The turn goes on after every earlier prompt returned, so the oldest
+          // one left has it. An earlier return alone can be a natural end.
+          accept(prompts.values().next().value);
+        }
       },
       close,
       outcome: () => {

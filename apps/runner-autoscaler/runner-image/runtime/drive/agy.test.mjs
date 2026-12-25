@@ -16,7 +16,7 @@ async function round(options = {}) {
       seen.calls.push(record);
       const { id, method } = record;
       const reply = (result) => session.receive({ jsonrpc: '2.0', id, result });
-      if (method === 'session/prompt') prompts.push(reply);
+      if (method === 'session/prompt') prompts.push({ id, reply });
       else if (id !== undefined && method)
         reply({
           sessionId: 'new',
@@ -48,7 +48,12 @@ async function round(options = {}) {
     usage: () =>
       update('usage_update', { _meta: { antigravity: { turnUsage: {} } } }),
     async ends(index, stopReason = 'end_turn') {
-      prompts[index]({ stopReason });
+      prompts[index].reply({ stopReason });
+      await settle();
+    },
+    async refuses(index) {
+      const error = { code: -32602, message: 'refused' };
+      session.receive({ jsonrpc: '2.0', id: prompts[index].id, error });
       await settle();
     },
   };
@@ -93,21 +98,38 @@ test('an agent that quotes the same error completes its round', async () => {
 test('the round ends with the newest prompt, and messages are accepted in turn', async () => {
   const r = await round();
   r.session.steer('sub:e1', 'First.');
-  r.session.steer('sub:e2', 'Second.');
   await r.ends(0);
+  r.usage();
+  assert.deepEqual(r.seen.accepted, ['sub:e1']);
+  r.session.steer('sub:e2', 'Second.');
+  r.usage();
   assert.deepEqual(r.seen.accepted, ['sub:e1']);
   await r.ends(1);
-  assert.deepEqual(r.seen.accepted, ['sub:e1', 'sub:e2']);
   assert.equal(r.seen.ended, false);
   r.says('step-4', 'All ');
   r.says('step-4', 'done.');
   r.usage();
+  assert.deepEqual(r.seen.accepted, ['sub:e1', 'sub:e2']);
   await r.ends(2);
+  assert.deepEqual(r.seen.accepted, ['sub:e1', 'sub:e2']);
   assert.equal(r.seen.ended, true);
   assert.deepEqual(r.session.outcome(), {
     completed: true,
     message: 'All done.',
   });
+});
+
+test('a message refused after the turn ended by itself is not accepted', async () => {
+  const r = await round();
+  r.says('step-1', 'Done.');
+  r.usage();
+  r.session.steer('sub:e1', 'Late.');
+  await r.ends(0);
+  await r.refuses(1);
+  assert.deepEqual(r.seen.accepted, []);
+  assert.deepEqual(r.seen.failures, []);
+  assert.equal(r.seen.ended, true);
+  assert.deepEqual(r.session.outcome(), { completed: true, message: 'Done.' });
 });
 
 test('a message is not accepted when the interrupt ends its prompt', async () => {
