@@ -540,7 +540,13 @@ test.describe('populated dashboard', () => {
     await expect(
       details.getByText('Cost-weighted tokens', { exact: true }),
     ).toBeHidden();
-    await details.getByText('Identity, usage and environment').click();
+    await expect(async () => {
+      if (!(await details.evaluate((node: HTMLDetailsElement) => node.open)))
+        await details.getByText('Identity, usage and environment').click();
+      await expect(details.getByText('claude-opus-5')).toBeVisible({
+        timeout: 1_000,
+      });
+    }).toPass();
     // The stat grid, rendered against a real doc rather than a unit-test
     // fixture: model, turns, tokens, cost, and the issue-agent-only Run /
     // Issue links.

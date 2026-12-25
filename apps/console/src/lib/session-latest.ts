@@ -20,7 +20,8 @@ const TRANSCRIPT = '#transcript';
  * The last messages of a session, for its page's Latest section
  * (docs/console-information-architecture.md, "Session page"). A session
  * being followed supplies them from its shared live window; otherwise they
- * come from the same bounded archive tail as the Inbox preview. A session
+ * come from the same bounded archive tail as the Inbox preview, or for an
+ * OpenCode export from the transcript's own parse. A session
  * with no readable archive has none, and a failed read never takes the page
  * down.
  */
@@ -44,6 +45,10 @@ export async function sessionLatest(
   }
   const target = resolveSessionTranscriptTarget(detail.doc);
   if (target.status !== 'eligible') return [];
+  // An OpenCode archive is one export that the transcript read has already
+  // downloaded and parsed whole. Its last messages come from that parse and
+  // the export is never fetched a second time, whatever that read returned.
+  if (target.agent === 'opencode') return detail.transcript?.latest ?? [];
   try {
     const { messages } = await getSessionTrajectoryPreview(target);
     // A turn link in a paged archive is resolved by the run-bound context

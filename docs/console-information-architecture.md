@@ -546,8 +546,10 @@ applies:
 
 Latest reads the same bounded tail as the Inbox preview and draws it with the
 Inbox's conversation component. It is omitted when no readable archive
-exists, and a failed read never takes the page down. A shared live window
-supplies it for a session being followed.
+exists, and a failed read never takes the page down. An OpenCode export is
+read once: its last messages come from the transcript's own parse. A shared
+live window supplies Latest for a session being followed, and Latest
+disappears with that window, at expiry by the tab's own clock.
 
 Follow local file, a second way to read the recording, sits below the
 Transcript.

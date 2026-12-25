@@ -113,6 +113,29 @@ describe('sessionLatest', () => {
     expect(resolveSessionTranscriptTarget).not.toHaveBeenCalled();
   });
 
+  it('takes an OpenCode export from the transcript parse and never reads it again', async () => {
+    (resolveSessionTranscriptTarget as Mock).mockReturnValue({
+      ...eligible,
+      agent: 'opencode',
+    });
+    const doc = { ...run, agent: 'opencode' as const };
+    await expect(
+      sessionLatest({
+        status: 'ok',
+        doc,
+        transcript: { events: [], latest: preview.messages },
+      }),
+    ).resolves.toEqual(preview.messages);
+    await expect(
+      sessionLatest({
+        status: 'ok',
+        doc,
+        transcript: { events: [], storageError: true },
+      }),
+    ).resolves.toEqual([]);
+    expect(getSessionTrajectoryPreview).not.toHaveBeenCalled();
+  });
+
   it('has nothing for a session without a readable archive, or when the read fails', async () => {
     (resolveSessionTranscriptTarget as Mock).mockReturnValue({
       status: 'none',

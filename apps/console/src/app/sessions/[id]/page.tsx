@@ -24,6 +24,7 @@ import { LiveDashboard } from '../../live-dashboard';
 import { OpsPanel } from '../../ops-primitives';
 import { SessionHandoffs } from '../session-handoffs';
 import { SessionMessages } from '../session-messages';
+import { UntilLiveExpiry } from './live-expiry';
 import { LocalTranscript } from './local-transcript';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
 import { RemoteTranscript } from './remote-transcript';
@@ -176,6 +177,14 @@ function SessionDetailViewContent({
   handoffs = [],
   latest = [],
 }: SessionDetailViewProps) {
+  const latestPanel = detail.status === 'ok' && (
+    <OpsPanel title="Latest" data-testid="session-latest">
+      <ConversationPreview
+        messages={latest}
+        sessionHref={`/sessions/${encodeURIComponent(detail.doc.sessionId)}`}
+      />
+    </OpsPanel>
+  );
   return (
     <ConsoleWorkspace
       variant="detail"
@@ -200,14 +209,15 @@ function SessionDetailViewContent({
             )}
           </SessionStanding>
 
-          {latest.length > 0 && (
-            <OpsPanel title="Latest" data-testid="session-latest">
-              <ConversationPreview
-                messages={latest}
-                sessionHref={`/sessions/${encodeURIComponent(detail.doc.sessionId)}`}
-              />
-            </OpsPanel>
-          )}
+          {latest.length > 0 &&
+            (detail.live ? (
+              // Copied from the shared live window, so it goes when that does.
+              <UntilLiveExpiry expiresAt={detail.live.expiresAt}>
+                {latestPanel}
+              </UntilLiveExpiry>
+            ) : (
+              latestPanel
+            ))}
 
           <SessionResults doc={detail.doc}>
             {handoffs.length > 0 && <SessionHandoffs handoffs={handoffs} />}

@@ -411,6 +411,7 @@ test('shows and revokes a live CLI window without reloading the detail page', as
     ).ok(),
   ).toBe(true);
   await expect(shared).toHaveCount(0, { timeout: 20000 });
+  await expect(page.getByTestId('session-latest')).toHaveCount(0);
   await expect(page.getByTestId('cli-transcript-state')).toContainText(
     'expired',
   );

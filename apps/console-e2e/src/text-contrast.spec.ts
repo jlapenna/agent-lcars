@@ -228,14 +228,17 @@ async function prepareContrastState(page: Page, name: string) {
     ).toBeVisible();
     await expect(page.getByTestId('session-plan-panel')).toBeVisible();
     // Session details is closed on arrival. Open it so its figures are
-    // measured as rendered text in both schemes.
-    await page
-      .getByTestId('session-details')
-      .getByText('Identity, usage and environment')
-      .click();
-    await expect(
-      page.getByTestId('session-details').getByText('Cost-weighted tokens'),
-    ).toBeVisible();
+    // measured as rendered text in both schemes. The page can still be
+    // settling its streamed content when the summary first appears, so open
+    // it until it stays open.
+    const details = page.getByTestId('session-details');
+    await expect(async () => {
+      if (!(await details.evaluate((node: HTMLDetailsElement) => node.open)))
+        await details.getByText('Identity, usage and environment').click();
+      await expect(details.getByText('Cost-weighted tokens')).toBeVisible({
+        timeout: 1_000,
+      });
+    }).toPass();
   } else if (name === 'Shuttlebay') {
     await expect(
       page.getByTestId('arc-lane-e2e-fixture-runners'),
