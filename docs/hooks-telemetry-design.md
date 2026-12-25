@@ -428,7 +428,10 @@ trusted_hash = "..."`, so a new entry, a changed entry and an entry whose
   | A thread and turn through `codex app-server`, over stdio or its daemon | Runs; the hook is skipped                                                  |
 
   Removing an entry needs no review as long as no other entry of that event
-  moves.
+  moves. Codex accepts a group with no hooks and still counts it, so the
+  installer leaves one where a later group follows a removed entry. Another
+  tool's hook that follows ours inside one group cannot keep its position;
+  `install` names that event, because Codex then asks for one review.
 
   So an entry has exactly one owner, named by the
   [capability record](#31-harness-capability-record):
@@ -439,7 +442,10 @@ trusted_hash = "..."`, so a new entry, a changed entry and an entry whose
     `/etc/codex` by policy and never asks about them (measured: listed as
     `managed`, ran, no trust record). `lcars integration install` never writes
     a managed entry to `~/.codex/hooks.json` and removes one an earlier CLI
-    wrote there, so no event can fire twice, whichever side is deployed first.
+    wrote there. Until it has run, `status` counts that copy as a duplicate and
+    reports the integration as not installed. **Install the new CLI on a host
+    before its managed file**: in the other order a reviewed copy reports each
+    approval twice until the next `install`.
 
   `/etc/codex/hooks.json` is root-owned host configuration, so Homelab's
   Ansible delivers it ([deployment boundary](deployment-boundary.md)). Its
@@ -973,7 +979,7 @@ The managed file, `/etc/codex/hooks.json`, holds the rest (section 4.6):
         "hooks": [
           {
             "type": "command",
-            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex PermissionRequest || true",
+            "command": "[ -x \"${CODEX_HOME:-$HOME/.codex}/lcars-hook.sh\" ] && sh \"${CODEX_HOME:-$HOME/.codex}/lcars-hook.sh\" codex PermissionRequest || true",
             "async": true
           }
         ]
@@ -982,6 +988,9 @@ The managed file, `/etc/codex/hooks.json`, holds the rest (section 4.6):
   }
 }
 ```
+
+One file serves every account, so the command finds each account's own Codex
+directory when it runs.
 
 Codex's `async: true` runs a command hook in the background (up to eight
 per session). The client still hands the network to the detached flusher
