@@ -701,6 +701,10 @@ jobs:
             >"$OPEN_PRS_FILE"
           mapfile -t OPEN_PRS <"$OPEN_PRS_FILE"
           DEFAULT_BRANCH=$(gh api "repos/$REPO" --jq .default_branch)
+          # The list above is as old as the loop below is long. Each PR's
+          # labels are read again next to its arm, because a CLEAN PR merges
+          # the moment it is armed and a hold added meanwhile must hold.
+          HELD='[.labels[].name] | any(. == "status:needs-human" or . == "status:blocked")'
 
           CHECKED=0
           ARMED=0
@@ -775,9 +779,18 @@ jobs:
             fi
 
             VIEW=$(gh pr view "$PR" --repo "$REPO" \
-              --json state,autoMergeRequest,headRefOid,reviewDecision,mergeStateStatus)
+              --json state,autoMergeRequest,headRefOid,reviewDecision,mergeStateStatus,labels)
             if jq -e '.state != "OPEN"' <<<"$VIEW" >/dev/null; then
               echo "PR #$PR closed while reconciliation was inspecting it."
+              continue
+            fi
+            if jq -e "$HELD" <<<"$VIEW" >/dev/null; then
+              echo "PR #$PR was parked while reconciliation was inspecting it."
+              if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null &&
+                ! gh pr merge "$PR" --repo "$REPO" --disable-auto; then
+                echo "::error::Could not disable auto-merge for parked PR #$PR."
+                FAILED=$((FAILED + 1))
+              fi
               continue
             fi
             if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
@@ -825,7 +838,18 @@ jobs:
               continue
             fi
 
-            VIEW=$(gh pr view "$PR" --repo "$REPO" --json state,autoMergeRequest)
+            VIEW=$(gh pr view "$PR" --repo "$REPO" --json state,autoMergeRequest,labels)
+            # A park that landed between the read and the arm: undo the arm,
+            # as the event job does.
+            if jq -e '.state == "OPEN" and .autoMergeRequest != null' <<<"$VIEW" >/dev/null &&
+              jq -e "$HELD" <<<"$VIEW" >/dev/null; then
+              echo "PR #$PR was parked while it was being armed; disabling auto-merge."
+              if ! gh pr merge "$PR" --repo "$REPO" --disable-auto; then
+                echo "::error::Could not disable auto-merge for parked PR #$PR."
+                FAILED=$((FAILED + 1))
+              fi
+              continue
+            fi
             if jq -e --arg login "$APP_LOGIN" '
               .state == "MERGED" or
               (.autoMergeRequest != null and .autoMergeRequest.enabledBy.login == $login)

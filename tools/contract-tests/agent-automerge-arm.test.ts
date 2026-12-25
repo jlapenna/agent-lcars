@@ -89,8 +89,13 @@ case "$args" in
     else
       out='{"state":"OPEN","autoMergeRequest":null}'
     fi
+    # Labels added after the open-PR list was read: "live" at once,
+    # "armed" only once the PR is armed.
+    late=live
+    if is_armed "$3"; then late='live,armed'; fi
     out=$(jq --arg head "head-$3" --arg actor "$APP_ARM_ACTOR" --arg merge_state "$MERGE_STATE" \
-      '.headRefOid = $head | .reviewDecision = "APPROVED" | .mergeStateStatus = $merge_state | if .autoMergeRequest then .autoMergeRequest.enabledBy.login = $actor else . end' <<<"$out")
+      --arg pr "$3" --arg late "$late" --slurpfile labels "$STATE/late-labels.json" \
+      '.headRefOid = $head | .reviewDecision = "APPROVED" | .mergeStateStatus = $merge_state | .labels = [($late | split(",")[]) as $when | $labels[0][$when][$pr] // empty | {name: .}] | if .autoMergeRequest then .autoMergeRequest.enabledBy.login = $actor else . end' <<<"$out")
     if [ -n "$jq_prog" ]; then jq -e "$jq_prog" <<<"$out"; else echo "$out"; fi ;;
   "api repos/o/r/pulls/"*"/requested_reviewers"*)
     pr="$(sed -E 's#.*/pulls/([0-9]+)/.*#\1#' <<<"$2")"
@@ -134,6 +139,10 @@ function runArm(
   workflowFiles: Record<string, string[]> = {},
   armedActor = 'app/agent-lcars',
   mergeState = 'CLEAN',
+  lateLabels: {
+    live?: Record<string, string>;
+    armed?: Record<string, string>;
+  } = {},
 ) {
   const state = mkdtempSync(path.join(tmpdir(), 'automerge-arm-'));
   const bin = path.join(state, 'bin');
@@ -148,6 +157,10 @@ function runArm(
   writeFileSync(
     path.join(state, 'armed'),
     prearmed.map((pr) => `${pr}\n`).join(''),
+  );
+  writeFileSync(
+    path.join(state, 'late-labels.json'),
+    JSON.stringify(lateLabels),
   );
   const result = spawnSync('bash', ['-e', '-c', armScript ?? ''], {
     env: {
@@ -222,6 +235,28 @@ describe('reconcile-automerge arm admission', () => {
       'Reconciliation checked=0 armed=0 failed=0',
     );
   });
+
+  it.each(['status:blocked', 'status:needs-human'])(
+    'holds a PR that gains %s after the open PRs were listed',
+    (label) => {
+      // A CLEAN PR merges the moment it is armed, so the listing's labels
+      // are not enough: 1 is unarmed, 2 is armed, 3 gains the label while
+      // it is being armed.
+      const { result, armed, disarmed } = runArm(
+        [pull(1, 'jlapenna'), pull(2, 'jlapenna'), pull(3, 'jlapenna')],
+        [2],
+        undefined,
+        {},
+        'app/agent-lcars',
+        'CLEAN',
+        { live: { 1: label, 2: label }, armed: { 3: label } },
+      );
+      expect(result.status).toBe(0);
+      expect(armed).toEqual([]);
+      expect(disarmed).toEqual(['2', '3']);
+      expect(result.stdout).toContain('armed=0 failed=0');
+    },
+  );
 
   it('labels a workflow permission refusal, fails for alerting, and still arms other PRs', () => {
     const { result, armed, labeled } = runArm(
