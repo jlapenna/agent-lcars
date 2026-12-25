@@ -20,7 +20,7 @@ import {
 } from './test-fixtures';
 
 const PUBLISHED = Date.parse('2026-11-25T12:00:00.000Z');
-const READY: TargetCheck = { kind: 'ready', address: 't36', turn: 4 };
+const READY = { kind: 'ready', address: 't36', turn: 4 } as const;
 const WORKING: TargetCheck = {
   kind: 'busy',
   address: 't36',
