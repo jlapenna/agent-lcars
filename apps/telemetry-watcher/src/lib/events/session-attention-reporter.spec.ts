@@ -314,6 +314,56 @@ describe('SessionAttentionReporter', () => {
     expect(t.reports).toHaveLength(2);
   });
 
+  describe('a session with no terminal', () => {
+    const OPENED = '2026-12-25T11:59:30.000Z';
+    const blocked = (overrides: Partial<HookSessionState> = {}) =>
+      state({
+        runtime: 'opencode',
+        herdrPaneId: undefined,
+        herdrForeground: undefined,
+        herdrPaneResolved: true,
+        lastKind: 'blocked',
+        blocked: { at: OPENED, by: 'session' },
+        ...overrides,
+      });
+    const settle = async (t: ReturnType<typeof harness>) => {
+      await t.reporter.tick();
+      t.advance(ATTENTION_SETTLE_MS);
+      await t.reporter.tick();
+    };
+
+    it('reports the block its hooks recorded, and clears it on the answer', async () => {
+      const t = harness({ sessions: [blocked()] });
+      await settle(t);
+      expect(t.reports).toEqual([[SESSION, 'blocked', OPENED]]);
+      expect(t.terminals).toEqual([undefined]);
+      // The next question is a new wait.
+      const next = '2026-12-25T12:00:09.000Z';
+      t.setSessions([blocked({ blocked: { at: next, by: 'session' } })]);
+      await settle(t);
+      expect(t.reports.at(-1)).toEqual([SESSION, 'blocked', next]);
+      t.setSessions([blocked({ lastKind: 'heartbeat', blocked: undefined })]);
+      await t.reporter.tick();
+      expect(t.reports.at(-1)?.[1]).toBe('none');
+      expect(t.store.entries.has(SESSION)).toBe(false);
+    });
+
+    it.each([
+      ['a harness that can close a prompt silently', { runtime: 'claude' }],
+      ['a terminal not looked for yet', { herdrPaneResolved: undefined }],
+      ['a session outside the allowlist', { outsideAt: OPENED }],
+      ['a finished turn', { lastKind: 'stop', blocked: undefined }],
+      [
+        'a prompt opened more than twelve hours ago',
+        { blocked: { at: '2026-12-24T23:59:00.000Z' } },
+      ],
+    ] as const)('reports nothing for %s', async (_, overrides) => {
+      const t = harness({ sessions: [blocked(overrides)] });
+      await settle(t);
+      expect(t.reports).toEqual([]);
+    });
+  });
+
   it('clears and reports no wait while the session is outside the allowlist', async () => {
     const t = harness({
       sessions: [state({ outsideAt: '2026-12-25T11:59:30.000Z' })],
