@@ -19,6 +19,36 @@ import { OUTLINE_AGENT_DOCUMENTS } from './outline-event-store';
  */
 export const AGENT_EVENT_SUBSCRIPTIONS = 'agentEventSubscriptions';
 
+// One bounded document per authenticated host, outside subscription queries.
+// Only explicit, committed unwatch operations can populate it.
+const DELETE_RECEIPTS = 'agentEventDeleteReceipts';
+const DELETE_REPLAY_MS = 60 * 60_000;
+const DELETE_RECEIPT_LIMIT = 128;
+type DeleteReceipts = Record<string, { createdAt: string; deletedAt: number }>;
+
+function withDeletion(
+  receipts: DeleteReceipts,
+  id: string,
+  createdAt: string,
+  now: number,
+): DeleteReceipts {
+  const recent = Object.entries(receipts)
+    .filter(
+      ([key, receipt]) =>
+        key !== id && receipt.deletedAt > now - DELETE_REPLAY_MS,
+    )
+    .sort(([, a], [, b]) => b.deletedAt - a.deletedAt)
+    .slice(0, DELETE_RECEIPT_LIMIT - 1);
+  return { [id]: { createdAt, deletedAt: now }, ...Object.fromEntries(recent) };
+}
+
+function replayDeletion(receipts: DeleteReceipts, id: string, now: number) {
+  const receipt = receipts[id];
+  return receipt && receipt.deletedAt > now - DELETE_REPLAY_MS
+    ? receipt.createdAt
+    : undefined;
+}
+
 /** How many recently routed event ids a subscription remembers, so a source
  * that sends the same event again does not deliver it twice. */
 export const ROUTED_EVENT_MEMORY = 32;
@@ -130,7 +160,17 @@ export interface AgentEventSubscriptionStore {
   /** Whether a document was removed. With `createdAt`, only the
    * subscription made at that time is removed: ids are deterministic, so one
    * removed and made again since the caller read it is left alone. */
-  delete(id: string, createdAt?: string): Promise<boolean>;
+  delete(
+    id: string,
+    createdAt?: string,
+    explicitDeleteAt?: number,
+  ): Promise<boolean>;
+  /** Replay a lost success response only to the host that removed the watch. */
+  deletedRegistration(
+    host: string,
+    id: string,
+    now: number,
+  ): Promise<string | undefined>;
   /** Records that `eventId` was published for the subscription, or removes
    * the subscription when that event ended it. A subscription removed in
    * the meantime stays removed. A replacement with the same id keeps its
@@ -201,6 +241,15 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
     return this.firestore().collection(AGENT_EVENT_SUBSCRIPTIONS);
   }
 
+  private receipts(host: string) {
+    return this.firestore().collection(DELETE_RECEIPTS).doc(host);
+  }
+
+  async deletedRegistration(host: string, id: string, now: number) {
+    const snapshot = await this.receipts(host).get();
+    return replayDeletion(snapshot.data() ?? {}, id, now);
+  }
+
   async recordComment(
     target: AgentEventTarget,
     input: CommentReceipt,
@@ -235,6 +284,12 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
     try {
       const batch = this.firestore().batch();
       batch.create(ref, toDocument(subscription));
+      if (subscription.target.type === 'session')
+        batch.set(
+          this.receipts(subscription.target.host),
+          { [subscription.id]: FieldValue.delete() },
+          { merge: true },
+        );
       // A new registration supersedes fallback from a prior registration.
       const documentId = outlineDocumentId(subscription);
       if (documentId !== undefined)
@@ -344,16 +399,32 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
     return revoked;
   }
 
-  async delete(id: string, createdAt?: string) {
+  async delete(id: string, createdAt?: string, explicitDeleteAt?: number) {
     const ref = this.collection().doc(id);
     return this.firestore().runTransaction(async (transaction) => {
       const snapshot = await transaction.get(ref);
       if (!snapshot.exists) return false;
       if (createdAt !== undefined && snapshot.get('createdAt') !== createdAt)
         return false;
-      const documentId = outlineDocumentId(
-        snapshot.data() as StoredAgentEventSubscription,
-      );
+      const current = snapshot.data() as StoredAgentEventSubscription;
+      if (
+        explicitDeleteAt !== undefined &&
+        current.scopedDelivery &&
+        current.target.type === 'session'
+      ) {
+        const receipts = this.receipts(current.target.host);
+        const prior = await transaction.get(receipts);
+        transaction.set(
+          receipts,
+          withDeletion(
+            prior.data() ?? {},
+            id,
+            current.createdAt,
+            explicitDeleteAt,
+          ),
+        );
+      }
+      const documentId = outlineDocumentId(current);
       if (documentId !== undefined)
         transaction.set(
           this.outlineDocument(documentId),
@@ -399,6 +470,11 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
 export class MemoryAgentEventSubscriptionStore implements AgentEventSubscriptionStore {
   readonly documents = new Map<string, StoredAgentEventSubscription>();
   private readonly outlineFallback = new Map<string, boolean>();
+  private readonly receipts = new Map<string, DeleteReceipts>();
+
+  async deletedRegistration(host: string, id: string, now: number) {
+    return replayDeletion(this.receipts.get(host) ?? {}, id, now);
+  }
 
   async recordComment(
     target: AgentEventTarget,
@@ -423,6 +499,10 @@ export class MemoryAgentEventSubscriptionStore implements AgentEventSubscription
     const existing = this.documents.get(subscription.id);
     if (existing !== undefined)
       return { subscription: structuredClone(existing), created: false };
+    if (subscription.target.type === 'session') {
+      const receipts = this.receipts.get(subscription.target.host);
+      if (receipts) delete receipts[subscription.id];
+    }
     this.documents.set(
       subscription.id,
       structuredClone(toDocument(subscription)),
@@ -506,11 +586,27 @@ export class MemoryAgentEventSubscriptionStore implements AgentEventSubscription
     return revoked;
   }
 
-  async delete(id: string, createdAt?: string) {
+  async delete(id: string, createdAt?: string, explicitDeleteAt?: number) {
     const current = this.documents.get(id);
     if (!current) return false;
     if (createdAt !== undefined && current.createdAt !== createdAt)
       return false;
+    if (
+      explicitDeleteAt !== undefined &&
+      current.scopedDelivery &&
+      current.target.type === 'session'
+    ) {
+      const host = current.target.host;
+      this.receipts.set(
+        host,
+        withDeletion(
+          this.receipts.get(host) ?? {},
+          id,
+          current.createdAt,
+          explicitDeleteAt,
+        ),
+      );
+    }
     const documentId = outlineDocumentId(current);
     if (documentId !== undefined) this.outlineFallback.set(documentId, false);
     return this.documents.delete(id);

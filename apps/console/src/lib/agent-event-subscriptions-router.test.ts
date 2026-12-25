@@ -755,7 +755,7 @@ describe('GET and DELETE /events/subscriptions', () => {
   });
 
   it("deletes the calling host's subscription and hides another host's", async () => {
-    const { store, pike, ids } = await seeded();
+    const { store, pike, laforge, ids } = await seeded();
     const other = await call(pike, 'DELETE', `/events/subscriptions/${ids[2]}`);
     expect(other.status).toBe(404);
     expect(store.documents.has(ids[2]!)).toBe(true);
@@ -766,8 +766,16 @@ describe('GET and DELETE /events/subscriptions', () => {
       json: { id: ids[0], deleted: true, createdAt: NOW.toISOString() },
     });
     expect(store.documents.has(ids[0]!)).toBe(false);
+    // A lost success response must still let the owner cancel its queued notices.
+    const path = `/events/subscriptions/${ids[0]}`;
+    expect(await call(pike, 'DELETE', path)).toEqual(own);
+    expect((await call(laforge, 'DELETE', path)).status).toBe(404);
     expect(
-      (await call(pike, 'DELETE', `/events/subscriptions/${ids[0]}`)).status,
+      (
+        await call(pike, 'DELETE', path, {
+          expectedCreatedAt: new Date(NOW.getTime() - 1000).toISOString(),
+        })
+      ).status,
     ).toBe(404);
   });
 });

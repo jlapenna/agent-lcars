@@ -740,6 +740,20 @@ export const agentEventsRouter = os.router({
           throw errors.NOT_FOUND();
       } else {
         if (input.runId !== undefined) throw errors.NOT_FOUND();
+        if (!existing) {
+          const createdAt = await context.store.deletedRegistration(
+            context.caller.host,
+            input.id,
+            context.now().getTime(),
+          );
+          if (
+            createdAt &&
+            (input.expectedCreatedAt === undefined ||
+              input.expectedCreatedAt === createdAt)
+          )
+            return { id: input.id, deleted: true as const, createdAt };
+          throw errors.NOT_FOUND();
+        }
         // Another host's subscription reads as absent.
         if (
           existing?.target.type !== 'session' ||
@@ -750,7 +764,11 @@ export const agentEventsRouter = os.router({
       if (
         (input.expectedCreatedAt !== undefined &&
           input.expectedCreatedAt !== existing.createdAt) ||
-        !(await context.store.delete(input.id, existing.createdAt))
+        !(await context.store.delete(
+          input.id,
+          existing.createdAt,
+          context.now().getTime(),
+        ))
       )
         throw errors.CONFLICT();
       return {
