@@ -258,6 +258,7 @@ function NativeDecision({
       </Link>
       {onSnooze && (
         <Button
+          className="decision-row__snooze"
           variant="subtle"
           size="compact-xs"
           aria-label={`${report ? 'Dismiss' : 'Snooze'} ${workTitle(work)}`}
@@ -321,6 +322,7 @@ function SessionDecision({
       </Link>
       {onSnooze && (
         <Button
+          className="decision-row__snooze"
           variant="subtle"
           size="compact-xs"
           aria-label={`Snooze ${title}`}

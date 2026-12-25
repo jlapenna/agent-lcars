@@ -214,8 +214,7 @@ export async function requestReply(
   }
   const steered = findSteeredReply(task.task, runs, requestId);
   const steeredRun = runs.find((run) => run.runId === steered?.runId);
-  if (steered !== undefined && steeredRun !== undefined)
-    return authorizedReceipt(steeredRun, steered.reply);
+  if (steeredRun !== undefined) return authorizedReceipt(steeredRun, steered);
   // Historical receipt recovery is read-only. Cancellation only forbids
   // new admission; it must not erase a previously admitted caller receipt.
   if (
@@ -395,13 +394,16 @@ export async function requestReply(
       if (
         !isRefusal(queued) ||
         (queued.reason === 'duplicate-request' && !keyed)
-      )
+      ) {
+        // Another run may have taken over since the refusal above.
+        const target = isRefusal(queued) ? existingRun : decidedRun(queued);
         return {
           ok: true,
-          runId: existingRun.runId,
-          resumed: existingRun.params?.['resumeSessionId'] !== undefined,
+          runId: target.runId,
+          resumed: target.params?.['resumeSessionId'] !== undefined,
           steered: true,
         };
+      }
       // The run settled in between, so this is an ordinary reply after all;
       // or a concurrent request used this key, and its receipt answers.
       if (

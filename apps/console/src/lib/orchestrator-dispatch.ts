@@ -61,7 +61,7 @@ import {
   observeGithubDelivery,
   readGithubIntakePermission,
 } from './ready-delivery';
-import { admitWaitingReply } from './reply-resume';
+import { admitWaitingReply, type ReplyResumeDeps } from './reply-resume';
 import { dispatchSessionExpiry, isClosedItemState } from './session-expiry';
 import {
   admitWorkEventResume,
@@ -208,6 +208,8 @@ export interface DispatchDeps {
   sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
   /** Clears session expiry when an event-resume reopens a closed item. */
   expireItemSessions?: WorkEventResumeDeps['expireItemSessions'];
+  /** Whether a parked run still waits for its form to be answered. */
+  awaitingForm?: ReplyResumeDeps['awaitingForm'];
 }
 
 export interface DrainOutboxResult {

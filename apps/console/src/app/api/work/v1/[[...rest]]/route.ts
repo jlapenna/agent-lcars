@@ -53,9 +53,9 @@ import {
 } from '@/lib/work-auth';
 import { workRequestForbiddenReason } from '@/lib/work-authorization';
 import { queueWorkEventResume } from '@/lib/work-event-resume';
+import { awaitingForm } from '@/lib/work-form';
 import { workGrants } from '@/lib/work-grants';
 import {
-  awaitingForm,
   interactionsHandler,
   reconcileInteractions,
 } from '@/lib/work-interactions-router';

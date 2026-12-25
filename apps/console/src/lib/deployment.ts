@@ -236,9 +236,16 @@ export function shareArtifactUrl(
   return `${artifactShareBaseUrl()}/${host}/${sessionId}/${filename}`;
 }
 
+/** The id Ovis gives a PC it reaches through herdr-core (`hc-<id>`), or any
+ * other id it may hand out: a short token with nothing to escape. */
+const OVIS_MACHINE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/u;
+
 /**
- * Where each host's Ovis is served: a JSON object from the host name a
- * session reports (`CliSessionDoc.host`) to that host's Ovis base URL.
+ * Where each host's terminals can be opened: a JSON object from the host
+ * name a session reports (`CliSessionDoc.host`) to an Ovis base URL. A host
+ * that serves Ovis lists its own. A host that serves none, but that another
+ * host's Ovis shows as a PC, lists that Ovis with the PC's id as
+ * `?machine=`, the one query parameter allowed.
  *
  * `optional()`, with no fallback to this fleet's hosts: a deployment that
  * runs no Ovis, or a host that has none, simply gets no live link. A value
@@ -265,8 +272,16 @@ export function ovisUrlByHost(): ReadonlyMap<string, string> {
     } catch {
       url = undefined;
     }
-    if (!url || url.protocol !== 'https:' || url.search || url.hash) {
-      throw new Error(`${name} needs a plain https URL for host ${host}`);
+    const query = url ? [...url.searchParams.entries()] : [];
+    const machineOnly =
+      query.length === 0 ||
+      (query.length === 1 &&
+        query[0]?.[0] === 'machine' &&
+        OVIS_MACHINE_ID.test(query[0][1]));
+    if (!url || url.protocol !== 'https:' || !machineOnly || url.hash) {
+      throw new Error(
+        `${name} needs a plain https URL for host ${host}, with no query but an optional machine id`,
+      );
     }
     urls.set(host, url.toString());
   }
@@ -276,7 +291,9 @@ export function ovisUrlByHost(): ReadonlyMap<string, string> {
 /**
  * The address of one session's own pane in its host's Ovis, or `undefined`
  * when there is nothing live to open: the session is not live or idle, it
- * did not report a herdr terminal, or its host has no configured Ovis.
+ * did not report a herdr terminal, or its host has no configured Ovis. A
+ * configured `machine` stays in the address, so the terminal opens on that
+ * PC in the Ovis that shows it.
  *
  * The browser opens this address itself, in a new tab. Session content
  * goes from the host to the browser over the LAN or the VPN and never

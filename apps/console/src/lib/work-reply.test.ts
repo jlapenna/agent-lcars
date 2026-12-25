@@ -5,6 +5,7 @@ import {
   MemoryScheduleStore,
   MemoryStore,
   Orchestrator,
+  type TaskId,
 } from '@agent-lcars/orchestrator';
 import type { SessionDoc } from '@agent-lcars/telemetry';
 import { deriveItemState } from '@agent-lcars/work/derive';
@@ -705,10 +706,13 @@ describe('requestReply', () => {
 describe('replies while a driven run works', () => {
   const TOKEN = 'a'.repeat(64);
 
-  async function working(over: Partial<WorkContext> = {}) {
+  async function working(
+    over: Partial<WorkContext> = {},
+    task: TaskId = ANCHOR,
+  ) {
     const f = fixture(over);
     const outcome = await f.orchestrator.request({
-      taskId: ANCHOR,
+      taskId: task,
       requestId: 'first',
       pipeline: 'claude',
       params: { mode: 'implement' },
@@ -738,7 +742,7 @@ describe('replies while a driven run works', () => {
     );
     const reply = (over: Partial<ReplyRequest> = {}) =>
       requestReply(f.context, {
-        task: ANCHOR,
+        task,
         text: 'Use the other API.',
         channel: 'github',
         principal: 'github:jlapenna',
@@ -746,7 +750,7 @@ describe('replies while a driven run works', () => {
         ...over,
       });
     const waiting = async () =>
-      (await f.store.readTask(ANCHOR))?.task.waitingReplies ?? [];
+      (await f.store.readTask(task))?.task.waitingReplies ?? [];
     return { ...f, runId, reply, waiting };
   }
 
@@ -781,6 +785,74 @@ describe('replies while a driven run works', () => {
       ok: false,
       code: 'CONFLICT',
     });
+  });
+
+  it('keeps a request ID bound to its reply after the run settles', async () => {
+    const f = await working();
+    const receipt = await f.reply({ requestId: 'k1' });
+    await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+    expect(await f.reply({ requestId: 'k1' })).toEqual(receipt);
+    expect(await f.reply({ requestId: 'k1', text: 'Other.' })).toMatchObject({
+      ok: false,
+      code: 'CONFLICT',
+    });
+    expect((await f.waiting()).map(({ params }) => params['reply'])).toEqual([
+      'Use the other API.',
+    ]);
+  });
+
+  it('names the run that queued the reply when another took over', async () => {
+    const f = await working();
+    const { queueReply } = f.orchestrator;
+    let successor = '';
+    vi.spyOn(f.orchestrator, 'queueReply').mockImplementationOnce(
+      async (...args) => {
+        await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+        const next = await f.orchestrator.request({
+          taskId: ANCHOR,
+          requestId: 'second',
+          pipeline: 'claude',
+          params: { mode: 'implement' },
+        });
+        if (isRefusal(next)) throw new Error(next.reason);
+        successor = decidedRun(next).runId;
+        await f.store.enqueueRun({ runId: successor, now: NOW });
+        await f.orchestrator.confirmDispatch(successor);
+        await f.store.claimQueuedRun({
+          pipelines: ['claude'],
+          now: NOW,
+          claimedBy: 'runner-1',
+          claimedBySubject: 'google:executor',
+          tokenHash: TOKEN,
+        });
+        await f.orchestrator.renew(
+          successor,
+          TOKEN,
+          true,
+          undefined,
+          undefined,
+          'driver',
+        );
+        return queueReply.apply(f.orchestrator, args);
+      },
+    );
+    const receipt = await f.reply({ ref: 'comment-1' });
+    expect(receipt).toMatchObject({ runId: successor, steered: true });
+    expect(await f.reply({ ref: 'comment-1' })).toEqual(receipt);
+  });
+
+  it('waits behind an open form', async () => {
+    const native = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' };
+    const f = await working({}, native);
+    await f.reply({ ref: 'comment-1' });
+    await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+    const awaitingForm = vi.fn(async () => true);
+    expect(await admitWaitingReply({ ...f, awaitingForm }, native)).toBe(
+      'awaiting-form',
+    );
+    expect(awaitingForm).toHaveBeenCalledWith(native.workId, f.runId);
+    expect(await f.waiting()).toHaveLength(1);
+    expect(await f.store.readActiveRun(native)).toBeUndefined();
   });
 
   it('stays busy for a dispatch request, which nobody wrote to the agent', async () => {

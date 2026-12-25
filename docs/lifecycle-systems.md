@@ -1038,10 +1038,9 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events and replies, and the worker has a driver for Claude only. The other
-drivers are not yet implemented.
-Until a harness is armed (see [Rollout](#rollout)) its runs use the one-shot
-CLI described in the
+events and replies, and the worker has drivers for Claude and Codex. The other
+drivers are not yet implemented. Until a harness is armed (see
+[Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
 The direct runner starts each provider round through a **driver**, a Node
@@ -1077,6 +1076,9 @@ Constraints these probes established:
 - The Claude driver speaks the CLI's stream-json protocol directly. The Agent
   SDK wraps the same protocol, but would add a dependency and a second bundled
   CLI beside the image's pinned one.
+- `codex app-server` accepts `--dangerously-bypass-hook-trust` but ignores it, so
+  no hook runs. The driver sets `bypass_hook_trust` in the thread's own
+  configuration instead.
 - OpenCode's ACP server refuses a second prompt during a turn, so OpenCode
   uses its HTTP API. The server binds loopback with a random per-round
   password.
@@ -1155,11 +1157,18 @@ takes them.
   another provider takes over, the reply waits for that run to settle.
 - The answer to a steering reply names the live run and says `steered`. A
   repeat, by its request ID, comment URL, or the same text from the same person
-  to the same run, returns that answer and changes nothing.
+  to the same run, returns that answer and changes nothing. The target run is
+  stored with the reply, so the answer holds after that run settles. Reusing a
+  request ID for a different reply is refused, also while the reply waits
+  between runs. Once the reply starts a run of its own, the answer names that
+  run.
 - Each reply that is still waiting when the run settles starts a run of its own,
   oldest first and ahead of waiting events, and the rest may steer that run.
-  Its session is chosen then. Canceling the run drops the replies waiting on
-  it, so nothing restarts what an operator stopped.
+  Its session is chosen then. Events are not admitted while a reply waits; the
+  run the reply starts hands them on.
+- A reply cannot skip an open form. If the settled run parked with one, the
+  reply waits for the answer, and the run that answer starts takes it.
+- Canceling the run drops the replies waiting on it, so nothing restarts what an operator stopped.
 - Review runs and repository-job occurrences accept `interrupt` only. A review
   judges a fixed commit, and an occurrence runs a pinned definition.
 - A steer can change what the agent works on. It cannot change the

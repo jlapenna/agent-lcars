@@ -6,7 +6,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -41,6 +47,7 @@ const HARNESSES = {
       IS_SANDBOX: '1',
     }),
     route: '/v1/messages',
+    tool: '"name":"Bash"',
     toolResult: '"tool_result"',
     reply(res, call) {
       sse(res, [
@@ -104,6 +111,98 @@ const HARNESSES = {
       res.end();
     },
   },
+  codex: {
+    command: () => [
+      process.env.CODEX_BIN ?? 'codex',
+      '-c',
+      'model_reasoning_effort="low"',
+      '--enable',
+      'hooks',
+    ],
+    env(home, url) {
+      const codexHome = path.join(home, '.codex');
+      mkdirSync(codexHome);
+      writeFileSync(
+        path.join(codexHome, 'config.toml'),
+        `model = "test"\nmodel_provider = "fake"\n[model_providers.fake]\nname = "fake"\nbase_url = "${url}/v1"\nwire_api = "responses"\n`,
+      );
+      writeFileSync(
+        path.join(codexHome, 'hooks.json'),
+        JSON.stringify({
+          hooks: {
+            UserPromptSubmit: [
+              {
+                hooks: [
+                  {
+                    type: 'command',
+                    command: `touch ${path.join(home, 'hook-ran')}`,
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+      return { CODEX_HOME: codexHome, PROVIDER_BYPASS_HOOK_TRUST: '1' };
+    },
+    route: '/v1/responses',
+    tool: '"name":"exec_command"',
+    toolResult: '"function_call_output"',
+    // The review effort and the trusted hook must survive the change of mode.
+    verify({ request, hookRan }) {
+      assert.match(request, /"effort":"low"/u);
+      assert.ok(hookRan, 'codex ran no hook');
+    },
+    reply(res, call) {
+      const item = call
+        ? {
+            type: 'function_call',
+            id: `fc_${randomUUID()}`,
+            call_id: `call_${randomUUID()}`,
+            name: 'exec_command',
+            arguments: JSON.stringify({
+              cmd: `sleep ${TOOL_SECONDS}`,
+              yield_time_ms: 10_000,
+            }),
+            status: 'completed',
+          }
+        : {
+            type: 'message',
+            id: `msg_${randomUUID()}`,
+            role: 'assistant',
+            status: 'completed',
+            content: [{ type: 'output_text', text: 'ok', annotations: [] }],
+          };
+      const response = {
+        id: `resp_${randomUUID()}`,
+        object: 'response',
+        status: 'completed',
+        model: 'test',
+        output: [item],
+        usage: {
+          ...usage,
+          total_tokens: 2,
+          input_tokens_details: { cached_tokens: 0 },
+          output_tokens_details: { reasoning_tokens: 0 },
+        },
+      };
+      sse(res, [
+        [
+          'response.created',
+          {
+            type: 'response.created',
+            response: { ...response, status: 'in_progress', output: [] },
+          },
+        ],
+        [
+          'response.output_item.done',
+          { type: 'response.output_item.done', output_index: 0, item },
+        ],
+        ['response.completed', { type: 'response.completed', response }],
+      ]);
+      res.end();
+    },
+  },
 };
 
 async function drive(name, frame) {
@@ -137,7 +236,8 @@ async function drive(name, frame) {
       if (body.includes(STEER)) observed.steeredRequest = true;
       // Side requests (titles, summaries) offer no shell tool.
       const call =
-        body.includes('"name":"Bash"') && !body.includes(harness.toolResult);
+        body.includes(harness.tool) && !body.includes(harness.toolResult);
+      if (call) observed.request = body;
       harness.reply(res, call);
       if (!call || sent) return;
       sent = true;
@@ -182,6 +282,11 @@ async function drive(name, frame) {
   clearTimeout(timer);
   server.closeAllConnections();
   server.close();
+  harness.verify?.({
+    request: observed.request,
+    hookRan: existsSync(path.join(dir, 'hook-ran')),
+  });
+  delete observed.request;
   rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   return {
     ...observed,
@@ -217,4 +322,5 @@ async function check(name) {
   console.log(`${name}: steer and interrupt OK`);
 }
 
-for (const name of Object.keys(HARNESSES)) await check(name);
+for (const name of process.argv[2] ? [process.argv[2]] : Object.keys(HARNESSES))
+  await check(name);

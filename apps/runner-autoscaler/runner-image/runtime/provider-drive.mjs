@@ -1,16 +1,16 @@
 import { spawn } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
-import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { claude } from './drive/claude.mjs';
+import { codex } from './drive/codex.mjs';
 import { openRunControl } from './drive/run-control.mjs';
 
 // One provider round through the harness's programmatic mode
 // (docs/lifecycle-systems.md#provider-drive). Like the one-shot CLI, it writes
 // only the final message to stdout and answers with the round's exit status.
-const DRIVERS = { claude };
+const DRIVERS = { claude, codex };
 /** How long an interrupted turn may take to end before it is terminated. */
 const INTERRUPT_GRACE_MS = Number(
   process.env.PROVIDER_INTERRUPT_GRACE_MS ?? 10_000,
@@ -28,11 +28,36 @@ const child = spawn(command, [...args, ...driver.args], {
   // `timeout` signals its whole group; only the driver may stop the harness.
   detached: true,
 });
+/** JSON that stays one line for harnesses reading with Node's `readline`,
+ * which also splits at U+2028 and U+2029. */
+const encode = (record) =>
+  JSON.stringify(record)
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029');
 const accepted = [];
 const session = driver.connect({
-  write: (record) => child.stdin.write(`${JSON.stringify(record)}\n`),
+  write: (record) => child.stdin.write(`${encode(record)}\n`),
   end: () => child.stdin.end(),
   onAccepted: (id) => accepted.push(control.accept(id)),
+  // Structured harness errors only, one line each, written as they arrive: the
+  // runner reads provider limits and burned credentials from this file even
+  // when the round is interrupted or killed.
+  onFailure(text) {
+    if (process.env.PROVIDER_FAILURE_FILE)
+      appendFileSync(
+        process.env.PROVIDER_FAILURE_FILE,
+        `${text.replace(/[\r\n]+/gu, ' ')}\n`,
+      );
+  },
+  // For the correction round, when the harness chooses the session's id.
+  onSession(id) {
+    if (process.env.PROVIDER_SESSION_FILE)
+      writeFileSync(process.env.PROVIDER_SESSION_FILE, `${id}\n`);
+  },
+  options: {
+    resume: process.env.PROVIDER_RESUME_SESSION,
+    bypassHookTrust: process.env.PROVIDER_BYPASS_HOOK_TRUST === '1',
+  },
 });
 
 /** Signals the harness's process group; false when it has no members left. */
@@ -96,7 +121,7 @@ child.on('error', (error) => {
 });
 // The harness may exit with input still queued; its exit status decides.
 child.stdin.on('error', () => undefined);
-createInterface({ input: child.stdout }).on('line', (line) => {
+function receive(line) {
   let record;
   try {
     record = JSON.parse(line);
@@ -106,15 +131,19 @@ createInterface({ input: child.stdout }).on('line', (line) => {
   }
   session.receive(record);
   if (interrupted && record.type === 'result') session.close();
+}
+// Not `readline`, for the same reason: it would lose the record.
+let partial = '';
+child.stdout.setEncoding('utf8').on('data', (chunk) => {
+  const lines = `${partial}${chunk}`.split('\n');
+  partial = lines.pop();
+  for (const line of lines) receive(line);
 });
 child.on('close', async (code, signal) => {
+  if (partial) receive(partial);
   for (const timer of timers) clearTimeout(timer);
   control.close();
-  const { completed, message, failure } = session.outcome();
-  // Structured harness errors only: the runner classifies provider limits
-  // from this file.
-  if (failure && !interrupted && process.env.PROVIDER_FAILURE_FILE)
-    appendFileSync(process.env.PROVIDER_FAILURE_FILE, `${failure}\n`);
+  const { completed, message } = session.outcome();
   await Promise.all([
     ...accepted,
     interrupted && child.pid !== undefined && stopRemaining(),

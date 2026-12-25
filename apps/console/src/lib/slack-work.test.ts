@@ -60,10 +60,8 @@ vi.mock('./orchestrator-runtime', () => ({
   createScheduleStore: () => ({}),
   createOrchestratorRuntime: () => ({}),
 }));
-vi.mock('./work-interactions-router', () => ({
-  interact: vi.fn(),
-  awaitingForm: vi.fn(),
-}));
+vi.mock('./work-interactions-router', () => ({ interact: vi.fn() }));
+vi.mock('./work-form', () => ({ awaitingForm: vi.fn() }));
 vi.mock('./work-sessions', () => ({
   sessionDocsForRuns: vi.fn(),
   sessionForResume: vi.fn(),

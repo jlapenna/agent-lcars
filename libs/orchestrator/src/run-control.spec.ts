@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { decidedRun, isRefusal } from './decide';
+import { decidedRun, eventResumeRequestId, isRefusal } from './decide';
 import { MemoryStore } from './memory-store';
 import type { TaskId, WorkAnchor } from './model';
 import {
@@ -281,10 +281,42 @@ describe('replies to a working run', () => {
       taskId: WORK,
       requestId: 'r2',
       pipeline: 'claude',
-      params: { mode: 'reply', reply: 'text r2', replyPrincipal: 'p' },
+      params: {
+        mode: 'reply',
+        reply: 'text r2',
+        replyChannel: 'github',
+        replyPrincipal: 'github:someone',
+      },
     });
     if (isRefusal(next)) throw new Error(next.reason);
     expect(await f.waiting()).toBeUndefined();
+  });
+
+  it('keeps a reply ahead of events and its id bound between runs', async () => {
+    const f = await working();
+    await f.event('e1');
+    await f.reply('r1');
+    await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+    const task = (await f.store.readTask(WORK))?.task;
+    expect(task?.waitingReplies).toMatchObject([{ runId: f.runId }]);
+    const oldest = task?.eventResumes?.pending[0];
+    if (oldest === undefined) throw new Error('no waiting event');
+    expect(
+      await f.orchestrator.admitEventResume({
+        taskId: WORK,
+        requestId: eventResumeRequestId(oldest.seq),
+        pipeline: 'claude',
+      }),
+    ).toMatchObject({ reason: 'task-busy' });
+    expect(
+      await f.orchestrator.request({
+        taskId: WORK,
+        requestId: 'r1',
+        pipeline: 'claude',
+        params: { mode: 'reply', reply: 'other', replyPrincipal: 'p' },
+      }),
+    ).toMatchObject({ reason: 'duplicate-request' });
+    expect(await f.waiting()).toEqual(['r1']);
   });
 
   it('starts nothing when every reply was accepted', async () => {
