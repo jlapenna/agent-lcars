@@ -100,6 +100,10 @@ export async function recordPaneChange(
       wasBlocked &&
       change.kind === 'blocked' &&
       isStandingDialog(state.blocked, change, occurredAt);
+    // The terminal cannot show where a subagent works, and its hook leaves out
+    // what it asks from outside the allowlist. So does this, until it clears.
+    const by = wasBlocked ? state.blocked?.by : undefined;
+    const subagents = by !== undefined && by !== SESSION_ITSELF;
     if (change.kind === 'blocked') {
       // The hook that reported this block could not name the terminal.
       if (standing && change.paneId)
@@ -136,20 +140,20 @@ export async function recordPaneChange(
           reason: change.reason,
           ...(standing
             ? { standing: true as const }
-            : change.ask && { ask: change.ask }),
+            : !subagents && change.ask && { ask: change.ask }),
         },
         ...(change.paneId && { herdrPane: { paneId: change.paneId } }),
       }),
       ...(change.kind === 'failed' && { stopFailure: { reason: 'unknown' } }),
     };
     appendToSpool(spoolPath(stateDirectory), event);
-    const { blocked, ...rest } = state;
+    const { blocked: _replaced, ...rest } = state;
     writeHookSessionState(stateDirectory, {
       ...rest,
       seq,
       lastKind: kind,
       ...(kind === 'blocked' && {
-        blocked: { at, ...(standing && blocked?.by && { by: blocked.by }) },
+        blocked: { at, ...((standing || subagents) && by && { by }) },
       }),
       ...(kind === 'blocked' || kind === 'heartbeat'
         ? { lastLivenessAt: at }

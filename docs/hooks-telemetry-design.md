@@ -674,7 +674,9 @@ hooks and the terminal can report the same block in either order. A dialog
 opened after the recorded one was answered replaces it, and what it asks, even
 when no look saw the session work in between: a later status than a block the
 terminal reported, and for a block a hook reported, a question or a status more
-than ten seconds later. Otherwise the dialog is that same block.
+than ten seconds later. Otherwise the dialog is that same block. While a
+subagent's block stands, the terminal's text is left out: it cannot show where
+the subagent works.
 `lcars_events_agent_terminal_observations_total{kind}` counts these events.
 
 A Codex dialog hides the status line that names its thread. The agent therefore

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   type HookSessionState,
   readHookSessionState,
+  SESSION_ITSELF,
   writeHookSessionState,
 } from './hook-state';
 import { type PaneChange, recordPaneChange } from './pane-event';
@@ -90,7 +91,7 @@ describe('recordPaneChange', () => {
     expect(fs.existsSync(spoolPath(stateDirectory))).toBe(false);
   });
 
-  const hooked = { blocked: { at: T0, by: 'session' } };
+  const hooked = { blocked: { at: T0, by: SESSION_ITSELF } };
   it.each([
     ['a later dialog after its own', {}, 'permission', 1, true],
     ['the dialog a hook announced', hooked, 'permission', 5, false],
@@ -107,6 +108,19 @@ describe('recordPaneChange', () => {
       expect(readHookSessionState(stateDirectory, 's1')?.blocked).toEqual({
         at: at(seconds),
       });
+    },
+  );
+
+  it.each(['permission', 'question'] as const)(
+    'never adds what the terminal shows to a subagent’s block: %s',
+    async (reason) => {
+      store('blocked', { blocked: { at: T0, by: 'child-a' } });
+      const change = { kind: 'blocked', reason, ask: 'git push' } as const;
+      expect(await record(change, at(11))).toBe(true);
+      expect(spooled().blocked).toEqual({ reason });
+      expect(readHookSessionState(stateDirectory, 's1')?.blocked?.by).toBe(
+        'child-a',
+      );
     },
   );
 
