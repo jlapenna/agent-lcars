@@ -1,7 +1,6 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -166,7 +165,7 @@ describe('attached session over the socket', () => {
     vi.stubEnv('LCARS_EVENTS_SOCKET', path.join(directory, 'events.sock'));
     const file = path.join(directory, 'notices.mjs');
     fs.writeFileSync(file, OPENCODE_NOTICES_MODULE);
-    client = (await import(pathToFileURL(file).href)) as NoticesModule;
+    client = await vi.importActual<NoticesModule>(file);
   });
   afterEach(async () => {
     client.detachNotices(SESSION);

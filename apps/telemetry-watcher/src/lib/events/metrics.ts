@@ -1,11 +1,11 @@
 import * as http from 'node:http';
 
+import { HARNESS_CHANNEL } from '@agent-lcars/telemetry';
 import {
   SESSION_ATTENTION_STATES,
   SESSION_MESSAGE_OUTCOMES,
   type SessionAttention,
 } from '@agent-lcars/work';
-import { HARNESS_CHANNEL } from '@agent-lcars/telemetry';
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
 
 import type { SessionReportKind } from './subscribe-forwarder';

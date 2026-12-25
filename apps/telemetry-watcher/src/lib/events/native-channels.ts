@@ -1,5 +1,5 @@
-import { HARNESS_CHANNEL } from '@agent-lcars/telemetry';
 import type { AgentPipeline } from '@agent-lcars/dispatch-contracts';
+import { HARNESS_CHANNEL } from '@agent-lcars/telemetry';
 
 /**
  * Sessions attached over `notices.sock`, whose own process submits a notice
