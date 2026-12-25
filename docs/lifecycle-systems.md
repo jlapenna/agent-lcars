@@ -640,8 +640,9 @@ terminal and when its host last confirmed it, and deletes it on `none`; a
 report older than the stored one is ignored. A wait the Console refuses for
 the session itself (403 or 400) is not sent again until the session waits on
 something else; any other failure is retried with backoff. One exception: a
-wait refused before the hook path had delivered any of the session's
-telemetry is sent once more after the first delivery, because the Console
+wait that was sent before the hook path had delivered any of the session's
+telemetry, and refused, is sent once more after the first delivery, also
+when that delivery happened while the Console was answering, because the Console
 refuses a session it has no telemetry for, and a new session's first
 telemetry can arrive after its first wait. Telemetry the
 Console cannot read is such a failure (a 5xx), never a refusal: the wait it
