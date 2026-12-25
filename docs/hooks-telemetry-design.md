@@ -149,8 +149,9 @@ own file. `HARNESS_CAPABILITIES` composes them:
 
 | Facet         | Records                                                                                                |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
-| `cli`         | Command name, permission-skipping flags, interactive and headless resume arguments                     |
 | `attention`   | Which harnesses report a prompt, its answer and a failed turn themselves (section 4.8)                 |
+| `channel`     | The API that puts a message into a session a person started: transport, steer, wake and message ID     |
+| `cli`         | Command name, permission-skipping flags, interactive and headless resume arguments                     |
 | `context`     | How LCARS puts event notices and artifact context in front of the model during a turn                  |
 | `integration` | Settings hooks, plugin or extension; the installed file and the variable that relocates it             |
 | `lifecycle`   | Each native event LCARS uses, the hook name it is reported as, its `SessionEventKind`, and session end |
@@ -163,8 +164,13 @@ Rules:
 - A harness that offers no mechanism records `{ gap: '<evidence>' }`, naming
   the version or document checked. An absent, `false` or empty value is not a
   gap. Current gaps are Antigravity session end and subagents, OpenCode and Pi
-  subagents, Pi turn context, Antigravity prompts, Codex questions and failed
-  turns, and a declined Claude or Codex permission prompt.
+  subagents, Pi turn context, steering a running Codex or Antigravity session
+  that a person started, Antigravity prompts, Codex questions and failed turns,
+  and a declined Claude or Codex permission prompt.
+- `channel` records what a harness offers, not what LCARS already uses.
+  `interactive` covers a session LCARS did not start, for workstation notices.
+  The runner's [provider drive](lifecycle-systems.md#provider-drive) adds its
+  own entry to the same facet.
 - A new capability is a new facet file plus one line in
   `HARNESS_CAPABILITIES`. TypeScript rejects a facet that omits a harness, and
   `harness-capabilities.spec.ts` compares every facet with

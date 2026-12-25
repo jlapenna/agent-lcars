@@ -1,6 +1,7 @@
 import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
 
 import { HARNESS_ATTENTION } from './attention';
+import { HARNESS_CHANNEL } from './channel';
 import { HARNESS_CLI } from './cli';
 import { HARNESS_CONTEXT } from './context';
 import { HARNESS_INTEGRATION } from './integration';
@@ -10,6 +11,7 @@ import { HARNESS_TERMINAL } from './terminal';
 import { HARNESS_TRANSCRIPT } from './transcript';
 
 export * from './attention';
+export * from './channel';
 export * from './cli';
 export * from './context';
 export * from './harness-gap';
@@ -27,6 +29,7 @@ export * from './transcript';
  */
 export const HARNESS_CAPABILITIES = {
   attention: HARNESS_ATTENTION,
+  channel: HARNESS_CHANNEL,
   cli: HARNESS_CLI,
   context: HARNESS_CONTEXT,
   integration: HARNESS_INTEGRATION,
