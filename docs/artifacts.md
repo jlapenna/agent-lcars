@@ -518,6 +518,9 @@ telemetry flusher (`lcars-hook-flush.cjs`, its `events.ndjson` spool, and its
 telemetry-only** — zero outbound Outline API calls and no `Stop` / `SessionEnd`
 network drain barriers.
 
+Sessions can also publish, register and read feedback through typed tools; the
+[LCARS MCP server](mcp-server.md) runs the §5 commands and adds no hook.
+
 ### 7.1 Harness-specific context delivery (preserving Codex trust hashes)
 
 Telemetry hooks (`lcars hook <runtime>`) retain their existing per-event
