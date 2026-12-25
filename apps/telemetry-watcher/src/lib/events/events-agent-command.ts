@@ -33,7 +33,12 @@ import {
   readTranscriptSharingConsent,
   transcriptSharingPath,
 } from '../transcript-sharing-consent';
-import { sendCodexNotice, submitCodexNotice } from './codex-notice';
+import {
+  codexDaemonSocket,
+  sendCodexNotice,
+  steerThroughDaemon,
+  submitCodexNotice,
+} from './codex-notice';
 import { codexTerminalTargets } from './codex-target';
 import { fileDeliveredStore } from './delivered-store';
 import {
@@ -675,6 +680,7 @@ export async function executeEventsAgentCommand(
           native,
           log,
         );
+        metrics.noticesSocketUp = 1;
       } catch (error) {
         // Every session then gets its notices as an unattached one does.
         log({
@@ -700,6 +706,14 @@ export async function executeEventsAgentCommand(
       },
       sendCodex: (id, ids, since, render) =>
         sendCodexNotice(codex, id, ids, since, render),
+      steerCodex: (id, ids, since, render) =>
+        steerThroughDaemon(
+          codexDaemonSocket(proc.env, proc.home),
+          id,
+          ids,
+          since,
+          render,
+        ),
       send: (address, text, condition) =>
         herdrCoreSend(defaultRunFile, config.hc, address, text, condition),
       codexSubmissions: fileDeliveredStore(

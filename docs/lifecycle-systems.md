@@ -578,9 +578,12 @@ counts each notice it cannot deliver in
 `lcars_events_agent_session_reports_total{kind,outcome}`.
 `lcars_events_agent_deliveries_total{outcome,channel}` says how a delivered
 notice arrived: `native` (an [attached session](event-subscriptions.md#attached-sessions)),
-`hook`, `codex-queue` or `terminal`. Other outcomes have `channel="none"`.
+`codex-steer`, `codex-queue`, `hook` or `terminal`. Other outcomes have
+`channel="none"`.
 `lcars_events_agent_attached_sessions{runtime}` is how many sessions are
 attached now; zero with no such session running is idle, not a failure.
+`lcars_events_agent_notices_socket_up` is 1 while sessions can attach. At 0, on
+a host with a credential, every notice falls back to another channel.
 
 A notice waits as `native-receipt-pending` while its session holds it without
 having taken it in, and `native-refused` means the harness turned it down. Both
@@ -595,8 +598,9 @@ Some undeliverable notices and reports are expected:
   refused rather than typed into another program. The terminal does not name
   its session, so delivery cannot re-record the process itself.
 - `not-addressable`, `terminal-gone` and `session-ended`: the session was not
-  attached and was never in a herdr-core terminal, its terminal closed, or it
-  ended before the notice arrived. These follow from how the operator ran the
+  attached and had no herdr-core terminal or
+  [other way in](event-subscriptions.md#sessions-without-a-terminal), its
+  terminal closed, or it ended before the notice arrived. These follow from how the operator ran the
   session.
 - `ended` reports go only for sessions LCARS can have seen: one with more than
   its end event recorded, or with a delivered hook event. A short-lived

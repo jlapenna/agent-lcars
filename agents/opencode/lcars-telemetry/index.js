@@ -23,7 +23,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=5
+ * LCARS_INTEGRATION_VERSION=6
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -43,6 +43,11 @@ const SNAPSHOT_PREFIX = 'lcars-opencode-';
 const STALE_SNAPSHOT_MS = 10 * 60 * 1000;
 // Upper bound on how long shutdown waits for in-flight reports.
 const DISPOSE_WAIT_MS = 5000;
+// OpenCode sets up a changed plugin again in the same process. The old copy
+// leaves its attached sessions here for the new one, which would otherwise
+// not know an idle session until its next turn.
+const HANDOFF = Symbol.for('agent-lcars.notice-sessions');
+const HANDOFF_MS = 10000;
 // Lifecycle events outrank tool events when a report is queued behind one
 // already in flight.
 const PRIORITY = {
@@ -340,21 +345,30 @@ export default {
       else queuedNotices.set(item.id, ids);
     }
 
+    // What each session is doing now; a lookup below can answer out of order.
+    const sessionStates = new Map();
+
     /** Attaches a top-level session for event notices, or updates its state. */
-    async function reportState(sessionID, state) {
-      if (process.env.LCARS_RUN_ID) return;
-      if (typeof sessionID !== 'string' || childSessions.has(sessionID)) return;
+    async function reportState(sessionID) {
       if (!noticesAttached(sessionID)) {
         const info = await ctx.session.get({ sessionID });
         if (!info || info.parentID) return;
+        // Deleted, or the plugin was disposed, during the lookup.
+        if (!sessionStates.has(sessionID) || ac.signal.aborted) return;
         attachedSessions.add(sessionID);
       }
-      attachNotices('opencode', sessionID, state, (frame) =>
-        submitNotice(sessionID, frame),
+      attachNotices(
+        'opencode',
+        sessionID,
+        sessionStates.get(sessionID),
+        (frame) => submitNotice(sessionID, frame),
       );
     }
     function trackState(sessionID, state) {
-      reportState(sessionID, state).catch(() => undefined);
+      if (process.env.LCARS_RUN_ID) return;
+      if (typeof sessionID !== 'string' || childSessions.has(sessionID)) return;
+      sessionStates.set(sessionID, state);
+      reportState(sessionID).catch(() => undefined);
     }
 
     // The success event names neither the tool nor its input.
@@ -501,6 +515,7 @@ export default {
           if (typeof sessionID === 'string') {
             deletedInfo.set(sessionID, data.info ?? data);
           }
+          sessionStates.delete(sessionID);
           detachNotices(sessionID);
           track('SessionEnd', sessionID);
           return;
@@ -525,13 +540,27 @@ export default {
       })();
     }
 
+    for (const [sessionID, was] of globalThis[HANDOFF] ?? []) {
+      const fresh = Date.now() - was.at < HANDOFF_MS;
+      if (fresh && was.fallbackDirectory !== fallbackDirectory) continue;
+      globalThis[HANDOFF].delete(sessionID);
+      if (fresh) trackState(sessionID, was.state);
+    }
+
     return async () => {
       // Let queued microtasks on the event iterable deliver final execution
       // events before aborting the subscription and draining in-flight hooks.
       await Promise.resolve();
       await Promise.resolve();
       ac.abort();
-      for (const sessionID of attachedSessions) detachNotices(sessionID);
+      const left = (globalThis[HANDOFF] ??= new Map());
+      for (const sessionID of attachedSessions) {
+        detachNotices(sessionID);
+        // Deleted sessions have no state.
+        const state = sessionStates.get(sessionID);
+        if (!state) continue;
+        left.set(sessionID, { state, fallbackDirectory, at: Date.now() });
+      }
       if (eventLoop) await eventLoop.catch(() => undefined);
       await drain();
     };

@@ -285,6 +285,7 @@ export class SessionAttentionReporter {
       return { attention: 'none' };
     }
     this.gone.delete(state.sessionId);
+    if (!check.address) return { attention: 'none' };
     const answer = await this.deps.getTerminal(check.address);
     // Only herdr-core's own word that the terminal is gone clears a wait; a
     // core that does not answer (restarting, say) leaves what stands.

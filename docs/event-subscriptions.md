@@ -48,18 +48,34 @@ Typing into a herdr-core terminal is the fallback. The
 [`channel` facet](hooks-telemetry-design.md#31-harness-capability-record)
 records what each harness offers.
 
-| Harness     | Native delivery                                                                 | Receipt                                    | Without it                        |
-| ----------- | ------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------- |
-| Claude Code | Attached mod: `$.prompt.submit`, working or idle                                | The call resolves when the prompt enters   | `PostToolUse` hook, then terminal |
-| OpenCode    | Attached plugin: `ctx.session.synthetic`, working or idle                       | `session.inbox.delivered` with the same ID | Terminal at a prompt              |
-| Pi          | Attached extension: `pi.sendMessage`, working or idle                           | `message_start` carrying the notice ID     | Terminal at a prompt              |
-| Codex       | `PostToolUse` hook while working; app-server queue at a visible terminal prompt | Client message ID in thread history        | None: a thread must be visible    |
-| Antigravity | `PreInvocation` hook while working                                              | The hook confirms after it writes          | Terminal at a prompt              |
+| Harness     | Native delivery                                                           | Receipt                                    | Without it                        |
+| ----------- | ------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------- |
+| Claude Code | Attached mod: `$.prompt.submit`, working or idle                          | The call resolves when the prompt enters   | `PostToolUse` hook, then terminal |
+| OpenCode    | Attached plugin: `ctx.session.synthetic`, working or idle                 | `session.inbox.delivered` with the same ID | Terminal at a prompt              |
+| Pi          | Attached extension: `pi.sendMessage`, working or idle                     | `message_start` carrying the notice ID     | Terminal at a prompt              |
+| Codex       | App-server daemon: `turn/steer` while working. App-server queue when idle | Client message ID in thread history        | `PostToolUse` hook while working  |
+| Antigravity | `PreInvocation` hook while working                                        | The hook confirms after it writes          | Terminal at a prompt              |
 
-Antigravity's `agentapi send-message` can wake an idle conversation, but only
-from a process holding the credentials Antigravity gives its tool commands.
-Codex can queue for a thread that has no herdr-core terminal. LCARS uses
-neither yet, so both are open gaps, not harness limits.
+### Sessions without a terminal
+
+LCARS records when it finds a session in no herdr-core terminal. An attached
+session does not need one. For the others, the session's own hooks say whether a
+turn is running, and a turn with no hook event for an hour no longer counts as
+running. While the turn is `blocked` on a prompt, its notices wait.
+
+| Harness                 | Turn running              | Idle                                           |
+| ----------------------- | ------------------------- | ---------------------------------------------- |
+| Codex                   | Steer, then the hook      | App-server queue, which Codex drains when idle |
+| Antigravity             | `PreInvocation` hook      | Not delivered: `not-addressable`               |
+| Claude Code, unattached | `PostToolUse` hook        | Not delivered: `not-addressable`               |
+| OpenCode, unattached    | Plugin, after a tool call | Not delivered: `not-addressable`               |
+
+**Open gap:** nothing LCARS may use wakes an idle Antigravity session outside a
+terminal. `agentapi send-message` can, but only with a token that Antigravity
+gives its own tool commands. LCARS does not copy that token into a service.
+`agy acp` is not a way in either. On agy 1.6.4 it loaded a conversation that an
+interactive session had open and ran a turn there, but in its own process: the
+open session never showed the turn and, asked afterwards, did not know of it.
 
 ### Attached sessions
 
@@ -82,7 +98,8 @@ time:
 - **Reconnecting.** The agent ends each stream after nine minutes, because
   Claude Code allows a request ten, and the session attaches again at once. When
   the agent is not there, the session retries with backoff for about a minute
-  and then waits for its next turn to start or end. Nothing polls.
+  and then waits for its next turn to start or end. Each time it attaches, the
+  next outage gets a full minute of retries again. Nothing polls.
 - **Receipts.** `ids` are the receipt IDs of the notices in `text`. The session
   sends `ok: true` once the text has entered the conversation, never when it is
   only queued. `ok: false` means the harness refused it, and the notice is
@@ -103,6 +120,41 @@ time:
   the second.
 - **Trust.** The directory's permissions are the access check, as for
   `events.sock`: any process of the same user can attach for a session.
+
+### Steering a Codex turn
+
+On a host that runs Codex's app-server daemon, the terminal client's thread
+lives in the daemon, so another client can add a message to its running turn.
+The agent connects to the daemon's control socket,
+`$CODEX_HOME/app-server-control/app-server-control.sock`, only when it has a
+notice for a working Codex session:
+
+1. `thread/read` must report the thread `active`. The daemon reports a thread it
+   does not hold as `notLoaded`.
+2. The agent looks for the notice's client message ID in the thread's `full`
+   history. The `summary` view omits steered messages.
+3. `turn/steer` names the turn that is running, so Codex refuses the notice if
+   that turn has ended.
+4. The client message ID in history is the receipt. Without one, the next
+   attempt follows [Codex queue retries](#codex-queue-retries).
+
+The agent never starts the daemon, never resumes a thread and never answers a
+request that Codex addresses to its clients. With no daemon, a thread the daemon
+does not hold, or a refusal, the notice goes through the `PostToolUse` hook.
+
+### When an update reaches running sessions
+
+A workstation CLI release replaces the adapters on disk. No release restarts a
+harness:
+
+- **OpenCode** watches its plugin directory and reloads the plugin in the
+  running server. The new copy attaches the sessions that the old one had
+  attached, so an idle session keeps its channel.
+- **Codex** reads its hook entries and their trust records again for each new
+  thread, in the app-server daemon too. An open thread keeps the entries it
+  started with. They call a script that runs the installed CLI.
+- **Claude Code and Pi** load the adapter into each session's own process. An
+  open session keeps its copy until it restarts, or until Pi's `/reload`.
 
 ## Codex queue retries
 

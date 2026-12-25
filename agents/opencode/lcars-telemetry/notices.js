@@ -70,6 +70,7 @@ function connectNotices(sessionId, session) {
       submitted: [...session.submitted],
     },
     (response) => {
+      if (response.statusCode === 200) session.tries = 0;
       let buffer = '';
       response.setEncoding('utf8');
       response.on('data', (chunk) => {

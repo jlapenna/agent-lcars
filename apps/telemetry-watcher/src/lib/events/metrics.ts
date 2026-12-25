@@ -41,6 +41,8 @@ export const DELIVERY_CHANNELS = [
   'native',
   /** Context a tool or model hook returned during a running turn. */
   'hook',
+  /** Added to the running turn through Codex's app-server daemon. */
+  'codex-steer',
   'codex-queue',
   /** Typed into the session's herdr-core terminal. */
   'terminal',
@@ -124,6 +126,7 @@ export class DeliveryMetrics {
   /** Unix seconds; 0 until the first successful pull. */
   lastSuccessfulPull = 0;
   streamErrors = 0;
+  noticesSocketUp = 0;
   attachedSessions: () => ReadonlyMap<string, number> = () => new Map();
   readonly deliveries = new Map<DeliveryOutcome, number>(
     DELIVERY_OUTCOMES.map((outcome) => [outcome, 0]),
@@ -316,6 +319,16 @@ export class DeliveryMetrics {
         ))
           if (interactive.transport === 'in-process')
             this.set({ runtime }, counts.get(runtime) ?? 0);
+      },
+    });
+
+    const noticesSocketUp = () => this.noticesSocketUp;
+    new Gauge({
+      name: `${PREFIX}_notices_socket_up`,
+      help: '1 while sessions can attach for native delivery; 0 on a configured host sends every notice another way.',
+      registers,
+      collect() {
+        this.set(noticesSocketUp());
       },
     });
 
