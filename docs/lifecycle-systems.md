@@ -627,7 +627,11 @@ its status line names):
 herdr-core decides what "seen" means: looking at the terminal in Herdr or
 Ovis turns `done` into `idle`, which clears the wait. A session outside a
 herdr-core terminal has no status to read and is never reported, and neither
-is a Claude Code subagent, which shares its parent's terminal.
+is a Claude Code subagent, which shares its parent's terminal. A session whose
+own last hook event came from a checkout outside the telemetry allowlist
+([hooks-telemetry-design.md](hooks-telemetry-design.md#41-client-lcars-hook))
+reports `none`, so a wait it already had is cleared, until an admitted event of
+its own shows that it came back.
 
 A new `blocked` or `waiting` must hold for ten seconds before it is reported,
 with the time it began; `none` is reported at once. The agent keeps what it
