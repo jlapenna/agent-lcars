@@ -63,8 +63,8 @@ run "each_host_identity_may_only_pull_its_own_subscription" {
     error_message = "The console may only publish deliveries."
   }
   assert {
-    condition     = length(var.agent_event_delivery_hosts) == 4 && contains(var.agent_event_delivery_hosts, "pike")
-    error_message = "The default delivery hosts are the four telemetry hosts."
+    condition     = length(var.agent_event_delivery_hosts) == 5 && contains(var.agent_event_delivery_hosts, "pike") && contains(var.agent_event_delivery_hosts, "worf")
+    error_message = "The default delivery hosts are the five telemetry hosts."
   }
 }
 
