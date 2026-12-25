@@ -23,7 +23,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=8
+ * LCARS_INTEGRATION_VERSION=9
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -266,21 +266,26 @@ function createTelemetryReporter({
     hold(report(hookEventName, sessionID));
   }
 
-  function reportWait(hookEventName, sessionID, asked = {}) {
+  /** `asker` is the session that asks: `sessionID` itself or its subagent. */
+  function reportWait(hookEventName, sessionID, asker = sessionID, asked = {}) {
     const occurredAt = new Date().toISOString();
     const send = async () => {
       await firstReports.get(sessionID);
       // The client places a session by its directory, so one whose own
       // directory is unknown is not reported.
-      const cwd = await loadDirectory(sessionID);
-      if (!cwd) return;
+      const subagent = asker !== sessionID;
+      const cwd = await loadDirectory(asker).catch(() => undefined);
+      if (!cwd && !subagent) return;
       await runHook(
         JSON.stringify({
           hook_event_name: hookEventName,
           session_id: sessionID,
-          cwd,
-          occurred_at: occurredAt,
           ...asked,
+          // The client leaves out what a subagent asks when it works outside
+          // the allowlist, so it needs the subagent's directory, or none.
+          cwd,
+          ...(subagent && { agent_id: asker }),
+          occurred_at: occurredAt,
         }),
       );
     };
@@ -356,9 +361,9 @@ export default {
       if (typeof sessionID !== 'string' || !requestID) return;
       const root = rootOf(sessionID);
       const open = waiting.get(root) ?? new Map();
-      open.set(requestID, { hookEventName, asked });
+      open.set(requestID, { hookEventName, asker: sessionID, asked });
       waiting.set(root, open);
-      reportWait(hookEventName, root, asked);
+      reportWait(hookEventName, root, sessionID, asked);
     }
 
     function closeWait(sessionID, requestID) {
@@ -371,7 +376,7 @@ export default {
       if (next) {
         // The request reported last was answered; show one that still waits.
         if (shown === requestID)
-          reportWait(next.hookEventName, root, next.asked);
+          reportWait(next.hookEventName, root, next.asker, next.asked);
         return;
       }
       waiting.delete(root);

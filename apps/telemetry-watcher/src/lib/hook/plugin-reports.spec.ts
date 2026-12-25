@@ -92,10 +92,13 @@ describe('OpenCode plugin', () => {
       location: { directory: '/w' },
       event: { subscribe },
       session: {
-        get: async ({ sessionID }: { sessionID: string }) => ({
-          id: sessionID,
-          directory: '/own',
-        }),
+        get: async ({ sessionID }: { sessionID: string }) => {
+          if (sessionID === 'unreadable') throw new Error('no such session');
+          return {
+            id: sessionID,
+            directory: sessionID === 'child' ? '/child' : '/own',
+          };
+        },
         context: async () => [],
       },
     });
@@ -130,6 +133,43 @@ describe('OpenCode plugin', () => {
       );
     expect(at('PermissionRequest') <= at('ElicitationResult')).toBe(true);
     await dispose();
+  });
+
+  it('names the subagent that asks and where it works, also when it asks again', async () => {
+    const { queue, wake, dispose } = await start();
+    const emit = async (type: string, data: unknown, count: number) => {
+      queue.push({ type, data });
+      wake();
+      await vi.waitFor(() => expect(payloads()).toHaveLength(count), 5_000);
+    };
+    await emit('session.created', { sessionID: 'root' }, 1);
+    for (const sessionID of ['child', 'unreadable'])
+      queue.push({
+        type: 'session.created',
+        data: { sessionID, parentID: 'root' },
+      });
+    const asked = { action: 'bash', resources: ['ls'] };
+    const ask = (id: string, sessionID: string, count: number) =>
+      emit('permission.asked', { id, sessionID, ...asked }, count);
+    await ask('p1', 'child', 2);
+    await ask('p2', 'root', 3);
+    await emit('permission.replied', { sessionID: 'root', requestID: 'p2' }, 4);
+    await ask('p3', 'unreadable', 5);
+    await dispose();
+    const [, first, own, again, unreadable] = payloads();
+    for (const report of [first, again])
+      expect(report).toMatchObject({
+        session_id: 'root',
+        agent_id: 'child',
+        cwd: '/child',
+      });
+    expect(own).toMatchObject({ session_id: 'root', cwd: '/own' });
+    expect(own).not.toHaveProperty('agent_id');
+    expect(unreadable).toMatchObject({
+      session_id: 'root',
+      agent_id: 'unreadable',
+    });
+    expect(unreadable).not.toHaveProperty('cwd');
   });
 
   it('reports prompts for the root session, their answer, and a failed turn', async () => {
@@ -200,8 +240,12 @@ describe('OpenCode plugin', () => {
     expect(new Set(payloads().map((p) => p['session_id']))).toEqual(
       new Set(['root']),
     );
-    // The client places the session by it, not by where OpenCode serves from.
-    expect(new Set(payloads().map((p) => p['cwd']))).toEqual(new Set(['/own']));
+    // The client places each report by it, not by where OpenCode serves.
+    expect(payloads().map((p) => p['cwd'])).toEqual([
+      '/own',
+      '/child',
+      ...Array<string>(5).fill('/own'),
+    ]);
   });
 });
 
