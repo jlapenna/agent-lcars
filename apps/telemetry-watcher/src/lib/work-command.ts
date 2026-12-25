@@ -40,7 +40,9 @@ import { OpenAPILink } from '@orpc/openapi/fetch';
 import { ulid } from 'ulid';
 
 import { executeJobSecretsCommand } from './job-secrets-command';
+import { resolveSessionId } from './session-id';
 import type { WorkCommandDeps } from './work-command-deps';
+import { executeHandoffCommand } from './work-handoff-command';
 
 export type { WorkCommandDeps } from './work-command-deps';
 
@@ -57,6 +59,9 @@ export const WORK_CLI_USAGE =
   '       work outbox [--json] | work outbox retire <entry-id> --reason "<text>" (operator: list outstanding deliveries; retire one that can never deliver)\n' +
   '       work owner <owner/repo>#<n> [--json] (read-only: who Console says is working a GitHub issue or PR)\n' +
   '       work owner linear:<identifier> [--json] | work issue <owner/repo#n|linear:identifier>\n' +
+  '       work handoff <owner/repo#n|id> [--no-branch] [--replace] (inside a local session: record that the fleet now holds what this checkout pushed)\n' +
+  '       work takeover <owner/repo#n|id> [--json] [--replace] (inside a local session: hold the work here and print the brief to continue from; refused while a run is live, and while another session holds it unless --replace)\n' +
+  "       work release <owner/repo#n|id> [--force] (remove this session's handoff record; --force removes another session's)\n" +
   '       work issues [refresh] --tracker <github|linear> [--repo <owner/name>] [--team <uuid>] [--cursor <cursor>]\n' +
   '       work dispatch <owner/repo#n|linear:identifier> --pipeline <claude|codex|opencode|agy|pi> --request-id <key> [--repo <owner/name>]\n' +
   '       work ask --file <question.json> | work say --file <update.json> | work inbox [--ack <questionId>] (native runs only)\n' +
@@ -84,6 +89,12 @@ export function defaultWorkCommandDeps(
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     stdout: (line) => process.stdout.write(`${line}\n`),
     stderr: (line) => process.stderr.write(`${line}\n`),
+    sessionId: () => {
+      const resolved = resolveSessionId(env);
+      return resolved.ok ? resolved.sessionId : undefined;
+    },
+    git: async (args) =>
+      (await execFileAsync('git', args, { timeout: 30_000 })).stdout.trim(),
     token: async () => {
       if (env['LCARS_TOKEN']) return env['LCARS_TOKEN'];
       const sa = env['LCARS_SERVICE_ACCOUNT'];
@@ -329,6 +340,14 @@ function ownerLines(owner: AnchorOwner): string[] {
   }
   if (owner.cliSessions.length === 0) {
     lines.push('  session  none referencing this anchor');
+  }
+  const { handoff } = owner;
+  if (handoff !== undefined) {
+    const direction =
+      handoff.to === 'fleet' ? 'handed to the fleet by' : 'taken over by';
+    lines.push(
+      `  handoff  ${direction} ${handoff.sessionId}${handoff.host === undefined ? '' : ` on ${handoff.host}`}  ${handoff.at}${handoff.standing ? '' : '  (no longer stands: the session is not live)'}`,
+    );
   }
   const pr = owner.pullRequest;
   if (pr !== undefined) {
@@ -703,6 +722,12 @@ export async function executeWorkCommand(
             'Lifecycle snapshot truncated; health/latency series suppressed.',
           );
         return { ok: snapshot.complete };
+      }
+      case 'handoff':
+      case 'takeover':
+      case 'release': {
+        const result = await executeHandoffCommand(sub, rest, deps, c);
+        return result.usage ? usageFailure(deps) : { ok: result.ok };
       }
       case 'owner': {
         const json = rest.includes('--json');

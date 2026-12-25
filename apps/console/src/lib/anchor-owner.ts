@@ -15,6 +15,7 @@ import type {
   CliSessionsResult,
   PullRequestAuthorship,
 } from './cli-sessions';
+import { readHandoffView } from './handoffs';
 import { issueReferenceForTask, readSourceWorkBinding } from './issue-trackers';
 import { withItemRunIssues } from './item-run-issues';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
@@ -76,7 +77,12 @@ function toOwnerSession(
  */
 type OwnerContext = Pick<
   WorkContext,
-  'sessionsFor' | 'now' | 'cliSessions' | 'pullRequestAuthors'
+  | 'sessionsFor'
+  | 'now'
+  | 'cliSessions'
+  | 'pullRequestAuthors'
+  | 'handoffs'
+  | 'cliSession'
 > & {
   runtime: Pick<OrchestratorRouteDeps, 'store' | 'readPullRequestReviewState'>;
 };
@@ -153,6 +159,7 @@ async function readPullRequestReviews(
   Pick<AnchorOwner, 'pullRequest'> & {
     warning?: string;
     authorship?: PullRequestAuthorship;
+    headBranch?: string;
   }
 > {
   const read = context.runtime.readPullRequestReviewState;
@@ -180,6 +187,7 @@ async function readPullRequestReviews(
             complete: state.complete,
           },
           authorship: state.authorship,
+          ...(state.headBranch && { headBranch: state.headBranch }),
         };
   } catch (error) {
     // An issue number answers the pull-request query with NOT_FOUND.
@@ -201,27 +209,44 @@ export async function readAnchorOwner(
   // The pull request's own commits name its authors, so its state is read
   // first and the session match waits on it.
   const pullRequestReviews = readPullRequestReviews(context, anchor);
-  const [ownership, reviews] = await Promise.all([
+  let handoffWarning: string | undefined;
+  const [ownership, reviews, handoff] = await Promise.all([
     readTaskOwner(
       context,
       anchor,
-      pullRequestReviews.then(({ authorship }) =>
-        readAnchorSessions(context, anchor, { authorship }),
+      pullRequestReviews.then(({ authorship, headBranch }) =>
+        readAnchorSessions(context, anchor, { authorship, headBranch }),
       ),
       undefined,
       anchor.repo,
     ),
     pullRequestReviews,
+    // `readAnchorSessions` reads the record itself for the verdict; this
+    // read describes it. A failure here leaves the answer without its
+    // `handoff`, which is said and makes it incomplete.
+    readHandoffView(
+      context,
+      { kind: 'github', ...anchor },
+      { repo: anchor.repo },
+      (error) => {
+        // The wording `readAnchorSessions` uses, so one failure is said once.
+        handoffWarning = `Handoff records unavailable (${error instanceof Error ? error.message : String(error)}).`;
+      },
+    ),
   ]);
+  const warnings = [reviews.warning, handoffWarning].filter(
+    (warning) => warning !== undefined,
+  );
   return {
     anchor,
     ...ownership,
+    ...(handoff && { handoff }),
     // A failed read may hide the live author, so nobody-found is not final.
-    ...(reviews.warning === undefined
+    ...(warnings.length === 0
       ? {}
       : {
           complete: false,
-          warnings: [...ownership.warnings, reviews.warning],
+          warnings: [...new Set([...ownership.warnings, ...warnings])],
         }),
     ...(reviews.pullRequest === undefined
       ? {}

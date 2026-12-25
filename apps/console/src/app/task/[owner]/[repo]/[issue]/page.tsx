@@ -1,5 +1,8 @@
+import { logger } from '@agent-lcars/logging';
 import { notFound } from 'next/navigation';
 
+import { anchorSessionReads } from '../../../../../lib/anchor-sessions';
+import { readHandoffView } from '../../../../../lib/handoffs';
 import { getTaskDetail } from '../../../../../lib/task-detail';
 import { consolePage } from '../../../../console-page';
 import {
@@ -30,7 +33,23 @@ export default consolePage<PageProps>({
       notFound();
     }
 
-    const task = await getTaskDetail(owner, repo, issueNumber);
+    const [task, handoff] = await Promise.all([
+      getTaskDetail(owner, repo, issueNumber),
+      readHandoffView(
+        anchorSessionReads,
+        { kind: 'github', repo: `${owner}/${repo}`, issue: issueNumber },
+        // An admin page: every session's details.
+        'all',
+        (error) =>
+          logger.error(
+            'agent-lcars: handoff unreadable for %s/%s#%s; serving the item without it: %s',
+            owner,
+            repo,
+            issueNumber,
+            String(error),
+          ),
+      ),
+    ]);
 
     if (task.status === 'not-found') {
       notFound();
@@ -76,6 +95,7 @@ export default consolePage<PageProps>({
       body: (
         <ItemPageContent
           detail={detail}
+          handoff={handoff}
           canViewSessions={session.user?.isAdmin === true}
         />
       ),

@@ -65,6 +65,10 @@ export interface WorkContext {
   /** The CLI sessions that wrote a pull request, for the same query
    *  (`anchor-sessions.ts`). */
   pullRequestAuthors?: AnchorSessionReads['pullRequestAuthors'];
+  /** Handoff records and the read of the session one names
+   *  (docs/lifecycle-systems.md, "Local and fleet handoff"). */
+  handoffs?: AnchorSessionReads['handoffs'];
+  cliSession?: AnchorSessionReads['cliSession'];
   /** Schedule storage -- separate from `OrchestratorRouteDeps` on purpose:
    *  a schedule is not a `Task` (see `schedule-store.ts`). */
   scheduleStore: ScheduleStore;

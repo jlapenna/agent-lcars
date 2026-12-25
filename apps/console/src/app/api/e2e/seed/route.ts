@@ -37,6 +37,7 @@ import {
   E2E_OPENCODE_SESSION_IDS,
   E2E_PAGINATED_SESSION_ID,
 } from '../../../../lib/e2e-transcript-fixtures';
+import { handoffStore } from '../../../../lib/handoff-store';
 import { sessionAttentionStore } from '../../../../lib/session-attention-store';
 import { sessionMessageStore } from '../../../../lib/session-message-store';
 
@@ -530,6 +531,11 @@ export async function POST(req: NextRequest) {
           now: new Date(),
         }),
         sessionMessageStore.clear(E2E_CLI_SESSION_IDS.idle),
+        // Handoff records the fixture sessions made through the Work API.
+        ...Object.values(E2E_CLI_SESSION_IDS).map(async (sessionId) => {
+          for (const { anchor } of await handoffStore.forSession(sessionId))
+            await handoffStore.remove(anchor);
+        }),
       ]);
       return NextResponse.json({ success: true });
     }

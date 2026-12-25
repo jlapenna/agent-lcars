@@ -14,6 +14,7 @@ import {
 import { isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
 import { workRepository } from '@agent-lcars/work';
 import {
+  type HandoffAnchor,
   isSourceManagedWork,
   itemsContract,
   type MaintenanceTickOutput,
@@ -31,6 +32,13 @@ import { readAnchorOwner, readTrackerIssueOwner } from './anchor-owner';
 import { readCodexReviewUsageMetrics } from './codex-review-usage-metrics';
 import { controlPlaneRepositories } from './deployment';
 import { githubDispatchRouter } from './github-dispatch-router';
+import {
+  type HandoffContext,
+  handoffScope,
+  readHandoffView,
+  recordHandoff,
+  releaseHandoff,
+} from './handoffs';
 import {
   dispatchIssueSource,
   listIssueSources,
@@ -153,6 +161,41 @@ const reader = os.use(async ({ context, next }) => {
   }
   return next({ context: { principal } });
 });
+
+/** The anchor in the spelling its task uses, or nothing when the principal
+ *  may not act on it: a GitHub anchor outside the control-plane repositories
+ *  or the principal's repository binding, or stored Work outside its grant.
+ *  The handoff routes are not among `repositoryBoundOperations`, so a
+ *  repository-bound identity is refused before it reaches this; the binding
+ *  is checked here all the same, in case that list ever admits them. */
+async function authorizedHandoffAnchor(
+  context: WorkContext & { principal: WorkPrincipal },
+  anchor: HandoffAnchor,
+): Promise<HandoffAnchor | undefined> {
+  if (anchor.kind === 'work') {
+    const task = await context.runtime.store.readTask({ workId: anchor.id });
+    return task === undefined ||
+      mayAccessStoredWork(context.principal, task.task.work)
+      ? anchor
+      : undefined;
+  }
+  const repo = controlPlaneRepositories().find(
+    (candidate) => candidate.toLowerCase() === anchor.repo.toLowerCase(),
+  );
+  return repo === undefined ||
+    repositoryForbiddenReason(context.principal, repo) !== undefined
+    ? undefined
+    : { ...anchor, repo };
+}
+
+function handoffContext(context: WorkContext): HandoffContext {
+  const { handoffs, cliSession } = context;
+  if (handoffs === undefined || cliSession === undefined)
+    throw new ORPCError('INTERNAL_SERVER_ERROR', {
+      message: 'handoff records are not configured',
+    });
+  return { handoffs, cliSession, runtime: context.runtime, now: context.now };
+}
 
 /** The issue-owner query alone also accepts `work.reader` (#2502): the
  *  an ownership-only scope that grants no other Work operation.
@@ -486,8 +529,66 @@ export const workRouter = os.router({
     }
     const task = await readWorkTask(context, input.id);
     if (task === undefined) throw errors.NOT_FOUND();
-    return viewWithEvidence(context, input.id, task.task, input.timeline);
+    // The handoff names a session and who recorded it: for the scope that
+    // records handoffs, not for the reaper's maintenance reads.
+    if (!principal.scopes.has('work.operator'))
+      return viewWithEvidence(context, input.id, task.task, input.timeline);
+    const [view, handoff] = await Promise.all([
+      viewWithEvidence(context, input.id, task.task, input.timeline),
+      readHandoffView(
+        context,
+        { kind: 'work', id: input.id },
+        handoffScope({ kind: 'work', id: input.id }, task.task.work),
+        (error) =>
+          logger.error(
+            'agent-lcars: handoff unreadable for work %s; serving the item without it: %s',
+            input.id,
+            String(error),
+          ),
+      ),
+    ]);
+    return { ...view, ...(handoff && { handoff }) };
   }),
+
+  /** Records which side holds an anchor (docs/lifecycle-systems.md, "Local
+   *  and fleet handoff"). It changes who counts as the interactive owner and
+   *  nothing else: no run starts, stops or is refused. */
+  recordHandoff: operator.recordHandoff.handler(
+    async ({ input, context, errors }) => {
+      const anchor = await authorizedHandoffAnchor(context, input.anchor);
+      if (anchor === undefined) throw errors.FORBIDDEN();
+      const result = await recordHandoff(
+        handoffContext(context),
+        { ...input, anchor },
+        context.principal.principal,
+      );
+      if (result.ok) return { handoff: result.handoff };
+      if (result.reason === 'not-admitted') throw errors.NOT_FOUND();
+      if (result.reason === 'session') throw errors.BAD_REQUEST();
+      throw errors.CONFLICT({
+        data: {
+          reason: result.reason,
+          ...(result.reason === 'held' && { sessionId: result.sessionId }),
+        },
+      });
+    },
+  ),
+
+  releaseHandoff: operator.releaseHandoff.handler(
+    async ({ input, context, errors }) => {
+      const anchor = await authorizedHandoffAnchor(context, input.anchor);
+      if (anchor === undefined) throw errors.FORBIDDEN();
+      const removal = await releaseHandoff(handoffContext(context), {
+        ...input,
+        anchor,
+      });
+      if (!removal.released && removal.heldBy !== undefined)
+        throw errors.CONFLICT({
+          data: { reason: 'held', sessionId: removal.heldBy },
+        });
+      return { released: removal.released };
+    },
+  ),
 
   list: operator.list.handler(async ({ input, context }) => {
     const tasks = await context.runtime.store.listNativeTasks(
