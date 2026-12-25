@@ -22,13 +22,17 @@ export interface DeliveredStore {
   record(deliveryId: string, at: number): void;
 }
 
+export interface TimedDeliveryStore extends DeliveredStore {
+  recordedAt(deliveryId: string): number | undefined;
+}
+
 export const DELIVERED_FILE = 'delivered.json';
 
 export function fileDeliveredStore(
   directory: string,
   now: () => number = Date.now,
   fileName: string = DELIVERED_FILE,
-): DeliveredStore {
+): TimedDeliveryStore {
   const { entries, save } = openTimedJsonMap({
     filePath: path.join(directory, fileName),
     field: 'delivered',
@@ -38,6 +42,7 @@ export function fileDeliveredStore(
     now,
   });
   return {
+    recordedAt: (deliveryId) => entries.get(deliveryId),
     has: (deliveryId) => entries.has(deliveryId),
     record: (deliveryId, at) => {
       const previous = entries.get(deliveryId);
