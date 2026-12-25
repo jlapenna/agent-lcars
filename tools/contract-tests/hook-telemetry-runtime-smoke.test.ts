@@ -15,6 +15,9 @@ import { join, resolve } from 'node:path';
 
 import { expect, it } from 'vitest';
 
+import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
+import { HARNESS_LIFECYCLE, HARNESS_TRANSCRIPT } from '@agent-lcars/telemetry';
+
 // The OpenCode version runtime-clis/package.json pins.
 function lockedOpenCodeVersion(): string {
   return JSON.parse(
@@ -24,6 +27,31 @@ function lockedOpenCodeVersion(): string {
     ),
   ).dependencies['@opencode/cli'];
 }
+
+it('requires from every harness the lifecycle its capability record declares', () => {
+  const image = 'apps/runner-autoscaler/runner-image';
+  const required = Object.fromEntries(
+    ['hook-telemetry.test.sh', 'opencode-continuation.test.sh']
+      .flatMap((file) => [
+        ...readFileSync(resolve(image, file), 'utf8').matchAll(
+          /^await_kinds "[^"]+" (\S+) (.+)$/gm,
+        ),
+      ])
+      .map(([, agent, kinds]) => [agent, kinds.split(' ')]),
+  );
+  expect(required).toEqual(
+    Object.fromEntries(
+      DISPATCH_PIPELINES.map((pipeline) => [
+        HARNESS_TRANSCRIPT[pipeline].agent,
+        ['start', 'prompt', 'tool', 'stop'].concat(
+          HARNESS_LIFECYCLE[pipeline].sessionEnd === 'process-exit'
+            ? 'end'
+            : [],
+        ),
+      ]),
+    ),
+  );
+});
 
 // Execute the real smoke's missing-event branch with owned CLI fixtures. The
 // production real-CLI gate remains separate and retains its original budgets.
@@ -95,13 +123,18 @@ process.stdout.write(JSON.stringify({writerConfigured:Boolean(process.env.LCARS_
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const command=path.basename(process.argv[1]);
 if(process.argv[2]==='--version'){console.log('opencode v'+${JSON.stringify(lockedOpenCodeVersion())});process.exit(0);}
-const agent=command==='claude'?'claude-code':command;
+const agent={claude:'claude-code',agy:'antigravity'}[command]??command;
 const dir=path.join(process.env.HOME,'.local/state/agent-lcars/spool');
 fs.mkdirSync(dir,{recursive:true});
-const kinds=command==='claude'?['start','stop','end']:command==='codex'?['start','stop','end']:['start','prompt',...${missingStop ? '[]' : "['stop']"}];
+const failing=command==='claude'&&process.env.ANTHROPIC_BASE_URL.endsWith('/failing');
+if(failing)process.exitCode=1;
+const kinds=failing?['start','stop-failed','end']:['start','prompt','tool',...(command==='opencode'?${missingStop ? '[]' : "['stop']"}:command==='agy'?['stop']:['stop','end'])];
 for(const kind of kinds)fs.appendFileSync(path.join(dir,'events.ndjson'),JSON.stringify({
-version:1,agent,kind,sessionId:'owned-session',summary:{sessionId:'owned-session'},
+version:1,agent,kind,...(kind==='stop-failed'&&{stopFailure:{reason:'model_not_found'}}),sessionId:'owned-session',summary:{sessionId:'owned-session',toolCallCounts:{shell:1}},
 runner:{runId:'hook-test-run',issueNumber:7,repo:{owner:'hook-test',name:'repo'}}})+'\\n');
+const sessions=path.join(process.env.HOME,'.local/state/agent-lcars/hook-sessions');
+fs.mkdirSync(sessions,{recursive:true});
+fs.writeFileSync(path.join(sessions,'owned-session.json'),JSON.stringify({}));
 if(command==='claude'){
 const settings=JSON.parse(fs.readFileSync(path.join(process.env.HOME,'.claude/settings.json')));
 for(const entry of settings.hooks.SessionEnd)for(const hook of entry.hooks)fs.writeFileSync(hook.command.slice(6),'');
@@ -150,7 +183,7 @@ response.resume();response.on('end',resolve);
 `,
       { mode: 0o755 },
     );
-    for (const command of ['claude', 'codex', 'opencode'])
+    for (const command of ['claude', 'codex', 'agy', 'pi', 'opencode'])
       symlinkSync(fixture, join(bin, command));
     let smoke = resolve(
       'apps/runner-autoscaler/runner-image/hook-telemetry.test.sh',
@@ -206,6 +239,7 @@ response.resume();response.on('end',resolve);
         'tools/hook-telemetry-runtime-smoke.sh',
         'apps/runner-autoscaler/runner-image/hook-telemetry.test.sh',
         'apps/runner-autoscaler/runner-image/hook-telemetry-assertions.sh',
+        'apps/runner-autoscaler/runner-image/pace-hook-events.sh',
         'apps/runner-autoscaler/runner-image/opencode-continuation.test.sh',
         'apps/runner-autoscaler/runner-image/opencode-continuation.test.py',
         'apps/runner-autoscaler/runner-image/drain-hook-test-clients.py',
@@ -286,6 +320,8 @@ process.exit(result.status??1);
           HOOK_TEST_OPENCODE_CONFIG_DIR: sdk,
           CLAUDE_BIN: join(bin, 'claude'),
           CODEX_BIN: join(bin, 'codex'),
+          AGY_BIN: join(bin, 'agy'),
+          PI_BIN: join(bin, 'pi'),
           OPENCODE_BIN: join(bin, 'opencode'),
           OPENCODE_VERSION_FILE: versionFile,
         },
@@ -406,9 +442,9 @@ process.exit(result.status??1);
           : undefined,
       );
       expect(provider.length).toBeLessThanOrEqual(64);
-      expect(result.stdout.includes('ok: opencode start,prompt,stop')).toBe(
-        !missingStop,
-      );
+      expect(
+        result.stdout.includes('ok: opencode start,prompt,tool,stop'),
+      ).toBe(!missingStop);
       expect(existsSync(writerDone)).toBe(pendingWriter && !refuseDrain);
       expect(refuseDrain && existsSync(identity?.lib ?? '')).toBe(refuseDrain);
       expect(result.stderr.includes('retaining private bundles')).toBe(
@@ -474,7 +510,7 @@ except FileNotFoundError:pass`,
   110_000,
 );
 
-it('degrades a process drain deadline to a warning after running all three CLI legs while naming the culprit command and retaining scratch', () => {
+it('degrades a process drain deadline to a warning after running every CLI leg while naming the culprit command and retaining scratch', () => {
   const root = mkdtempSync(join(tmpdir(), 'hook-smoke-deadline-degrade-'));
   const scratch = join(root, 'scratch');
   const bin = join(root, 'bin');
@@ -538,6 +574,7 @@ SessionEnd:[{hooks:[{type:'command',command:'lcars hook codex',timeout:3}]}]
     'tools/hook-telemetry-runtime-smoke.sh',
     'apps/runner-autoscaler/runner-image/hook-telemetry.test.sh',
     'apps/runner-autoscaler/runner-image/hook-telemetry-assertions.sh',
+    'apps/runner-autoscaler/runner-image/pace-hook-events.sh',
     'apps/runner-autoscaler/runner-image/opencode-continuation.test.sh',
     'apps/runner-autoscaler/runner-image/opencode-continuation.test.py',
     'apps/runner-autoscaler/runner-image/drain-hook-test-clients.py',
@@ -550,13 +587,18 @@ SessionEnd:[{hooks:[{type:'command',command:'lcars hook codex',timeout:3}]}]
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const command=path.basename(process.argv[1]);
 if(process.argv[2]==='--version'){console.log('opencode v'+${JSON.stringify(opencodeVersion)});process.exit(0);}
-const agent=command==='claude'?'claude-code':command;
+const agent={claude:'claude-code',agy:'antigravity'}[command]??command;
 const dir=path.join(process.env.HOME,'.local/state/agent-lcars/spool');
 fs.mkdirSync(dir,{recursive:true});
-const kinds=command==='opencode'?['start','prompt','stop']:['start','stop','end'];
+const failing=command==='claude'&&process.env.ANTHROPIC_BASE_URL.endsWith('/failing');
+if(failing)process.exitCode=1;
+const kinds=failing?['start','stop-failed','end']:['start','prompt','tool','stop',...(['opencode','agy'].includes(command)?[]:['end'])];
 for(const kind of kinds)fs.appendFileSync(path.join(dir,'events.ndjson'),JSON.stringify({
-version:1,agent,kind,sessionId:'owned-session',summary:{sessionId:'owned-session'},
+version:1,agent,kind,...(kind==='stop-failed'&&{stopFailure:{reason:'model_not_found'}}),sessionId:'owned-session',summary:{sessionId:'owned-session',toolCallCounts:{shell:1}},
 runner:{runId:'hook-test-run',issueNumber:7,repo:{owner:'hook-test',name:'repo'}}})+'\\n');
+const sessions=path.join(process.env.HOME,'.local/state/agent-lcars/hook-sessions');
+fs.mkdirSync(sessions,{recursive:true});
+fs.writeFileSync(path.join(sessions,'owned-session.json'),JSON.stringify({}));
 if(command==='claude'){
 const settings=JSON.parse(fs.readFileSync(path.join(process.env.HOME,'.claude/settings.json')));
 for(const entry of settings.hooks.SessionEnd)for(const hook of entry.hooks)fs.writeFileSync(hook.command.slice(6),'');
@@ -632,7 +674,7 @@ response.resume();response.on('end',resolve);
 `,
     { mode: 0o755 },
   );
-  for (const command of ['claude', 'codex', 'opencode'])
+  for (const command of ['claude', 'codex', 'agy', 'pi', 'opencode'])
     symlinkSync(fixture, join(bin, command));
   const failRmTargetFile = join(root, 'fail-rm-target');
   writeFileSync(
@@ -683,6 +725,8 @@ process.exit(res.status ?? 1);
           TMPDIR: scratch,
           CLAUDE_BIN: join(bin, 'claude'),
           CODEX_BIN: join(bin, 'codex'),
+          AGY_BIN: join(bin, 'agy'),
+          PI_BIN: join(bin, 'pi'),
           OPENCODE_BIN: join(bin, 'opencode'),
           OPENCODE_VERSION_FILE: versionFile,
           HOOK_DRAIN_DEADLINE_SECONDS: '0.8',
@@ -696,9 +740,13 @@ process.exit(res.status ?? 1);
       signal: result.signal,
       spawnError: Boolean(result.error),
     }).toEqual({ status: 0, signal: null, spawnError: false });
-    expect(result.stdout).toContain('ok: claude-code start,stop,end');
-    expect(result.stdout).toContain('ok: codex start,stop,end');
-    expect(result.stdout).toContain('ok: opencode start,prompt,stop');
+    expect(result.stdout).toContain(
+      'ok: claude-code start,prompt,tool,stop,end',
+    );
+    expect(result.stdout).toContain('ok: codex start,prompt,tool,stop,end');
+    expect(result.stdout).toContain('ok: antigravity start,prompt,tool,stop');
+    expect(result.stdout).toContain('ok: pi start,prompt,tool,stop,end');
+    expect(result.stdout).toContain('ok: opencode start,prompt,tool,stop');
     expect(result.stdout).toContain(
       '::warning::hook smoke cleanup retained private scratch after process drain deadline (see stderr for culprit process names)',
     );
@@ -787,6 +835,8 @@ except (ProcessLookupError,FileNotFoundError):pass`,
           TMPDIR: scratch,
           CLAUDE_BIN: join(bin, 'claude'),
           CODEX_BIN: join(bin, 'codex'),
+          AGY_BIN: join(bin, 'agy'),
+          PI_BIN: join(bin, 'pi'),
           OPENCODE_BIN: join(bin, 'opencode'),
           OPENCODE_VERSION_FILE: versionFile,
         },
@@ -818,6 +868,8 @@ except (ProcessLookupError,FileNotFoundError):pass`,
           TMPDIR: scratch,
           CLAUDE_BIN: join(bin, 'claude'),
           CODEX_BIN: join(bin, 'codex'),
+          AGY_BIN: join(bin, 'agy'),
+          PI_BIN: join(bin, 'pi'),
           OPENCODE_BIN: join(bin, 'opencode'),
           OPENCODE_VERSION_FILE: versionFile,
           HOOK_DRAIN_DEADLINE_SECONDS: '0.8',

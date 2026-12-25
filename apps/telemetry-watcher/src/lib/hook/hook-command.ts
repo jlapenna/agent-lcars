@@ -10,6 +10,7 @@ import {
   claudeCodeAdapter,
   claudeSubagentSessionId,
   codexAdapter,
+  HARNESS_TRANSCRIPT,
   isHerdrPaneId,
   isSafeIdentifier,
   opencodeAdapter,
@@ -425,9 +426,12 @@ function resolveTranscriptPath(
   runtime: HookRuntime,
   payload: HookPayload,
 ): string | undefined {
-  if (payload.transcriptPath && deps.fileExists(payload.transcriptPath)) {
-    return payload.transcriptPath;
-  }
+  const { siblingFile } = HARNESS_TRANSCRIPT[runtime];
+  const named =
+    payload.transcriptPath && siblingFile
+      ? path.join(path.dirname(payload.transcriptPath), siblingFile)
+      : payload.transcriptPath;
+  if (named && deps.fileExists(named)) return named;
   if (runtime !== 'codex') return undefined;
   const codexHome =
     deps.env['CODEX_HOME'] ?? path.join(deps.homeDirectory, '.codex');
