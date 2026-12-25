@@ -708,7 +708,11 @@ and the session page says the Console could not confirm it left unless
 another publication of it was accepted. The same message sent again while
 it has no outcome and has not expired is counted as one more publication in
 the same write that finds it, and is published again under the same id,
-which its host types at most once. Sent again after it
+which its host types at most once. A send is answered as sent once the
+topic accepts its publication, whether or not the Console then manages to
+record that or to read the session's messages back; and a send whose
+failed publication could not be recorded is answered as uncertain, never as
+nothing having left. Sent again after it
 expired, or after an outcome that typed nothing, it is not published: the
 Console says what became of it and the sender starts a new message. Sent
 again after it was typed, it is already done. The same id with other text
