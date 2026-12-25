@@ -1040,8 +1040,9 @@ runner-variable ownership.
 
 ## Provider drive
 
-Status: specified, not yet implemented. Until a harness is armed (see
-[Rollout](#rollout)) its runs use the one-shot CLI described in the
+Status: the Console side of the [control stream](#control-stream) exists for
+events; reply steering and the drivers are not yet implemented. Until a harness
+is armed (see [Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
 The direct runner starts each provider round through a **driver**, a Node
@@ -1130,7 +1131,10 @@ runs, and concurrent runs share an instance.
 `POST /api/work/v1/runs/{runId}/control/ack` records the IDs the harness
 accepted. An acknowledged message leaves the waiting list and is recorded on
 the run. Delivery is at least once: a worker lost between acceptance and
-acknowledgement can cause a repeat in the next run.
+acknowledgement can cause a repeat in the next run. When a run is lost, or a
+fresh fallback attempt replaces it, the messages it accepted wait on the task
+again, because that session is not continued; the successor or the next resume
+takes them.
 
 ### What can steer a run
 
@@ -1147,6 +1151,7 @@ acknowledgement can cause a repeat in the next run.
 - A steer can change what the agent works on. It cannot change the
   deliverable, attempt, deadline or authority of the run.
 - At most eight messages wait for a run. A further reply is refused as busy.
+- A run accepts at most eight messages. Later ones wait for it to settle.
 - A run on the one-shot CLI is not steerable, and replies to it are refused as
   busy exactly as today.
 

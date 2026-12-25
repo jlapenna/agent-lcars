@@ -7,6 +7,7 @@ import {
   reportResult,
   requestRun,
   retireUnclaimedQueue,
+  returnAcceptedSteers,
 } from './decide';
 import {
   isWorkAnchor,
@@ -108,7 +109,7 @@ function successor(input: {
   const order = policyOrder(policy);
   const next = requestRun({
     now: input.now,
-    task: input.settled.task,
+    task: returnAcceptedSteers(input.settled.task, previous),
     // A fallback inherits the predecessor snapshot, including its absence.
     issue: undefined,
     issueSnapshot: previous.issueSnapshot,

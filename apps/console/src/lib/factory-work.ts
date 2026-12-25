@@ -1,7 +1,33 @@
 import type { WorkSpec } from '@agent-lcars/work';
 
 import type { Delivery } from './factory';
+import { REGRESSION_TITLE } from './regression';
 import type { JobOccurrence } from './repository-job-store';
+
+const VERIFICATION_TITLE = 'Verify PR #';
+const CORRECTION_TITLE = 'Correct verified defect in PR #';
+const INVESTIGATION_TITLE = 'Investigate scheduled failure ';
+
+/** A follow-up LCARS started by itself: one of the specs below or the
+ * regression case, admitted by the scheduler. Stored work carries no marker
+ * for them, so the titles these specs are built from identify them. A
+ * developer's scheduled job or a hand-written task with the same words is
+ * not one. */
+export function isFollowUpWork(work: {
+  origin: { channel: string; principal: string };
+  spec: { title: string };
+}): boolean {
+  return (
+    work.origin.channel === 'cron' &&
+    work.origin.principal.startsWith('svc:') &&
+    [
+      VERIFICATION_TITLE,
+      CORRECTION_TITLE,
+      INVESTIGATION_TITLE,
+      REGRESSION_TITLE,
+    ].some((title) => work.spec.title.startsWith(title))
+  );
+}
 
 function report(repo: string, title: string, description: string[]): WorkSpec {
   return {
@@ -21,7 +47,7 @@ export function verificationSpec(
   d: Delivery,
   format: 'original' | 'unique' = 'unique',
 ) {
-  return report(d.repo, 'Verify PR #' + d.number, [
+  return report(d.repo, VERIFICATION_TITLE + d.number, [
     'Verify ' +
       d.repo +
       '#' +
@@ -60,7 +86,7 @@ export function correctionSpec(d: Delivery): WorkSpec {
     target: { repo: d.repo },
     pipeline: 'codex',
     priority: 'background',
-    title: 'Correct verified defect in PR #' + d.number,
+    title: CORRECTION_TITLE + d.number,
     description: [
       'Independently verify the reported isolated failures for one-based criteria ' +
         d.tests
@@ -84,30 +110,26 @@ export function correctionSpec(d: Delivery): WorkSpec {
 
 export function investigationSpec(job: JobOccurrence, summary: string) {
   const { definition, profile, workId } = job;
-  return report(
-    definition.repository,
-    'Investigate scheduled failure ' + workId,
-    [
-      'Inspect this representative scheduled failure and the repository job definition at its pinned revision. Diagnose the cause and propose safe remediation without executing it. Never retry or change any setting.',
-      JSON.stringify({
-        job: definition.name,
-        revision: definition.revision,
-        profile: profile.name,
-        provider: profile.providerAuth,
-        priorProfiles: job.fallbackProfiles,
-        createdAt: job.createdAt,
-        settledAt: job.reconciledAt,
-        outcome: [
-          'provider-limit',
-          'provider-capacity',
-          'runner-failed',
-          'setup-failed',
-          'verification-failed',
-        ].includes(summary)
-          ? summary
-          : 'other',
-      }),
-      'Return {"cause":"unknown","transient":false,"recommendation":"redacted advice, max 300 characters"}. Cause may be infrastructure, provider, application or unknown. Only mark transient true for a structured temporary provider stop when one report-only canary is safe after cooldown. A successful canary is required to establish recovery.',
-    ],
-  );
+  return report(definition.repository, INVESTIGATION_TITLE + workId, [
+    'Inspect this representative scheduled failure and the repository job definition at its pinned revision. Diagnose the cause and propose safe remediation without executing it. Never retry or change any setting.',
+    JSON.stringify({
+      job: definition.name,
+      revision: definition.revision,
+      profile: profile.name,
+      provider: profile.providerAuth,
+      priorProfiles: job.fallbackProfiles,
+      createdAt: job.createdAt,
+      settledAt: job.reconciledAt,
+      outcome: [
+        'provider-limit',
+        'provider-capacity',
+        'runner-failed',
+        'setup-failed',
+        'verification-failed',
+      ].includes(summary)
+        ? summary
+        : 'other',
+    }),
+    'Return {"cause":"unknown","transient":false,"recommendation":"redacted advice, max 300 characters"}. Cause may be infrastructure, provider, application or unknown. Only mark transient true for a structured temporary provider stop when one report-only canary is safe after cooldown. A successful canary is required to establish recovery.',
+  ]);
 }

@@ -4,7 +4,7 @@ import { context as workContext } from '../app/work/context';
 import { auth } from '../auth';
 import { getCachedAgentActivity } from './dashboard-data';
 import { consoleUrl } from './deployment';
-import { loadInboxNotificationSnapshot } from './inbox-notifications-data';
+import { loadInboxDecisionCount } from './inbox-notifications-data';
 import { mergedLastDay } from './merged-pulls';
 import { readTimings } from './read-timings';
 import { getArchiveTokenTotal } from './session-archive';
@@ -106,10 +106,10 @@ export async function loadShellReadouts(): Promise<ShellReadouts | undefined> {
   // start the activity read once and hand it to the inbox snapshot.
   const timings = readTimings('shell-readouts');
   const activityRead = timings.time('activity', getCachedAgentActivity());
-  const [activity, snapshot, tokens, merges] = await Promise.all([
+  const [activity, inbox, tokens, merges] = await Promise.all([
     activityRead.catch(() => undefined),
     timings
-      .time('inbox', loadInboxNotificationSnapshot(activityRead))
+      .time('inbox', loadInboxDecisionCount(activityRead))
       .catch(() => undefined),
     timings
       .time('tokens24h', readRecentTokens())
@@ -147,7 +147,7 @@ export async function loadShellReadouts(): Promise<ShellReadouts | undefined> {
       : {}),
     // A degraded snapshot may hold a stale or partial list; the frame shows
     // the count as unavailable rather than a number it cannot vouch for.
-    ...(snapshot?.available ? { decisions: snapshot.decisions.length } : {}),
+    ...(inbox?.available ? { decisions: inbox.count } : {}),
     ...tokens,
     ...merges,
   };

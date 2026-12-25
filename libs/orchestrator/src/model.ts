@@ -357,6 +357,9 @@ export const runResultSchema = z.strictObject({
 });
 export type RunResult = z.infer<typeof runResultSchema>;
 
+export const runDriveSchema = z.enum(['driver', 'cli']);
+export type RunDrive = z.infer<typeof runDriveSchema>;
+
 /** A queue run's claim state, written directly onto the run document by the
  *  outbox drain and by `POST /runs/claim` — see the design spec's "Queue
  *  state machine". Absent means not yet drained. `tokenHash` is `sha256(token)` hex, never the raw
@@ -388,6 +391,9 @@ export const runQueueSchema = z.strictObject({
    * Server observation clock; not claim, heartbeat, authentication or first
    * model response. Optional on legacy workers; never inferred or backfilled. */
   providerProcessStartedAt: isoUtc.optional(),
+  /** How this claim's worker runs the harness, reported with that spawn.
+   * Absent on a worker image that predates drivers. */
+  drive: runDriveSchema.optional(),
   /** First restore observation for this claim. Never supplied by admission. */
   sessionRestore: z
     .strictObject({
@@ -622,6 +628,34 @@ export const runIssueSnapshotSchema = trackerIssueDisplaySchema.extend({
  *  (`Run.reviewSuperseded`): a routine race, settled quietly. */
 export const REVIEW_SUPERSEDED_SUMMARY = 'review-superseded';
 
+/** At most this many events wait for one busy Work; they resume it together. */
+export const MAX_PENDING_EVENT_RESUMES = 8;
+/** How many accepted event ids a Work remembers, so a repeat is dropped. */
+export const EVENT_RESUME_MEMORY = 32;
+/** The longest notice one waiting event carries (the router's own bound). */
+export const EVENT_RESUME_NOTICE_MAX = 4_096;
+
+export const pendingEventResumeSchema = z.strictObject({
+  /** Position in the Work's sequence of accepted events; names the run. */
+  seq: z.number().int().positive(),
+  /** The router's delivery id, `<subscriptionId>:<eventId>`. */
+  deliveryId: z.string().min(1).max(400),
+  /** LCARS-generated notice text; never third-party content. */
+  notice: z.string().min(1).max(EVENT_RESUME_NOTICE_MAX),
+  receivedAt: isoUtc,
+});
+
+/** How many messages one run's harness may accept; the rest wait for it to
+ * settle. */
+export const MAX_ACCEPTED_STEERS = 8;
+
+export const acceptedSteerSchema = z.strictObject({
+  kind: z.literal('event'),
+  event: pendingEventResumeSchema,
+  acceptedAt: isoUtc,
+});
+export type AcceptedSteer = z.infer<typeof acceptedSteerSchema>;
+
 export const runSchema = z.strictObject({
   runId: z.string().min(1).max(RUN_ID_MAX_LENGTH),
   task: taskIdSchema,
@@ -675,6 +709,11 @@ export const runSchema = z.strictObject({
       head: z.string().regex(/^[0-9a-f]{40}$/u),
       observedAt: isoUtc,
     })
+    .optional(),
+  /** Messages this run's harness accepted while it was working. */
+  acceptedSteers: z
+    .array(acceptedSteerSchema)
+    .max(MAX_ACCEPTED_STEERS)
     .optional(),
   issueSnapshot: runIssueSnapshotSchema.optional(),
   sourceRevision: workRevisionSchema.optional(),
@@ -801,30 +840,17 @@ export function runRequestHistoryKey(
  * Work (for example one that subscribes to its own `lcars:work` state).
  */
 export const MAX_EVENT_RESUMES = 10;
-/** At most this many events wait for one busy Work; they resume it together. */
-export const MAX_PENDING_EVENT_RESUMES = 8;
-/** How many accepted event ids a Work remembers, so a repeat is dropped. */
-export const EVENT_RESUME_MEMORY = 32;
-/** The longest notice one waiting event carries (the router's own bound). */
-export const EVENT_RESUME_NOTICE_MAX = 4_096;
-
-export const pendingEventResumeSchema = z.strictObject({
-  /** Position in the Work's sequence of accepted events; names the run. */
-  seq: z.number().int().positive(),
-  /** The router's delivery id, `<subscriptionId>:<eventId>`. */
-  deliveryId: z.string().min(1).max(400),
-  /** LCARS-generated notice text; never third-party content. */
-  notice: z.string().min(1).max(EVENT_RESUME_NOTICE_MAX),
-  receivedAt: isoUtc,
-});
 
 export const eventResumeStateSchema = z.strictObject({
   /** Events ever accepted for this Work; the next one's `seq` is this + 1. */
   received: z.number().int().nonnegative(),
   /** Event-resume runs admitted since the last human reply. */
   admitted: z.number().int().nonnegative(),
-  /** Accepted events not yet handed to a run, oldest first. */
-  pending: z.array(pendingEventResumeSchema).max(MAX_PENDING_EVENT_RESUMES),
+  /** Accepted events not yet handed to a run, oldest first. New events stop
+   * at MAX_PENDING_EVENT_RESUMES; a lost run can return its own on top. */
+  pending: z
+    .array(pendingEventResumeSchema)
+    .max(MAX_PENDING_EVENT_RESUMES + MAX_ACCEPTED_STEERS),
   /** The most recently accepted delivery ids, so a repeat is a no-op. */
   recent: z.array(z.string().min(1).max(400)).max(EVENT_RESUME_MEMORY),
   /** An operator canceled the item: no event resumes it until a caller

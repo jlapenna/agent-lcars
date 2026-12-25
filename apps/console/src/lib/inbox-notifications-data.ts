@@ -2,7 +2,7 @@ import 'server-only';
 
 import { workTitle } from '@agent-lcars/work/derive';
 
-import type { InboxCard } from '../app/inbox-card';
+import type { InboxCard, SessionAttentionCard } from '../app/inbox-card';
 import {
   inboxCardKey,
   inboxCardSignature,
@@ -62,11 +62,19 @@ function formatHumanDecision(decision: HumanDecision): string | undefined {
     : `${combined.slice(0, NOTIFICATION_DECISION_MAX - 1).trimEnd()}…`;
 }
 
+/** Only a session blocked on a dialog notifies. A finished turn is an Inbox
+ * row, not a notification: turns finish all day across a workstation's
+ * sessions and none is a decision. */
+function sessionNotifies(card: SessionAttentionCard): boolean {
+  return card.attention === 'blocked';
+}
+
 export function notificationDecisions(
   cards: readonly InboxCard[],
 ): NotificationDecisionSnapshot[] {
   return cards.flatMap((card) => {
     if ('session' in card) {
+      if (!sessionNotifies(card)) return [];
       // Only a title the session declared: one its harness took from the
       // conversation (Codex's is the first user message) would put message
       // text on a lock screen.
@@ -77,14 +85,11 @@ export function notificationDecisions(
       return [
         {
           id: inboxCardKey(card),
-          // Each new wait notifies once: its reason and when it began.
+          // Each new block notifies once: when it began.
           generation: inboxCardSignature(card),
           ...(title ? { title } : {}),
           // The reason and the host only, never text from the session.
-          decision:
-            card.attention === 'blocked'
-              ? `Waiting on an approval or question on ${card.host}`
-              : `Finished a turn on ${card.host}`,
+          decision: `Waiting on an approval or question on ${card.host}`,
         },
       ];
     }
@@ -144,15 +149,48 @@ export async function loadInboxNotificationSnapshot(
   );
 }
 
+/** The decisions the Inbox pill counts: every decision that notifies, plus
+ * local sessions that only finished a turn, which are listed and counted
+ * without a notification. A degraded read is `available: false`: the count
+ * is then unknown, not zero. */
+export async function loadInboxDecisionCount(
+  activityRead?: ReturnType<typeof getCachedAgentActivity>,
+): Promise<{ available: boolean; count: number }> {
+  const session = await auth();
+  if (!session?.user?.isAdmin || !session.user.id)
+    throw new Error('Unauthorized');
+  const { snapshot, quietSessions } = await readInboxDecisions(
+    session.user.id,
+    await workContext(),
+    activityRead,
+  );
+  return {
+    available: snapshot.available,
+    count: snapshot.decisions.length + quietSessions,
+  };
+}
+
 export async function loadNotificationSnapshotFor(
   userId: string,
   ctx: Pick<Awaited<ReturnType<typeof workContext>>, 'runtime' | 'principal'>,
   /** An activity read the caller already started. `React.cache` only shares a
    * read inside a render, so a Route Handler passes its own. */
+  activityRead?: ReturnType<typeof getCachedAgentActivity>,
+): Promise<InboxNotificationSnapshot> {
+  return (await readInboxDecisions(userId, ctx, activityRead)).snapshot;
+}
+
+async function readInboxDecisions(
+  userId: string,
+  ctx: Pick<Awaited<ReturnType<typeof workContext>>, 'runtime' | 'principal'>,
   activityRead: ReturnType<
     typeof getCachedAgentActivity
   > = getCachedAgentActivity(),
-): Promise<InboxNotificationSnapshot> {
+): Promise<{
+  snapshot: InboxNotificationSnapshot;
+  /** Unsnoozed sessions listed in the Inbox that do not notify. */
+  quietSessions: number;
+}> {
   // The native read time also covers the session attention read, which
   // starts with it.
   const nativeReadStartedAt = Date.now();
@@ -168,6 +206,8 @@ export async function loadNotificationSnapshotFor(
       getDecisionSnoozeStore().read(userId),
     ]);
   const now = Date.now();
+  const unsnoozed = (card: InboxCard) =>
+    snoozes[inboxCardKey(card)]?.signature !== inboxCardSignature(card);
   const view = buildQueueView(
     queue.data.items,
     activity.data,
@@ -193,11 +233,16 @@ export async function loadNotificationSnapshotFor(
         ...view.yourQueue.map((item) => ({ item })),
         ...native,
         ...attention.cards,
-      ].filter(
-        (card) =>
-          snoozes[inboxCardKey(card)]?.signature !== inboxCardSignature(card),
-      ),
+      ].filter(unsnoozed),
     ),
   };
-  return { ...snapshot, available: notificationSnapshotFresh(snapshot, now) };
+  return {
+    snapshot: {
+      ...snapshot,
+      available: notificationSnapshotFresh(snapshot, now),
+    },
+    quietSessions: attention.cards.filter(
+      (card) => unsnoozed(card) && !sessionNotifies(card),
+    ).length,
+  };
 }
