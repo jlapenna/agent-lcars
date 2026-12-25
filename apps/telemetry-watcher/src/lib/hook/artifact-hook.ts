@@ -4,6 +4,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
+import { HARNESS_TRANSCRIPT } from '@agent-lcars/telemetry';
+
 const MAX_SHA256_BYTES = 4 * 1024 * 1024;
 const MAX_DEDUPE_ENTRIES = 256;
 const MAX_TRANSCRIPT_TAIL_BYTES = 256 * 1024;
@@ -72,8 +75,7 @@ export interface ArtifactHookDeps {
   readonly spawnDetachedRegister?: (args: readonly string[]) => void;
 }
 
-export type ArtifactHookRuntime =
-  'claude' | 'codex' | 'opencode' | 'pi' | 'agy';
+export type ArtifactHookRuntime = AgentPipeline;
 
 export interface DeliveredArtifactPublishDeps {
   readonly env: NodeJS.ProcessEnv;
@@ -339,7 +341,7 @@ export function extractLastAssistantMessageFromTranscript(
 ): string {
   if (!transcriptPath) return '';
 
-  if (runtime === 'opencode') {
+  if (runtime && HARNESS_TRANSCRIPT[runtime].format === 'json-export') {
     try {
       const stat = fs.statSync(transcriptPath);
       if (
