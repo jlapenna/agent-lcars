@@ -40,8 +40,7 @@ export interface HarnessChannel {
 
 /**
  * Exercised on 2026-12-25 with claude 2.1.358, codex 0.180.0, opencode 2.6.7,
- * agy 1.6.4 and, for `drive`, pi 1.11.0. Pi's `interactive` entry follows its
- * 1.11.0 extension API and has not been exercised in a session yet.
+ * agy 1.6.4 and pi 1.11.0.
  */
 export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
   {
@@ -108,8 +107,9 @@ export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
     pi: {
       interactive: {
         transport: 'in-process',
-        steer: "pi.sendUserMessage(text, { deliverAs: 'steer' })",
-        wake: 'pi.sendUserMessage(text)',
+        steer:
+          "pi.sendMessage(message, { deliverAs: 'steer', triggerTurn: true })",
+        wake: 'pi.sendMessage(message, { triggerTurn: true })',
         echoesMessageId: false,
       },
       drive: {

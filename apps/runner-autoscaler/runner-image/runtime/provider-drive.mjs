@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { claude } from './drive/claude.mjs';
 import { codex } from './drive/codex.mjs';
@@ -15,7 +16,9 @@ const DRIVERS = { claude, codex };
 const INTERRUPT_GRACE_MS = Number(
   process.env.PROVIDER_INTERRUPT_GRACE_MS ?? 10_000,
 );
-const TERMINATE_GRACE_MS = 5_000;
+const TERMINATE_GRACE_MS = Number(
+  process.env.PROVIDER_TERMINATE_GRACE_MS ?? 5_000,
+);
 
 const [harness, promptFile, command, ...args] = process.argv.slice(2);
 const driver = DRIVERS[harness];
@@ -52,12 +55,26 @@ const session = driver.connect({
   },
 });
 
+/** Signals the harness's process group; false when it has no members left. */
 function terminate(signal) {
   try {
     process.kill(-child.pid, signal);
+    return true;
   } catch {
-    // The group has already exited.
+    return false;
   }
+}
+
+/** The harness can exit before helpers it left in its group. An interrupted
+ * round must not leave them working while the run is finalized. */
+async function stopRemaining() {
+  if (!terminate('SIGTERM')) return;
+  const deadline = Date.now() + TERMINATE_GRACE_MS;
+  while (Date.now() < deadline) {
+    await delay(50);
+    if (!terminate(0)) return;
+  }
+  terminate('SIGKILL');
 }
 
 let interrupted = false;
@@ -116,6 +133,7 @@ child.on('close', async (code, signal) => {
   const { completed, message } = session.outcome();
   await Promise.all([
     ...accepted,
+    interrupted && child.pid !== undefined && stopRemaining(),
     message &&
       // An interrupted turn's error text is not a final message.
       (completed || !interrupted) &&
