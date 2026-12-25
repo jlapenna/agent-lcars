@@ -1010,6 +1010,7 @@ export const workRouter = os.router({
         // Slack adapter call `requestReply` directly with their own channel.
         channel: context.principal.via === 'session' ? 'console' : 'api',
         principal: context.principal.principal,
+        steer: true,
         ...(input.requestId === undefined
           ? {}
           : { requestId: input.requestId }),
@@ -1044,6 +1045,7 @@ export const workRouter = os.router({
       ...(await view(context, input.id, task.task)),
       admittedRunId: outcome.runId,
       resumed: outcome.resumed,
+      ...(outcome.steered && { steered: true as const }),
     };
   }),
 });

@@ -150,7 +150,10 @@ function sessionEvents(
 export function itemTimeline(
   runs: readonly Run[],
   item?: Pick<ItemView, 'sessions' | 'closedAt' | 'providerRouting'>,
-  task?: Pick<Task, 'sourceObservedAt' | 'desiredRevision' | 'eventResumes'>,
+  task?: Pick<
+    Task,
+    'sourceObservedAt' | 'desiredRevision' | 'eventResumes' | 'waitingReplies'
+  >,
 ): ItemTimelineEvent[] {
   const events: ItemTimelineEvent[] = [];
   // A retry keeps its predecessor's source clocks. A claimed run can also
@@ -218,6 +221,13 @@ export function itemTimeline(
       run.pipeline,
     );
     events.push(...sessionEvents(run, sessions.get(runId) ?? [], index > 0));
+    for (const steer of run.acceptedSteers ?? [])
+      add(
+        steer.acceptedAt,
+        steer.kind === 'reply'
+          ? 'Agent took a reply while working'
+          : 'Agent took an event while working',
+      );
     add(run.reviewSuperseded?.observedAt, 'Review superseded');
     add(triagePublication?.sourceComment?.updatedAt, 'Triage comment updated');
     add(triagePublication?.dispatchRequested, 'Triage dispatch requested');
@@ -273,6 +283,8 @@ export function itemTimeline(
   }
   for (const event of task?.eventResumes?.pending ?? [])
     events.push({ at: event.receivedAt, label: 'Resume event received' });
+  for (const reply of task?.waitingReplies ?? [])
+    events.push({ at: reply.receivedAt, label: 'Reply waiting for the agent' });
   if (item?.closedAt)
     events.push({ at: item.closedAt, label: 'Work item closed' });
 

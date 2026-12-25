@@ -130,6 +130,7 @@ async function requestedWithOrigin(
     taskId: { workId },
     requestId: 'request-1',
     pipeline: 'codex',
+    params: { mode: 'implement' },
     work: {
       origin,
       spec: {
@@ -769,6 +770,42 @@ describe('drainOutbox event-resume (#3570)', () => {
       },
     });
     // Dispatched in the same drain, like any admitted run.
+    expect(result.dispatched).toContain(resumed!.runId);
+  });
+
+  it('starts the run for a reply its settled run never accepted', async () => {
+    const f = fixture();
+    const first = await requestedWithOrigin(f.orchestrator, origin, WORK_ID);
+    await drainOutbox(deps(f));
+    await f.store.claimQueuedRun({
+      pipelines: ['codex'],
+      now: NOW,
+      claimedBy: 'runner-1',
+      claimedBySubject: 'google:executor',
+      tokenHash: 'a'.repeat(64),
+    });
+    await f.orchestrator.renew(
+      first.runId,
+      'a'.repeat(64),
+      true,
+      undefined,
+      undefined,
+      'driver',
+    );
+    const queued = await f.orchestrator.queueReply(
+      { workId: WORK_ID },
+      {
+        requestId: 'reply:c1',
+        pipeline: 'codex',
+        params: { mode: 'reply', reply: 'hi', replyPrincipal: 'p' },
+      },
+    );
+    if (isRefusal(queued)) throw new Error(queued.reason);
+    await f.orchestrator.report(first.runId, { ok: true, summary: 'park' });
+    const result = await drainOutbox(deps(f));
+    expect(result.failed).toEqual([]);
+    const resumed = await f.store.readActiveRun({ workId: WORK_ID });
+    expect(resumed).toMatchObject({ requestId: 'reply:c1' });
     expect(result.dispatched).toContain(resumed!.runId);
   });
 
