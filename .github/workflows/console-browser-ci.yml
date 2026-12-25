@@ -41,9 +41,10 @@ jobs:
     name: Console E2E selection
     if: ${{ vars.E2E_ENABLED != 'false' }}
     # Selection must finish before reserving the scarce pinned browser pool.
-    # Trusted refs run on the ARC CI lane; untrusted fork PRs stay on
-    # ubuntu-slim (jlapenna/homelab#3284).
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci' }}
+    # Trusted refs run on the light ARC CI lane, so this 30 s job does not
+    # wait behind builds; untrusted fork PRs stay on ubuntu-slim
+    # (jlapenna/homelab#3284).
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci-light' }}
     timeout-minutes: 10
     outputs:
       run: ${{ steps.e2e-scope.outputs.run }}
