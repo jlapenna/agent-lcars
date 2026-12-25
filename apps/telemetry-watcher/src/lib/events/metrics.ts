@@ -40,6 +40,8 @@ export const DELIVERY_CHANNELS = [
   'native',
   /** Context a tool or model hook returned during a running turn. */
   'hook',
+  /** Added to the running turn through Codex's app-server daemon. */
+  'codex-steer',
   'codex-queue',
   /** Typed into the session's herdr-core terminal. */
   'terminal',

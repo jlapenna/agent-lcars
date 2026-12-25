@@ -165,8 +165,8 @@ Rules:
 - A harness that offers no mechanism records `{ gap: '<evidence>' }`, naming
   the version or document checked. An absent, `false` or empty value is not a
   gap. Current gaps are Antigravity session end and subagents, OpenCode and Pi
-  subagents, Pi turn context, and steering a running Codex or Antigravity
-  session that a person started.
+  subagents, Pi turn context, and steering a running Antigravity session that
+  a person started.
 - `channel` records what a harness offers, not what LCARS already uses.
   `interactive` covers a session LCARS did not start, for workstation notices.
   The runner's [provider drive](lifecycle-systems.md#provider-drive) adds its
