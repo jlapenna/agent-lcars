@@ -3245,7 +3245,9 @@ echo "scenario codex-driven: OK"
 
 # OpenCode through `opencode serve`: the session comes from the protocol, and
 # only the proxy's record can report an unreachable backend.
+export OPENCODE_LLM_API_KEY='ambient-opencode-key-must-not-reach-agent'
 run_scenario opencode-driven opencode
+unset OPENCODE_LLM_API_KEY
 [ "$rc" -eq 0 ] || fail "opencode-driven: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
 grep -Fxq serve "$OPENCODE_SEQUENCE_LOG" || fail 'opencode-driven: not driven'
 grep -q -- '--model homelab/default --session sess_1 --auto' "$OPENCODE_ARGS_LOG" ||
