@@ -29,6 +29,13 @@ simulated actions illustrate the developer flows. In the app a row opens its
 task before any mutation. GitHub controls depend on the viewer's role and
 available evidence. Work tools groups secondary destinations.
 
+The list has two weights. Needs you is the lead: a gold spine, the question
+or failure as the headline, the task title beneath it and the only action
+controls on the page. In progress and Results are quiet one-line entries that
+start with their state and open the task. Overview shows five of each with a
+link to the rest. The [reading order](../docs/console-information-architecture.md#developer-journeys)
+owns the rule.
+
 Lead a focused task with the current decision and its actions. Only the
 Needs you queue moves to the next task after a successful resolution.
 Keep its position and previous/next controls together. Contextual starts

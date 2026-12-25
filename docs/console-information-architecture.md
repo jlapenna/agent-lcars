@@ -203,6 +203,31 @@ scheduled automation, internal summaries and job invocations out of recent
 developer work. Use bounded recent reads with an escape to all Items.
 Show missing data explicitly. Never use a GitHub key for native mutations.
 
+**Reading order.** A Work Home list answers three questions in this order,
+each with less visual weight than the one before: what needs you, what is
+moving without you, and what finished. Reference material comes last: linked
+pull requests, automation failure groups and the link to Items.
+
+- **Needs you** leads every list that includes it, the repository overview
+  included. A row leads with the agent's question or the name of the check
+  that failed and gives the task's title as context. A failed run leads
+  with its task, because its last message is rarely a reason. These are
+  the only rows with an action control, named for the action (Answer,
+  Retry, Review). When nothing is waiting, say so in one line.
+- **In progress** and **Results** rows are compact: the state first, then
+  the title. A pull request names its own state (Agent working, Checks
+  failed, Draft, Checks running, Open); native work says Queued or Running,
+  then Completed, Report or Canceled. They have no action control: the row
+  opens the task. A task with an agent running sorts above idle pull requests.
+- **Previews are the agent's words or nothing.** Preview a question, a
+  failure or a completed outcome as plain text on one line. Never preview a
+  slash command, a bare link, a raw GitHub comment on work that is only in
+  progress, or a report's opening heading.
+- **Overview is a summary.** Overview and the repository overview show the
+  five most recent In progress entries and the five most recent Results, each
+  followed by a link to its full queue with the total. Needs you is never
+  shortened. A focused queue lists everything.
+
 **Working through Needs you.** In the explicit review queue, show the
 position, previous and next task, and support J/K navigation outside
 dialogs and text input. Preserve repository scope and place on return.
@@ -213,8 +238,10 @@ stay focused even after a successful reply.
 
 **Repository overview.** Choosing a repository (`?repo=owner/name`)
 brings its questions, open pull requests, active work and recent results
-together. Preserve repository scope in New work, group links and the
-return path from a conversation.
+together, in that order. Pull requests linked from its tasks' results are
+reference: collapse them behind their count below Results. Preserve
+repository scope in New work, group links and the return path from a
+conversation.
 
 **Actions.** Open creation, edits, replies and follow-ups in dialogs.
 Let the developer start a separate task from a previous task, issue, pull
