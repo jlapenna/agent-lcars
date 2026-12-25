@@ -18,11 +18,14 @@ allowBuilds:
   tree-sitter-go: false
   unrs-resolver: true
 
-# First-party publisher scopes are exempt from pnpm 11's default 24-hour
-# release-age policy; third-party dependencies retain the default policy.
+# The 24-hour release-age policy applies outside the first-party scopes
+# and the three approved versions in the trajectory 0.1.4 update.
 minimumReleaseAgeExclude:
   - '@jlapenna/*'
   - '@supersprinklesracing/*'
+  - '@assistant-ui/trajectory@0.1.4'
+  - 'cmdfold@0.2.3'
+  - 'unist-util-statepatch@0.1.1'
 
 # Transitive Dependabot remediations (#3058): each parent pins a range that
 # excludes the first patched release, so floor the vulnerable range only.
