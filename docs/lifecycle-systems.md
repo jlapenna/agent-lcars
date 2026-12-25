@@ -1117,9 +1117,10 @@ runs, and concurrent runs share an instance.
 `POST /api/work/v1/runs/{runId}/control/ack` records the IDs the harness
 accepted. An acknowledged message leaves the waiting list and is recorded on
 the run. Delivery is at least once: a worker lost between acceptance and
-acknowledgement can cause a repeat in the next run. When a run is lost, the
-messages it accepted wait on the task again, because its session may never have
-acted on them; its retry or the next resume takes them.
+acknowledgement can cause a repeat in the next run. When a run is lost, or a
+fresh fallback attempt replaces it, the messages it accepted wait on the task
+again, because that session is not continued; the successor or the next resume
+takes them.
 
 ### What can steer a run
 
