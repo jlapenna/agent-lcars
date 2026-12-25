@@ -549,10 +549,17 @@ them:
   link to an address herdr-core may hand out again, and a stored value that
   is malformed is dropped on read rather than refused.
 
-  The console links a session to that pane in its host's Ovis while the
-  session displays as live or idle and has not recorded its end
-  (`sessionLiveViewUrl` in `apps/console/src/lib/deployment.ts`,
-  `AGENT_LCARS_OVIS_URL_BY_HOST`). The link is a plain new-tab navigation
+  The console links a session to that pane in the Ovis that shows its
+  host's terminals while the session displays as live or idle and has not
+  recorded its end (`sessionLiveViewUrl` in
+  `apps/console/src/lib/deployment.ts`, `AGENT_LCARS_OVIS_URL_BY_HOST`).
+  A host that serves Ovis is listed with its address. A host that serves
+  none, but whose herdr-core another host's Ovis reaches as a PC (worf and
+  laforge in pike's), is listed with that Ovis address and the PC's id as
+  `?machine=`: the link then opens the same terminal id on that PC. The
+  id is herdr-core's for the machine (`hc machine ls`, shown by Ovis as
+  `hc-<id>`), so removing and adding the machine again changes it and the
+  setting must follow. The link is a plain new-tab navigation
   from the browser to the host over the LAN or VPN: session content never
   passes through the console, Firestore or GCS, and nothing runs on the host
   until someone opens it. A session that dies without a `SessionEnd` keeps
