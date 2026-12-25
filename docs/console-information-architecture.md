@@ -257,19 +257,25 @@ Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
 scopes Home. Both views use the same Work permissions, reads and mutations.
 
-**Internal work.** Internal work is what LCARS admits for its own operation
-rather than for a person: inbox and handoff summaries, and issue triage.
-Scheduled work, job invocations and automated follow-ups are not internal.
-Items hides internal work until the reader asks for it. The Activity control
-reads "Hide internal work" (the default), "Event-driven work"
-(`activity=events`) and "All work" (`activity=all`). Event-driven work
-includes the internal items that match it. Under the default, the line below
-the list counts the internal items it left out and links to the same view
-with all work. The hidden items still count toward the tasks that line says
-it examined, and the list reads on past pages they empty. The item pages,
-Inbox decisions and every link to an internal item are unaffected: only the
-list omits them. The stopped and idle sections are drawn under "All work"
-as they are under the default.
+**Developer work in Items.** Items lists developer work until the reader
+asks for more. It leaves out two kinds of work nobody requested by hand:
+
+- Internal work, which LCARS admits for its own operation: inbox and handoff
+  summaries, and issue triage.
+- Automated work, which a schedule or a job starts: scheduled work, automated
+  follow-ups such as verifying a merged pull request or capturing a
+  regression case, and job invocations.
+
+The Activity control reads "Developer work" (the default), "Event-driven
+work" (`activity=events`) and "All work" (`activity=all`). Event-driven work
+includes the internal and automated items that match it. Under the default,
+the line below the list counts the items it left out and links to the same
+view with all work. The hidden items still count toward the tasks that line
+says it examined, and the list reads on past pages they empty. The item
+pages, Inbox decisions and every link to a hidden item are unaffected: only
+the list omits them. Failed automated work stays in Work Home's automation
+failure groups. The stopped and idle sections are drawn under "All work" as
+they are under the default.
 
 1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
@@ -1081,14 +1087,14 @@ repositories. The agent list is the dispatch pipelines on pages that list
 runs or work items (Bridge, Shuttlebay, Work) and the session agents on pages
 that list sessions (Sessions, Costs).
 
-| Page                 | Shared controls                 | Extras                                                                                      | Keeps on a filter change         |
-| -------------------- | ------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------- |
-| Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary                                        | `repo`, `sel`                    |
-| Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note                                 | —                                |
-| Work                 | repository, agent, window, find | activity (hide internal, event-driven, all); More: state, principal; creation above filters | `sel`                            |
-| Work › Issue sources | repository                      | tracker; Refresh as primary                                                                 | —                                |
-| Sessions             | repository, agent, window, find | More: source                                                                                | `view`, `issue`, `window`, `sel` |
-| Costs                | repository, agent, window, find | source; Export ledger as primary                                                            | `issue`                          |
+| Page                 | Shared controls                 | Extras                                                                                       | Keeps on a filter change         |
+| -------------------- | ------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------- |
+| Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary                                         | `repo`, `sel`                    |
+| Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note                                  | —                                |
+| Work                 | repository, agent, window, find | activity (developer work, event-driven, all); More: state, principal; creation above filters | `sel`                            |
+| Work › Issue sources | repository                      | tracker; Refresh as primary                                                                  | —                                |
+| Sessions             | repository, agent, window, find | More: source                                                                                 | `view`, `issue`, `window`, `sel` |
+| Costs                | repository, agent, window, find | source; Export ledger as primary                                                             | `issue`                          |
 
 No page renamed a parameter in this change, so every saved URL keeps its
 filters.
