@@ -41,6 +41,65 @@ The host retries that cleanup with the original registration timestamp while
 the agent is running. It never retries without the guard or resends a successful
 session-end report to clean up listeners.
 
+## Delivery channels
+
+The host submits a notice through the harness's own input API when it can.
+Typing into a herdr-core terminal is the fallback. The
+[`channel` facet](hooks-telemetry-design.md#31-harness-capability-record)
+records what each harness offers.
+
+| Harness     | Native delivery                                                                 | Receipt                                    | Without it                        |
+| ----------- | ------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------- |
+| Claude Code | Attached mod: `$.prompt.submit`, working or idle                                | The call resolves when the prompt enters   | `PostToolUse` hook, then terminal |
+| OpenCode    | Attached plugin: `ctx.session.synthetic`, working or idle                       | `session.inbox.delivered` with the same ID | Terminal at a prompt              |
+| Pi          | Attached extension: `pi.sendMessage`, working or idle                           | `message_start` carrying the notice ID     | Terminal at a prompt              |
+| Codex       | `PostToolUse` hook while working; app-server queue at a visible terminal prompt | Client message ID in thread history        | None: a thread must be visible    |
+| Antigravity | `PreInvocation` hook while working                                              | The hook confirms after it writes          | Terminal at a prompt              |
+
+Antigravity's `agentapi send-message` can wake an idle conversation, but only
+from a process holding the credentials Antigravity gives its tool commands.
+Codex can queue for a thread that has no herdr-core terminal. LCARS uses
+neither yet, so both are open gaps, not harness limits.
+
+### Attached sessions
+
+Claude Code, OpenCode and Pi load LCARS code in the session's own process. That
+code attaches to the host's events agent, so delivery needs no terminal. It
+runs no helper process.
+
+The agent serves HTTP on `notices.sock`, beside `events.sock` in the same
+owner-only directory. Every request is a `POST` with a JSON body:
+
+| Path      | Body                                                      | Answer                                            |
+| --------- | --------------------------------------------------------- | ------------------------------------------------- |
+| `/attach` | `{ sessionId, runtime, state, delivered, submitted }`     | A stream of `{ ids, text }` lines, one per notice |
+| `/state`  | `{ sessionId, state }`, `state` being `idle` or `working` | `204`                                             |
+| `/ack`    | `{ sessionId, ids, ok }`                                  | `204`                                             |
+| `/detach` | `{ sessionId }`                                           | `204`; the stream ends                            |
+
+- **Reconnecting.** The agent ends each stream after nine minutes, because
+  Claude Code allows a request ten, and the session attaches again at once. When
+  the agent is not there, the session retries with backoff for about a minute
+  and then waits for its next turn to start or end. Nothing polls.
+- **Receipts.** `ids` are the receipt IDs of the notices in `text`. The session
+  sends `ok: true` once the text has entered the conversation, never when it is
+  only queued. `ok: false` means the harness refused it, and the notice is
+  released for another attempt.
+- **No repeats.** A session remembers its last 256 IDs and sends them on
+  `/attach` as `delivered` or `submitted`. The agent counts a `delivered` ID as
+  received, and waits for a `submitted` one instead of sending it again. Delivery
+  is still at least once: a session process that dies between submitting and
+  acknowledging forgets both, and the notice can be repeated when it resumes.
+- **Idle only.** `--deliver idle` notices wait until the session reports `idle`.
+- **Falling back.** After a stream closes or the agent starts, the agent waits
+  ten seconds for the session to attach before it uses another channel.
+- **Scope.** A session whose hook state records its end gets nothing. Subagent
+  sessions and dispatched runs (`LCARS_RUN_ID`) never attach. A second process
+  attaching the same session replaces the first, which does not reconnect until
+  its next turn.
+- **Trust.** The directory's permissions are the access check, as for
+  `events.sock`: any process of the same user can attach for a session.
+
 ## Codex queue retries
 
 A queued Codex notice can disappear from the native queue before its turn is
