@@ -40,6 +40,22 @@ describe('codexAdapter', () => {
     ]);
   });
 
+  it('counts function calls as well as custom tool calls', () => {
+    const call = (type: string, name: string) =>
+      JSON.stringify({
+        type: 'response_item',
+        timestamp: '2026-07-20T10:00:05.000Z',
+        payload: { type, name, call_id: name },
+      });
+    const [summary] = codexAdapter.reduce([
+      ...fixture.filter(Boolean),
+      call('function_call', 'exec_command'),
+      call('function_call_output', 'exec_command'),
+    ]);
+    expect(summary.toolCallCounts).toEqual({ exec: 1, exec_command: 1 });
+    expect(summary.lastToolCall?.name).toBe('exec_command');
+  });
+
   it('ignores malformed and unknown lines', () => {
     expect(() =>
       codexAdapter.reduce([...fixture, 'not-json', '{"type":"future"}']),

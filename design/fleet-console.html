@@ -1483,10 +1483,11 @@ const VIEWS = {
     body: () => `<div class="stack">${agentStatePanel()}<div class="cols"><div class="stack">${runsPanel()}</div><div class="stack">${cliPanel()}</div></div></div>` },
   shuttlebay: { warn: true, folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['30m', '1h', '24h', '7d'], '30m', ['1h', '24h', '7d']), '<span class="tb-note">Runner telemetry keeps the last 30 minutes</span>', find('runner lane')],
     body: () => `${admissionPanel()}<div class="stack">${fleetPanel()}${runnersPanel()}</div>` },
-  work: { create: false, folded: [repoSelect(), agentSelect(PIPES.map((p) => 'agent:' + p)), '<select class="field" aria-label="Activity"><option>All work</option><option>Event-driven work</option></select>', windowSeg(['1h', '24h', '7d', 'all'], 'all')], after: [more('<select class="field" aria-label="State"><option>All states</option><option>running</option><option>done</option><option>parked</option><option>failed</option><option>canceled</option></select><input class="field" aria-label="Principal" placeholder="All principals"><a href="#work">Clear filters</a>')], tools: [find('title, repo, work id')],
+  work: { create: false, folded: [repoSelect(), agentSelect(PIPES.map((p) => 'agent:' + p)), '<select class="field" aria-label="Activity"><option>Hide internal work</option><option>Event-driven work</option><option>All work</option></select>', windowSeg(['1h', '24h', '7d', 'all'], 'all')], after: [more('<select class="field" aria-label="State"><option>All states</option><option>running</option><option>done</option><option>parked</option><option>failed</option><option>canceled</option></select><input class="field" aria-label="Principal" placeholder="All principals"><a href="#work">Clear filters</a>')], tools: [find('title, repo, work id')],
     body: (filter) => recentWorkPanel('Review next', ['parked','failed'], filter)
       + (!filter || filter === 'running' ? queuePanel() : '')
       + recentWorkPanel('Finished', ['done','canceled'], filter)
+      + '<p class="dim" data-od-id="work-scan-extent">Showing 2 pages of up to 200 native tasks · 336 internal items hidden · <a href="#work/items">Show all work</a></p>'
       + stoppedPanel()+claimedPanel()+workDetailPanel() },
   /* Work sub-pages: render() picks these for #work/schedules and #work/issues;
      Jobs (#work/jobs) is VIEWS.jobs below. */

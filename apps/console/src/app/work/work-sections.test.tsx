@@ -339,6 +339,8 @@ describe('Work list filters the sections cannot match', () => {
       expect(await ClaimedIdleWorkSection({ query })).toBeNull();
     }
     expect(hiddenByWorkListFilters({ q: 'x' })).toBe(false);
+    // All work narrows nothing, so the sections stay.
+    expect(hiddenByWorkListFilters({ activity: 'all' })).toBe(false);
     expect(mocks.auth).not.toHaveBeenCalled();
     expect(mocks.context).not.toHaveBeenCalled();
     expect(mocks.queueItems).not.toHaveBeenCalled();
