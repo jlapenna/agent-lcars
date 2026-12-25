@@ -1,4 +1,8 @@
-import { SessionDoc, SessionWrite } from '@agent-lcars/telemetry';
+import {
+  parseTranscriptTimeline,
+  SessionDoc,
+  SessionWrite,
+} from '@agent-lcars/telemetry';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -520,244 +524,190 @@ describe('finalizeSidecar', () => {
     ]);
   });
 
-  it('archives only the strict OpenCode metadata allowlist under the opencode prefix', async () => {
+  async function finalizeOpenCode(
+    failure?: 'upload' | 'capture' | 'listing' | 'both',
+  ) {
     const { store, upserts } = createFakeStore();
     const { uploadTranscript, uploads } = createFakeUploader();
+    const writes = vi.spyOn(store, 'upsertSession');
+    const token = 'hs-test-token-0123456789abcdef';
     const exportsDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'opencode-finalize-test-'),
+      path.join(os.tmpdir(), 'opencode-finalize-'),
     );
-    try {
-      await captureOpenCodeExports({
-        workspaceDir: '/home/runner/_work/agent-lcars/agent-lcars',
-        exportsDir,
-        runOpenCode: () =>
-          JSON.stringify([
+    const sessionId = 'ses_1';
+    const summaryFile = path.join(exportsDir, 'sessions', sessionId + '.jsonl');
+    const raw = {
+      info: { id: sessionId, time: { created: 1, updated: 4 }, title: token },
+      messages: [
+        { type: 'user', text: 'Inspect file', time: { created: 1 } },
+        {
+          type: 'assistant',
+          time: { created: 2 },
+          content: [
             {
-              id: 'ses_opencode_final',
-              directory: '/home/runner/_work/agent-lcars/agent-lcars',
-            },
-          ]),
-        runOpenCodeToFile: (_args, output) => {
-          fs.writeFileSync(
-            output,
-            JSON.stringify({
-              info: {
-                id: 'ses_opencode_final',
-                time: { created: 1787052570554, updated: 1787052721363 },
-                metadata: { credential: 'writer-secret-gcs' },
-                share: { url: 'writer-secret-share' },
-                permission: { bash: 'allow' },
+              type: 'tool',
+              id: 'call_1',
+              name: 'read',
+              state: {
+                status: 'completed',
+                input: { filePath: 'demo' },
+                content: [
+                  { type: 'text', text: JSON.stringify({ apiToken: token }) },
+                ],
               },
-              messages: [
-                {
-                  type: 'user',
-                  time: { created: 1787052570573 },
-                  text: 'writer-secret-message',
-                },
-              ],
-            }),
-          );
+            },
+            { type: 'text', text: 'Done' },
+          ],
         },
-      });
-
+        { type: 'idle', outcome: 'succeeded', time: { created: 4 } },
+      ],
+    };
+    try {
+      fs.mkdirSync(path.dirname(summaryFile));
+      fs.writeFileSync(
+        summaryFile,
+        JSON.stringify({ info: raw.info, messages: [] }),
+      );
+      fs.writeFileSync(
+        summaryFile.replace('.jsonl', '.export.json'),
+        JSON.stringify(raw),
+      );
       await finalizeSidecar({
         config: baseConfig({
-          runId: '42',
-          transcriptsBucket: 'agent-lcars-session-transcripts',
+          runId: 'r1',
+          transcriptsBucket: 'bucket',
           opencodeExportsDir: exportsDir,
         }),
         store,
-        captureOpenCodeExports: () => ({
-          status: 'ok',
-          selected: 1,
-          exported: 1,
-          failed: 0,
-        }),
+        captureOpenCodeExports: (options) =>
+          captureOpenCodeExports({
+            ...options,
+            runOpenCode: () =>
+              failure === 'listing'
+                ? 'bad'
+                : JSON.stringify([
+                    { id: sessionId, directory: options.workspaceDir },
+                  ]),
+            runOpenCodeToFile: (args, output) => {
+              const wrong =
+                failure === 'capture' && !args.includes('--sanitize');
+              fs.writeFileSync(
+                output,
+                JSON.stringify(
+                  wrong ? { ...raw, info: { id: 'ses_other' } } : raw,
+                ),
+              );
+            },
+          }),
         resolveGitBranch: async () => undefined,
         resolveGitRepo: async () => undefined,
-        uploadTranscript,
+        uploadTranscript: async (options) => {
+          if (
+            failure === 'both' ||
+            (failure === 'upload' && options.object.endsWith('.export.json'))
+          )
+            throw new Error('upload failed');
+          await uploadTranscript(options);
+        },
+        secrets: [token],
       });
+      expect(JSON.stringify(uploads)).not.toContain(token);
+      expect(JSON.stringify(upserts)).not.toMatch(
+        /Inspect file|contents|Done|hs-test-token|filePath/,
+      );
+      return {
+        uploads,
+        upserts,
+        clearFields: writes.mock.calls[0]?.[0].clearFields ?? [],
+      };
     } finally {
       fs.rmSync(exportsDir, { recursive: true, force: true });
     }
+  }
 
-    // Two uploads: the sanitized rendered artifact this test is about, plus
-    // the raw resumable export plan 4 captures beside it (resumeGcsUri).
-    expect(uploads).toHaveLength(2);
-    const sanitizedUpload = uploads.find((u) => u.object.endsWith('.jsonl'));
-    expect(sanitizedUpload).toMatchObject({
-      projectId: undefined,
-      bucket: 'agent-lcars-session-transcripts',
-      object: 'runs/42/opencode/ses_opencode_final.jsonl',
-    });
-    expect(sanitizedUpload?.contents).not.toContain('writer-secret');
-    expect(JSON.parse(sanitizedUpload?.contents ?? '')).toEqual({
-      info: {
-        id: 'ses_opencode_final',
-        directory: '/home/runner/_work/agent-lcars/agent-lcars',
-        time: { created: 1787052570554, updated: 1787052721363 },
-      },
-      messages: [
-        {
-          info: { role: 'user', time: { created: 1787052570573 } },
-          parts: [],
-        },
-      ],
-    });
-    const resumeUpload = uploads.find((u) => u.object.endsWith('.export.json'));
-    expect(resumeUpload).toMatchObject({
-      bucket: 'agent-lcars-session-transcripts',
-      object: 'runs/42/opencode/ses_opencode_final.export.json',
-    });
-    expect(upserts).toEqual([
-      expect.objectContaining({
-        sessionId: 'ses_opencode_final',
+  it('archives the full redacted OpenCode conversation once for rendering and resume', async () => {
+    const { uploads, upserts } = await finalizeOpenCode();
+    const object = 'runs/r1/opencode/ses_1.export.json';
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]?.object).toBe(object);
+    expect(upserts).toMatchObject([
+      {
+        sessionId: 'ses_1',
         agent: 'opencode',
         renderable: true,
-        transcriptGcsUri:
-          'gs://agent-lcars-session-transcripts/runs/42/opencode/ses_opencode_final.jsonl',
-        resumeGcsUri:
-          'gs://agent-lcars-session-transcripts/runs/42/opencode/ses_opencode_final.export.json',
-      }),
+        turns: 1,
+        toolCallCounts: { read: 1 },
+        transcriptGcsUri: 'gs://bucket/' + object,
+        resumeGcsUri: 'gs://bucket/' + object,
+      },
+    ]);
+    expect(
+      parseTranscriptTimeline(uploads[0]?.contents ?? '', 'opencode').events,
+    ).toMatchObject([
+      { kind: 'text', role: 'user', text: 'Inspect file' },
+      {
+        kind: 'tool_use',
+        callId: 'call_1',
+        name: 'read',
+        inputJson: expect.stringContaining('demo'),
+      },
+      {
+        kind: 'tool_result',
+        callId: 'call_1',
+        content: JSON.stringify({ apiToken: '[REDACTED]' }),
+      },
+      { kind: 'text', role: 'assistant', text: 'Done' },
+      { kind: 'result' },
     ]);
   });
 
-  it('uploads the raw export and sets resumeGcsUri', async () => {
-    const { store, upserts } = createFakeStore();
-    const { uploadTranscript, uploads } = createFakeUploader();
-    const exportsDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'opencode-finalize-resume-test-'),
-    );
-    try {
-      await captureOpenCodeExports({
-        workspaceDir: '/home/runner/_work/agent-lcars/agent-lcars',
-        exportsDir,
-        runOpenCode: () =>
-          JSON.stringify([
-            {
-              id: 'ses_1',
-              directory: '/home/runner/_work/agent-lcars/agent-lcars',
-            },
-          ]),
-        runOpenCodeToFile: (args, output) => {
-          const sanitized = args.includes('--sanitize');
-          fs.writeFileSync(
-            output,
-            JSON.stringify({
-              info: { id: 'ses_1', time: { created: 1, updated: 2 } },
-              messages: sanitized
-                ? []
-                : [
-                    {
-                      type: 'user',
-                      time: { created: 1 },
-                      text: 'raw content',
-                    },
-                  ],
-            }),
-          );
+  it.each(['upload', 'capture'] as const)(
+    'falls back to the strict summary on full export %s failure',
+    async (failure) => {
+      const { uploads, upserts, clearFields } = await finalizeOpenCode(failure);
+      expect(clearFields).toContain('resumeGcsUri');
+      expect(clearFields).not.toContain('transcriptGcsUri');
+      expect(uploads).toHaveLength(1);
+      expect(uploads[0]?.object).toBe('runs/r1/opencode/ses_1.jsonl');
+      expect(JSON.parse(uploads[0]?.contents ?? '')).toEqual({
+        info: {
+          id: 'ses_1',
+          directory: '/home/runner/_work/agent-lcars/agent-lcars',
+          time: { created: 1, updated: 4 },
         },
+        messages: [
+          { info: { role: 'user', time: { created: 1 } }, parts: [] },
+          {
+            info: { role: 'assistant', time: { created: 2 } },
+            parts: [{ type: 'tool', tool: 'read' }],
+          },
+        ],
       });
-
-      await finalizeSidecar({
-        config: baseConfig({
-          runId: 'r1',
-          transcriptsBucket: 'bucket',
-          opencodeExportsDir: exportsDir,
-        }),
-        store,
-        captureOpenCodeExports: () => ({
-          status: 'ok',
-          selected: 1,
-          exported: 1,
-          failed: 0,
-        }),
-        resolveGitBranch: async () => undefined,
-        resolveGitRepo: async () => undefined,
-        uploadTranscript,
+      expect(upserts[0]).toMatchObject({
+        transcriptGcsUri: 'gs://bucket/runs/r1/opencode/ses_1.jsonl',
       });
-    } finally {
-      fs.rmSync(exportsDir, { recursive: true, force: true });
-    }
+      expect(upserts[0]).not.toHaveProperty('resumeGcsUri');
+    },
+  );
 
-    expect(uploads).toContainEqual(
-      expect.objectContaining({ object: 'runs/r1/opencode/ses_1.export.json' }),
+  it('clears both previous archive pointers when neither upload succeeds', async () => {
+    const { upserts, clearFields } = await finalizeOpenCode('both');
+    expect(upserts[0]).not.toHaveProperty('transcriptGcsUri');
+    expect(clearFields).toEqual(
+      expect.arrayContaining([
+        'renderable',
+        'transcriptGcsUri',
+        'resumeGcsUri',
+      ]),
     );
-    expect(upserts[0]).toMatchObject({
-      resumeGcsUri: 'gs://bucket/runs/r1/opencode/ses_1.export.json',
-    });
   });
 
-  it("redacts the Pod's own secrets from the archived transcript and resumable export (homelab#4683)", async () => {
-    const hindsightToken = 'hs-test-token-0123456789abcdef';
-    const { store, upserts } = createFakeStore();
-    const { uploadTranscript, uploads } = createFakeUploader();
-    const exportsDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'opencode-finalize-redact-test-'),
-    );
-    try {
-      await captureOpenCodeExports({
-        workspaceDir: '/home/runner/_work/agent-lcars/agent-lcars',
-        exportsDir,
-        runOpenCode: () =>
-          JSON.stringify([
-            {
-              id: 'ses_1',
-              directory: '/home/runner/_work/agent-lcars/agent-lcars',
-            },
-          ]),
-        runOpenCodeToFile: (_args, output) => {
-          fs.writeFileSync(
-            output,
-            JSON.stringify({
-              info: {
-                id: 'ses_1',
-                title: `token ${hindsightToken}`,
-                time: { created: 1, updated: 2 },
-              },
-              messages: [
-                {
-                  type: 'tool',
-                  time: { created: 1 },
-                  text: `{"apiToken": "${hindsightToken}"}`,
-                },
-              ],
-            }),
-          );
-        },
-      });
-
-      await finalizeSidecar({
-        config: baseConfig({
-          runId: 'r1',
-          transcriptsBucket: 'bucket',
-          opencodeExportsDir: exportsDir,
-        }),
-        store,
-        captureOpenCodeExports: () => ({
-          status: 'ok',
-          selected: 1,
-          exported: 1,
-          failed: 0,
-        }),
-        resolveGitBranch: async () => undefined,
-        resolveGitRepo: async () => undefined,
-        uploadTranscript,
-        secrets: [hindsightToken],
-      });
-    } finally {
-      fs.rmSync(exportsDir, { recursive: true, force: true });
-    }
-
-    const resume = uploads.find((u) => u.object.endsWith('.export.json'));
-    expect(JSON.parse(resume?.contents ?? '')).toMatchObject({
-      messages: [{ text: '{"apiToken": "[REDACTED]"}' }],
+  it('ignores prior OpenCode scratch files when listing fails', async () => {
+    expect(await finalizeOpenCode('listing')).toEqual({
+      uploads: [],
+      upserts: [],
+      clearFields: [],
     });
-    expect(uploads).toHaveLength(2);
-    for (const upload of uploads) {
-      expect(upload.contents).not.toContain(hindsightToken);
-    }
-    expect(JSON.stringify(upserts)).not.toContain(hindsightToken);
   });
 
   it('threads config.opencodeLastMessageFile into captureOpenCodeExports (issue #1784)', async () => {
