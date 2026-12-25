@@ -921,6 +921,19 @@ export function QueueWorkspace({
                     onDraftChange={onReplyDraftChange}
                   />
                 )}
+                {selectedCard.liveViewUrl && (
+                  <Button
+                    component="a"
+                    href={selectedCard.liveViewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    variant="default"
+                    size="compact-sm"
+                    data-testid="session-attention-live-view"
+                  >
+                    Open live ↗
+                  </Button>
+                )}
               </Group>
               <Text size="sm" c="dimmed">
                 {selectedCard.attention === 'blocked'
