@@ -8,7 +8,7 @@ export async function* events(body) {
     while ((end = buffer.indexOf('\n\n')) !== -1) {
       const fields = {};
       for (const line of buffer.slice(0, end).split('\n')) {
-        const match = /^(event|data): ?(.*)$/u.exec(line);
+        const match = /^(event|data): ?(.*)$/su.exec(line);
         if (match) fields[match[1]] = match[2];
       }
       buffer = buffer.slice(end + 2);
