@@ -37,7 +37,7 @@ child.on('spawn', () => {
       `header = ${JSON.stringify(`Authorization: Bearer ${token}`)}\n` +
       'header = "content-type: application/json"\n' +
       'connect-timeout = 2\nmax-time = 5\n' +
-      'data = "{\\"providerProcessStarted\\":true}"\n',
+      'data = "{\\"providerProcessStarted\\":true,\\"drive\\":\\"cli\\"}"\n',
   );
 });
 child.on('error', (error) => {
