@@ -369,7 +369,8 @@ Its choices were made under the same constraints and this design adopts
 them:
 
 - **Self-installing integration.** `lcars integration install claude|codex|opencode|agy|pi|all`
-  installs the OpenCode plugin, the Pi extension or the settings-based hooks.
+  installs the OpenCode plugin, the Pi extension or the settings-based hooks,
+  and registers the [LCARS MCP server](mcp-server.md#3-registration).
   For Claude, Codex and Antigravity it writes the launcher script, idempotently, with `# LCARS_INTEGRATION_ID` /
   `# LCARS_INTEGRATION_VERSION` headers so `lcars integration status` can
   report an outdated or hand-edited install, and appends the hook entries on
