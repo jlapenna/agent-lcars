@@ -164,7 +164,7 @@ describe('handoff summary Work', () => {
     expect(
       (await runtime.store.readTask({ workId: summaryWorkId }))?.task.work,
     ).toMatchObject({
-      origin: { principal: 'svc:handoff-summary', internal: true },
+      origin: { principal: 'svc:handoff-summary', internal: 'summary' },
       spec: {
         title: 'Handoff summary: Real handoff shape',
         sourceKey: sourceId,

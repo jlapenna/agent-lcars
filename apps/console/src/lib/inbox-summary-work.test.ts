@@ -335,7 +335,7 @@ describe('Inbox summaries through Work', () => {
       ),
     );
     expect(specs[0]).toMatchObject({
-      origin: { principal: 'svc:inbox-summary', internal: true },
+      origin: { principal: 'svc:inbox-summary', internal: 'summary' },
       spec: {
         title: 'Inbox summary: Reconcile the parked dispatch',
         sourceKey: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G',

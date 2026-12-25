@@ -7,12 +7,14 @@ import { describe, expect, it } from 'vitest';
 import {
   clawWorkSpecSchema,
   isInternalWork,
-  isLegacyInternalWork,
   isSourceManagedWork,
+  legacyInternalKind,
   PIPELINES,
   readStoredWorkSpec,
   STORED_PIPELINES,
   storedClawWorkSpec,
+  WORK_INTERNAL_KINDS,
+  type WorkOrigin,
   workOriginSchema,
   workPayloadSchema,
   workSpecSchema,
@@ -259,68 +261,72 @@ describe('clawWorkSpecSchema', () => {
 
 describe('isInternalWork', () => {
   const spec = { title: 'Fix the flaky upload test', pipeline: 'codex' };
-  const user = { principal: 'user:jlapenna', channel: 'console' };
-  const scheduler = { principal: 'svc:job-scheduler', channel: 'cron' };
+  const user: WorkOrigin = { principal: 'user:jlapenna', channel: 'console' };
+  const scheduler: WorkOrigin = {
+    principal: 'svc:job-scheduler',
+    channel: 'cron',
+  };
 
-  it('reads the marker its admitter stored, whatever the item is called', () => {
-    expect(
-      isInternalWork({ origin: { ...scheduler, internal: true }, spec }),
-    ).toBe(true);
-    expect(isInternalWork({ origin: { ...user, internal: true }, spec })).toBe(
-      true,
-    );
+  it('is every item whose admitter recorded a kind, whatever it is called', () => {
+    for (const internal of WORK_INTERNAL_KINDS) {
+      expect(isInternalWork({ origin: { ...scheduler, internal } })).toBe(true);
+    }
+    // The first version of the marker, until the backfill converts it.
+    expect(isInternalWork({ origin: { ...user, internal: true } })).toBe(true);
   });
 
-  it('leaves unmarked developer work visible, scheduled or not', () => {
-    for (const row of [
+  it('lists unmarked work, whatever its title, pipeline or principal', () => {
+    const unmarked: { origin: WorkOrigin; spec: typeof spec }[] = [
       { origin: user, spec },
       { origin: user, spec: { ...spec, pipeline: 'goose' } },
-      { origin: user, spec: { ...spec, pipeline: 'claw-openclaw' } },
       { origin: scheduler, spec: { ...spec, title: 'skill-evals · octo/app' } },
-      {
-        origin: {
-          principal: 'cron:01J5Z3K9QX8F0N2B4V6C8D1E3G',
-          channel: 'cron',
-        },
-        spec,
-      },
-      // A person's own task that happens to share a follow-up's words.
-      { origin: user, spec: { ...spec, title: 'Verify PR #12' } },
-    ]) {
-      expect(isInternalWork(row)).toBe(false);
-      expect(isLegacyInternalWork(row)).toBe(false);
-    }
-  });
-
-  it('accepts the marker only as true on a stored origin', () => {
-    expect(
-      workOriginSchema.safeParse({ ...user, internal: true }).success,
-    ).toBe(true);
-    expect(workOriginSchema.parse(user)).toEqual(user);
-    expect(
-      workOriginSchema.safeParse({ ...user, internal: false }).success,
-    ).toBe(false);
-  });
-
-  it('still recognises the unmarked internal work stored before the marker', () => {
-    const legacy = [
+      { origin: scheduler, spec: { ...spec, title: 'Verify PR #7579' } },
       {
         origin: { principal: 'svc:inbox-summary', channel: 'console' },
         spec: { ...spec, pipeline: 'inbox-summary' },
       },
-      {
-        origin: { principal: 'svc:handoff-summary', channel: 'console' },
-        spec: { ...spec, pipeline: 'handoff-summary' },
-      },
       { origin: { principal: 'svc:fleet-triage', channel: 'github' }, spec },
-      ...[
-        'Verify PR #7579',
-        'Correct verified defect in PR #7579',
-        'Investigate scheduled failure 01MAPHGNP8D1S6GHBSVPVMKY6S',
-        'Capture regression case for PR #7579',
-      ].map((title) => ({ origin: scheduler, spec: { ...spec, title } })),
     ];
-    expect(legacy.filter((row) => !isLegacyInternalWork(row))).toEqual([]);
-    expect(legacy.filter((row) => !isInternalWork(row))).toEqual([]);
+    expect(unmarked.filter(isInternalWork)).toEqual([]);
+  });
+
+  it('stores a known kind, or the first marker, and nothing else', () => {
+    for (const internal of [...WORK_INTERNAL_KINDS, true]) {
+      expect(workOriginSchema.safeParse({ ...user, internal }).success).toBe(
+        true,
+      );
+    }
+    expect(workOriginSchema.parse(user)).toEqual(user);
+    for (const internal of [false, 'follow-up', '']) {
+      expect(workOriginSchema.safeParse({ ...user, internal }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it('reads the kind of an item stored with the first marker', () => {
+    const kind = (principal: string, pipeline: string, title: string) =>
+      legacyInternalKind({ origin: { principal }, spec: { title, pipeline } });
+    const scheduled = (title: string) =>
+      kind('svc:job-scheduler', 'codex', title);
+    expect([
+      kind('svc:inbox-summary', 'inbox-summary', 'Inbox summary: Verify PR #1'),
+      kind('svc:handoff-summary', 'handoff-summary', 'Handoff summary: x'),
+      kind('svc:fleet-triage', 'opencode', 'Triage octo/app#7'),
+      scheduled('Verify PR #7579'),
+      scheduled('Capture regression case for PR #7579'),
+      scheduled('Correct verified defect in PR #7579'),
+      scheduled('Investigate scheduled failure 01MAPHGNP8D1S6GHBSVPVMKY6S'),
+      scheduled('skill-evals · octo/app'),
+    ]).toEqual([
+      'summary',
+      'summary',
+      'triage',
+      'verification',
+      'regression',
+      'correction',
+      'investigation',
+      undefined,
+    ]);
   });
 });
