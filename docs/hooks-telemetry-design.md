@@ -641,6 +641,9 @@ second one.
 The event goes to the same spool under the same per-session lock and `seq`, so
 hooks and the terminal can report the same block in either order.
 `lcars_events_agent_terminal_observations_total{kind}` counts these events.
+A change that could not be recorded (a lock timeout, a full disk) is tried
+again on the next look. That includes a blocked session's terminal that is
+gone, which is looked at until its `end` is recorded.
 
 A Codex dialog hides the status line that names its thread. The agent therefore
 remembers the terminal it last saw a thread in, and keeps using it while that
@@ -990,6 +993,9 @@ same hook names and hands each to a detached `lcars hook opencode`:
 | `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`                                     |
 
 A permission or form in a subagent session is reported for its root session.
+The client drops a block for a session it has no state for, so the plugin holds
+a session's prompts and answers until the client that took its first report has
+exited. Each keeps the time it happened.
 
 After each tool the plugin also runs `lcars hook notice` and hands the context it
 prints to the running turn with `ctx.session.synthetic` (`delivery: 'steer'`),
