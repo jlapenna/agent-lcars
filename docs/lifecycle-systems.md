@@ -578,7 +578,8 @@ counts each notice it cannot deliver in
 `lcars_events_agent_session_reports_total{kind,outcome}`.
 `lcars_events_agent_deliveries_total{outcome,channel}` says how a delivered
 notice arrived: `native` (an [attached session](event-subscriptions.md#attached-sessions)),
-`hook`, `codex-queue` or `terminal`. Other outcomes have `channel="none"`.
+`codex-steer`, `codex-queue`, `hook` or `terminal`. Other outcomes have
+`channel="none"`.
 `lcars_events_agent_attached_sessions{runtime}` is how many sessions are
 attached now; zero with no such session running is idle, not a failure.
 `lcars_events_agent_notices_socket_up` is 1 while sessions can attach. At 0, on

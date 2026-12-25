@@ -48,13 +48,13 @@ Typing into a herdr-core terminal is the fallback. The
 [`channel` facet](hooks-telemetry-design.md#31-harness-capability-record)
 records what each harness offers.
 
-| Harness     | Native delivery                                                                 | Receipt                                    | Without it                        |
-| ----------- | ------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------- |
-| Claude Code | Attached mod: `$.prompt.submit`, working or idle                                | The call resolves when the prompt enters   | `PostToolUse` hook, then terminal |
-| OpenCode    | Attached plugin: `ctx.session.synthetic`, working or idle                       | `session.inbox.delivered` with the same ID | Terminal at a prompt              |
-| Pi          | Attached extension: `pi.sendMessage`, working or idle                           | `message_start` carrying the notice ID     | Terminal at a prompt              |
-| Codex       | `PostToolUse` hook while working; app-server queue at a visible terminal prompt | Client message ID in thread history        | Queue without a terminal          |
-| Antigravity | `PreInvocation` hook while working                                              | The hook confirms after it writes          | Terminal at a prompt              |
+| Harness     | Native delivery                                                           | Receipt                                    | Without it                        |
+| ----------- | ------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------- |
+| Claude Code | Attached mod: `$.prompt.submit`, working or idle                          | The call resolves when the prompt enters   | `PostToolUse` hook, then terminal |
+| OpenCode    | Attached plugin: `ctx.session.synthetic`, working or idle                 | `session.inbox.delivered` with the same ID | Terminal at a prompt              |
+| Pi          | Attached extension: `pi.sendMessage`, working or idle                     | `message_start` carrying the notice ID     | Terminal at a prompt              |
+| Codex       | App-server daemon: `turn/steer` while working. App-server queue when idle | Client message ID in thread history        | `PostToolUse` hook while working  |
+| Antigravity | `PreInvocation` hook while working                                        | The hook confirms after it writes          | Terminal at a prompt              |
 
 ### Sessions without a terminal
 
@@ -65,7 +65,7 @@ running.
 
 | Harness                 | Turn running              | Idle                                           |
 | ----------------------- | ------------------------- | ---------------------------------------------- |
-| Codex                   | `PostToolUse` hook        | App-server queue, which Codex drains when idle |
+| Codex                   | Steer, then the hook      | App-server queue, which Codex drains when idle |
 | Antigravity             | `PreInvocation` hook      | Not delivered: `not-addressable`               |
 | Claude Code, unattached | `PostToolUse` hook        | Not delivered: `not-addressable`               |
 | OpenCode, unattached    | Plugin, after a tool call | Not delivered: `not-addressable`               |
@@ -120,6 +120,27 @@ time:
   the second.
 - **Trust.** The directory's permissions are the access check, as for
   `events.sock`: any process of the same user can attach for a session.
+
+### Steering a Codex turn
+
+On a host that runs Codex's app-server daemon, the terminal client's thread
+lives in the daemon, so another client can add a message to its running turn.
+The agent connects to the daemon's control socket,
+`$CODEX_HOME/app-server-control/app-server-control.sock`, only when it has a
+notice for a working Codex session:
+
+1. `thread/read` must report the thread `active`. The daemon reports a thread it
+   does not hold as `notLoaded`.
+2. The agent looks for the notice's client message ID in the thread's `full`
+   history. The `summary` view omits steered messages.
+3. `turn/steer` names the turn that is running, so Codex refuses the notice if
+   that turn has ended.
+4. The client message ID in history is the receipt. Without one, the next
+   attempt follows [Codex queue retries](#codex-queue-retries).
+
+The agent never starts the daemon, never resumes a thread and never answers a
+request that Codex addresses to its clients. With no daemon, a thread the daemon
+does not hold, or a refusal, the notice goes through the `PostToolUse` hook.
 
 ## Codex queue retries
 
