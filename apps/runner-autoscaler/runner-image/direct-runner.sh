@@ -1016,6 +1016,9 @@ run_driven_round() {
   DRIVEN_ROUND_PID=''
   rm -f "$prompt_file"
   cat "$message_file"
+  # A terminated `timeout` reports 143 (GNU) or 124 (uutils), and 124 would
+  # read as the deadline.
+  if [ -n "$PROVIDER_TERMINATED" ] && [ "$status" -ne 0 ]; then status=143; fi
   return "$status"
 }
 

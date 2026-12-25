@@ -967,8 +967,16 @@ esac
 if [ "$round" -eq 0 ]; then exec /usr/bin/timeout "$@"; fi
 [[ "$seconds" =~ ^[0-9]+s$ ]] || exit 2
 python3 "$FIXTURE_TIMING_HELPER" timeout start "${seconds%s}" '' || exit $?
-/usr/bin/timeout "$@"
-status=$?
+# Forward a termination as the real one does; bash alone would die here and
+# leave the round running.
+/usr/bin/timeout "$@" <&0 &
+round_pid=$!
+trap 'kill -TERM "$round_pid" 2>/dev/null' TERM
+while :; do
+  status=0
+  wait "$round_pid" || status=$?
+  kill -0 "$round_pid" 2>/dev/null || break
+done
 python3 "$FIXTURE_TIMING_HELPER" timeout exit "${seconds%s}" "$status" || exit $?
 exit "$status"
 FAKE
