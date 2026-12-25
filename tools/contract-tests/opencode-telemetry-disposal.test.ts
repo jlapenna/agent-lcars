@@ -123,3 +123,77 @@ it('bounds disposal when the session lookup never answers', async () => {
   expect(spawn).not.toHaveBeenCalled();
   expect(writeFile).not.toHaveBeenCalled();
 });
+
+it('adds notice context for a completed tool to the running turn', async () => {
+  vi.stubEnv('LCARS_RUN_ID', '');
+  const notices: string[] = [];
+  vi.mocked(spawn).mockImplementation((_command, args) => {
+    const child = new EventEmitter();
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    let text = '';
+    stdin.on('data', (chunk: Buffer) => {
+      text += chunk.toString();
+    });
+    stdin.on('finish', () => {
+      if ((args as string[])[1] !== 'notice') return;
+      notices.push(text);
+      stdout.end(
+        JSON.stringify({
+          hookSpecificOutput: { additionalContext: 'Context for the model' },
+        }),
+      );
+      stdout.on('end', () => child.emit('close', 0));
+    });
+    return Object.assign(child, {
+      stdin,
+      stdout,
+      unref: vi.fn(),
+    }) as unknown as ChildProcess;
+  });
+  const synthetic = vi.fn(async () => undefined);
+  const sessionID = 'owned-session';
+  const cleanup = await telemetry.setup({
+    location: { directory: '/owned/work' },
+    session: {
+      get: vi.fn(async () => ({ id: sessionID })),
+      context: vi.fn(async () => []),
+      synthetic,
+    },
+    event: {
+      // The event shapes OpenCode 2.6.7 sends.
+      subscribe: async function* () {
+        yield {
+          type: 'session.tool.input.started',
+          data: { sessionID, id: 'call-1', name: 'outline_create_document' },
+        };
+        yield {
+          type: 'session.tool.called',
+          data: { sessionID, id: 'call-1', input: { title: 'Plan' } },
+        };
+        yield {
+          type: 'session.tool.success',
+          data: {
+            sessionID,
+            id: 'call-1',
+            content: [{ type: 'text', text: '{"id":"doc"}' }],
+          },
+        };
+      },
+    },
+  });
+  await vi.waitFor(() => expect(synthetic).toHaveBeenCalledTimes(1));
+  expect(synthetic).toHaveBeenCalledWith({
+    sessionID,
+    text: 'Context for the model',
+    description: 'LCARS notice',
+    delivery: 'steer',
+  });
+  expect(JSON.parse(notices[0])).toMatchObject({
+    session_id: sessionID,
+    tool_name: 'outline_create_document',
+    tool_input: { title: 'Plan' },
+    tool_response: '{"id":"doc"}',
+  });
+  await cleanup?.();
+});

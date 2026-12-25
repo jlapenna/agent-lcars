@@ -21,7 +21,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=2
+ * LCARS_INTEGRATION_VERSION=3
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -250,6 +250,49 @@ export default {
       track('SessionStart', sessionID);
     }
 
+    // The success event names neither the tool nor its input.
+    const toolCalls = new Map();
+
+    /** Adds what `lcars hook notice` prints for a completed tool to the
+     *  running turn. */
+    function addToolContext(sessionID, call, content) {
+      if (process.env.LCARS_RUN_ID || childSessions.has(sessionID)) return;
+      const payload = JSON.stringify({
+        hook_event_name: 'PostToolUse',
+        session_id: sessionID,
+        cwd: fallbackDirectory,
+        tool_name: call.name,
+        tool_input: call.input,
+        tool_response: (Array.isArray(content) ? content : [])
+          .filter((part) => part?.type === 'text')
+          .map((part) => part.text)
+          .join('\n'),
+      });
+      const child = spawn(lcarsBinary(), ['hook', 'notice'], {
+        stdio: ['pipe', 'pipe', 'ignore'],
+      });
+      let out = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        out += chunk;
+      });
+      child.on('close', () => {
+        if (!out.trim()) return;
+        void (async () => {
+          const text = JSON.parse(out).hookSpecificOutput.additionalContext;
+          await ctx.session.synthetic({
+            sessionID,
+            text,
+            description: 'LCARS notice',
+            delivery: 'steer',
+          });
+        })().catch(() => undefined);
+      });
+      child.on('error', () => undefined);
+      child.stdin.on('error', () => undefined);
+      child.stdin.end(payload);
+    }
+
     const ac = new AbortController();
     const handleEvent = (event) => {
       const data = event?.data ?? {};
@@ -276,53 +319,25 @@ export default {
           }
           return;
         }
-        case 'session.tool.success':
+        case 'session.tool.input.started':
+          toolCalls.set(data.id, { name: data.name });
+          return;
+        case 'session.tool.called': {
+          const call = toolCalls.get(data.id);
+          if (call) call.input = data.input;
+          return;
+        }
+        case 'session.tool.failed':
+          toolCalls.delete(data.id);
+          return;
+        case 'session.tool.success': {
+          const call = toolCalls.get(data.id);
+          toolCalls.delete(data.id);
           ensureStarted(sessionID);
           track('PostToolUse', sessionID);
-          if (
-            typeof data.tool === 'string' ||
-            typeof data.toolName === 'string'
-          ) {
-            const toolPayload = JSON.stringify({
-              hook_event_name: 'PostToolUse',
-              session_id: sessionID,
-              cwd: data.directory ?? fallbackDirectory,
-              tool_name: data.tool ?? data.toolName,
-              tool_input: data.input ?? data.args,
-              tool_response: data.output ?? data.result,
-            });
-            try {
-              const child = spawn(lcarsBinary(), ['hook', 'notice'], {
-                stdio: ['pipe', 'pipe', 'ignore'],
-              });
-              let out = '';
-              child.stdout.on('data', (chunk) => {
-                out += chunk.toString('utf8');
-              });
-              child.on('close', () => {
-                if (!out.trim()) return;
-                try {
-                  const parsed = JSON.parse(out);
-                  const text = parsed?.hookSpecificOutput?.additionalContext;
-                  if (
-                    typeof text === 'string' &&
-                    text.length > 0 &&
-                    typeof ctx.session?.injectContext === 'function'
-                  ) {
-                    void ctx.session.injectContext({ sessionID, text });
-                  }
-                } catch {
-                  // Ignore malformed hook output.
-                }
-              });
-              child.on('error', () => undefined);
-              child.stdin.on('error', () => undefined);
-              child.stdin.end(toolPayload);
-            } catch {
-              // Non-fatal.
-            }
-          }
+          if (call) addToolContext(sessionID, call, data.content);
           return;
+        }
         case 'session.idle':
         case 'session.execution.succeeded':
         case 'session.execution.failed':

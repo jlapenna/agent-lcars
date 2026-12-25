@@ -1913,3 +1913,51 @@ describe('lcars hook herdr pane', () => {
     expect(spooledEvents(home)[0].summary?.herdrPaneId).toBeUndefined();
   });
 });
+
+describe('Antigravity context', () => {
+  const agyPayload = (toolResponse?: string) =>
+    JSON.stringify({
+      conversationId: SESSION_ID,
+      workspacePaths: ['/home/dev/project'],
+      ...(toolResponse && {
+        tool_name: 'outline_create_document',
+        tool_response: toolResponse,
+      }),
+    });
+
+  it('holds a tool nudge for the next model request and delivers it once', async () => {
+    const home = tempHome();
+    const stdout = vi.fn();
+    const run = (event: string, stdin: string) =>
+      executeHookCommand(['agy', event], deps(home, stdin, { stdout }));
+    const id = '0190a7c2-1111-7000-8000-000000000001';
+
+    await run(
+      'PostToolUse',
+      agyPayload(
+        JSON.stringify({
+          id,
+          title: 'Plan',
+          url: 'https://outline.lan.jlapenna.net/doc/plan-abc',
+        }),
+      ),
+    );
+    // Antigravity discards PostToolUse output that carries context.
+    expect(stdout).not.toHaveBeenCalled();
+
+    await run('PreInvocation', agyPayload());
+    expect(stdout).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(stdout.mock.calls[0][0])).toEqual({
+      injectSteps: [
+        {
+          systemMessage: {
+            systemMessage: expect.stringContaining(`outline:doc:${id}`),
+          },
+        },
+      ],
+    });
+
+    await run('PreInvocation', agyPayload());
+    expect(stdout).toHaveBeenCalledTimes(1);
+  });
+});

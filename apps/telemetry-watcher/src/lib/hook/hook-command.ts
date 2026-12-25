@@ -52,7 +52,7 @@ import {
 } from './herdr-pane';
 import { loadHookClientConfig } from './hook-config';
 import { appendHookLog } from './hook-log';
-import { emitHookNotice } from './hook-notice-output';
+import { emitHookNotice, injectStepsOutput } from './hook-notice-output';
 import {
   HOOK_EVENT_KINDS,
   type HookPayload,
@@ -69,6 +69,7 @@ import {
   shouldShipSubagentLiveness,
   writeHookSessionState,
 } from './hook-state';
+import { addPendingContext, takePendingContext } from './pending-context';
 import {
   matchesRepoAllowlist,
   matchesWorkspaceAllowlist,
@@ -703,32 +704,35 @@ async function handleRuntimeHook(
     }
   }
 
-  // Antigravity PostToolUse runs synchronously and forwards JSON stdout as
-  // additionalContext; claim pending LCARS event notices and evaluate artifact
-  // hooks outside the telemetry throttle.
-  if (
-    runtime === 'agy' &&
-    payload.hookEventName === 'PostToolUse' &&
-    !payload.isSubagent &&
-    !config.runner &&
-    (deps.stdout !== undefined || !process.stdout.isTTY)
-  ) {
-    const artifactResult = await evaluateArtifactHook(rawStdin, {
-      env: deps.env,
-      homeDir: deps.homeDirectory,
-      isAllowedCwd: () => true,
-    });
-    const writeOutput = deps.stdout
-      ? async (line: string) => {
-          deps.stdout?.(line.trimEnd());
-        }
-      : undefined;
-    await emitHookNotice(
-      payload.sessionId,
-      deps.env,
-      writeOutput,
-      artifactResult.additionalContext,
-    );
+  // Antigravity takes model context only from PreInvocation, which precedes
+  // every model request. Runs outside the telemetry throttle.
+  if (runtime === 'agy' && !payload.isSubagent && !config.runner) {
+    if (payload.hookEventName === 'PostToolUse') {
+      const { additionalContext } = await evaluateArtifactHook(rawStdin, {
+        env: deps.env,
+        homeDir: deps.homeDirectory,
+        isAllowedCwd: () => true,
+      });
+      if (additionalContext) {
+        addPendingContext(stateDirectory, payload.sessionId, additionalContext);
+      }
+    } else if (
+      payload.hookEventName === 'PreInvocation' &&
+      (deps.stdout !== undefined || !process.stdout.isTTY)
+    ) {
+      const writeOutput = deps.stdout
+        ? async (line: string) => {
+            deps.stdout?.(line.trimEnd());
+          }
+        : undefined;
+      await emitHookNotice(
+        payload.sessionId,
+        deps.env,
+        writeOutput,
+        takePendingContext(stateDirectory, payload.sessionId),
+        injectStepsOutput,
+      );
+    }
   }
 
   // Platform-level delivered-artifact auto-publishing on Stop: when an
