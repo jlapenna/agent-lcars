@@ -227,3 +227,30 @@ export async function seedWorkPagination(count = 205) {
     }
   }
 }
+
+/** One finished-shaped item of internal work: an inbox summary, which names
+ * a source rather than a repository. */
+export const INTERNAL_WORK_TITLE = 'Inbox summary: internal fixture';
+export async function seedInternalWork() {
+  const workId = '00000000000000000000000NTR';
+  const orchestrator = new Orchestrator(firestoreStore(), {
+    now: () => new Date(Date.UTC(2000, 0, 2)).toISOString(),
+  });
+  const result = await orchestrator.request({
+    taskId: { workId },
+    requestId: workId,
+    pipeline: 'inbox-summary',
+    priority: 'background',
+    work: {
+      origin: { principal: 'svc:inbox-summary', channel: 'console' },
+      spec: {
+        title: INTERNAL_WORK_TITLE,
+        description: 'Internal work fixture',
+        pipeline: 'inbox-summary',
+        priority: 'background',
+        sourceKey: `work:${workId}`,
+      },
+    },
+  });
+  if ('refused' in result) throw new Error(result.reason);
+}

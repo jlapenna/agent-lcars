@@ -257,6 +257,20 @@ Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
 scopes Home. Both views use the same Work permissions, reads and mutations.
 
+**Internal work.** Internal work is what LCARS admits for its own operation
+rather than for a person: inbox and handoff summaries, and issue triage.
+Scheduled work, job invocations and automated follow-ups are not internal.
+Items hides internal work until the reader asks for it. The Activity control
+reads "Hide internal work" (the default), "Event-driven work"
+(`activity=events`) and "All work" (`activity=all`). Event-driven work
+includes the internal items that match it. Under the default, the line below
+the list counts the internal items it left out and links to the same view
+with all work. The hidden items still count toward the tasks that line says
+it examined, and the list reads on past pages they empty. The item pages,
+Inbox decisions and every link to an internal item are unaffected: only the
+list omits them. The stopped and idle sections are drawn under "All work"
+as they are under the default.
+
 1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
    A watched repository in scope takes precedence over a remembered default.
@@ -666,8 +680,9 @@ the Work toolbar's repository (a watched repository only), agent, find and
 window (by the item's last update). Stopped work honours the state filter: it
 is hidden when the filter names a state other than parked or failed.
 Claimed-idle work is open and unfinished, so it is hidden when the filter
-names any state other than running. Both are hidden under Work's `activity`
-and `principal` filters, which they cannot be matched against. Finished runs on `/sessions` narrow by
+names any state other than running. Both are hidden under Work's
+`activity=events` and `principal` filters, which they cannot be matched
+against. Finished runs on `/sessions` narrow by
 `issue` and are hidden under `source=cli`, which lists interactive sessions
 only. The rail and the phone menu keep `repo` on Bridge, Inbox, Work,
 Sessions and Costs ("The page helper"). Bridge's
@@ -1066,14 +1081,14 @@ repositories. The agent list is the dispatch pipelines on pages that list
 runs or work items (Bridge, Shuttlebay, Work) and the session agents on pages
 that list sessions (Sessions, Costs).
 
-| Page                 | Shared controls                 | Extras                                                      | Keeps on a filter change         |
-| -------------------- | ------------------------------- | ----------------------------------------------------------- | -------------------------------- |
-| Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary        | `repo`, `sel`                    |
-| Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note | —                                |
-| Work                 | repository, agent, window, find | activity; More: state, principal; creation above filters    | `sel`                            |
-| Work › Issue sources | repository                      | tracker; Refresh as primary                                 | —                                |
-| Sessions             | repository, agent, window, find | More: source                                                | `view`, `issue`, `window`, `sel` |
-| Costs                | repository, agent, window, find | source; Export ledger as primary                            | `issue`                          |
+| Page                 | Shared controls                 | Extras                                                                                      | Keeps on a filter change         |
+| -------------------- | ------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------- |
+| Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary                                        | `repo`, `sel`                    |
+| Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note                                 | —                                |
+| Work                 | repository, agent, window, find | activity (hide internal, event-driven, all); More: state, principal; creation above filters | `sel`                            |
+| Work › Issue sources | repository                      | tracker; Refresh as primary                                                                 | —                                |
+| Sessions             | repository, agent, window, find | More: source                                                                                | `view`, `issue`, `window`, `sel` |
+| Costs                | repository, agent, window, find | source; Export ledger as primary                                                            | `issue`                          |
 
 No page renamed a parameter in this change, so every saved URL keeps its
 filters.
