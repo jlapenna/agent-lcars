@@ -237,10 +237,17 @@ export async function executeHandoffCommand(
     return { ok: false, usage: true };
   const name = formatHandoffAnchor(anchor);
 
-  const sessionId = deps.sessionId?.();
+  const session = deps.session?.() ?? 'unset';
+  const sessionId = typeof session === 'object' ? session.id : undefined;
   if (sub === 'release') {
     // Inside a session it removes that session's record; `--force`, or a
-    // shell that speaks for no session, removes whoever's it is.
+    // shell that speaks for no session, removes whoever's it is. A shell
+    // that names a session it cannot use is neither.
+    if (session === 'unsafe' && !flags.has('--force'))
+      return fail(
+        deps,
+        `this shell's session id is set but unusable, so lcars cannot tell whose record for ${name} this is: fix it, or pass --force to remove the record whoever holds it`,
+      );
     const own = flags.has('--force') ? undefined : sessionId;
     try {
       const { released } = await c.releaseHandoff(

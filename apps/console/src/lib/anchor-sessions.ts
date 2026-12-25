@@ -215,14 +215,19 @@ export async function readAnchorSessions(
   const handoffWarnings: string[] = [];
   let takeoverUnverified: string | undefined;
   let handoffsUnread = false;
+  // Applied to a copy, used only once every record was read: one that
+  // was read before another failed must not drop a session either.
+  let listed = sessions;
   try {
+    const applied = new Map(sessions);
     takeoverUnverified = await applyHandoffs(
       reads,
       anchor,
-      sessions,
+      applied,
       telemetry.sessions,
       { commits: authorship?.commits, headBranch },
     );
+    listed = applied;
     if (takeoverUnverified !== undefined)
       handoffWarnings.push(
         `Session ${takeoverUnverified} took this over, but its telemetry could not be read.`,
@@ -234,7 +239,7 @@ export async function readAnchorSessions(
     );
   }
   return {
-    sessions: [...sessions.values()].sort((a, b) =>
+    sessions: [...listed.values()].sort((a, b) =>
       b.lastActivityAt.localeCompare(a.lastActivityAt),
     ),
     warnings: [

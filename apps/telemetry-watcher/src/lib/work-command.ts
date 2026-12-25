@@ -89,9 +89,9 @@ export function defaultWorkCommandDeps(
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     stdout: (line) => process.stdout.write(`${line}\n`),
     stderr: (line) => process.stderr.write(`${line}\n`),
-    sessionId: () => {
+    session: () => {
       const resolved = resolveSessionId(env);
-      return resolved.ok ? resolved.sessionId : undefined;
+      return resolved.ok ? { id: resolved.sessionId } : resolved.reason;
     },
     git: async (args) =>
       (await execFileAsync('git', args, { timeout: 30_000 })).stdout.trim(),

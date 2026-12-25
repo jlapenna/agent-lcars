@@ -300,6 +300,38 @@ describe('readAnchorSessions with handoff records', () => {
     expect(found.handoffsUnread).toBe(true);
   });
 
+  it('applies no record at all when one of them cannot be read', async () => {
+    // The first author handed the anchor to the fleet, which would drop it;
+    // then the second author's records fail to read.
+    const second = session({
+      sessionId: 'second',
+      pr: { number: 4398, url: `https://github.com/${REPO}/pull/4398` },
+    });
+    const handoffs = new MemoryHandoffStore();
+    await handoffs.put(record(), undefined);
+    vi.spyOn(handoffs, 'forSession').mockRejectedValue(
+      new Error('unavailable'),
+    );
+    const found = await readAnchorSessions(
+      {
+        cliSessions: async () => ({
+          sessions: [author, second],
+          warnings: [],
+        }),
+        handoffs,
+      },
+      ANCHOR,
+      { authorship },
+    );
+    // Telemetry alone, as the warning says: both are still listed.
+    expect(found.sessions.map(({ sessionId }) => sessionId).sort()).toEqual([
+      'author',
+      'second',
+    ]);
+    expect(found.handoffsUnread).toBe(true);
+    expect(found.takeoverUnverified).toBeUndefined();
+  });
+
   it('says so too when only an author’s own records cannot be read', async () => {
     const handoffs = new MemoryHandoffStore();
     vi.spyOn(handoffs, 'forSession').mockRejectedValue(

@@ -32,7 +32,7 @@ function harness(
     sleep: async () => undefined,
     stdout: (line) => out.push(line),
     stderr: (line) => err.push(line),
-    sessionId: () => SESSION,
+    session: () => ({ id: SESSION }),
     git,
     fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(
@@ -191,7 +191,7 @@ describe('lcars work handoff', () => {
   });
 
   it('refuses to speak for no session', async () => {
-    const h = harness({ [PUT]: recorded }, { sessionId: () => undefined });
+    const h = harness({ [PUT]: recorded }, { session: () => 'unset' });
     expect(
       await executeWorkCommand(['handoff', 'acme/widget#12'], h.deps),
     ).toEqual({ ok: false });
@@ -517,7 +517,7 @@ describe('lcars work release', () => {
     let released = true;
     const h = harness(
       { [RELEASE]: () => ({ released }) },
-      { sessionId: () => undefined },
+      { session: () => 'unset' },
     );
     expect(
       await executeWorkCommand(['release', 'acme/widget#12'], h.deps),
@@ -532,6 +532,37 @@ describe('lcars work release', () => {
       'released acme/widget#12',
       `no handoff record for ${WORK}`,
     ]);
+  });
+
+  it('refuses, unless forced, in a shell whose session id cannot be used', async () => {
+    // Such a shell is inside some session: sending no session would remove
+    // another session's record without being asked to.
+    const h = harness(
+      { [RELEASE]: () => ({ released: true }) },
+      { session: () => 'unsafe' },
+    );
+    expect(
+      await executeWorkCommand(['release', 'acme/widget#12'], h.deps),
+    ).toEqual({ ok: false });
+    expect(h.calls).toEqual([]);
+    expect(h.err).toEqual([
+      "error: this shell's session id is set but unusable, so lcars cannot tell whose record for acme/widget#12 this is: fix it, or pass --force to remove the record whoever holds it",
+    ]);
+    expect(
+      await executeWorkCommand(
+        ['release', 'acme/widget#12', '--force'],
+        h.deps,
+      ),
+    ).toEqual({ ok: true });
+    expect(h.calls).toEqual([{ key: RELEASE, body: { anchor: GITHUB } }]);
+    // Handing off and taking over need a session they can name.
+    for (const sub of ['handoff', 'takeover']) {
+      const refused = harness({ [PUT]: recorded }, { session: () => 'unsafe' });
+      expect(
+        await executeWorkCommand([sub, 'acme/widget#12'], refused.deps),
+      ).toEqual({ ok: false });
+      expect(refused.calls).toEqual([]);
+    }
   });
 
   it('removes only its own session’s record unless forced', async () => {
