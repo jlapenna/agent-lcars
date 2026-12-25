@@ -7,6 +7,7 @@ import {
   inboxCardKey,
   inboxCardSignature,
   nativeDecisionRun,
+  sessionCardTitle,
 } from '../app/inbox-card';
 import { context as workContext } from '../app/work/context';
 import { auth } from '../auth';
@@ -29,6 +30,7 @@ import {
 import { getNativeInboxCards } from './native-inbox';
 import { buildQueueView } from './queue-view';
 import { getRunnerSessionsByRunId } from './runner-sessions';
+import { getSessionAttentionCards } from './session-attention-inbox';
 import { repoDisplayName } from './watched-repo';
 
 const NATIVE_HANDOFF_FALLBACK_MAX = 400;
@@ -64,6 +66,22 @@ export function notificationDecisions(
   cards: readonly InboxCard[],
 ): NotificationDecisionSnapshot[] {
   return cards.flatMap((card) => {
+    if ('session' in card) {
+      const title = compactText(sessionCardTitle(card), NOTIFICATION_TITLE_MAX);
+      return [
+        {
+          id: inboxCardKey(card),
+          // Each new wait notifies once: its reason and when it began.
+          generation: inboxCardSignature(card),
+          ...(title ? { title } : {}),
+          // The reason and the host only, never text from the session.
+          decision:
+            card.attention === 'blocked'
+              ? `Waiting on an approval or question on ${card.host}`
+              : `Finished a turn on ${card.host}`,
+        },
+      ];
+    }
     if ('work' in card) {
       if (card.work.state !== 'parked' || !card.canReply) return [];
       const title = compactText(workTitle(card.work), NOTIFICATION_TITLE_MAX);
@@ -129,16 +147,20 @@ export async function loadNotificationSnapshotFor(
     typeof getCachedAgentActivity
   > = getCachedAgentActivity(),
 ): Promise<InboxNotificationSnapshot> {
+  // The native read time also covers the session attention read, which
+  // starts with it.
   const nativeReadStartedAt = Date.now();
-  const [queue, activity, sessions, native, snoozes] = await Promise.all([
-    getCachedQueueItems(),
-    activityRead,
-    activityRead.then(({ data }) =>
-      getRunnerSessionsByRunId([...data.liveRuns, ...data.recentRuns]),
-    ),
-    getNativeInboxCards(ctx.runtime.store, ctx.principal),
-    getDecisionSnoozeStore().read(userId),
-  ]);
+  const [queue, activity, sessions, native, attention, snoozes] =
+    await Promise.all([
+      getCachedQueueItems(),
+      activityRead,
+      activityRead.then(({ data }) =>
+        getRunnerSessionsByRunId([...data.liveRuns, ...data.recentRuns]),
+      ),
+      getNativeInboxCards(ctx.runtime.store, ctx.principal),
+      getSessionAttentionCards(),
+      getDecisionSnoozeStore().read(userId),
+    ]);
   const now = Date.now();
   const view = buildQueueView(
     queue.data.items,
@@ -154,10 +176,18 @@ export async function loadNotificationSnapshotFor(
     principalId: userId,
     observedAt: Math.min(...Object.values(sourceTimes)),
     sourceTimes,
+    // Waits that could not be read are unknown, never "nobody waits":
+    // accounting pauses rather than retiring their notifications.
     available:
-      activity.data.warnings.length === 0 && sessions.warnings.length === 0,
+      activity.data.warnings.length === 0 &&
+      sessions.warnings.length === 0 &&
+      attention.available,
     decisions: notificationDecisions(
-      [...view.yourQueue.map((item) => ({ item })), ...native].filter(
+      [
+        ...view.yourQueue.map((item) => ({ item })),
+        ...native,
+        ...attention.cards,
+      ].filter(
         (card) =>
           snoozes[inboxCardKey(card)]?.signature !== inboxCardSignature(card),
       ),

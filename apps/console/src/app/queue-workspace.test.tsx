@@ -16,6 +16,7 @@ import {
   type InboxCard,
   inboxCardSignature,
   type NativeDecisionCard,
+  type SessionAttentionCard,
 } from './inbox-card';
 import {
   parseQueueFilter,
@@ -612,7 +613,7 @@ describe('QueueWorkspace', () => {
     const menu = await screen.findByRole('menu');
     expect(
       within(menu).getAllByRole('menuitem', { hidden: true }),
-    ).toHaveLength(11);
+    ).toHaveLength(13);
     expect(
       within(menu).getByRole('menuitem', {
         name: 'Pending decisions',
@@ -1022,6 +1023,146 @@ describe('QueueWorkspace native reports', () => {
         />
       </MantineProvider>,
     );
+    await waitFor(() => expect(readDecisionSnoozes).toHaveBeenCalled());
+    expect(screen.queryByText(/Snoozed \(/u)).toBeNull();
+  });
+});
+
+describe('QueueWorkspace local sessions that need their operator', () => {
+  const waiting: SessionAttentionCard = {
+    session: {
+      sessionId: 's1',
+      liveness: 'idle',
+      agent: 'codex',
+      host: 'pike',
+      title: 'Fix the importer',
+      status: 'Tests are green',
+      branch: 'fix/importer',
+      turns: 4,
+      totalTokens: 0,
+      startedAt: '2026-10-09T00:00:00Z',
+      lastActivityAt: '2026-10-09T00:30:00Z',
+      repo: { owner: 'agent', name: 'lcars' },
+    },
+    host: 'pike',
+    attention: 'waiting',
+    since: '2026-10-09T00:30:00Z',
+    detail: <p>Server preview</p>,
+  };
+  const blocked: SessionAttentionCard = {
+    ...waiting,
+    session: { ...waiting.session, sessionId: 's2', title: 'Rotate the key' },
+    attention: 'blocked',
+    since: '2026-10-09T00:40:00Z',
+  };
+  const renderCards = (cards: InboxCard[], selectedItemKey?: string) =>
+    render(
+      <MantineProvider>
+        <QueueWorkspace
+          cards={cards}
+          selectedItemKey={selectedItemKey}
+          watchedRepos={[]}
+          replyToWorkItem={vi.fn()}
+        />
+      </MantineProvider>,
+    );
+
+  it('lists them among pending decisions, a dialog before a finished turn', () => {
+    mockSearch = '';
+    renderCards([waiting, blocked, makeCard({ actionTypes: ['run-failed'] })]);
+    const rows = [...document.querySelectorAll('.decision-row')].map((row) =>
+      row.getAttribute('data-testid'),
+    );
+    expect(rows).toEqual([
+      'queue-row-session-s2',
+      'queue-row-session-s1',
+      'queue-row-249',
+    ]);
+  });
+
+  it('shows the preview with Open session and no reply control', () => {
+    mockSearch = '';
+    renderCards([waiting], 'session:s1');
+    const detail = screen.getByTestId('session-attention-s1');
+    expect(within(detail).getByText('Server preview')).toBeTruthy();
+    expect(
+      within(detail).getByRole('link', { name: 'Open session' }),
+    ).toHaveAttribute('href', '/sessions/s1');
+    expect(detail).toHaveTextContent('finished a turn on pike');
+    expect(within(detail).queryByRole('textbox')).toBeNull();
+  });
+
+  it('narrows by reason, by harness as the agent, and by host or branch', () => {
+    mockSearch = 'reason=session-blocked';
+    const blockedOnly = renderCards([waiting, blocked]);
+    expect(screen.getByTestId('queue-row-session-s2')).toBeTruthy();
+    expect(screen.queryByTestId('queue-row-session-s1')).toBeNull();
+    blockedOnly.unmount();
+
+    mockSearch = 'agent=claude';
+    const otherAgent = renderCards([waiting]);
+    expect(screen.queryByTestId('queue-row-session-s1')).toBeNull();
+    otherAgent.unmount();
+
+    mockSearch = 'agent=codex&q=fix%2Fimporter';
+    renderCards([waiting]);
+    expect(screen.getByTestId('queue-row-session-s1')).toBeTruthy();
+  });
+
+  it('snoozes one wait and brings the session back for its next one', async () => {
+    mockSearch = '';
+    const snoozed = {
+      ok: true as const,
+      entries: {
+        'session:s1': {
+          signature: inboxCardSignature(waiting),
+          snoozedAt: '2026-10-09T01:00:00.000Z',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        },
+      },
+    };
+    vi.mocked(readDecisionSnoozes).mockResolvedValueOnce(snoozed);
+    const first = renderCards([waiting]);
+    await screen.findByText('Snoozed (1)');
+    expect(screen.queryByTestId('queue-row-session-s1')).toBeNull();
+    first.unmount();
+
+    vi.mocked(readDecisionSnoozes).mockResolvedValueOnce(snoozed);
+    renderCards([{ ...waiting, since: '2026-10-09T02:00:00Z' }]);
+    await waitFor(() => expect(readDecisionSnoozes).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId('queue-row-session-s1')).toBeTruthy();
+    expect(screen.queryByText(/Snoozed \(/u)).toBeNull();
+  });
+
+  it('asks how long when Snooze is pressed, with the session as the anchor', async () => {
+    mockSearch = '';
+    renderCards([waiting]);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Snooze Fix the importer' }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '15 minutes' }));
+    await waitFor(() =>
+      expect(snoozeDecision).toHaveBeenCalledWith({
+        anchor: 'session:s1',
+        signature: 'waiting|2026-10-09T00:30:00Z',
+        minutes: 15,
+      }),
+    );
+  });
+
+  it('drops a snooze whose session no longer waits', async () => {
+    mockSearch = '';
+    vi.mocked(readDecisionSnoozes).mockResolvedValueOnce({
+      ok: true,
+      entries: {
+        'session:s1': {
+          signature: inboxCardSignature(waiting),
+          snoozedAt: '2026-10-09T01:00:00.000Z',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        },
+      },
+    });
+    renderCards([]);
     await waitFor(() => expect(readDecisionSnoozes).toHaveBeenCalled());
     expect(screen.queryByText(/Snoozed \(/u)).toBeNull();
   });

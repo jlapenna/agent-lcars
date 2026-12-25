@@ -43,21 +43,14 @@ export function DecisionInbox({
     <QueueWorkspace
       cards={renderInboxListMarkdown(yourQueue, selectedItemKey).map((card) =>
         !selectedItemKey || inboxCardKey(card) === selectedItemKey
-          ? withInboxDecisionSummary(
-              card,
-              'work' in card
-                ? sourceObservations.native
-                : sourceObservations.github,
-            )
+          ? withInboxDecisionSummary(card, sourceObservations)
           : card,
       )}
       selectedCard={
         selectedCard &&
         withInboxDecisionSummary(
           renderInboxCardMarkdown(selectedCard),
-          'work' in selectedCard
-            ? sourceObservations.native
-            : sourceObservations.github,
+          sourceObservations,
         )
       }
       selectedItemKey={selectedItemKey}

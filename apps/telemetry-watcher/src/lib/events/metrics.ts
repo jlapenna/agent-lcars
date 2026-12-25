@@ -1,7 +1,15 @@
 import * as http from 'node:http';
 
+import {
+  SESSION_ATTENTION_STATES,
+  type SessionAttention,
+} from '@agent-lcars/work';
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
 
+import {
+  SESSION_ATTENTION_OUTCOMES,
+  type SessionAttentionOutcome,
+} from './session-attention-reporter';
 import type { SessionReportKind } from './subscribe-forwarder';
 import {
   UNDELIVERABLE_REASONS,
@@ -91,6 +99,7 @@ export class DeliveryMetrics {
   private readonly undeliverableCounter: Counter<'reason'>;
   private readonly localRequestsCounter: Counter<'op' | 'outcome'>;
   private readonly sessionReportsCounter: Counter<'kind' | 'outcome'>;
+  private readonly sessionAttentionCounter: Counter<'attention' | 'outcome'>;
   private readonly latencyHistogram: Histogram;
   private readonly snapshotsCounter: Counter<'outcome'>;
 
@@ -293,6 +302,18 @@ export class DeliveryMetrics {
     for (const outcome of SNAPSHOT_OUTCOMES)
       this.snapshotsCounter.inc({ outcome }, 0);
 
+    this.sessionAttentionCounter = new Counter({
+      name: `${PREFIX}_session_attention_reports_total`,
+      help: "Reports of whether this host's sessions wait on their operator, by attention (blocked, waiting, none) and outcome: reported; retried (will try again); rejected (LCARS refused it).",
+      labelNames: ['attention', 'outcome'] as const,
+      registers,
+    });
+    for (const attention of SESSION_ATTENTION_STATES) {
+      for (const outcome of SESSION_ATTENTION_OUTCOMES) {
+        this.sessionAttentionCounter.inc({ attention, outcome }, 0);
+      }
+    }
+
     this.latencyHistogram = new Histogram({
       name: `${PREFIX}_delivery_latency_seconds`,
       help: 'Seconds from publication to a started turn.',
@@ -330,6 +351,13 @@ export class DeliveryMetrics {
 
   countTranscriptSnapshot(outcome: (typeof SNAPSHOT_OUTCOMES)[number]): void {
     this.snapshotsCounter.inc({ outcome });
+  }
+
+  countSessionAttention(
+    attention: SessionAttention,
+    outcome: SessionAttentionOutcome,
+  ): void {
+    this.sessionAttentionCounter.inc({ attention, outcome });
   }
 
   observeLatency(seconds: number): void {

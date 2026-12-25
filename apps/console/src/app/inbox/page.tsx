@@ -17,6 +17,7 @@ import { getNativeInboxCards } from '../../lib/native-inbox';
 import { derivePrimaryAction } from '../../lib/primary-action';
 import { buildQueueView } from '../../lib/queue-view';
 import { getRunnerSessionsByRunId } from '../../lib/runner-sessions';
+import { getSessionAttentionCards } from '../../lib/session-attention-inbox';
 import { resolveSessionTranscriptTarget } from '../../lib/session-transcript';
 import type { BoardCard } from '../board-card';
 import { DataWarnings } from '../console-header';
@@ -71,6 +72,7 @@ async function InboxBody({
     { data: activity, fetchedAt: activityFetchedAt },
     { sessionsByRunId, warnings: runnerSessionWarnings },
     nativeCards,
+    sessionAttention,
   ] = await Promise.all([
     getCachedQueueItems(),
     activityRead,
@@ -84,14 +86,26 @@ async function InboxBody({
         selectedItemKey,
       ),
     ),
+    getSessionAttentionCards(),
   ]);
   const warnings = Array.from(
-    new Set([...activity.warnings, ...runnerSessionWarnings]),
+    new Set([
+      ...activity.warnings,
+      ...runnerSessionWarnings,
+      ...sessionAttention.warnings,
+    ]),
   );
   const queueView = buildQueueView(items, activity, sessionsByRunId);
-  const matchesFilter = (repo: { owner: string; name: string }) =>
-    !repoFilter || repoKey(repo) === repoKey(repoFilter);
-  const allCards = [...queueView.items.map(toCard), ...nativeCards];
+  // A selected repository hides other repositories' cards and the sessions
+  // that run outside any watched repository.
+  const matchesFilter = (repo: { owner: string; name: string } | undefined) =>
+    !repoFilter ||
+    (repo !== undefined && repoKey(repo) === repoKey(repoFilter));
+  const allCards: InboxCard[] = [
+    ...queueView.items.map(toCard),
+    ...nativeCards,
+    ...sessionAttention.cards,
+  ];
   const selectedCard = selectedItemKey
     ? allCards.find(
         (card) =>
@@ -102,6 +116,7 @@ async function InboxBody({
   const decisionCards = [
     ...queueView.yourQueue.map(toCard),
     ...nativeCards.filter((card) => card.queued),
+    ...sessionAttention.cards,
   ].filter((card) => matchesFilter(inboxCardMetadata(card).repo));
 
   const trajectoryRunIds = new Set(

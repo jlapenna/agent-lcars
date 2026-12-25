@@ -1,11 +1,14 @@
 import type { RunResult } from '@agent-lcars/orchestrator';
-import { workRepository } from '@agent-lcars/work';
+import { type SessionAttentionNeed, workRepository } from '@agent-lcars/work';
 import { type WorkSummary, workTitle } from '@agent-lcars/work/derive';
 import type { ReactNode } from 'react';
 
-import { repoItemKey } from '../lib/watched-repo';
+import type { ActionType } from '../lib/action-items';
+import type { CliSession } from '../lib/cli-sessions';
+import { repoDisplayName, repoItemKey } from '../lib/watched-repo';
 import type { BoardCard } from './board-card';
 import { actionTypeMeta, queueReasonFor } from './queue-reason';
+import { pipelineForSessionAgent } from './run-view-filters';
 
 export interface NativeDecisionCard {
   /** A verified automatic wait, retained only when this item is selected. */
@@ -43,11 +46,44 @@ export function nativeReportRun(work: NativeWork) {
     : undefined;
 }
 
-export type InboxCard = BoardCard | NativeDecisionCard;
+/**
+ * A workstation session waiting on its operator, as its own host reports it
+ * (docs/console-information-architecture.md, "Local sessions that need
+ * you"). It is answered in its terminal, never from the Inbox.
+ */
+export interface SessionAttentionCard {
+  session: CliSession;
+  /** The host that reported the wait, from its verified identity. */
+  host: string;
+  /** `blocked`: an approval or question dialog. `waiting`: a finished turn
+   * nobody has looked at. */
+  attention: SessionAttentionNeed;
+  /** When the session entered that state. */
+  since: string;
+  /** The session's preview, rendered on the server: its live view link is
+   * built from deployment configuration the browser does not hold. */
+  detail?: ReactNode;
+}
 
-/** The agent a decision belongs to: a native item's pipeline, or the
- * GitHub anchor's `agent:*` label. */
+export type InboxCard = BoardCard | NativeDecisionCard | SessionAttentionCard;
+
+export const SESSION_CARD_KEY_PREFIX = 'session:';
+
+/** A transcript id is a routing key, not a label. */
+export function sessionCardTitle(card: SessionAttentionCard): string {
+  return card.session.title ?? card.session.branch ?? `Session on ${card.host}`;
+}
+
+export function sessionCardReason(card: SessionAttentionCard) {
+  return card.attention === 'blocked'
+    ? ('session-blocked' as const)
+    : ('session-waiting' as const);
+}
+
+/** The agent a decision belongs to: a native item's pipeline, a session's
+ * harness as its pipeline, or the GitHub anchor's `agent:*` label. */
 export function inboxCardAgent(card: InboxCard): string | undefined {
+  if ('session' in card) return pipelineForSessionAgent(card.session.agent);
   if ('work' in card) return card.work.spec.pipeline;
   return card.item.labels
     .find((label) => label.startsWith('agent:'))
@@ -55,6 +91,8 @@ export function inboxCardAgent(card: InboxCard): string | undefined {
 }
 
 export function inboxCardKey(card: InboxCard): string {
+  if ('session' in card)
+    return `${SESSION_CARD_KEY_PREFIX}${card.session.sessionId}`;
   return 'work' in card
     ? card.work.id
     : repoItemKey(card.item.repo, card.item.number);
@@ -62,8 +100,10 @@ export function inboxCardKey(card: InboxCard): string {
 
 /** Any new human activity or derived CI/action classification interrupts the
  * old snooze. Native decisions also bind to the latest parked run, and
- * native reports to their report run. */
+ * native reports to their report run. A session's snooze binds to that one
+ * wait: its next dialog or finished turn brings it back. */
 export function inboxCardSignature(card: InboxCard): string {
+  if ('session' in card) return [card.attention, card.since].join('|');
   if ('work' in card) {
     const report = card.kind === 'report' && nativeReportRun(card.work);
     // Bound to the report's own run: only a new report brings back a
@@ -109,6 +149,7 @@ export function nativeDecisionRun(work: NativeWork) {
 }
 
 export function inboxDecisionRunId(card: InboxCard): string | undefined {
+  if ('session' in card) return undefined;
   return 'work' in card
     ? card.kind === 'decision' && !card.waitingOnEvent
       ? card.work.runs.at(-1)?.runId
@@ -139,16 +180,43 @@ export function inboxDetailMarkdownKeys(
   return selectedItemKey === undefined ? 'all' : new Set([selectedItemKey]);
 }
 
-export function inboxCardMetadata(card: InboxCard) {
+export function inboxCardMetadata(card: InboxCard): {
+  /** Absent for a session that runs outside a watched repository. */
+  repo?: { owner: string; name: string };
+  updatedAt: string;
+  waitingSince: string;
+  actionTypes: readonly ActionType[];
+  rank: number;
+  search: string;
+} {
+  if ('session' in card) {
+    const { session } = card;
+    const reason = sessionCardReason(card);
+    return {
+      ...(session.repo && { repo: session.repo }),
+      updatedAt: card.since,
+      waitingSince: card.since,
+      actionTypes: [reason],
+      rank: actionTypeMeta(reason).rank,
+      search: [
+        sessionCardTitle(card),
+        session.status,
+        session.repo && repoDisplayName(session.repo),
+        session.repo && `${session.repo.owner}/${session.repo.name}`,
+        card.host,
+        session.branch,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
+  }
   if ('work' in card) {
     const [owner, name] = workRepository(card.work.spec).split('/');
     return {
       repo: { owner, name },
       updatedAt: nativeCardTime(card),
       waitingSince: nativeCardTime(card),
-      actionTypes: [
-        card.kind === 'report' ? 'report-ready' : 'needs-human',
-      ] as const,
+      actionTypes: [card.kind === 'report' ? 'report-ready' : 'needs-human'],
       rank: card.kind === 'report' ? actionTypeMeta('report-ready').rank : 0,
       search: `${card.work.id} ${workTitle(card.work)} ${workRepository(card.work.spec)} ${nativeCardText(card)}`,
     };

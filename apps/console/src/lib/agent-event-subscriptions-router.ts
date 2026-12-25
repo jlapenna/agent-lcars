@@ -47,6 +47,7 @@ import {
   queueOutlineFallback,
 } from './outline-event-source';
 import { runTokenMatches } from './run-token';
+import type { SessionAttentionStore } from './session-attention-store';
 import type { WorkPrincipal } from './work-auth';
 
 export interface AgentEventsContext {
@@ -62,6 +63,8 @@ export interface AgentEventsContext {
   /** One run document, for a run-token caller (#3570). */
   readRun: (runId: string) => Promise<Run | undefined>;
   store: AgentEventSubscriptionStore;
+  /** Which sessions wait on their operator, as their hosts report it. */
+  attention: SessionAttentionStore;
   /** One telemetry session document, or `undefined` when it cannot be read. */
   getSessionDoc: (sessionId: string) => Promise<SessionDoc | undefined>;
   now: () => Date;
@@ -723,6 +726,42 @@ export const agentEventsRouter = os.router({
         delivered: routed.deliveries.filter(
           (delivery) => delivery.outcome === 'published',
         ).length,
+      };
+    },
+  ),
+  reportSessionAttention: authenticated.reportSessionAttention.handler(
+    async ({ input, context, errors }) => {
+      const host = requireHost(context.caller);
+      const now = context.now();
+      if (
+        Date.parse(input.occurredAt) - now.getTime() >
+        MAX_REPORT_CLOCK_SKEW_MS
+      )
+        throw errors.BAD_REQUEST({ message: 'occurredAt is in the future' });
+      // `none` needs no telemetry: the store clears only a wait this host
+      // reported, and a session whose document expired must stay clearable.
+      if (input.attention !== 'none') {
+        const doc = await context.getSessionDoc(input.sessionId);
+        // A wait can outlast the hour telemetry keeps showing a quiet
+        // session as idle, so only its recorded end rules it out. One
+        // answer for every refusal, as with subscribe.
+        if (
+          !sessionReportedByHost(doc, host) ||
+          doc?.liveness === 'ended' ||
+          doc?.liveness === 'stale'
+        )
+          throw errors.FORBIDDEN({
+            message: `Session ${input.sessionId} is not an unended session reported by ${host}`,
+          });
+      }
+      return {
+        recorded: await context.attention.report({
+          sessionId: input.sessionId,
+          host,
+          attention: input.attention,
+          occurredAt: input.occurredAt,
+          now,
+        }),
       };
     },
   ),

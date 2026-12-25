@@ -11,6 +11,7 @@ export * from './openapi';
 export * from './outline-events';
 export * from './repository-agents';
 export * from './repository-job-limits';
+export * from './session-attention';
 export * from './spec';
 export * from './ulid';
 export * from './work-agent-events';

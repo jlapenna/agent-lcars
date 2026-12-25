@@ -446,6 +446,25 @@ export async function getSessionDoc(
   return sessionFromStored(data);
 }
 
+/**
+ * The session docs with these ids, in one batched read; ids with no doc are
+ * left out. A real Firestore failure is left to the caller.
+ */
+export async function getSessionDocsByIds(
+  firestore: Firestore,
+  sessionIds: readonly string[],
+): Promise<SessionDoc[]> {
+  if (sessionIds.length === 0) return [];
+  const collection = firestore.collection(SESSIONS_COLLECTION);
+  const snapshots = await firestore.getAll(
+    ...sessionIds.map((sessionId) => collection.doc(sessionId)),
+  );
+  return snapshots.flatMap((snapshot) => {
+    const data = snapshot.data();
+    return data ? [sessionFromStored(data)] : [];
+  });
+}
+
 /** @internal Reset cached clients for testing only. */
 export function _resetForTesting(): void {
   cachedApp = null;
