@@ -33,6 +33,15 @@ require('node:readline').createInterface({ input: process.stdin })
       if (mode === 'finish') result('final answer');
       if (mode === 'limit') result("You've hit your usage limit.", { is_error: true });
       if (mode === 'crash') process.exit(3);
+      if (mode === 'helper') {
+        // Same process group, no shared stdio, and it ignores SIGTERM.
+        const helper = require('node:child_process').spawn(
+          process.execPath,
+          ['-e', "process.on('SIGTERM', () => {}); require('node:fs').writeFileSync(process.env.ARGS_LOG, String(process.pid)); setInterval(() => {}, 1000)"],
+          { stdio: 'ignore' },
+        );
+        helper.unref();
+      }
       if (mode === 'stuck') process.on('SIGTERM', () => process.exit(0));
       return;
     }
@@ -83,6 +92,7 @@ async function fixture(t, onControl = (_req, res) => res.writeHead(404).end()) {
           ARGS_LOG: argsLog,
           PROVIDER_FAILURE_FILE: failures,
           PROVIDER_INTERRUPT_GRACE_MS: '500',
+          PROVIDER_TERMINATE_GRACE_MS: '500',
           LCARS_RUN_ID: 'work:one/r1',
           LCARS_RUN_TOKEN: 'private-token',
           LCARS_CONSOLE_URL: `http://127.0.0.1:${server.address().port}`,
@@ -186,4 +196,31 @@ test('terminates a harness that ignores the interrupt', async (t) => {
     sse(res, ['interrupt', { reason: 'canceled' }]),
   );
   assert.equal((await f.run('stuck')).code, 143);
+});
+
+test('leaves nothing of the harness process group running after an interrupt', async (t) => {
+  const f = await fixture(t);
+  const { child, done } = await f.start('helper');
+  let helper;
+  while (!Number.isInteger(helper)) {
+    await new Promise((r) => setTimeout(r, 10));
+    helper = await f.args().catch(() => undefined);
+  }
+  t.after(() => {
+    try {
+      process.kill(helper, 'SIGKILL');
+    } catch {
+      // Already gone, as it should be.
+    }
+  });
+  child.kill('SIGTERM');
+  assert.equal((await done).code, 143);
+  // Its new parent may take a moment to reap it.
+  const running = async () =>
+    /^State:\s+[^ZX]/mu.test(
+      await readFile(`/proc/${helper}/status`, 'utf8').catch(() => ''),
+    );
+  for (let i = 0; i < 50 && (await running()); i += 1)
+    await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await running(), false);
 });

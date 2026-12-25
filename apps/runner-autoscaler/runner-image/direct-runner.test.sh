@@ -622,6 +622,7 @@ if [[ "$*" == *"--input-format stream-json"* ]]; then
     echo 'fake claude is holding its turn' >&2
     read -r request
     jq -e '.request.subtype == "interrupt"' <<<"$request" >/dev/null || exit 9
+    echo 'fake claude read the interrupt' >&2
     echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["interrupted"]}'
     exit 1
   fi
@@ -3106,6 +3107,7 @@ assert_driven_termination() {
 export FAKE_CLAUDE_HOLD=1 FAKE_CANCEL_AT='fake claude is holding its turn'
 run_scenario claude-driven-cancel
 assert_driven_termination
+grep -q 'fake claude read the interrupt' "$scenario_log" || fail 'claude-driven-cancel: the harness never got the interrupt'
 # A signal that lands between the first round and its correction still counts:
 # a correction round that missed it would hold its turn until it is killed.
 export FAKE_CLAUDE_HOLD=2 FAKE_CLAUDE_STDOUT='First round is over.' FAKE_CANCEL_AT='First round is over.'
