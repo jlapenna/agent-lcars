@@ -45,7 +45,7 @@ login sees Work alone. Settings stays in the menu and uses Developer navigation.
 | Destination | Owns                                                                                                                                     | Route         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | Bridge      | The overview: a summary of every other destination and LCARS system, and runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
-| Inbox       | Decisions waiting on a person, and finished reports                                                                                      | `/inbox`      |
+| Inbox       | Decisions waiting on a person, blocked sessions, and finished reports                                                                    | `/inbox`      |
 | Shuttlebay  | Runner lanes, hosts, admission and capacity                                                                                              | `/shuttlebay` |
 | Agents      | Each coding agent's state now (see "Agents" below)                                                                                       | `/agents`     |
 | Work        | Work items in every state, and what creates them                                                                                         | `/work`       |
@@ -439,6 +439,31 @@ values. Keep the original transcript available in Sessions. A selected
 native item that has resumed follows its latest run. An old question and
 its snooze action must not appear as a current decision.
 
+### Blocked sessions
+
+A CLI session waiting on a permission prompt or a question
+([hooks-telemetry-design.md](hooks-telemetry-design.md#48-blocked-sessions-and-failed-stops))
+is a decision, and the Inbox lists it with the others.
+
+- The row and its preview show "Session blocked", the session's title, what it
+  needs, its repository or host, its agent and how long it has waited. What it
+  needs is one of "Needs approval", "Needs an answer", "Needs sign-in" or
+  "Needs you". The question itself is not on the server and is not shown.
+- Its action is **Open live**, which opens the session's pane in its host's
+  Ovis. A session with no reachable pane offers **Open session** and names the
+  host to go to. The Inbox cannot answer the prompt.
+- It has the Inbox's Snooze, bound to that block: a new block returns.
+- It counts as a decision in the Inbox's count, Bridge's summary, the frame's
+  Inbox pill and notifications. A notification names the session and what it
+  needs.
+- It leaves the Inbox when the session is no longer shown as blocked.
+- A session with no repository appears when no repository is selected.
+
+Session lists, Bridge's CLI sessions and the session page show the same state
+as "needs approval", "needs answer", "needs sign-in" or "blocked". Bridge lists
+blocked sessions first. A session whose last turn failed also shows "turn
+failed" with the reason, until its next turn.
+
 ### Session transcript
 
 On `/sessions/<id>`, when the session carries a structured [session plan](session-plans.md)
@@ -738,7 +763,7 @@ needs no `card` form there.
 | Session      | `SessionRow` (`session-row.tsx`)                   | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge and Agents CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                                            |
 | Work item    | `ItemRow` (`item-row.tsx`)                         | `table`, `card`                         | Work admitted and recent (`item`: `table`, `card` on a phone); Work stopped (`stopped`: `card`); Work claimed-idle (`claimed`: `card`); Bridge post-deploy and blocked (`waiting`: `card`) |
 | Item run     | `RunRow` (`task/runs-section.tsx`)                 | `table`, `card`                         | Item page Runs (`itemRun`: `table`); a GitHub anchor's run timeline and its Runs without native history (`run`: `card`)                                                                    |
-| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard` or a native `NativeDecisionCard`)                                                                                                                       |
+| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard`, a native `NativeDecisionCard` or a blocked session's `SessionBlockedCard`)                                                                             |
 | Runner       | `RunnerRow` (`runner-rows.tsx`)                    | `card`                                  | Shuttlebay Runners                                                                                                                                                                         |
 | Schedule     | `ScheduleRow` (`work/schedules/schedule-list.tsx`) | `table`, `card`                         | Work › Schedules (`table`, `card` on a phone)                                                                                                                                              |
 | Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)   | `card`                                  | Work › Jobs                                                                                                                                                                                |
@@ -795,17 +820,17 @@ light mode; the chosen mix clears 5.7:1 everywhere.
 
 A thing's state maps to one tone wherever it is drawn:
 
-| Thing             | State → tone                                                                                                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                           |
-| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                  |
-| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                        |
-| Session           | live `busy`; idle `warn` (waiting on its user); stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
-| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                            |
-| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                    |
-| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
-| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
-| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                          |
+| Thing             | State → tone                                                                                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                                                                                                                   |
+| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                                                                                                          |
+| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                                                                                                                |
+| Session           | live `busy`; blocked `warn` (named for what it needs); idle `warn` (waiting on its user); last turn failed `fail`, beside the liveness; stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
+| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                                                                                                                    |
+| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                                                                                                            |
+| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                                                                                                              |
+| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                                                                                                        |
+| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                                                                                                                  |
 
 What folding the rows changed on screen: nothing visible. Each list and preview draws the fields, links, marks, test ids
 and classes it drew before. Two attributes were added: `data-status` on the

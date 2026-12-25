@@ -300,7 +300,7 @@ td.num { font-family: var(--f-mono); font-size: var(--text-md); }
 .links { display: block; margin-top: var(--space-1); font-size: var(--text-sm); color: var(--ink-dim); }
 .tag { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--hairline); font: 500 var(--text-xs)/var(--leading-flat) var(--f-mono); text-transform: uppercase; letter-spacing: var(--tracking-display); color: var(--ink-dim); }
 .tag.live { background: color-mix(in srgb, var(--ok) 55%, var(--surface)); border-color: transparent; color: var(--ink); }
-.tag.idle { background: color-mix(in srgb, var(--warn) 60%, var(--surface)); border-color: transparent; color: var(--ink); }
+.tag.idle, .tag.blocked { background: color-mix(in srgb, var(--warn) 60%, var(--surface)); border-color: transparent; color: var(--ink); }
 .tag.badge { border-color: var(--ink-dim); color: var(--ink); }
 table.sess { table-layout: fixed; }
 table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
@@ -868,7 +868,7 @@ body[data-work-page="home"] .subnav {margin-bottom:0}
    console renders. */
 const DEST = [
   { key: 'deck', label: 'Bridge', accent: 'amber', w: 168, count: 7, live: true, title: 'Bridge', sub: 'Fleet overview · 4 repos' },
-  { key: 'inbox', label: 'Inbox', accent: 'blue', w: 132, count: 4, live: true, title: 'Decision Inbox', sub: 'Pending decisions and completed reports · 4 repos' },
+  { key: 'inbox', label: 'Inbox', accent: 'blue', w: 132, count: 5, live: true, title: 'Decision Inbox', sub: 'Pending decisions and completed reports · 4 repos' },
   { key: 'shuttlebay', label: 'Shuttlebay', accent: 'blue', w: 156, title: 'Shuttlebay', sub: 'Runner fleet · live runners and queue status' },
   { key: 'agents', label: 'Agents', accent: 'teal', w: 124, title: 'Agents', sub: 'Each coding agent’s state now' },
   { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Start a task or follow up on existing work' },
@@ -905,6 +905,7 @@ const INBOX = [
   { kind: 'Takeover requested', summary: 'Decide how to provide the missing GHCR publishing permission so this run can continue.', title: 'Run paused: needs GHCR packages:write, which its grant cannot request', repo: 'messages-control', ref: '#117', agent: 'codex', age: '2h 20m', late: true, by: 'agent-lcars-bot', notes: 1 },
   { kind: 'Review requested', summary: 'Review the token sync changes and decide whether to approve the pull request.', title: 'members app: adopt the .ss-* token sync layer', repo: 'sprinkles', ref: 'PR #6036', agent: 'opencode', age: '1h 05m', by: 'agent-lcars-bot' },
   { kind: 'Budget extension', summary: 'Decide whether to raise the run budget from $8 to $12 to finish review fixes.', title: 'At 89% of its $8.00 cap with review fixes outstanding; asks for +$4.00', repo: 'agent-lcars', ref: '#2473', agent: 'claude', age: '14m', by: 'agent-lcars-bot', notes: 1 },
+  { kind: 'Session blocked', summary: 'Needs approval. Answer it in the session\u2019s terminal; the prompt itself is not shown here.', title: 'Wedding invite delivery verification', repo: 'jlapenna/wedding', ref: 'laforge', agent: 'claude', age: '6m', session: true },
 ];
 
 const DONE = [
@@ -955,7 +956,7 @@ const CLI = [
   // also offers the live view. A row without one keeps the single action.
   { title: 'Console restyle to design mockup', live: 'live', agent: 'claude code', repo: 'agent-lcars', pane: true },
   { title: 'Review product specs and file issues', live: 'live', agent: 'codex', repo: 'agent-lcars' },
-  { title: 'Wedding invite delivery verification', live: 'idle', agent: 'claude code', repo: 'jlapenna/wedding' },
+  { title: 'Wedding invite delivery verification', live: 'blocked', label: 'needs approval', agent: 'claude code', repo: 'jlapenna/wedding', pane: true },
 ];
 const CLAIMED = [
   { kind: 'Issue', repo: 'homelab', n: 2536, title: 'homelab: DeliveryRevisionLag firing again', meta: 'updated 7 hours ago · by jclaw-bot · type:bug, agent:claude', reason: 'finished, not closed', close: true },
@@ -1051,10 +1052,10 @@ function inboxWorkspace() {
         <div class="decision-bar"><button type="button" class="btn btn-secondary" id="decision-back">← Decisions</button><span class="eyebrow">${selectedDecision+1} of ${INBOX.length}</span></div>
         <span class="eyebrow">${d.kind}</span><h3 id="decision-title" tabindex="-1">${d.title}</h3>
         <div class="decision-meta"><span>${d.repo} ${d.ref} · ${d.agent}</span>${d.late ? '<strong class="sla">Over SLA</strong>' : ''}</div>
-        <p>${d.summary}</p><p class="dim">Requested by ${d.by} · waiting ${d.age}</p>
-        <details class="handoff"><summary>Full handoff</summary><p>${selectedDecision === 0 ? 'Inspect the deployment with <code>kubectl rollout status deployment/console -n agent-lcars</code> and reply with the result.' : d.title}</p></details>
+        <p>${d.summary}</p><p class="dim">${d.session ? "" : `Requested by ${d.by} · `}waiting ${d.age}</p>
+        ${d.session ? `<div class="decision-actions"><a class="btn btn-primary" href="#inbox">Open live</a><a class="btn btn-secondary" href="#inbox">Open session</a></div>` : `<details class="handoff"><summary>Full handoff</summary><p>${selectedDecision === 0 ? 'Inspect the deployment with <code>kubectl rollout status deployment/console -n agent-lcars</code> and reply with the result.' : d.title}</p></details>
         <form id="decision-form"><label for="decision-reply">Response for ${d.agent}</label><textarea class="field" id="decision-reply" rows="3" required>${esc(drafts.get(selectedDecision) || '')}</textarea>
-        ${sessionChoice()}<div class="decision-actions"><button class="btn btn-secondary" type="submit">Record response</button><span class="dim">Simulated</span></div></form>
+        ${sessionChoice()}<div class="decision-actions"><button class="btn btn-secondary" type="submit">Record response</button><span class="dim">Simulated</span></div></form>`}
         <p role="status" id="decision-result">${replies.has(selectedDecision) ? 'Response recorded locally · simulated' : ''}</p>
       </article></div></div></section>`;
 }
@@ -1112,7 +1113,7 @@ function fleetPanel() {
 
 function cliPanel() {
   const rows = CLI.map((c, i) => `<div class="op-row" data-od-id="cli-session-${i + 1}">
-    <div><div class="t">${c.title}</div><div class="line"><span class="tag ${c.live}">${c.live}</span><span class="tag">${c.agent}</span><span class="tag">${c.repo}</span></div></div>
+    <div><div class="t">${c.title}</div><div class="line"><span class="tag ${c.live}">${c.label || c.live}</span><span class="tag">${c.agent}</span><span class="tag">${c.repo}</span></div></div>
     <div class="acts cli-actions">${c.pane ? '<a class="live-view" href="#sessions" target="_blank" rel="noreferrer">Open live ↗</a>' : ''}<a class="btn btn-secondary btn-sm" href="#sessions">Open session</a></div></div>`).join('');
   return `<section class="panel" data-od-id="panel-cli-sessions"><div>
     <div class="panel-head"><h2>CLI sessions</h2><span class="count">${CLI.length}</span></div>
@@ -1465,7 +1466,7 @@ document.addEventListener('click', e => {
 const VIEWS = {
   home: { create: false, folded: [], tools: [], body: developerHome },
   /* No repository select on the Bridge: its panels summarise the whole fleet. */
-  deck: { warn: true, folded: [agentSelect(PIPES)], tools: [find('issue, PR, session id'), asof], primary: '<a class="btn btn-primary push" href="#inbox" data-od-id="primary-action">Review 4 decisions</a>',
+  deck: { warn: true, folded: [agentSelect(PIPES)], tools: [find('issue, PR, session id'), asof], primary: '<a class="btn btn-primary push" href="#inbox" data-od-id="primary-action">Review 5 decisions</a>',
     /* What is in flight: runs, then the deploy waits and blocked items beneath
        them, CLI sessions beside. Stopped and claimed-idle work live on Work,
        finished runs on Sessions; the summaries link each with a count. */

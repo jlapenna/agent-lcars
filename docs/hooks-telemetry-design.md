@@ -113,7 +113,8 @@ hooks, so that the host watcher daemon is no longer needed for Claude Code,
 Codex, OpenCode, or Antigravity sessions on workstations or runners. Session
 docs keep the exact `SessionDoc` contract (`libs/telemetry/src/lib/types.ts`),
 so the console, the Decision Inbox, the Bridge, `/sessions`, and
-`displayLiveness` need no schema change.
+`displayLiveness` need no schema change beyond the blocked and failed-stop
+fields in section 4.8.
 
 Non-goals:
 
@@ -128,12 +129,13 @@ Non-goals:
 
 ## 3. Runtime hook surfaces
 
-| Runtime             | Config location                                                                  | Events used                                                                                          | Notes                                                                                                                                                                                                                                                                                                                              |
-| ------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code 2.1.296 | `~/.claude/settings.json` (user), `--settings <file>` (runner), project settings | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `SessionEnd`              | stdin JSON: `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`; `SessionStart` adds `source`, `model`, `session_title`. `async: true` supported. `SessionEnd` budget 1.5 s, raised by per-hook `timeout` up to 60 s.                                                                                     |
-| Codex 0.162.1       | `~/.codex/hooks.json`, `<repo>/.codex/hooks.json`, `requirements.toml` (managed) | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `Interrupt`, `SessionEnd` | Same field names plus `model`, `turn_id`; under `codex exec` `transcript_path` was a real rollout file (verified). Command hooks accept `"async": true` (docs; up to eight background hooks per session). Non-managed hooks need trust against their hash; `--dangerously-bypass-hook-trust` for automation. `SessionEnd` max 3 s. |
-| OpenCode 2.4.4      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `session.*` events from `ctx.event.subscribe` (mapping below)                                        | In-process JS (`setup(ctx)`). Reads the session through the SDK client, writes an export-shaped `{info, messages}` snapshot to a private temp file, and hands it to `lcars hook opencode` as `transcript_path` for `opencodeAdapter` to reduce.                                                                                    |
-| Antigravity         | `~/.gemini/config/hooks.json` (`$ANTIGRAVITY_CONFIG_DIR/hooks.json`)             | `SessionStart`, `PreInvocation`, `PostToolUse`, `Stop`                                               | stdin JSON uses `conversationId`, `transcriptPath`, `workspacePaths`, `modelName` and `terminationReason`; `lcars hook agy` normalizes them. `PreInvocation` maps to the prompt event. There is no `SessionEnd`.                                                                                                                   |
+| Runtime             | Config location                                                                  | Events used                                                                                                                                                                  | Notes                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code 2.1.358 | `~/.claude/settings.json` (user), `--settings <file>` (runner), project settings | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `SessionEnd`, `PermissionRequest`, `Elicitation`, `ElicitationResult`, `StopFailure`, `Interrupt` | stdin JSON: `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`; `SessionStart` adds `source`, `model`, `session_title`. `async: true` supported. `SessionEnd` budget 1.5 s, raised by per-hook `timeout` up to 60 s.                                                                                     |
+| Codex 0.180.0       | `~/.codex/hooks.json`, `<repo>/.codex/hooks.json`, `requirements.toml` (managed) | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `Interrupt`, `SessionEnd`, `PermissionRequest`                                                    | Same field names plus `model`, `turn_id`; under `codex exec` `transcript_path` was a real rollout file (verified). Command hooks accept `"async": true` (docs; up to eight background hooks per session). Non-managed hooks need trust against their hash; `--dangerously-bypass-hook-trust` for automation. `SessionEnd` max 3 s. |
+| OpenCode 2.6.7      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `session.*`, `permission.*` and `form.*` events from `ctx.event.subscribe` (section 5.3)                                                                                     | In-process JS (`setup(ctx)`). Reads the session through the SDK client, writes an export-shaped `{info, messages}` snapshot to a private temp file, and hands it to `lcars hook opencode` as `transcript_path` for `opencodeAdapter` to reduce.                                                                                    |
+| Antigravity         | `~/.gemini/config/hooks.json` (`$ANTIGRAVITY_CONFIG_DIR/hooks.json`)             | `SessionStart`, `PreInvocation`, `PostToolUse`, `Stop`                                                                                                                       | stdin JSON uses `conversationId`, `transcriptPath`, `workspacePaths`, `modelName` and `terminationReason`; `lcars hook agy` normalizes them. `PreInvocation` maps to the prompt event. There is no `SessionEnd`.                                                                                                                   |
+| Pi 1.11.0           | extension in `~/.pi/agent/extensions/`                                           | `session_start`, `agent_start`, `tool_execution_end`, `agent_before_settle`, `agent_settled`, `ui_prompt_start`, `ui_prompt_end`, `session_shutdown`                         | In-process JS. Hands each event to `lcars hook pi` with the session file as `transcript_path` (section 5.5).                                                                                                                                                                                                                       |
 
 Rejected: Claude Code `type: "http"` hooks posting straight to LCARS. They
 would send `prompt`/`tool_input` bodies off-host, cannot compute tokens
@@ -183,8 +185,9 @@ Pipeline per invocation, target under 300 ms for the hot path:
    `~/.local/state/agent-lcars/hook-sessions/<sessionId>.json` records `seq`,
    `lastShippedAt`, `lastDeliveredAt`, `lastKind`, and `updatedAt`. `PostToolUse`
    ships only if ≥ 15 s since the last ship; otherwise touch the file and exit.
-   `SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`
-   always ship. This bounds Firestore writes to roughly what the daemon does
+   `SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd` and the blocked,
+   unblocked and failed-stop events always ship, and so does the first tool
+   event after a block. This bounds Firestore writes to roughly what the daemon does
    now (one write per ≤ 10 s tick when changed).
 4. **Reduce.** `reduceTranscriptLines` through `claudeCodeAdapter` /
    `codexAdapter` on `transcript_path` (Codex: fall back to
@@ -194,7 +197,7 @@ Pipeline per invocation, target under 300 ms for the hot path:
    incremental reducer keyed on byte offset once transcripts over a few MB
    show up in the hook log.
 5. **Lifecycle.** Map the hook event name to a `SessionEventKind` (see 4.3;
-   unlisted events such as `Notification` and `StopFailure` are ignored).
+   an unlisted event such as `Notification` is ignored).
    Liveness is derived from `kind` via `livenessForSessionEvent(kind)`.
 6. **Ship.** Append the event to `spool/events.ndjson` (cap 5 MB, oldest
    dropped; renamed to `spool/events.pending.ndjson` during drain), then `spawn` a detached `lcars hook flush` that writes it to
@@ -226,7 +229,17 @@ interface SessionEventV1 {
   host: string;
   agent: SessionAgent; // 'claude-code' | 'codex' | 'opencode' | 'antigravity'
   sessionId: string;
-  kind: 'start' | 'prompt' | 'tool' | 'stop' | 'end' | 'heartbeat';
+  kind:
+    | 'start'
+    | 'prompt'
+    | 'tool'
+    | 'stop'
+    | 'stop-failed' // the turn ended in an error
+    | 'blocked' // waiting on a person inside the turn
+    | 'end'
+    | 'heartbeat'; // alive; also how a block that was answered is cleared
+  blocked?: { reason: 'permission' | 'question' | 'auth' | 'unknown' }; // kind 'blocked' only
+  stopFailure?: { reason: SessionStopFailureReason }; // kind 'stop-failed' only
   runtime: SessionEventRuntime;
   summary?: SessionSummary; // reducer output, summary-only (existing type)
   herdrPane?: { paneId?: string }; // definite terminal observation on summary-less events
@@ -252,7 +265,9 @@ to a private temp file and passes its path as `transcript_path` to
 | Event                     | Stored `liveness` | `observedAt` |
 | ------------------------- | ----------------- | ------------ |
 | `start`, `prompt`, `tool` | `live`            | now          |
-| `stop`                    | `idle`            | now          |
+| `heartbeat`               | `live`            | now          |
+| `blocked`                 | `blocked`         | now          |
+| `stop`, `stop-failed`     | `idle`            | now          |
 | `end`                     | `ended`           | now          |
 | no event for > 10 min     | (unchanged)       | (old)        |
 
@@ -263,8 +278,8 @@ lastActivityAt, now, observedAt)`: a stored `live`/`idle` whose
 exactly as a lost daemon heartbeat does today, with no code change. The
 `/proc` cwd scan and `heartbeatReceived` → `stale` path were deleted with the
 daemon. Liveness is derived from `SessionEventV1.kind` via
-`livenessForSessionEvent(kind)` (`stop` → `idle`, `end` → `ended`, all others
-→ `live`). `Notification` and `StopFailure` are neither registered nor mapped.
+`livenessForSessionEvent(kind)`. Section 4.8 covers `blocked` and
+`stop-failed`.
 
 ### 4.4 Store writes
 
@@ -463,8 +478,102 @@ them:
   its link until it stops displaying as idle. A terminal outlives its
   sessions, so in a session list a pane's link goes only to the session most
   recently active in it (`getCliSessions`); a session page reads one session
-  and cannot tell. A later phase can join herdr's
-  `blocked` recognition, which sees approval UIs no hook reports.
+  and cannot tell. herdr-core's own `blocked` status for that pane is joined
+  as section 4.8 describes.
+
+### 4.8 Blocked sessions and failed stops
+
+A session waiting on a permission prompt or a question is neither working nor
+idle: it is stopped inside a turn until a person acts. It is stored and shown
+as its own state.
+
+**Stored fields.** `liveness: 'blocked'` comes with
+`blocked: { reason, since }`. A failed turn stores `liveness: 'idle'` with
+`stopFailure: { reason, at }`. Both are absent otherwise.
+
+- `blocked.reason` is `permission`, `question`, `auth` or `unknown`.
+- `blocked.since` is when the current block began. A second block reported
+  before the first one clears keeps it.
+- `stopFailure.reason` is one of `rate_limit`, `authentication_failed`,
+  `oauth_org_not_allowed`, `account_on_hold`, `billing_error`,
+  `invalid_request`, `model_not_found`, `server_error`, `max_output_tokens`,
+  `cloud_credential_error` or `unknown` (Claude Code's own list). Any other
+  word is stored as `unknown`.
+
+These enum words are all that leaves the host. The client may read the tool's
+name to tell a question from a permission; it never ships the tool name, the
+tool input, the prompt, the question, the dialog title, the error text or
+herdr-core's status message. A `blocked` event, and the `heartbeat` that clears
+one, carry no summary: the flusher applies them on top of the stored doc, and a
+session with nothing recorded yet is skipped. A `stop-failed` event from a hook
+carries the same summary a `stop` does.
+
+**Where each harness reports it.** Verified on 2026-12-25 against the
+installed releases, except where noted.
+
+| Harness                                        | Blocked                                                                                                           | Answered                                                                                                               | Failed stop                                                                            |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Claude Code 2.1.358                            | `PermissionRequest` (tool `AskUserQuestion` is `question`, any other is `permission`), `Elicitation` (`question`) | `ElicitationResult`, the tool's `PostToolUse`, `Interrupt`; a declined prompt can fire no hook, so the pane reports it | `StopFailure` (`error`)                                                                |
+| Codex 0.180.0                                  | `PermissionRequest` (`permission`); its questions have no hook, so the pane reports them                          | the tool's `PostToolUse`, `Interrupt`, `Stop`; otherwise the pane                                                      | no hook; the pane's `error`                                                            |
+| OpenCode 2.6.7                                 | `permission.asked` (`permission`), `form.created` (`question`, the question tool's form)                          | `permission.replied`, `form.replied`, `form.cancelled`                                                                 | `session.execution.failed` (`unknown`)                                                 |
+| Pi 1.11.0 (package source; not installed here) | `ui_prompt_start` (`confirm` is `permission`, any other kind is `question`)                                       | `ui_prompt_end`                                                                                                        | `agent_before_settle` with `outcome: 'error'`, reported at `agent_settled` (`unknown`) |
+| Antigravity 1.6.4                              | no hook; the pane reports it                                                                                      | the pane, or the next hook                                                                                             | `Stop` with `terminationReason: ERROR` (`unknown`)                                     |
+
+Claude's `Notification` stays unregistered. Its `permission_prompt` repeats
+`PermissionRequest` about six seconds later, `idle_prompt` is an ordinary
+idle session, and its `message` is a body.
+
+**Capability gaps.** Antigravity has no permission or question hook, and
+Codex has none for questions or failed turns. Those states are known only for
+a session in a herdr-core terminal. Outside one, or on a host whose events
+agent is not running, such a session reads as live and then idle, as before.
+A dispatched run is headless and never waits on a prompt, so runners report
+failed stops only.
+
+**The pane join.** Every harness above reports its program status to its
+terminal (OSC 7501), and herdr-core publishes it. The events agent holds one
+`events.subscribe` stream on herdr-core's socket and acts on the changes it
+delivers. It does not poll. For each terminal it finds the session whose hook
+state names that pane and whose recorded foreground process is still the
+terminal's, then compares the status with the session's last event:
+
+| Pane status                  | Session's last event                | Recorded as                              |
+| ---------------------------- | ----------------------------------- | ---------------------------------------- |
+| `blocked`                    | anything but `blocked` or `end`     | `blocked`, reason from the status `kind` |
+| `working`                    | `blocked`                           | `heartbeat`                              |
+| `idle` or `done`             | `blocked`                           | `stop`                                   |
+| `error`                      | anything but `stop-failed` or `end` | `stop-failed`, `unknown`                 |
+| terminal finished or removed | `blocked`                           | `end`                                    |
+
+The agent appends the event to the same spool under the same per-session lock
+and `seq`, so hooks and the pane can report the same block in either order.
+The subscription opens with a snapshot of every terminal, which is reconciled
+the same way after a restart or a reconnect. A dropped stream reconnects with
+bounded backoff; a missing socket means the host has no core.
+
+**Ordering.** Hooks can run concurrently, so a slow `PostToolUse` for an
+earlier tool can finish after the next tool's `PermissionRequest`. Each event
+carries the time its hook started, the time the plugin saw it, or the pane's
+own status time. While a session is blocked, an event older than the block is
+dropped, and so is a tool call that started before it (`duration_ms`, where the
+harness reports one): that is a parallel tool finishing, not an answer. A
+`blocked` event older than a later prompt, answer, stop or end is dropped. A
+subagent's block is its parent's, because the prompt appears in the parent's
+terminal. A tool call clears only a block raised by the same agent, or one only
+the pane reported; every other event of the session clears it.
+
+**Clearing.** The next `prompt`, `tool`, `heartbeat`, `stop`, `stop-failed`,
+`start` or `end` event clears `blocked`. The next `start`, `prompt`, `tool`,
+`blocked` or `stop` event clears `stopFailure`; `end` keeps it, so an ended
+session still shows that its last turn failed. A `stop` within ten seconds of
+a `stop-failed` is the same stop reported twice and is dropped.
+
+**Display.** No event arrives while a session waits, so the ten-minute
+observation window cannot apply. `displayLiveness` shows a stored `blocked` as
+`blocked` for 12 hours after it was observed and as `stale` (state unknown)
+after that; it never decays to `idle` or `ended`. A blocked session counts as
+active wherever live and idle ones do: ownership, event subscriptions and the
+link to its pane.
 
 ## 5. Hook configuration
 
@@ -543,6 +652,61 @@ them:
           }
         ]
       }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Elicitation": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "ElicitationResult": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }
@@ -557,6 +721,10 @@ while an async `Stop` hook is still running, it cancels that hook and skips
 (found by `apps/runner-autoscaler/runner-image/hook-telemetry.test.sh`). It
 costs one hook run (about 0.1-0.3 s) at the end of each turn. `async: true`
 everywhere else means the agent never waits on telemetry mid-turn.
+
+`PermissionRequest`, `Elicitation` and `ElicitationResult` are asynchronous and
+print nothing, so they never decide a prompt. `StopFailure` replaces `Stop` on a
+failed turn and is synchronous for the same reason.
 
 ### 5.2 Codex (`~/.codex/hooks.json`, and `$CODEX_HOME/hooks.json` on runners)
 
@@ -644,6 +812,17 @@ everywhere else means the agent never waits on telemetry mid-turn.
           }
         ]
       }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex PermissionRequest || true",
+            "async": true
+          }
+        ]
+      }
     ]
   }
 }
@@ -681,13 +860,18 @@ Claude entries in 5.1 use the same stub at `~/.claude/hooks/lcars-hook.sh`.
 OpenCode has no command hooks, so the plugin maps its bus events onto the
 same hook names and hands each to a detached `lcars hook opencode`:
 
-| OpenCode event                                                     | Reported as        |
-| ------------------------------------------------------------------ | ------------------ |
-| `session.created` (no `parentID`), or the first event of a session | `SessionStart`     |
-| `session.inbox.delivered`, first sight of an inbox id              | `UserPromptSubmit` |
-| `session.tool.success`                                             | `PostToolUse`      |
-| `session.idle`, `session.execution.{succeeded,failed,interrupted}` | `Stop`             |
-| `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`       |
+| OpenCode event                                                     | Reported as                                      |
+| ------------------------------------------------------------------ | ------------------------------------------------ |
+| `session.created` (no `parentID`), or the first event of a session | `SessionStart`                                   |
+| `session.inbox.delivered`, first sight of an inbox id              | `UserPromptSubmit`                               |
+| `session.tool.success`                                             | `PostToolUse`                                    |
+| `session.idle`, `session.execution.{succeeded,interrupted}`        | `Stop`                                           |
+| `session.execution.failed`                                         | `StopFailure`                                    |
+| `permission.asked`, `form.created`                                 | `PermissionRequest`, `Elicitation` (no snapshot) |
+| `permission.replied`, `form.replied`, `form.cancelled`             | `ElicitationResult` (no snapshot)                |
+| `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`                                     |
+
+A permission or form in a subagent session is reported for its root session.
 
 `setup()` also returns a cleanup function, the only point where a final
 report can hold `opencode run` open: event delivery is not awaited. It
@@ -706,6 +890,20 @@ accepts Antigravity's field names (`conversationId`, `transcriptPath`,
 `workspacePaths[0]`, `modelName`, `terminationReason`) and maps
 `PreInvocation` to the `prompt` kind. Antigravity sends no `SessionEnd`, so
 its sessions end through the ordinary idle and finalize paths.
+
+A `Stop` whose `terminationReason` is `ERROR` is recorded as a failed stop.
+Antigravity's permission and question prompts fire no hook (section 4.8).
+
+### 5.5 Pi (`~/.pi/agent/extensions/`)
+
+`lcars integration install pi` writes the extension
+(`apps/telemetry-watcher/src/lib/hook/pi-extension-source.ts`). It maps
+`session_start`, `agent_start`, `tool_execution_end`, `agent_settled` and
+`session_shutdown` to `SessionStart`, `UserPromptSubmit`, `PostToolUse`,
+`Stop` and `SessionEnd`; `ui_prompt_start` to `PermissionRequest` or
+`Elicitation` and `ui_prompt_end` to `ElicitationResult`; and an
+`agent_settled` whose `agent_before_settle` had `outcome: 'error'` to
+`StopFailure`. The prompt's title is never read.
 
 ## 6. Operations
 
@@ -734,6 +932,10 @@ its sessions end through the ordinary idle and finalize paths.
   A late flush from the dying worker keeps the lost run's `runId`, so it is
   still ended (`apps/runner-autoscaler/lost_run_sessions.go`). Best effort,
   and only when executor status publication is enabled.
+- **Pane join.** `lcars_events_agent_terminal_stream_open` is 1 while the
+  herdr-core stream is open and 0 while it is not, including on a host with no
+  core. `lcars_events_agent_terminal_observations_total{kind}` counts the
+  events the pane added.
 - **Version skew.** The runner image build gate
   (`apps/runner-autoscaler/runner-image/hook-telemetry.test.sh`) runs the
   image's real CLIs against a local fake provider and requires the lifecycle
@@ -760,7 +962,8 @@ Two checks cover different things:
    (`apps/runner-autoscaler/runner-image/hook-telemetry.test.sh`) runs the
    real `claude -p`, `codex exec`, and `opencode run` against a local fake
    provider. It requires `start`, `stop`, and `end` from Claude Code and
-   Codex and `start` and `stop` from OpenCode, and checks that every spooled
+   Codex and `start` and `stop` from OpenCode, requires `stop-failed` from a
+   Claude Code turn whose provider returns an error, and checks that every spooled
    event describes the dispatched session. Other kinds (prompt, tool, the
    OpenCode `end`) are printed when present but not required, so a
    regression in them passes the gate.
