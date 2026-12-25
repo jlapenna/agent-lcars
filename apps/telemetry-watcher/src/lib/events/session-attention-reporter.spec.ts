@@ -204,6 +204,18 @@ describe('SessionAttentionReporter', () => {
     ]);
   });
 
+  it('hands on the end of a blocked terminal until it is recorded', async () => {
+    const h = harness({ sessions: [state({ lastKind: 'blocked' })] });
+    h.setCheck({ kind: 'gone', reason: 'terminal-gone' });
+    // Its record failed: the hook state still says blocked.
+    await h.reporter.tick();
+    await h.reporter.tick();
+    expect(h.looks).toEqual([{ kind: 'gone' }, { kind: 'gone' }]);
+    h.setSessions([state({ lastKind: 'end' })]);
+    await h.reporter.tick();
+    expect(h.looks).toHaveLength(2);
+  });
+
   it('reports a wait once it has held for the settle time, with when it began', async () => {
     const t = harness({});
     t.setTerminal(terminal('done', { status_ms: T0 - 4_000 }));

@@ -23,7 +23,8 @@ beforeEach(async () => {
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(
     path.join(bin, 'lcars'),
-    `#!/bin/sh\nline="$(cat)"\nprintf '%s\\n' "$line" >>"${home}/payloads"\n`,
+    // While `hold` exists a client has its payload but has recorded nothing.
+    `#!/bin/sh\nline="$(cat)"\n: >"${home}/started"\nwhile [ -e "${home}/hold" ]; do sleep 0.05; done\nprintf '%s\\n' "$line" >>"${home}/payloads"\n`,
     { mode: 0o700 },
   );
   vi.stubEnv('HOME', home);
@@ -73,7 +74,7 @@ function payloads(): Record<string, unknown>[] {
 const names = () => payloads().map((p) => p['hook_event_name']);
 
 describe('OpenCode plugin', () => {
-  it('reports prompts for the root session, their answer, and a failed turn', async () => {
+  async function start() {
     fs.writeFileSync(path.join(home, 'package.json'), '{"type":"module"}');
     fs.writeFileSync(path.join(home, 'notices.js'), OPENCODE_NOTICES_MODULE);
     const plugin = await load('plugin.mjs', OPENCODE_TELEMETRY_PLUGIN);
@@ -87,7 +88,7 @@ describe('OpenCode plugin', () => {
         else await new Promise<void>((resolve) => (wake = resolve));
       }
     }
-    const dispose = await plugin.setup({
+    const dispose: () => Promise<void> = await plugin.setup({
       location: { directory: '/w' },
       event: { subscribe },
       session: {
@@ -98,6 +99,41 @@ describe('OpenCode plugin', () => {
         context: async () => [],
       },
     });
+    return { queue, wake: () => wake(), dispose };
+  }
+
+  it('holds a prompt until the first report of its session is recorded', async () => {
+    const hold = path.join(home, 'hold');
+    fs.writeFileSync(hold, '');
+    const { queue, wake, dispose } = await start();
+    queue.push(
+      { type: 'session.created', data: { sessionID: 'root' } },
+      { type: 'permission.asked', data: { id: 'p1', sessionID: 'root' } },
+      {
+        type: 'permission.replied',
+        data: { sessionID: 'root', requestID: 'p1' },
+      },
+    );
+    wake();
+    const started = path.join(home, 'started');
+    await vi.waitFor(() => expect(fs.existsSync(started)).toBe(true), 5_000);
+    fs.rmSync(started);
+    // Nothing else reaches the client while the first one still works.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(fs.existsSync(started)).toBe(false);
+    fs.rmSync(hold);
+    await vi.waitFor(() => expect(payloads()).toHaveLength(3), 5_000);
+    expect(names()[0]).toBe('SessionStart');
+    const at = (name: string) =>
+      String(
+        payloads().find((p) => p['hook_event_name'] === name)?.['occurred_at'],
+      );
+    expect(at('PermissionRequest') <= at('ElicitationResult')).toBe(true);
+    await dispose();
+  });
+
+  it('reports prompts for the root session, their answer, and a failed turn', async () => {
+    const { queue, wake, dispose } = await start();
     const emit = async (type: string, data: unknown, count: number) => {
       queue.push({ type, data });
       wake();

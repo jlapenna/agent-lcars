@@ -278,7 +278,10 @@ export class SessionAttentionReporter {
       return undefined;
     }
     if (check.kind === 'gone') {
-      this.gone.set(state.sessionId, state.updatedAt);
+      // A block this look ends stays in the hook state until its end is
+      // recorded, which can fail, so it is looked at again until then.
+      if (state.lastKind !== 'blocked')
+        this.gone.set(state.sessionId, state.updatedAt);
       if (
         check.reason === 'terminal-gone' ||
         check.reason === 'foreground-changed'
