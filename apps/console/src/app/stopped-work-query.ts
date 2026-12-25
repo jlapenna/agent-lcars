@@ -1,5 +1,9 @@
 import type { TaskListCursor } from '@agent-lcars/orchestrator';
-import { workRepository } from '@agent-lcars/work';
+import {
+  isAutomatedWork,
+  isInternalWork,
+  workRepository,
+} from '@agent-lcars/work';
 import type { WorkSummary } from '@agent-lcars/work/derive';
 
 import { matchesFind } from './run-view-filters';
@@ -27,13 +31,17 @@ export function parseStoppedWorkCursor(
 }
 
 /** The filters Work's Stopped work section applies after its repository
- * scope: agent (the spec's pipeline) and find. The Bridge's stopped count
- * applies the same, so its number matches what its link opens. */
+ * scope: agent (the spec's pipeline), find, and Items' developer-work
+ * default, which leaves out internal and automated work unless the activity
+ * is All work. The Bridge's stopped count applies the same, so its number
+ * matches what its link opens. */
 export function matchesStoppedWork(
-  item: Pick<WorkSummary, 'id' | 'spec'>,
-  view: { agent?: string; q?: string },
+  item: Pick<WorkSummary, 'id' | 'spec' | 'origin'>,
+  view: { agent?: string; q?: string; activity?: string },
 ): boolean {
   return (
+    (view.activity === 'all' ||
+      !(isInternalWork(item) || isAutomatedWork(item))) &&
     (!view.agent || item.spec.pipeline === view.agent) &&
     matchesFind([item.spec.title, item.id, workRepository(item.spec)], view.q)
   );

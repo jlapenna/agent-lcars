@@ -115,6 +115,23 @@ describe('matchesStoppedWork', () => {
     expect(matchesStoppedWork(item, { q: 'agent-lcars' })).toBe(true);
     expect(matchesStoppedWork(item, { q: 'deploy' })).toBe(false);
   });
+
+  it('leaves out internal and automated work unless the activity is All work', () => {
+    const summary = {
+      ...item,
+      spec: { ...item.spec, pipeline: 'inbox-summary' as const },
+      origin: { channel: 'console' as const, principal: 'svc:inbox-summary' },
+    };
+    const scheduled = {
+      ...item,
+      origin: { channel: 'cron' as const, principal: 'svc:scheduler' },
+    };
+    for (const hidden of [summary, scheduled]) {
+      expect(matchesStoppedWork(hidden, {})).toBe(false);
+      expect(matchesStoppedWork(hidden, { activity: 'all' })).toBe(true);
+    }
+    expect(matchesStoppedWork(item, { activity: 'all' })).toBe(true);
+  });
 });
 
 describe('workSectionsHref', () => {
