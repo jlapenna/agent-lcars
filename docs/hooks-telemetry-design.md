@@ -487,6 +487,13 @@ them:
   same reason, but derives state on the console from the event stream
   rather than from a per-host server, because a per-host server is the
   daemon this design removes.
+- **Title provenance.** The session document stores `titleSource` beside
+  `title`: `declared` (`lcars session title`), `generated` (the harness's
+  own summary) or `inferred` (the first prompt). A write whose title has no
+  known source clears the field, so a stored `declared` never outlives the
+  title it described. Only a `declared` title may leave the Console, in an
+  [Inbox notification](inbox-notifications.md#delivery-contract); the
+  other two come from the conversation.
 - **Pane identity when present.** On a workstation the client adds
   `herdrPaneId` to the summary: the address herdr-core gives the session's
   own terminal, which is also the pane ID Ovis opens it by. It is an

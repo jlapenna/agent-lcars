@@ -80,10 +80,13 @@ cookie identity, current grants and snoozes. For a single decision, the
 notification title is the item title (falling back to `Agent LCARS`) and the
 body is the structured `Human ask:` (with any `Approve:` or `Options:` choices),
 falling back to a bounded excerpt of a parked native handoff or a generic
-prompt when no decision text is available. A local session's title is its
-session title and its body names the reason and host (`Finished a turn on
-pike`, `Waiting on an approval or question on pike`); it carries no
-message text. For multiple coalesced decisions,
+prompt when no decision text is available. A local session's title is the
+title it declared (`lcars session title`), and `Session on <host>` when it
+declared none: a title its harness inferred or generated comes from the
+conversation (Codex uses the first user message), so it stays in the Inbox
+and never reaches a notification. Its body names the reason and host
+(`Finished a turn on pike`, `Waiting on an approval or question on pike`).
+Neither field carries message text. For multiple coalesced decisions,
 the notification shows the decision count and up to three decision summaries.
 Credentials, transcripts and principal names never enter previews, and browser
 `localStorage`, Firestore ledgers and third-party Web Push payloads remain
