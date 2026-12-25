@@ -1046,8 +1046,8 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events and replies, and the worker has drivers for Claude and Codex. The
-Console's own reply control for a live run and the other drivers are not yet
+events and replies, and the worker has drivers for Claude, Codex and OpenCode.
+The Console's own reply control for a live run and the other drivers are not yet
 implemented. Until a harness is armed (see [Rollout](#rollout)) its runs use the
 one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
@@ -1090,7 +1090,11 @@ Constraints these probes established:
   configuration instead.
 - OpenCode's ACP server refuses a second prompt during a turn, so OpenCode
   uses its HTTP API. The server binds loopback with a random per-round
-  password.
+  password and exits when the driver closes its stdin. The driver approves
+  permission requests as `run --auto` does, and declines a question with a
+  reason: a question cancelled without one ends the turn. A message counts as
+  accepted when the session takes it from its inbox. One that arrives as the
+  turn ends starts another turn, which belongs to the same round.
 - With agy, a prompt response does not mean the work is finished. The round
   ends when every prompt sent has returned. An agy conversation started by the
   CLI resumed over ACP, and its hooks fired there.
@@ -1113,7 +1117,8 @@ round's remaining time. It produces:
   before the round starts;
 - the harness's structured errors in `PROVIDER_FAILURE_FILE`, which the
   existing provider-limit and capacity classification reads. Assistant text and
-  tool output never enter that file;
+  tool output never enter that file. OpenCode's errors are only logged,
+  because its proxy's own record classifies a provider stop;
 - the exit status the runner already interprets: 0 for a completed turn, 124
   at the deadline, 143 after a cancel, and nonzero for a failed turn.
 
@@ -1215,8 +1220,9 @@ The driver and any harness server run inside the existing worker container and
 count toward its unchanged limits. Peak resident memory of the whole process
 tree on a trivial prompt, one-shot against driven: Claude 176 and 245 MiB,
 Codex 482 and 553 MiB, agy 505 and 531 MiB. The driven figures include the
-probe's own Node process. OpenCode's `run --standalone` already starts a
-private server; OpenCode and Pi are measured before they are armed. A harness
+probe's own Node process. OpenCode alone peaks at 564 MiB one-shot, because
+`run --standalone` starts a private server beside its client, and at 507 MiB
+driven. Pi is measured before it is armed. A harness
 that does not fit its lane is a blocker to report, not a reason to raise the
 limit.
 

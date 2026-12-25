@@ -1,27 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { events } from './sse.mjs';
+
 const RECONNECT_MS = 1_000;
 const MAX_RECONNECT_MS = 60_000;
-
-/** Parses server-sent events from a response body. */
-async function* events(body) {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for await (const chunk of body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let end;
-    while ((end = buffer.indexOf('\n\n')) !== -1) {
-      const fields = {};
-      for (const line of buffer.slice(0, end).split('\n')) {
-        const match = /^(event|data): ?(.*)$/su.exec(line);
-        if (match) fields[match[1]] = match[2];
-      }
-      buffer = buffer.slice(end + 2);
-      if (fields.event && fields.data)
-        yield { event: fields.event, data: JSON.parse(fields.data) };
-    }
-  }
-}
 
 /**
  * The worker's side of the control stream
