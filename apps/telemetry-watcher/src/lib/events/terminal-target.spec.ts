@@ -420,7 +420,7 @@ describe('checkTerminalTarget', () => {
     };
     const gone = { kind: 'gone', reason: 'not-addressable' };
 
-    it.each(['claude', 'agy', 'codex'] as const)(
+    it.each(['claude', 'agy', 'codex', 'opencode'] as const)(
       'reaches %s through its hooks while a turn runs',
       async (runtime) => {
         expect(await check({ runtime, lastKind: 'tool' })).toEqual({
@@ -440,9 +440,7 @@ describe('checkTerminalTarget', () => {
         turn: 7,
       });
       expect(await check({ runtime: 'agy', lastKind: 'stop' })).toEqual(gone);
-      expect(await check({ runtime: 'opencode', lastKind: 'tool' })).toEqual(
-        gone,
-      );
+      expect(await check({ runtime: 'pi', lastKind: 'tool' })).toEqual(gone);
     });
 
     it('stops waiting for a turn that went quiet', async () => {

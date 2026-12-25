@@ -1,5 +1,6 @@
 import {
   asRecord,
+  HARNESS_CONTEXT,
   HARNESS_TERMINAL,
   HARNESS_TRANSCRIPT,
   isClaudeSubagentSessionId,
@@ -117,9 +118,10 @@ function checkWithoutTerminal(
   now: number,
 ): TargetCheck | undefined {
   if (session.herdrPaneId || !session.herdrPaneResolved) return undefined;
-  const codex = session.runtime === 'codex' && { codex: true as const };
+  const codex = isCodexThread(session.runtime) && { codex: true as const };
   const hooks =
-    codex || session.runtime === 'claude' || session.runtime === 'agy';
+    session.runtime !== undefined &&
+    typeof HARNESS_CONTEXT[session.runtime].afterTool === 'string';
   const midTurn = session.lastKind === 'prompt' || session.lastKind === 'tool';
   if (hooks && midTurn && now - Date.parse(session.updatedAt) < HOOK_TURN_MS) {
     return {
