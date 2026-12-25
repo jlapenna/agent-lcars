@@ -674,9 +674,10 @@ hooks and the terminal can report the same block in either order. A dialog
 opened after the recorded one was answered replaces it, and what it asks, even
 when no look saw the session work in between: a later status than a block the
 terminal reported, and for a block a hook reported, a question or a status more
-than ten seconds later. Otherwise the dialog is that same block. While a
-subagent's block stands, the terminal's text is left out: it cannot show where
-the subagent works.
+than ten seconds later. Otherwise the dialog is that same block. The
+terminal cannot show whose dialog it holds, so once a subagent worked outside
+the allowlist, hook state notes it and the terminal's text is left out for the
+rest of the session.
 `lcars_events_agent_terminal_observations_total{kind}` counts these events.
 A change that could not be recorded (a lock timeout, a full disk) is tried
 again on the next look. That includes a blocked session's terminal that is

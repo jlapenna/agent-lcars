@@ -2188,6 +2188,14 @@ describe('blocked sessions and failed stops', () => {
         reason: 'permission',
         ...(ask && { ask }),
       });
+      // Kept through the answer, the session's own events and a throttled one.
+      await run(home, '12:00:06', 'ElicitationResult');
+      await run(home, '12:00:07', 'UserPromptSubmit');
+      await run(home, '12:00:08', 'PostToolUse');
+      expect(
+        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID)
+          ?.subagentOutside,
+      ).toBe(ask ? undefined : true);
     },
   );
 

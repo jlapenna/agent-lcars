@@ -54,6 +54,10 @@ export interface HookSessionState {
    * Reports that name no directory, the terminal's and a subagent's, are
    * refused until {@link stillOutside} removes it. Never sent. */
   readonly outsideAt?: string;
+  /** Set once a subagent of this session worked outside the allowlist. The
+   * terminal cannot show whose dialog it holds, so its text is left out for
+   * the rest of the session. Never sent. */
+  readonly subagentOutside?: true;
   /** Set once an event shipped with a repository. Such a session never
    * reverts to host-scoped: a later event from a workspace root is skipped
    * so it cannot clear the repository evidence the stored doc holds. */
@@ -314,6 +318,7 @@ export function readHookSessionState(
       }),
       ...(typeof answeredAt === 'string' && { answeredAt }),
       ...(typeof outsideAt === 'string' && { outsideAt }),
+      ...(record['subagentOutside'] === true && { subagentOutside: true }),
       ...(repoScoped && { repoScoped }),
       ...(typeof herdrPaneId === 'string' &&
         isHerdrPaneId(herdrPaneId) && { herdrPaneId }),
@@ -377,6 +382,29 @@ export async function markSessionOutside(
     const state = readHookSessionState(stateDirectory, sessionId);
     if (state && !known(state))
       writeHookSessionState(stateDirectory, { ...state, outsideAt: at });
+  } finally {
+    releaseFileLock(lockPath);
+  }
+}
+
+/** Notes that a subagent of this session works outside the allowlist. */
+export async function markSubagentOutside(
+  stateDirectory: string,
+  sessionId: string,
+): Promise<void> {
+  const known = (state: HookSessionState | undefined) =>
+    !state || state.subagentOutside === true;
+  if (known(readHookSessionState(stateDirectory, sessionId))) return;
+  const lockPath = hookSessionLockPath(stateDirectory, sessionId);
+  if (!(await acquireFileLock(lockPath, { waitMs: 5_000, staleMs: 30_000 })))
+    return;
+  try {
+    const state = readHookSessionState(stateDirectory, sessionId);
+    if (state && !known(state))
+      writeHookSessionState(stateDirectory, {
+        ...state,
+        subagentOutside: true,
+      });
   } finally {
     releaseFileLock(lockPath);
   }
