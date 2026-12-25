@@ -49,6 +49,9 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
+  // What OpenCode plugin copies in one process share.
+  for (const name of ['telemetry-copies', 'notice-sessions'])
+    Reflect.deleteProperty(globalThis, Symbol.for(`agent-lcars.${name}`));
   events.closeAllConnections();
   await new Promise((resolve) => events.close(resolve));
   fs.rmSync(home, { recursive: true, force: true });
@@ -79,7 +82,7 @@ describe('OpenCode plugin', () => {
     childDirectory = '/child';
   });
 
-  async function start() {
+  async function start(directory = '/w') {
     fs.writeFileSync(path.join(home, 'package.json'), '{"type":"module"}');
     fs.writeFileSync(path.join(home, 'notices.js'), OPENCODE_NOTICES_MODULE);
     const plugin = await load('plugin.mjs', OPENCODE_TELEMETRY_PLUGIN);
@@ -94,7 +97,7 @@ describe('OpenCode plugin', () => {
       }
     }
     const dispose: () => Promise<void> = await plugin.setup({
-      location: { directory: '/w' },
+      location: { directory },
       event: { subscribe },
       session: {
         get: async ({ sessionID }: { sessionID: string }) => {
@@ -138,6 +141,64 @@ describe('OpenCode plugin', () => {
       );
     expect(at('PermissionRequest') <= at('ElicitationResult')).toBe(true);
     await dispose();
+  });
+
+  it('reports each event once when several directories are open', async () => {
+    // OpenCode sets up one copy per directory and sends each every event.
+    let copies = [await start('/a'), await start('/b')];
+    const emit = async (type: string, data: object, count: number) => {
+      for (const { queue, wake } of copies) {
+        queue.push({ type, data, location: { directory: '/b' } });
+        wake();
+      }
+      await vi.waitFor(() => expect(payloads()).toHaveLength(count), 5_000);
+    };
+    const attached = (count: number) =>
+      vi.waitFor(() => expect(states).toHaveLength(count), 5_000);
+    const one = { sessionID: 'one' };
+    await emit('session.created', one, 1);
+    await attached(1);
+    for (const { queue } of copies)
+      queue.push({
+        type: 'session.created',
+        data: { sessionID: 'child', parentID: 'one' },
+      });
+    await emit('permission.asked', { id: 'p0', sessionID: 'child' }, 2);
+    await emit('permission.asked', { id: 'p1', ...one }, 3);
+    childDirectory = '/moved';
+    // The second copy takes over the reports and the idle session, and knows
+    // the open prompts and where each was asked. A changed plugin then replaces both copies in turn.
+    const [first, second] = copies;
+    await first.dispose();
+    await attached(2);
+    copies = [second];
+    await emit('permission.replied', { requestID: 'p1', ...one }, 4);
+    expect(payloads()[3]).toMatchObject({ agent_id: 'child', cwd: '/child' });
+    const answered = { requestID: 'p0', sessionID: 'child' };
+    await emit('permission.replied', answered, 5);
+    copies = [await start('/a')];
+    await second.dispose();
+    copies.push(await start('/b'));
+    await attached(3);
+    for (const { queue, wake } of copies) {
+      // It names no directory, in OpenCode either.
+      queue.push({ type: 'session.deleted', data: one });
+      wake();
+    }
+    await vi.waitFor(() => expect(payloads()).toHaveLength(6), 5_000);
+    // A second copy's report would come about now.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    for (const { dispose } of copies) await dispose();
+    expect(names()).toEqual([
+      'SessionStart',
+      'PermissionRequest',
+      'PermissionRequest',
+      'PermissionRequest',
+      'ElicitationResult',
+      'SessionEnd',
+    ]);
+    // The new plugin saw no other event of the session: it looked it up.
+    expect(payloads().at(-1)).toMatchObject({ cwd: '/own' });
   });
 
   it('names the subagent that asks and where it works, also when it asks again', async () => {
