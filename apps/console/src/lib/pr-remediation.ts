@@ -165,6 +165,10 @@ export interface PrRemediationDeps {
   /** The CLI sessions that wrote a pull request, whichever checkout they
    * run in. */
   pullRequestAuthors?: AnchorSessionReads['pullRequestAuthors'];
+  /** Handoff records, and the read for a session that took a pull request
+   * over (docs/lifecycle-systems.md, "Local and fleet handoff"). */
+  handoffs?: AnchorSessionReads['handoffs'];
+  cliSession?: AnchorSessionReads['cliSession'];
 }
 
 export type PrRemediationResult =
@@ -858,9 +862,19 @@ export interface PullRequestReviewState {
   complete: boolean;
   /** The head branch lives in another repository (a fork). */
   fork?: boolean;
+  /** The head branch's name, when it lives in the pull request's own
+   * repository. */
+  headBranch?: string;
   /** What the pull request records about who wrote it, for the owner
    * query's session match. */
   authorship?: PullRequestAuthorship;
+}
+
+function sameRepoHead(anchor: GithubAnchor, snapshot: PullRequestSnapshot) {
+  return (
+    snapshot.headRepository?.nameWithOwner?.toLowerCase() ===
+    anchor.repo.toLowerCase()
+  );
 }
 
 export async function readPullRequestReviewState(
@@ -900,6 +914,9 @@ export async function readPullRequestReviewState(
           : 'none',
     approvedBy: reviews.approvedBy,
     complete: !snapshot.reviews.pageInfo.hasPreviousPage,
+    ...(sameRepoHead(anchor, snapshot) && {
+      headBranch: snapshot.headRefName,
+    }),
     fork:
       snapshot.headRepository?.nameWithOwner?.toLowerCase() !==
       anchor.repo.toLowerCase(),
@@ -1500,31 +1517,50 @@ function snapshotAuthorship(
  * telemetry references it or reports the PR's head branch in the same
  * repository. Automatic remediation defers to it: the author is already
  * answering the review, and a fleet push onto the branch it is editing
- * races its commits (#3804, #3906). Reviews still run. A failed telemetry
- * read finds no owner, so remediation keeps working when telemetry is down.
+ * races its commits (#3804, #3906). A session that handed the pull request
+ * or its branch to the fleet is not one of them, and one that took it over
+ * is (docs/lifecycle-systems.md, "Local and fleet handoff"). Reviews still
+ * run. A failed telemetry read finds no owner, so remediation keeps working
+ * when telemetry is down; unreadable handoff records leave a live author
+ * holding its pull request, and a session that took it over keeps it while
+ * its own telemetry cannot be read.
  */
+/** Stands for the session a handoff record may name while the records
+ * cannot be read. */
+const UNREAD_HANDOFF_HOLDER = 'unknown (handoff records unreadable)';
+
 async function interactiveSessionOnPullRequest(
-  deps: Pick<PrRemediationDeps, 'cliSessions' | 'pullRequestAuthors'>,
+  deps: Pick<
+    PrRemediationDeps,
+    'cliSessions' | 'pullRequestAuthors' | 'handoffs' | 'cliSession'
+  >,
   anchor: GithubAnchor,
   snapshot: PullRequestSnapshot,
 ): Promise<string | undefined> {
-  const { cliSessions, pullRequestAuthors } = deps;
+  const { cliSessions, pullRequestAuthors, handoffs, cliSession } = deps;
   if (cliSessions === undefined) return undefined;
   const sameRepo = (session: CliSession) =>
     session.repo !== undefined &&
     `${session.repo.owner}/${session.repo.name}`.toLowerCase() ===
       anchor.repo.toLowerCase();
   let sessions: CliSession[];
+  let takeoverUnverified: string | undefined;
+  let handoffsUnread: true | undefined;
   try {
-    ({ sessions } = await readAnchorSessions(
-      { cliSessions, pullRequestAuthors },
-      anchor,
-      {
-        authorship: snapshotAuthorship(anchor, snapshot),
-        alsoMatches: (session) =>
-          sameRepo(session) && session.branch === snapshot.headRefName,
-      },
-    ));
+    ({ sessions, takeoverUnverified, handoffsUnread } =
+      await readAnchorSessions(
+        { cliSessions, pullRequestAuthors, handoffs, cliSession },
+        anchor,
+        {
+          authorship: snapshotAuthorship(anchor, snapshot),
+          alsoMatches: (session) =>
+            sameRepo(session) && session.branch === snapshot.headRefName,
+          // A session that handed this branch to the fleet no longer holds it.
+          headBranch: sameRepoHead(anchor, snapshot)
+            ? snapshot.headRefName
+            : undefined,
+        },
+      ));
   } catch (error) {
     logger.warn(
       'agent-lcars: CLI session read failed for %s#%s remediation:',
@@ -1534,9 +1570,16 @@ async function interactiveSessionOnPullRequest(
     );
     return undefined;
   }
-  return sessions.find(
-    (session) => session.liveness === 'live' || session.liveness === 'idle',
-  )?.sessionId;
+  return (
+    sessions.find(
+      (session) => session.liveness === 'live' || session.liveness === 'idle',
+    )?.sessionId ??
+    // It took the pull request over and may still be working: without its
+    // telemetry that cannot be ruled out, so it keeps the pull request.
+    takeoverUnverified ??
+    // Nor can a takeover be ruled out while the records cannot be read.
+    (handoffsUnread ? UNREAD_HANDOFF_HOLDER : undefined)
+  );
 }
 
 async function staleApprovalRefreshForSnapshot(

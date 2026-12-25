@@ -1,7 +1,11 @@
+import { logger } from '@agent-lcars/logging';
 import type { SessionDoc } from '@agent-lcars/telemetry';
+import type { HandoffRecord } from '@agent-lcars/work';
 import { Code, Stack, Text } from '@mantine/core';
 import { notFound } from 'next/navigation';
 
+import { anchorSessionReads } from '../../../lib/anchor-sessions';
+import { readSessionHandoffs } from '../../../lib/handoffs';
 import type { QuickTaskSourceIdentity } from '../../../lib/quick-task-evidence';
 import { getSessionDetail } from '../../../lib/session-detail';
 import {
@@ -13,6 +17,7 @@ import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { LiveDashboard } from '../../live-dashboard';
 import { OpsPanel } from '../../ops-primitives';
+import { SessionHandoffs } from '../session-handoffs';
 import { SessionMessages } from '../session-messages';
 import { LocalTranscript } from './local-transcript';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
@@ -113,6 +118,7 @@ interface SessionDetailViewProps {
   detail: Awaited<ReturnType<typeof getSessionDetail>>;
   generatedAt: string;
   messages?: SessionMessagePanel;
+  handoffs?: HandoffRecord[];
 }
 
 /** The session's repository: the quick task's initial repository and the
@@ -156,6 +162,7 @@ function SessionDetailViewContent({
   detail,
   generatedAt,
   messages,
+  handoffs = [],
 }: SessionDetailViewProps) {
   return (
     <ConsoleWorkspace
@@ -173,6 +180,7 @@ function SessionDetailViewContent({
           <OpsPanel title="Session">
             <Stack gap="md">
               <SessionHeader doc={detail.doc} now={generatedAt} />
+              <SessionHandoffs handoffs={handoffs} />
               {messages && (
                 <SessionMessages
                   key={detail.doc.sessionId}
@@ -240,6 +248,24 @@ export default consolePage<PageProps>({
 
     const repoFilter = sessionRepoKey(detail);
     const now = new Date();
+    const [messages, handoffs] =
+      detail.status === 'ok'
+        ? await Promise.all([
+            sessionMessagePanel(detail.doc, now),
+            detail.doc.source === 'cli'
+              ? readSessionHandoffs(
+                  anchorSessionReads,
+                  detail.doc.sessionId,
+                  (error) =>
+                    logger.error(
+                      'agent-lcars: handoffs unreadable for session %s; serving the page without them: %s',
+                      detail.doc.sessionId,
+                      String(error),
+                    ),
+                )
+              : [],
+          ])
+        : [undefined, []];
     return {
       title:
         detail.status === 'ok'
@@ -258,11 +284,8 @@ export default consolePage<PageProps>({
         <SessionDetailViewContent
           detail={detail}
           generatedAt={now.toISOString()}
-          messages={
-            detail.status === 'ok'
-              ? await sessionMessagePanel(detail.doc, now)
-              : undefined
-          }
+          messages={messages}
+          handoffs={handoffs}
         />
       ),
     };

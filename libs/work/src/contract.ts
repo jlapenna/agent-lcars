@@ -46,6 +46,12 @@ import {
   MAX_ARTIFACT_LIST_LIMIT,
 } from './artifacts';
 import { parseCron } from './cron';
+import {
+  handoffConflictSchema,
+  handoffViewSchema,
+  recordHandoffInputSchema,
+  releaseHandoffInputSchema,
+} from './handoff';
 import { interactionSchema, interactionViewSchema } from './interactions';
 import {
   jobCredentialObservationSchema,
@@ -277,6 +283,8 @@ export const itemViewSchema = z.strictObject({
   providerRouting: providerRoutingSchema.optional(),
   runs: z.array(itemRunViewSchema),
   sessions: z.array(itemSessionViewSchema),
+  /** The item's handoff record, on single-item reads. */
+  handoff: handoffViewSchema.optional(),
 });
 
 const listedItemViewSchema = itemViewSchema.extend({
@@ -445,6 +453,9 @@ export const anchorOwnerSchema = z.strictObject({
   /** Recent CLI sessions that reference the anchor, newest first. Only
    *  `live`/`idle` ones count toward `interactive-session`. */
   cliSessions: z.array(anchorOwnerCliSessionSchema),
+  /** The anchor's handoff record, when a session gave it to the fleet or
+   *  took it over. A standing record adjusts which sessions count. */
+  handoff: handoffViewSchema.optional(),
   /** A pull-request anchor's review objects on GitHub, read live (#3706):
    *  whether its current head carries an LCARS verdict GitHub counts, which
    *  run outcomes alone cannot prove. Absent for an issue, or when the read
@@ -607,6 +618,58 @@ export const itemsContract = {
         location: z.string(),
       }),
     ),
+  recordHandoff: base
+    .meta(
+      openapi({
+        method: 'PUT',
+        path: '/handoffs',
+        operationId: 'recordHandoff',
+        summary: 'Record which side holds work: a local session or the fleet',
+        description:
+          'Records that a local CLI session gave an admitted anchor to the ' +
+          'fleet (`to: fleet`) or took it over (`to: session`). The newest ' +
+          'record replaces the one before it, except that the standing ' +
+          'record of another session that took the anchor over is replaced ' +
+          'only with `replace`. It starts, stops and refuses no run. ' +
+          'Requires work.operator; the session must be a live or idle CLI ' +
+          'session, and a GitHub anchor must be in a control-plane ' +
+          'repository. Not available to a repository-bound identity.',
+      }),
+    )
+    .errors({
+      FORBIDDEN: { message: 'Principal may not hand off this anchor' },
+      NOT_FOUND: { message: 'Anchor is not admitted Work' },
+      BAD_REQUEST: { message: 'Session is not a live local session' },
+      CONFLICT: {
+        message: 'The anchor cannot be handed off as asked',
+        data: handoffConflictSchema,
+      },
+    })
+    .input(recordHandoffInputSchema)
+    .output(z.strictObject({ handoff: handoffViewSchema })),
+  releaseHandoff: base
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/handoffs/release',
+        operationId: 'releaseHandoff',
+        summary: "Remove an anchor's handoff record",
+        description:
+          'With `sessionId`, removes the record only when it is that ' +
+          "session's, and refuses another session's. Without it, removes " +
+          'the record whoever holds it. Requires work.operator. Not ' +
+          'available to a repository-bound identity.',
+      }),
+    )
+    .errors({
+      FORBIDDEN: { message: 'Principal may not hand off this anchor' },
+      CONFLICT: {
+        message: "The record is another session's",
+        data: handoffConflictSchema,
+      },
+    })
+    .input(releaseHandoffInputSchema)
+    .output(z.strictObject({ released: z.boolean() })),
   anchorOwner: base
     .meta(
       openapi({
@@ -616,7 +679,8 @@ export const itemsContract = {
         summary: 'Who Console says is working a GitHub issue or pull request',
         description:
           'Read-only. Answers from the orchestrator task and runs for the ' +
-          'anchor and from recent CLI session telemetry; it records no claim. ' +
+          'anchor, from recent CLI session telemetry and from its handoff ' +
+          'record; it records no claim. ' +
           'Call it before starting work on an issue. Requires work.operator or ' +
           'work.reader; ' +
           'the repository must be a control-plane repository, and a GitHub ' +

@@ -5,6 +5,7 @@ export * from './cron';
 export * from './derive';
 export * from './github-actor-trust';
 export * from './github-checks';
+export * from './handoff';
 export * from './interactions';
 export * from './job-secrets';
 export * from './openapi';

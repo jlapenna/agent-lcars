@@ -1,5 +1,9 @@
 import type { DeliveryBinding } from '@agent-lcars/orchestrator';
-import { isSourceManagedWork, type ItemTimelineEvent } from '@agent-lcars/work';
+import {
+  type HandoffView,
+  isSourceManagedWork,
+  type ItemTimelineEvent,
+} from '@agent-lcars/work';
 import { type ItemView, latestRun } from '@agent-lcars/work/derive';
 import { Alert, Badge, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -31,6 +35,7 @@ import { EditWork } from '../work/edit-work';
 import { WorkSourceEvents } from '../work/event-work-activity';
 import { WorkActions } from '../work/work-actions';
 import { AcceptancePanel } from './acceptance-panel';
+import { ItemHandoff, takeoverAnchor } from './item-handoff';
 import {
   ActionItemSummary,
   ProviderRoutingNotice,
@@ -50,7 +55,10 @@ const LOGICAL_STATE_LABELS: Record<LogicalWorkState, string> = {
   unknown: 'unknown',
 };
 
-type NativeItemDetail = ItemView & { timeline?: ItemTimelineEvent[] };
+type NativeItemDetail = ItemView & {
+  timeline?: ItemTimelineEvent[];
+  handoff?: HandoffView;
+};
 
 function acceptanceDeliveries(runs: ItemView['runs']) {
   const byPr = new Map<string, DeliveryBinding>();
@@ -81,6 +89,10 @@ export type ItemDetail =
 
 export interface ItemPageProps {
   detail: ItemDetail;
+  /** The item's handoff record as the page read it: a GitHub item's, or
+   * native Work's with every session's details for an admin. Native Work
+   * otherwise shows the one it carries. */
+  handoff?: HandoffView;
   /** The admin gate covers both session links and GitHub deployment evidence. */
   canViewSessions: boolean;
 }
@@ -291,7 +303,11 @@ function githubSections(task: GithubItemDetail, isAdmin: boolean): Sections {
  * in the same order. A section the anchor's data does not support is
  * simply absent.
  */
-export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
+export function ItemPageContent({
+  detail,
+  handoff,
+  canViewSessions,
+}: ItemPageProps) {
   if (detail.status === 'error') {
     return (
       // The message is the page; a "No data warnings" band above it would
@@ -354,6 +370,25 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
     <ConsoleWorkspace variant="detail" ariaLabel="Work item">
       <Stack gap={28} data-testid="item-page">
         {sections.summary}
+        <ItemHandoff
+          handoff={handoff ?? detail.item?.handoff}
+          takeover={
+            detail.task
+              ? takeoverAnchor(
+                  {
+                    kind: 'github',
+                    repo: `${detail.task.repo.owner}/${detail.task.repo.name}`,
+                    issue: detail.task.item.number,
+                  },
+                  detail.task.history?.state,
+                )
+              : takeoverAnchor(
+                  { kind: 'work', id: detail.item.id },
+                  detail.item.state,
+                )
+          }
+          canViewSessions={canViewSessions}
+        />
         {detail.task?.item.kind === 'pr' && (
           <AcceptancePanel
             key={detail.task.work.url + '@' + detail.task.item.headSha}
