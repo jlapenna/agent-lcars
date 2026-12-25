@@ -175,6 +175,17 @@ test('delivers a steer once across a reconnect and acknowledges it', async (t) =
   );
 });
 
+test('keeps records whole that contain Unicode line separators', async (t) => {
+  const text = 'checks\u2028passed\u2029';
+  const f = await fixture(t, (_req, res) =>
+    sse(res, ['steer', { id: 'sub:e1', kind: 'event', text }]),
+  );
+  assert.deepEqual(await f.run('wait'), {
+    code: 0,
+    stdout: `steers 1: ${text}\n`,
+  });
+});
+
 test('stops the turn natively when the Console interrupts the run', async (t) => {
   const f = await fixture(t, (_req, res) =>
     sse(res, ['interrupt', { reason: 'canceled' }]),

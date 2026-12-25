@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
-import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { agy } from './drive/agy.mjs';
@@ -32,9 +31,15 @@ const child = spawn(command, [...args, ...driver.args], {
   // `timeout` signals its whole group; only the driver may stop the harness.
   detached: true,
 });
+/** JSON that stays one line for harnesses reading with Node's `readline`,
+ * which also splits at U+2028 and U+2029. */
+const encode = (record) =>
+  JSON.stringify(record)
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029');
 const accepted = [];
 const session = driver.connect({
-  write: (record) => child.stdin.write(`${JSON.stringify(record)}\n`),
+  write: (record) => child.stdin.write(`${encode(record)}\n`),
   end: () => child.stdin.end(),
   onAccepted: (id) => accepted.push(control.accept(id)),
   // Structured harness errors only, one line each, written as they arrive: the
@@ -122,7 +127,7 @@ child.on('error', (error) => {
 });
 // The harness may exit with input still queued; its exit status decides.
 child.stdin.on('error', () => undefined);
-createInterface({ input: child.stdout }).on('line', (line) => {
+function receive(line) {
   let record;
   try {
     record = JSON.parse(line);
@@ -132,8 +137,16 @@ createInterface({ input: child.stdout }).on('line', (line) => {
   }
   session.receive(record);
   if (interrupted && record.type === 'result') session.close();
+}
+// Not `readline`, for the same reason: it would lose the record.
+let partial = '';
+child.stdout.setEncoding('utf8').on('data', (chunk) => {
+  const lines = `${partial}${chunk}`.split('\n');
+  partial = lines.pop();
+  for (const line of lines) receive(line);
 });
 child.on('close', async (code, signal) => {
+  if (partial) receive(partial);
   for (const timer of timers) clearTimeout(timer);
   control.close();
   const { completed, message } = session.outcome();
