@@ -21,7 +21,12 @@ function completedTool(node: Nodes[number]) {
 }
 
 function sections(nodes: Nodes) {
-  const parts: { children: Nodes; tools?: string[]; reply?: boolean }[] = [];
+  const parts: {
+    children: Nodes;
+    tools?: string[];
+    reply?: boolean;
+    failed?: string;
+  }[] = [];
   let start = 0;
   function flush(end: number) {
     if (end > start) parts.push({ children: nodes.slice(start, end) });
@@ -31,7 +36,17 @@ function sections(nodes: Nodes) {
     const node = nodes[i];
     const next = nodes[i + 1];
     const tool = completedTool(node);
-    if (tool) {
+    const first =
+      node.type === 'step' && !node.hiddenBy ? node.children[0] : undefined;
+    if (first?.type === 'call' && first.status === 'failed') {
+      flush(i);
+      // Keep the failed call and any attached subagents in the same tree.
+      let end = i + 1;
+      while (nodes[end]?.type === 'subagent') end++;
+      parts.push({ children: nodes.slice(i, end), failed: first.tool });
+      start = end;
+      i = end - 1;
+    } else if (tool) {
       const tools = [tool];
       let name;
       while (
@@ -83,7 +98,7 @@ export function TrajectorySections({ tree }: { tree: TrajectoryNode }) {
   const parts = sections(tree.children);
   return (
     <div className="lcars-trajectory-sections">
-      {parts.map(({ children, tools, reply }) => {
+      {parts.map(({ children, tools, reply, failed }) => {
         const key = children[0].id;
         // Session metadata belongs to the page, never to a tool group.
         const slice = { ...tree, children, totals: undefined };
@@ -93,6 +108,11 @@ export function TrajectorySections({ tree }: { tree: TrajectoryNode }) {
             key={key}
             className={reply ? 'lcars-trajectory-reply' : undefined}
           >
+            {failed && (
+              <Text size="xs" fw={600} c="red">
+                {failed} failed
+              </Text>
+            )}
             {reply && (
               <Text size="xs" fw={600} c="dimmed">
                 Agent reply
