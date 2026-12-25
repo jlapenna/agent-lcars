@@ -19,6 +19,19 @@ function readFixture(name: string): string {
 }
 
 describe('parseTranscriptTimeline', () => {
+  it('shows a message once when Claude also logs the request that repeats it', () => {
+    const { events } = parseTranscriptTimeline(
+      readFixture('claude-request-copies.jsonl'),
+      'claude-code',
+    );
+    expect(events.map(({ kind }) => kind)).toEqual([
+      'text',
+      'tool_use',
+      'tool_result',
+      'text',
+    ]);
+  });
+
   it.each(['claude-code', 'codex', 'pi', 'antigravity'] as const)(
     'keeps %s whole-file and byte-page parsing equivalent for Unicode and broken lines',
     (agent) => {

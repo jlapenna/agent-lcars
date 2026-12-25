@@ -94,3 +94,14 @@ export function collectStrings(value: unknown, out: string[]): void {
     }
   }
 }
+
+/** The message of a Claude transcript line that is part of the conversation.
+ * The CLI also logs what it sent to the API (`api-request-blob`), which repeats
+ * earlier messages in the same `message` field. */
+export function claudeMessage(
+  raw: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  return raw['type'] === 'user' || raw['type'] === 'assistant'
+    ? asRecord(raw['message'])
+    : undefined;
+}
