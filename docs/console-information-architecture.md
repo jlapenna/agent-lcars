@@ -1,7 +1,9 @@
 # Console information architecture
 
 This document owns what each Console destination shows and where a thing can be
-opened. [`design/DESIGN.md`](../design/DESIGN.md) owns how it looks.
+opened. [`design/DESIGN.md`](../design/DESIGN.md) owns how it looks, and
+[`console-api.md`](console-api.md) owns the HTTP interface to each view. A new
+destination ships with its API path.
 
 The rule: **each thing has one list and one detail page. Every other screen
 links to it with a count.** A second rendering of a list, or a second page for
