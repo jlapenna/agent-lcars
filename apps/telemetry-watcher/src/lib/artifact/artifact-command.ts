@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import {
   type ArtifactSource,
   artifactUpsertInputSchema,
+  artifactUrlValidationError,
   DEFAULT_ARTIFACT_LIST_LIMIT,
 } from '@agent-lcars/work';
 
@@ -15,14 +16,19 @@ import {
 } from '../session-events-command';
 import { publishGarage } from './garage-adapter';
 import { fetchOutlineFeedback, publishOutline } from './outline-adapter';
+import {
+  openOvisPanel,
+  ovisPanelNote,
+  type OvisPanelOutcome,
+} from './ovis-panel';
 import { type ArtifactTransport, createArtifactTransport } from './transport';
 
 export const ARTIFACT_CLI_USAGE = [
   'usage:',
-  '  lcars artifact publish outline (--title "<text>" | --doc <id-or-url>) [--replace [--force-replace] | --append] [--summary "<text>" | --summary-file <path>] [--collection <name>] [--viewer <slug>] [--watch | --no-watch] [--json] [FILE...]',
+  '  lcars artifact publish outline (--title "<text>" | --doc <id-or-url>) [--replace [--force-replace] | --append] [--summary "<text>" | --summary-file <path>] [--collection <name>] [--viewer <slug>] [--watch | --no-watch] [--no-open] [--json] [FILE...]',
   '  lcars artifact publish garage --prefix <prefix> [--bucket <name>] [--rclone-config <path>] [--title "<text>"] [--json] <FILE_OR_DIR...>',
   '  lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]',
-  '  lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--json]',
+  '  lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open] [--json]',
   '  lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--limit <n>] [--json]',
   '  lcars artifact get <id> [--json]',
 ].join('\n');
@@ -36,6 +42,8 @@ export interface ArtifactCommandDeps {
   readonly transport?: ArtifactTransport;
   readonly readSecret?: (name: string) => string | undefined;
   readonly watchKey?: (key: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Shows a viewer beside this session in the host's Ovis (§5.4). */
+  readonly openOvisPanel?: (viewerUrl: string) => Promise<OvisPanelOutcome>;
   readonly runRclone?: (args: readonly string[]) => {
     readonly status: number | null;
     readonly stderr: string;
@@ -61,6 +69,7 @@ export function defaultArtifactCommandDeps(
         ? { ok: true }
         : { ok: false, error: errLines.join('; ') || `exit ${code}` };
     },
+    openOvisPanel: (viewerUrl) => openOvisPanel(viewerUrl, { env }),
   };
 }
 
@@ -137,6 +146,34 @@ function strFlag(
 ): string | undefined {
   const v = flags.get(name);
   return typeof v === 'string' ? v : undefined;
+}
+
+/**
+ * Best effort by contract: no outcome changes the command's result. Only a
+ * viewer that passes the provider's §3.3 URL hygiene is ever sent, whether
+ * or not its pointer was registered.
+ */
+async function showBesideSession(
+  deps: ArtifactCommandDeps,
+  flags: Map<string, string | boolean>,
+  viewerUrl: string | undefined,
+  provider: string,
+): Promise<void> {
+  if (
+    !viewerUrl ||
+    flags.get('--no-open') === true ||
+    !deps.openOvisPanel ||
+    artifactUrlValidationError(viewerUrl, provider) !== undefined
+  ) {
+    return;
+  }
+  let note: string | undefined;
+  try {
+    note = ovisPanelNote(await deps.openOvisPanel(viewerUrl));
+  } catch {
+    return;
+  }
+  if (note) deps.stderr(note);
 }
 
 function hookLogSessionTag(env: NodeJS.ProcessEnv): string | undefined {
@@ -226,6 +263,7 @@ export async function executeArtifactCommand(
             );
           }
           if (result.watchWarning) deps.stderr(result.watchWarning);
+          await showBesideSession(deps, flags, result.url, 'outline');
           deps.stdout(asJson ? JSON.stringify(result) : result.url);
           return 0;
         } catch (error) {
@@ -345,6 +383,12 @@ export async function executeArtifactCommand(
           );
         }
       }
+      await showBesideSession(
+        deps,
+        flags,
+        upserted.artifact.viewerUrl,
+        upserted.artifact.provider,
+      );
       if (flags.get('--json') === true) {
         deps.stdout(JSON.stringify(upserted.artifact));
       } else {
