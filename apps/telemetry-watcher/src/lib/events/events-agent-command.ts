@@ -17,13 +17,17 @@ import {
   loadHookClientConfig,
 } from '../hook/hook-config';
 import { readHookSessionState } from '../hook/hook-state';
+import {
+  sessionMessagesAccepted,
+  sessionMessagesPath,
+} from '../session-messages-switch';
 import { SESSION_STATE_DIRECTORY } from '../session-title-paths';
 import { SHARER_TICK_MS } from '../transcript-sharer';
 import {
   readTranscriptSharingConsent,
   transcriptSharingPath,
 } from '../transcript-sharing-consent';
-import { sendCodexNotice } from './codex-notice';
+import { sendCodexNotice, submitCodexNotice } from './codex-notice';
 import { codexTerminalTargets } from './codex-target';
 import { fileDeliveredStore } from './delivered-store';
 import {
@@ -51,6 +55,11 @@ import {
   type UnsubscribeHook,
 } from './local-socket-server';
 import { DeliveryMetrics } from './metrics';
+import {
+  isOperatorMessageEntry,
+  OPERATOR_MESSAGES_FILE,
+  OperatorMessageHandler,
+} from './operator-message-handler';
 import { outlineSourceApi } from './outline-client';
 import { outlineJobHandler } from './outline-job-handler';
 import { openOutlineJobInbox } from './outline-job-inbox';
@@ -74,6 +83,7 @@ import {
 } from './subscribe-forwarder';
 import { fileSubscriptionLedger } from './subscription-ledger';
 import { checkTerminalTarget } from './terminal-target';
+import { openTimedJsonMap } from './timed-json-map';
 import {
   type SharerProcess,
   TranscriptSharingSupervisor,
@@ -664,6 +674,32 @@ export async function executeEventsAgentCommand(
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     });
     activeAgent = agent;
+    const messagesFile = sessionMessagesPath(proc.home);
+    const messagesAccepted = () => sessionMessagesAccepted(messagesFile);
+    metrics.operatorMessagesAccepted = messagesAccepted;
+    const operatorMessages = new OperatorMessageHandler({
+      host: config.host,
+      accepted: messagesAccepted,
+      checkTarget,
+      send: (address, text, condition) =>
+        herdrCoreSend(defaultRunFile, config.hc, address, text, condition),
+      sendCodex: (id, ids, since, render) =>
+        submitCodexNotice(codex, id, ids, since, render),
+      ...(forwarder.reportSessionMessage && {
+        report: forwarder.reportSessionMessage,
+      }),
+      ledger: openTimedJsonMap({
+        filePath: path.join(eventsState, OPERATOR_MESSAGES_FILE),
+        field: 'messages',
+        isValid: isOperatorMessageEntry,
+        at: (entry) => entry.at,
+      }),
+      metrics,
+      log,
+      now: Date.now,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      next: (message) => agent.handle(message),
+    });
     const handler = outlineJobHandler({
       host: config.host,
       ...(outline ? { outline } : {}),
@@ -675,7 +711,7 @@ export async function executeEventsAgentCommand(
       metrics,
       log,
       now: Date.now,
-      deliver: (message) => agent.handle(message),
+      deliver: operatorMessages.handle,
     });
     if (outline) {
       handler.pump();
@@ -751,6 +787,9 @@ export async function executeEventsAgentCommand(
       };
       void reporter.tick().catch(crashed('session report tick crashed'));
       void attention?.tick().catch(crashed('session attention tick crashed'));
+      void operatorMessages
+        .tick()
+        .catch(crashed('operator message report tick crashed'));
     }, SESSION_REPORT_TICK_MS);
     stopReporting = () => clearInterval(reportTimer);
   } else {

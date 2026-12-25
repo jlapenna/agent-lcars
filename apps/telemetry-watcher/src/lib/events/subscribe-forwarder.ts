@@ -10,6 +10,7 @@ import {
   type CommentReceipt,
   type OutlineSourceReport,
   type SessionAttention,
+  type SessionMessageReport,
 } from '@agent-lcars/work';
 import {
   COMMON_ERROR_STATUSES,
@@ -81,6 +82,10 @@ export interface SubscriptionForwarder {
     occurredAt: string,
     /** The herdr-core terminal the session was found in. */
     terminal?: string,
+  ): Promise<ForwardResult<{ readonly recorded: boolean }>>;
+  /** Reports what became of a message an admin sent to a session here. */
+  reportSessionMessage?(
+    report: SessionMessageReport,
   ): Promise<ForwardResult<{ readonly recorded: boolean }>>;
   artifactUpsert?(
     sessionId: string,
@@ -326,6 +331,8 @@ export function workApiSubscriptionForwarder(
           { signal },
         ),
       ),
+    reportSessionMessage: (report) =>
+      call((signal) => client.reportSessionMessage(report, { signal })),
     artifactUpsert: (sessionId, artifact) =>
       call(
         async (signal) =>

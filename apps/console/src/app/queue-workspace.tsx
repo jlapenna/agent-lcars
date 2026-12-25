@@ -46,6 +46,7 @@ import { NativeDecisionDetail } from './native-decision';
 import { PersistedDetails } from './persisted-details';
 import { actionTypeMeta, INBOX_FILTER_REASONS } from './queue-reason';
 import { RelativeTime } from './relative-time';
+import { SessionMessageButton } from './sessions/session-messages';
 import { useDecisionSnoozes } from './use-decision-snoozes';
 import type { ReplyAction } from './work/work-actions';
 
@@ -906,6 +907,20 @@ export function QueueWorkspace({
                 >
                   Open session
                 </Button>
+                {/* A reply being written stays with its session through a
+                    live update, whatever that makes of the session. */}
+                {(selectedCard.attention === 'waiting' || retainedDraft) && (
+                  <SessionMessageButton
+                    key={selectedCard.session.sessionId}
+                    label="Reply"
+                    target={{
+                      sessionId: selectedCard.session.sessionId,
+                      title: sessionCardTitle(selectedCard),
+                      host: selectedCard.host,
+                    }}
+                    onDraftChange={onReplyDraftChange}
+                  />
+                )}
               </Group>
               <Text size="sm" c="dimmed">
                 {selectedCard.attention === 'blocked'

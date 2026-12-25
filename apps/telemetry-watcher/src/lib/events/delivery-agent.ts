@@ -198,7 +198,7 @@ function comparePendingItems(a: PendingItem, b: PendingItem): number {
 
 /** A turn counts as started once the terminal's turn advanced or it went
  * to work, or to a dialog, which only a turn in progress opens. */
-function turnStarted(before: number, check: TargetCheck): boolean {
+export function turnStarted(before: number, check: TargetCheck): boolean {
   if (check.kind === 'ready') return check.turn > before;
   if (check.kind === 'busy') {
     return (

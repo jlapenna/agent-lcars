@@ -49,6 +49,11 @@ printed only for `--help`.
 - `lcars session share on [<owner>/<name> ...]` / `off` / `status`: standing
   consent to share this host's session transcripts
   ([Standing consent](#standing-consent)).
+- `lcars session messages on|off|status`: whether this host types messages
+  an admin sends from the Console into its sessions' terminals
+  ([operator messages](../../docs/lifecycle-systems.md#operator-messages-to-local-sessions)).
+  Off by default. The switch is the owner-only file
+  `~/.config/agent-lcars/session-messages.json`, which is never uploaded.
 - `lcars watch` / `lcars watches` / `lcars unwatch`: subscribe the current
   session (or dispatched Work) to event notices, list active watches, or
   remove one (`src/lib/session-events-command.ts`). The retired
@@ -514,8 +519,11 @@ launcher sends `lcars events ...` to its own bundle
   ending as `lcars:session` events, reports which of them wait on their
   operator ([session attention](../../docs/lifecycle-systems.md#session-attention)),
   runs the transcript sharer while the operator's
-  [standing consent](#standing-consent) is in force, and serves
-  `lcars watch|watches|unwatch` on the socket at `LCARS_EVENTS_SOCKET`. `lcars events agent --help`
+  [standing consent](#standing-consent) is in force, types messages an admin
+  sends from the Console when the host has turned them on
+  ([operator messages](../../docs/lifecycle-systems.md#operator-messages-to-local-sessions)),
+  and serves `lcars watch|watches|unwatch` on the socket at
+  `LCARS_EVENTS_SOCKET`. `lcars events agent --help`
   (`EVENTS_AGENT_USAGE`) lists every environment variable;
   [`docs/lifecycle-systems.md`](../../docs/lifecycle-systems.md) owns the
   event contract.

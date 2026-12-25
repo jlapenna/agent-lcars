@@ -24,6 +24,7 @@ import {
   queueSelectionHref,
   QueueWorkspace,
 } from './queue-workspace';
+import { sendSessionMessageAction } from './sessions/session-message-actions';
 
 let mockSearch = 'repo=agent%2Flcars';
 // Identity-stable per value, matching the real hook: useSearchParams only
@@ -41,6 +42,12 @@ vi.mock('./decision-snooze-actions', () => ({
   readDecisionSnoozes: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
   snoozeDecision: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
   unsnoozeDecision: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
+}));
+vi.mock('./sessions/session-message-actions', () => ({
+  sendSessionMessageAction: vi
+    .fn()
+    .mockResolvedValue({ ok: true, messages: [] }),
+  readSessionMessagesAction: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => {
@@ -1080,16 +1087,102 @@ describe('QueueWorkspace local sessions that need their operator', () => {
     ]);
   });
 
-  it('shows the preview with Open session and no reply control', () => {
+  it('shows the preview with Open session, and Reply for a waiting session only', async () => {
     mockSearch = '';
-    renderCards([waiting], 'session:s1');
+    const first = renderCards([waiting], 'session:s1');
     const detail = screen.getByTestId('session-attention-s1');
     expect(within(detail).getByText('Server preview')).toBeTruthy();
     expect(
       within(detail).getByRole('link', { name: 'Open session' }),
     ).toHaveAttribute('href', '/sessions/s1');
     expect(detail).toHaveTextContent('finished a turn on pike');
+    // The reply is a dialog, never a field in the preview.
     expect(within(detail).queryByRole('textbox')).toBeNull();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Reply' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      "pike types this into the session's terminal as its next turn.",
+    );
+    fireEvent.change(within(dialog).getByRole('textbox'), {
+      target: { value: 'Rebase onto main.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await waitFor(() =>
+      expect(sendSessionMessageAction).toHaveBeenCalledWith({
+        sessionId: 's1',
+        messageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        text: 'Rebase onto main.',
+      }),
+    );
+    expect(await within(detail).findByRole('status')).toHaveTextContent(
+      'Sent to pike.',
+    );
+    first.unmount();
+
+    // A dialog takes a choice, not text: it is answered in its terminal.
+    renderCards([blocked], 'session:s2');
+    expect(
+      within(screen.getByTestId('session-attention-s2')).queryByRole('button', {
+        name: 'Reply',
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps a reply with its session when a live update reorders or removes the default decision', async () => {
+    mockSearch = '';
+    const workspace = (cards: InboxCard[]) => (
+      <MantineProvider>
+        <QueueWorkspace
+          cards={cards}
+          watchedRepos={[]}
+          replyToWorkItem={vi.fn()}
+        />
+      </MantineProvider>
+    );
+    // Nothing is selected: the waiting session is the default decision.
+    const view = render(workspace([waiting]));
+    fireEvent.click(
+      within(screen.getByTestId('session-attention-s1')).getByRole('button', {
+        name: 'Reply',
+      }),
+    );
+    const typed = 'Rebase onto main.';
+    fireEvent.change(
+      within(await screen.findByRole('dialog')).getByRole('textbox'),
+      { target: { value: typed } },
+    );
+    // Another session now sorts first, then the first one stops waiting,
+    // then it leaves the Inbox.
+    for (const cards of [
+      [waiting, blocked],
+      [{ ...waiting, attention: 'blocked' as const }, blocked],
+      [blocked],
+    ]) {
+      view.rerender(workspace(cards));
+      expect(screen.getByTestId('session-attention-s1')).toBeTruthy();
+      expect(screen.queryByTestId('session-attention-s2')).toBeNull();
+      expect(
+        within(screen.getByRole('dialog')).getByRole('textbox'),
+      ).toHaveValue(typed);
+    }
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The selected item left the queue. Your pending reply is preserved.',
+    );
+    // It is sent to the session it was written for, under one id.
+    vi.mocked(sendSessionMessageAction).mockClear();
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' }),
+    );
+    await waitFor(() =>
+      expect(sendSessionMessageAction).toHaveBeenCalledWith({
+        sessionId: 's1',
+        messageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        text: typed,
+      }),
+    );
+    // Sent: the Inbox moves on to what waits now.
+    expect(await screen.findByTestId('session-attention-s2')).toBeTruthy();
+    expect(screen.queryByTestId('session-attention-s1')).toBeNull();
   });
 
   it('narrows by reason, by harness as the agent, and by host or branch', () => {
