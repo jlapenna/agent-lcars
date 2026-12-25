@@ -2643,6 +2643,62 @@ describe('run-token gate', () => {
   });
 });
 
+describe('provider drive', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('briefs an armed harness, records its drive and accepts its messages', async () => {
+    vi.stubEnv('AGENT_LCARS_RUNNER_DRIVE_CLAUDE_ARMED', 'true');
+    const { store, orchestrator, now } = fixture();
+    const workId = wid('work-drive');
+    const runId = await seedQueuedRun(store, orchestrator, {
+      workId,
+      now: NOW,
+    });
+    const token = mintRunToken();
+    await store.claimQueuedRun({
+      pipelines: ['claude'],
+      now: NOW,
+      claimedBy: 'runner-1',
+      claimedBySubject: 'google:autoscaler@example.iam.gserviceaccount.com',
+      tokenHash: hashRunToken(token),
+    });
+    const ctx: RunsContext = {
+      store,
+      orchestrator,
+      now,
+      ...context,
+      bearerToken: token,
+    };
+    const brief = await call(ctx, 'GET', runPath(runId, '/brief'));
+    expect(brief.json).toMatchObject({ drive: 'driver' });
+
+    await call(ctx, 'POST', runPath(runId, '/heartbeat'), {
+      providerProcessStarted: true,
+      drive: 'driver',
+    });
+    expect((await store.readRun(runId))?.queue?.drive).toBe('driver');
+
+    await orchestrator.queueEventResume(
+      { workId },
+      { deliveryId: 'sub:e1', notice: 'checks finished' },
+    );
+    const ack = await call(ctx, 'POST', runPath(runId, '/control/ack'), {
+      ids: ['sub:e1'],
+    });
+    expect(ack.status).toBe(200);
+    expect((await store.readTask({ workId }))?.task.eventResumes).toMatchObject(
+      { pending: [] },
+    );
+    const wrong = await call(
+      { ...ctx, bearerToken: mintRunToken() },
+      'POST',
+      runPath(runId, '/control/ack'),
+      { ids: ['sub:e1'] },
+    );
+    expect(wrong.status).toBe(401);
+  });
+});
+
 describe('evidence', () => {
   const claimed = async (workId: string) => {
     const made = fixture();

@@ -356,9 +356,20 @@ EARLY_FAILURE_MESSAGE=''
 # Individual later transport failures remain best effort; the EXIT trap and
 # normal provider tail stop this owned loop. Deadline recovery remains fenced.
 HEARTBEAT_INTERVAL_SECONDS="${HEARTBEAT_INTERVAL_SECONDS:-300}"
+
+# For the background loops below. Killing a loop kills only its shell, so the
+# loop must end its own sleep; a checkout refresh sleeps for up to an hour.
+loop_sleep() {
+  sleep "$1" &
+  local pid=$!
+  # shellcheck disable=SC2064 # The pid is this sleep's.
+  trap "kill $pid 2>/dev/null || true; exit 143" TERM
+  wait "$pid" || true
+  trap - TERM
+}
 (
   while true; do
-    sleep "$HEARTBEAT_INTERVAL_SECONDS"
+    loop_sleep "$HEARTBEAT_INTERVAL_SECONDS"
     curl -sf --config - >/dev/null 2>&1 <<CURLCFG || true
 url = "$RUNS_API/heartbeat"
 request = "POST"
@@ -647,10 +658,10 @@ checkout_refresh_loop() {
     now="$(date +%s)"
     delay=$((expiry - now - refresh_margin))
     [ "$delay" -gt 0 ] || delay=1
-    sleep "$delay" & wait $!
+    loop_sleep "$delay"
     if ! refresh_checkout_token; then
       echo "GitHub credential refresh failed; retrying in $retry_seconds seconds" >&2
-      sleep "$retry_seconds" & wait $!
+      loop_sleep "$retry_seconds"
     fi
   done
 }
@@ -932,8 +943,11 @@ fi
 # final session doc either way. Telemetry never fails a dispatch.
 HOOK_TELEMETRY_STATE=pending
 
-activate_hook_telemetry() {
+activate_lcars_integration() {
   [ "$HOOK_TELEMETRY_STATE" = pending ] || return 0
+  if ! register_lcars_mcp; then
+    echo "::warning::the LCARS MCP server was not registered; the lcars CLI still works"
+  fi
   if hook_telemetry_bootstrap; then
     HOOK_TELEMETRY_STATE=on
   else
@@ -942,7 +956,7 @@ activate_hook_telemetry() {
   fi
 }
 if [ "$PIPELINE" = codex ]; then
-  activate_hook_telemetry
+  activate_lcars_integration
 fi
 
 AGENT_EXIT=1
@@ -1011,7 +1025,7 @@ if [ "$PIPELINE" = "claude" ]; then
     CLAUDE_WORKER_SESSION="$(cat /proc/sys/kernel/random/uuid)"
     RESUME_FLAG=(--session-id "$CLAUDE_WORKER_SESSION")
   fi
-  activate_hook_telemetry
+  activate_lcars_integration
   # The Claude CLI reads its long-lived subscription credential straight
   # from its own process environment. The executor mounts the value as a
   # file from the run's Secret volume, keeping it out of the Pod spec.
@@ -1363,7 +1377,7 @@ elif [ "$PIPELINE" = "pi" ]; then
   start_litellm_proxy
   jq --arg url "http://127.0.0.1:${OPENCODE_PROXY_PORT}/v1" '.providers.homelab.baseUrl = $url' \
     "${RUNNER_PI_MODELS_FILE:-/usr/local/lib/agent-lcars/pi-models.json}" > "$PI_CODING_AGENT_DIR/models.json"
-  activate_hook_telemetry
+  activate_lcars_integration
   PI_SESSION="${RESUME_SESSION_ID:-$(node -p 'crypto.randomUUID()')}"
   PI_SESSION_ARGS=(--session-id "$PI_SESSION")
   if [ -n "$RESUME_SESSION_ID" ] || [ -n "$RESUME_TRANSCRIPT_URI" ]; then
@@ -1399,7 +1413,7 @@ elif [ "$PIPELINE" = "pi" ]; then
     [ "$remaining" -gt 0 ] || return 124
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${RUNNER_PI_BIN:-/usr/local/bin/pi}" \
-      --offline --no-approve --no-mcp --provider homelab --model default \
+      --offline --no-approve --provider homelab --model default \
       --skill "$HOME/.claude/plugins/marketplaces/egm/skills" \
       --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}" \
       --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
@@ -1427,7 +1441,7 @@ elif [ "$PIPELINE" = "agy" ]; then
   mkdir -m 700 -p "$HOME/.gemini/antigravity-cli"
   cp "$AGY_TOKEN_FILE" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
   chmod 600 "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
-  activate_hook_telemetry
+  activate_lcars_integration
 
   AGY_RESUME_ARGS=()
   if [ -n "$RESUME_SESSION_ID" ] && [ -n "$RESUME_TRANSCRIPT_URI" ]; then
@@ -1565,7 +1579,7 @@ never end a turn waiting on one."
     end
   ' <<< "${OPENCODE_CONFIG_CONTENT:-null}")
   export OPENCODE_CONFIG_CONTENT
-  activate_hook_telemetry
+  activate_lcars_integration
   # OpenCode has
   # no max-elapsed-time switch, so bound the trusted executable itself and
   # leave the surrounding direct runner alive to finalize telemetry and

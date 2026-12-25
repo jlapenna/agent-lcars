@@ -5,16 +5,17 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import {
-  antigravityAdapter,
   applySessionTitleOverlay,
   claudeCodeAdapter,
   claudeSubagentSessionId,
-  codexAdapter,
+  getTranscriptAdapter,
+  HARNESS_CONTEXT,
+  HARNESS_SUBAGENTS,
+  HARNESS_TRANSCRIPT,
+  isHarnessGap,
   isHerdrPaneId,
   isSafeIdentifier,
-  opencodeAdapter,
   parseClaudeSubagentPath,
-  piAdapter,
   type SessionAgent,
   type SessionEventKind,
   type SessionEventV1,
@@ -347,22 +348,6 @@ function applyHerdrPaneLookup(
   };
 }
 
-interface RuntimeProfile {
-  readonly agent: SessionAgent;
-  readonly adapter: TranscriptAdapter;
-}
-
-const RUNTIME_PROFILES: Readonly<Record<HookRuntime, RuntimeProfile>> = {
-  claude: { agent: 'claude-code', adapter: claudeCodeAdapter },
-  codex: { agent: 'codex', adapter: codexAdapter },
-  // The OpenCode plugin (agents/opencode/lcars-telemetry/) supplies an
-  // export-shaped snapshot as transcript_path; the same reducer that reads
-  // `opencode session export` output summarizes it.
-  opencode: { agent: 'opencode', adapter: opencodeAdapter },
-  pi: { agent: 'pi', adapter: piAdapter },
-  agy: { agent: 'antigravity', adapter: antigravityAdapter },
-};
-
 /** `lcars-hook-flush.cjs` beside the running bundle (`process.argv[1]`). */
 export function flusherBundlePath(entry = process.argv[1] ?? ''): string {
   return path.join(path.dirname(entry), FLUSHER_BUNDLE);
@@ -416,10 +401,13 @@ function resolveTranscriptPath(
   runtime: HookRuntime,
   payload: HookPayload,
 ): string | undefined {
-  if (payload.transcriptPath && deps.fileExists(payload.transcriptPath)) {
-    return payload.transcriptPath;
-  }
-  if (runtime !== 'codex') return undefined;
+  const { locateBySessionId, siblingFile } = HARNESS_TRANSCRIPT[runtime];
+  const named =
+    payload.transcriptPath && siblingFile
+      ? path.join(path.dirname(payload.transcriptPath), siblingFile)
+      : payload.transcriptPath;
+  if (named && deps.fileExists(named)) return named;
+  if (!locateBySessionId) return undefined;
   const codexHome =
     deps.env['CODEX_HOME'] ?? path.join(deps.homeDirectory, '.codex');
   return deps.findCodexRollout(codexHome, payload.sessionId);
@@ -427,11 +415,11 @@ function resolveTranscriptPath(
 
 function reduceTranscript(
   deps: HookCommandDependencies,
-  adapter: TranscriptAdapter,
+  adapter: TranscriptAdapter | undefined,
   transcriptPath: string | undefined,
   sessionId: string,
 ): SessionSummary | undefined {
-  if (!transcriptPath) return undefined;
+  if (!transcriptPath || !adapter) return undefined;
   try {
     const summaries = adapter.reduce(
       deps.readTranscriptLines(transcriptPath),
@@ -588,7 +576,9 @@ async function handleRuntimeHook(
   inline: boolean,
   fallbackEventName?: string,
 ): Promise<HookCommandResult> {
-  const profile = RUNTIME_PROFILES[runtime];
+  const { agent } = HARNESS_TRANSCRIPT[runtime];
+  const { collection, toolCallKeepsParentLive } = HARNESS_SUBAGENTS[runtime];
+  const children = isHarnessGap(collection) ? undefined : collection;
   const stateDirectory = stateDirectoryFor(deps);
   const now = deps.now().toISOString();
   const log = (action: string, detail = '') =>
@@ -642,8 +632,7 @@ async function handleRuntimeHook(
       log('scope-unrecorded', `session=${payload.sessionId.slice(0, 8)}`);
   }
   const kind: SessionEventKind | undefined =
-    (runtime === 'codex' || runtime === 'claude') &&
-    payload.hookEventName === 'SubagentStop'
+    payload.hookEventName === children?.event
       ? 'stop'
       : HOOK_EVENT_KINDS[payload.hookEventName];
   if (!kind) {
@@ -674,7 +663,7 @@ async function handleRuntimeHook(
       );
       return { action: 'skipped-subagent' as const };
     };
-    if (runtime === 'codex') {
+    if (children?.transcript === 'codex-rollout') {
       if (
         !payload.agentId ||
         !isSafeIdentifier(payload.agentId) ||
@@ -692,8 +681,8 @@ async function handleRuntimeHook(
         transcriptPath: payload.agentTranscriptPath,
       };
     } else if (
-      runtime === 'claude' &&
-      payload.hookEventName === 'SubagentStop'
+      children?.transcript === 'claude-sidechain' &&
+      payload.hookEventName === children.event
     ) {
       const childSessionId = payload.agentId
         ? claudeSubagentSessionId(payload.sessionId, payload.agentId)
@@ -711,7 +700,7 @@ async function handleRuntimeHook(
         sessionId: childSessionId,
         transcriptPath: resolveClaudeChildTranscriptPath(payload),
       };
-    } else if (runtime === 'claude' && kind === 'tool') {
+    } else if (toolCallKeepsParentLive && kind === 'tool') {
       // `session_id` already names the parent; keep it.
       parentLiveness = true;
     } else {
@@ -751,7 +740,11 @@ async function handleRuntimeHook(
 
   // Antigravity takes model context only from PreInvocation, which precedes
   // every model request. Runs outside the telemetry throttle.
-  if (runtime === 'agy' && !payload.isSubagent && !config.runner) {
+  if (
+    HARNESS_CONTEXT[runtime].afterTool === 'pre-invocation' &&
+    !payload.isSubagent &&
+    !config.runner
+  ) {
     if (payload.hookEventName === 'PostToolUse') {
       const { additionalContext } = await evaluateArtifactHook(rawStdin, {
         env: deps.env,
@@ -905,7 +898,7 @@ async function handleRuntimeHook(
             )
         : reduceTranscript(
             deps,
-            profile.adapter,
+            getTranscriptAdapter(agent),
             transcriptPath,
             payload.sessionId,
           );
@@ -929,11 +922,11 @@ async function handleRuntimeHook(
     let summary: SessionSummary | undefined;
     if (!livenessOnly && (reduced || kind !== 'end')) {
       const base =
-        reduced ?? zeroSummary(profile.agent, payload.sessionId, now, payload);
+        reduced ?? zeroSummary(agent, payload.sessionId, now, payload);
       const withHost: SessionSummary = {
         ...base,
         sessionId: payload.sessionId,
-        agent: profile.agent,
+        agent,
         host: config.host,
         ...(payload.cwd && { cwd: payload.cwd }),
         ...(base.model === undefined &&
@@ -956,7 +949,7 @@ async function handleRuntimeHook(
       // token, failed API read or unsupported installation token stays unknown.
       const githubActor =
         !config.runner &&
-        profile.agent === 'claude-code' &&
+        agent === 'claude-code' &&
         payload.cwd &&
         withGit.branch
           ? await deps.resolveGithubActor?.().catch(() => undefined)
@@ -1020,11 +1013,11 @@ async function handleRuntimeHook(
       seq,
       occurredAt: now,
       host: config.host,
-      agent: profile.agent,
+      agent,
       sessionId: payload.sessionId,
       kind,
       runtime: {
-        name: profile.agent,
+        name: agent,
         hookEvent: payload.hookEventName,
         clientVersion: HOOK_CLIENT_VERSION,
       },

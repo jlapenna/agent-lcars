@@ -448,6 +448,22 @@ export class FirestoreStore implements OrchestratorStore {
     });
   }
 
+  /** Calls `onChange` when the run or its task changes, starting with the
+   * current state of each. It carries no data: the caller reads what it needs.
+   * A listener that fails reports `onError` once and stays silent. */
+  watchRun(
+    run: Pick<Run, 'runId' | 'task'>,
+    onChange: () => void,
+    onError: (error: Error) => void,
+  ): () => void {
+    const stops = [this.#runRef(run.runId), this.#taskRef(run.task)].map(
+      (ref) => ref.onSnapshot(onChange, onError),
+    );
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }
+
   async readTask(id: TaskId): Promise<VersionedTask | undefined> {
     const snapshot = await this.#taskRef(id).get();
     return snapshot.exists ? taskDocSchema.parse(snapshot.data()) : undefined;
@@ -639,6 +655,24 @@ export class FirestoreStore implements OrchestratorStore {
   async readRun(runId: string): Promise<Run | undefined> {
     const snapshot = await this.#runRef(runId).get();
     return snapshot.exists ? runSchema.parse(snapshot.data()) : undefined;
+  }
+
+  async readRunWithTask(
+    runId: string,
+  ): Promise<{ run: Run; task: Task | undefined } | undefined> {
+    return this.#firestore.runTransaction(
+      async (tx) => {
+        const runSnapshot = await tx.get(this.#runRef(runId));
+        if (!runSnapshot.exists) return undefined;
+        const run = runSchema.parse(runSnapshot.data());
+        const task = await tx.get(this.#taskRef(run.task));
+        return {
+          run,
+          task: task.exists ? taskDocSchema.parse(task.data()).task : undefined,
+        };
+      },
+      { readOnly: true },
+    );
   }
 
   async claimPausedApproval(id: TaskId, head: string): Promise<boolean> {

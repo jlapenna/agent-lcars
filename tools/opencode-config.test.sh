@@ -54,6 +54,10 @@ jq -e '.enabled_providers == ["homelab"] and .small_model == "homelab/default"' 
 jq -e '(.provider.homelab.models.default.options.reasoningEffort // null) == null' "$config" >/dev/null ||
   fail "opencode.json must leave reasoning effort to the model default; review mode adds its own budget"
 
+# --- LCARS MCP server ----------------------------------------------------------
+jq -e '.mcp.lcars == {type: "local", command: ["lcars", "mcp", "opencode"], enabled: true}' "$config" >/dev/null ||
+  fail "opencode.json must register the LCARS MCP server"
+
 # --- plugin folders & permissions --------------------------------------------
 jq -e '.plugin == ["./context-lifecycle", "./lcars-telemetry", "./hindsight"]' "$config" >/dev/null ||
   fail "opencode.json must load the three folder plugins (./context-lifecycle, ./lcars-telemetry, ./hindsight)"
@@ -81,7 +85,7 @@ import pathlib, sys
 image, hook = (pathlib.Path(name).read_text() for name in sys.argv[1:])
 logical = ' '.join(image.replace('\\\n', '').split())
 expected = ('RUN --network=none python3 /usr/local/lib/agent-lcars/drain-hook-test-clients.test.py && '
-  'case "$(uname -m)" in aarch64 | arm64) claude --version && codex --version && opencode --version ;; '
+  'case "$(uname -m)" in aarch64 | arm64) claude --version && codex --version && agy --version && pi --version && opencode --version ;; '
   '*) bash /usr/local/lib/agent-lcars/hook-telemetry.test.sh ;; esac')
 assert expected in logical, 'runner image must execute the full hook gate on native builds without registry access'
 assert hook.rstrip().splitlines()[-1] == 'exec bash "$(dirname "${BASH_SOURCE[0]}")/opencode-continuation.test.sh"', 'full hook gate must unconditionally transfer to real OpenCode continuation'

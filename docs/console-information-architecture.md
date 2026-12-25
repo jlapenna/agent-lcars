@@ -215,9 +215,11 @@ pull requests, automation failure groups and the link to Items.
   the only rows with an action control, named for the action (Answer,
   Retry, Review). When nothing is waiting, say so in one line.
 - **In progress** and **Results** rows are compact: the state first, then
-  the title. A pull request names its own state (Agent working, Checks
-  failed, Draft, Checks running, Open); native work says Queued or Running,
-  then Completed, Report or Canceled. They have no action control: the row
+  the title. A pull request names its own state (Agent working, Blocked,
+  Checks failed, Draft, Checks running, Open); native work says Queued or
+  Running, then Completed, Report or Canceled. Blocked is a pull request
+  whose merge is held by `status:blocked`: it waits on something other than
+  you, so the hold alone never puts it in Needs you. They have no action control: the row
   opens the task. A task with an agent running sorts above idle pull requests.
 - **Previews are the agent's words or nothing.** Preview a question, a
   failure or a completed outcome as plain text on one line. Never preview a
@@ -257,9 +259,18 @@ Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
 scopes Home. Both views use the same Work permissions, reads and mutations.
 
-**Internal work.** Internal work is what LCARS admits for its own operation
-rather than for a person: inbox and handoff summaries, and issue triage.
-Scheduled work, job invocations and automated follow-ups are not internal.
+**Internal work.** Internal work is the built-in maintenance LCARS admits
+for its own operation:
+
+- inbox and handoff summaries;
+- issue triage;
+- the follow-ups it starts by itself: verifying a merged pull request,
+  capturing a regression case, correcting a verified defect and
+  investigating a scheduled failure.
+
+Work a developer defined or started is never internal: scheduled jobs and
+schedules, job invocations, quick tasks, and Slack, GitHub and agent work.
+
 Items hides internal work until the reader asks for it. The Activity control
 reads "Hide internal work" (the default), "Event-driven work"
 (`activity=events`) and "All work" (`activity=all`). Event-driven work
@@ -268,8 +279,10 @@ the list counts the internal items it left out and links to the same view
 with all work. The hidden items still count toward the tasks that line says
 it examined, and the list reads on past pages they empty. The item pages,
 Inbox decisions and every link to an internal item are unaffected: only the
-list omits them. The stopped and idle sections are drawn under "All work"
-as they are under the default.
+lists omit them. The stopped section follows the same rule: it leaves out
+internal work under the default and lists it under "All work", and Bridge's
+stopped count leaves it out too, so the number matches what its link opens.
+The idle section is drawn under "All work" as it is under the default.
 
 1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
@@ -1138,9 +1151,10 @@ already has a home, extend that home instead.
 
 A workstation (CLI) session that waits on its operator is an Inbox decision.
 It is listed with the GitHub and native decisions, drawn by `DecisionRow`, and
-counted in the Inbox pill, the Bridge's decisions waiting and Inbox
-notifications. Bridge keeps the list of active CLI sessions; the Inbox shows
-only the ones that need a person.
+counted in the Inbox pill and the Bridge's decisions waiting. Only a blocked
+session requests an [Inbox notification](inbox-notifications.md): a finished
+turn is listed without one. Bridge keeps the list of active CLI sessions; the
+Inbox shows only the ones that need a person.
 
 The session's own host reports the state
 ([session attention](lifecycle-systems.md#session-attention)); the Console

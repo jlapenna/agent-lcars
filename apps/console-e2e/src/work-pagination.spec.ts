@@ -5,8 +5,11 @@ import { resetCliSessions } from './seed';
 import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
 import {
   E2E_FIXTURE_REPOSITORY,
+  FOLLOW_UP_WORK_TITLE,
   INTERNAL_WORK_TITLE,
+  SCHEDULED_JOB_TITLE,
   seedInternalWork,
+  seedScheduledWork,
   seedWorkPagination,
 } from './util/orchestrator-seed';
 
@@ -255,24 +258,34 @@ test('Work Items hides internal work until All work is chosen', async ({
   page,
 }) => {
   await seedInternalWork();
+  await seedScheduledWork();
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto('/work?view=items');
   const cards = page.getByTestId('work-cards');
-  const internal = cards.getByRole('link', { name: INTERNAL_WORK_TITLE });
+  const summary = cards.getByRole('link', { name: INTERNAL_WORK_TITLE });
+  const followUp = cards.getByRole('link', { name: FOLLOW_UP_WORK_TITLE });
+  // A developer's scheduled job is never internal.
+  const scheduled = cards.getByRole('link', { name: SCHEDULED_JOB_TITLE });
   const hidden = page.getByTestId('work-internal-hidden');
-  await expect(hidden).toContainText('1 internal item hidden.');
-  await expect(internal).toHaveCount(0);
+  await expect(hidden).toContainText('2 internal items hidden.');
+  await expect(scheduled).toBeVisible();
+  await expect(summary).toHaveCount(0);
+  await expect(followUp).toHaveCount(0);
   await hidden.getByRole('link', { name: 'Show all work' }).click();
   await expect(page).toHaveURL('/work?activity=all');
-  await expect(internal).toBeVisible();
+  await expect(summary).toBeVisible();
+  await expect(followUp).toBeVisible();
+  await expect(scheduled).toBeVisible();
   await expect(hidden).toHaveCount(0);
   await openToolbarFilters(page);
   const activity = page.getByLabel('Activity', { exact: true });
   await expect(activity).toHaveValue('all');
   await activity.selectOption({ label: 'Hide internal work' });
   await page.waitForURL((url) => !url.searchParams.get('activity'));
-  await expect(hidden).toContainText('1 internal item hidden.');
-  await expect(internal).toHaveCount(0);
+  await expect(hidden).toContainText('2 internal items hidden.');
+  await expect(scheduled).toBeVisible();
+  await expect(summary).toHaveCount(0);
+  await expect(followUp).toHaveCount(0);
 });
 
 /** The Inbox's repository select is in its toolbar band, which streams in

@@ -351,6 +351,10 @@ export interface OrchestratorStore extends IssueSnapshotReader {
    */
   readTasks(ids: readonly TaskId[]): Promise<Map<string, VersionedTask>>;
   readRun(runId: string): Promise<Run | undefined>;
+  /** A run and its task as of one moment, for a decision that compares them. */
+  readRunWithTask(
+    runId: string,
+  ): Promise<{ run: Run; task: Task | undefined } | undefined>;
   /** Reserve the exact head against duplicate publication and live manual requests. */
   claimPausedApproval(id: TaskId, head: string): Promise<boolean>;
   pendingPausedApproval(id: TaskId, head: string): Promise<boolean>;

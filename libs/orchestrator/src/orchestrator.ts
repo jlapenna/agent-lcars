@@ -46,6 +46,7 @@ import {
   type RequestSource,
   type ReviewClaimPolicy,
   type Run,
+  type RunDrive,
   type RunResult,
   type Task,
   type TaskId,
@@ -67,6 +68,7 @@ import {
   settleProviderFallback,
 } from './provider-fallback';
 import { decideLabelProviderRequest } from './provider-routing';
+import { acceptSteers } from './run-control';
 import {
   availableQueuePipelines,
   type OrchestratorStore,
@@ -482,6 +484,7 @@ export class Orchestrator {
     providerProcessStarted?: boolean,
     firstHeartbeatNote?: string,
     sessionRestore?: 'restored' | 'failed',
+    drive?: RunDrive,
   ): Promise<Decision | Refusal> {
     return this.transactOnRun(runId, (task, run) =>
       renewLease({
@@ -491,7 +494,25 @@ export class Orchestrator {
         providerProcessStarted,
         firstHeartbeatNote,
         sessionRestore,
+        drive,
         ...(claimFingerprint === undefined ? {} : { claimFingerprint }),
+      }),
+    );
+  }
+
+  /** Records the messages a live run's harness accepted; see `acceptSteers`. */
+  async acceptSteers(
+    runId: string,
+    claimFingerprint: string,
+    ids: readonly string[],
+  ): Promise<Decision | Refusal> {
+    return this.transactOnRun(runId, (task, run) =>
+      acceptSteers({
+        now: this.clock.now(),
+        task,
+        run,
+        claimFingerprint,
+        ids,
       }),
     );
   }

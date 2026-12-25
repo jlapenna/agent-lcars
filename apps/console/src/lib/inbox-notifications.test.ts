@@ -249,7 +249,7 @@ describe('authenticated Inbox notification accounting', () => {
       ]),
     ).toEqual({
       title: 'Agent LCARS — 4 human decisions',
-      body: '• Approve release?\n• Second item\n• Pick a region\n… and 1 more',
+      body: '• First item — Approve release?\n• Second item\n• Pick a region\n… and 1 more',
     });
     expect(
       formatInboxNotification([

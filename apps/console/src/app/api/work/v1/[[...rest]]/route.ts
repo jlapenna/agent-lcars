@@ -42,6 +42,7 @@ import {
 import { publishOutlineSourceJob } from '@/lib/outline-event-source';
 import { outlineEventStore } from '@/lib/outline-event-store';
 import { repositoryJobsHttp } from '@/lib/repository-jobs-http';
+import { runControlStream } from '@/lib/run-control-stream';
 import { createRunsHandler } from '@/lib/runs-router';
 import { sessionAttentionStore } from '@/lib/session-attention-store';
 import { sessionMessageStore } from '@/lib/session-message-store';
@@ -238,6 +239,17 @@ async function handle(request: Request): Promise<Response> {
     if (eventsResult.matched && eventsResult.response !== undefined)
       return withNoStore(eventsResult.response);
   }
+  const controlledRun = /^\/api\/work\/v1\/runs\/([^/]+)\/control$/u.exec(
+    pathname,
+  )?.[1];
+  if (controlledRun !== undefined && request.method === 'GET')
+    return runControlStream(request, {
+      encodedRunId: controlledRun,
+      bearerToken,
+      store: runtime.store,
+      watchRun: runtime.watchRun,
+      now: () => new Date(),
+    });
   const deferScheduledDreams =
     request.headers.get('x-lcars-defer-scheduled-dreams') === 'true';
   const runsResult = await runsHandler.handle(request, {

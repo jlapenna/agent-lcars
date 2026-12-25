@@ -45,6 +45,8 @@ before starting or taking over an issue:
 lcars work owner '<owner/repo>#<number>'
 ```
 
+If your session has the `get_work_owner` MCP tool, call that instead.
+
 - `fleet-run` or `interactive-session` owned by someone else means do not
   start a competing implementation. Coordinate with the live owner or follow
   an explicitly authorized takeover.
@@ -93,18 +95,24 @@ automerge.
 
 The landing path: the repository's `agent-automerge.yml` arms squash
 auto-merge when a same-repository PR opens, is reopened or becomes ready,
-whoever opened it, unless it is a draft, carries `status:needs-human` or is a
-dependency-bot PR (the [admission contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/published-actions.md#published-reusable-workflows)).
+whoever opened it, unless it is a draft, carries `status:needs-human` or
+`status:blocked`, or is a dependency-bot PR (the [admission contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/published-actions.md#published-reusable-workflows)).
 GitHub then merges once the ruleset's approval, review-thread resolution and
 required checks are all met; nothing has to run when the approval arrives or
 a thread is resolved. A successful PR CI run, a push to the base branch and
 the daily schedule rerun the arm for any PR whose event was missed.
 
+To hold your own pull request's merge until something else happens (a
+deployment, a published image, another merge), add `status:blocked` and
+comment what it waits on; remove the label to release it. Do not use
+`status:needs-human` as a hold: it tells the maintainer to act, and the item
+appears in their Inbox and in Work's Needs you with an Answer button.
+
 Diagnose from live state, in this order:
 
 1. `gh pr view <N> --repo <owner/repo> --json isDraft,labels,reviewDecision,mergeStateStatus,autoMergeRequest,headRepository`.
-   A draft, `status:needs-human`, a fork or a dismissed approval (a push
-   after approving) explains a held PR; the remedy is the fix or re-review,
+   A draft, `status:needs-human`, `status:blocked`, a fork or a dismissed
+   approval (a push after approving) explains a held PR; the remedy is the fix or re-review,
    not a manual merge.
 2. Compare failing checks with the ruleset's required ones
    (`gh api repos/<owner/repo>/rules/branches/<base>`). A failing check the
@@ -152,6 +160,10 @@ watch it, passing the URL you already have or its key:
 ```bash
 lcars watch https://github.com/example-org/widget/pull/71
 ```
+
+If your session has the `lcars` MCP tools, call `watch`, `list_watches` and
+`unwatch` instead of the commands. Both take the same keys, kinds and
+outcomes, and the tools know your session without its environment.
 
 `watch` delivers only the events you have to act on (the source's `attention`
 preset) and ends when the object is finished. For a pull request that is a

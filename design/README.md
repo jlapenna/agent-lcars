@@ -88,10 +88,13 @@ Decisions the prototype already carries:
 - Work Home has its own developer frame. The cross-repository queue and
   repository overview open one task conversation through review and delivery.
   Creation and steering forms open in dialogs. Items owns search and filters.
-- Items hides internal work (summaries and issue triage) by default. Its
-  Activity control offers "Hide internal work", "Event-driven work" and "All
-  work", and the line under the list counts what is hidden and links to all
-  work ([internal work](../docs/console-information-architecture.md#developer-journeys)).
+- Items hides internal work by default: LCARS's built-in maintenance
+  (summaries, issue triage and the follow-ups it starts by itself). Scheduled
+  jobs and everything a developer started stay listed. Its Activity control
+  offers "Hide internal work", "Event-driven work" and "All work", and the
+  line under the list counts what is hidden and links to all work. Stopped
+  work follows the same rule
+  ([internal work](../docs/console-information-architecture.md#developer-journeys)).
 
 - Work detail folds earlier rounds and technical evidence. Actions and
   deliverables follow the latest exchange, ahead of source and run history.

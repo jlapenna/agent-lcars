@@ -2,7 +2,15 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import {
+  HARNESS_INTEGRATION,
+  HARNESS_LIFECYCLE,
+  type HarnessLifecycleEvent,
+  type SettingsHooksPipeline,
+} from '@agent-lcars/telemetry';
+
 import { writeFileAtomic } from '../atomic-file';
+import { manageMcpRegistration } from '../mcp/registration';
 import { HOOK_RUNTIMES, type HookRuntime, isHookRuntime } from './hook-payload';
 import {
   OPENCODE_TELEMETRY_PLUGIN,
@@ -25,84 +33,11 @@ import { PI_EXTENSION } from './pi-extension-source';
  */
 export const INTEGRATION_VERSION = 2;
 
-interface HookEntrySpec {
-  readonly event: string;
-  readonly async?: boolean;
-  readonly timeout?: number;
-}
+type HookEntrySpec = HarnessLifecycleEvent;
 
-interface IntegrationTarget {
-  /** Environment variable that relocates the runtime's config directory. */
-  readonly configDirEnv:
-    'CLAUDE_CONFIG_DIR' | 'CODEX_HOME' | 'ANTIGRAVITY_CONFIG_DIR';
-  /** Config directory relative to `$HOME` when that variable is unset. */
-  readonly defaultConfigDir: string;
-  /** Settings file holding `hooks`, relative to the config directory. */
-  readonly settingsFile: string;
-  /** Launcher stub, relative to the config directory. */
-  readonly stubFile: string;
-  readonly entries: readonly HookEntrySpec[];
-}
-
-/** Runtimes that register hooks as entries in a settings file. OpenCode
- *  instead loads plugin files from a directory; see the opencode functions
- *  below. */
-type SettingsRuntime = Exclude<HookRuntime, 'opencode' | 'pi'>;
-
-export const INTEGRATION_TARGETS: Readonly<
-  Record<SettingsRuntime, IntegrationTarget>
-> = {
-  claude: {
-    configDirEnv: 'CLAUDE_CONFIG_DIR',
-    defaultConfigDir: '.claude',
-    settingsFile: 'settings.json',
-    stubFile: path.join('hooks', 'lcars-hook.sh'),
-    entries: [
-      // SessionStart cannot be async and its stdout is injected into
-      // the agent's context; the stub prints nothing.
-      { event: 'SessionStart', timeout: 10 },
-      { event: 'UserPromptSubmit', async: true },
-      { event: 'PostToolUse', async: true },
-      // Synchronous: when `claude -p` exits with an async Stop hook still
-      // running, it skips SessionEnd hooks entirely. On a 2-CPU runner that
-      // lost every end event (runner-image/hook-telemetry.test.sh).
-      { event: 'Stop', timeout: 5 },
-      { event: 'SubagentStop', async: true },
-      // SessionEnd's default budget is 1.5 s; a per-hook timeout raises it.
-      { event: 'SessionEnd', timeout: 5 },
-    ],
-  },
-  codex: {
-    configDirEnv: 'CODEX_HOME',
-    defaultConfigDir: '.codex',
-    settingsFile: 'hooks.json',
-    stubFile: 'lcars-hook.sh',
-    entries: [
-      { event: 'SessionStart', timeout: 10 },
-      { event: 'UserPromptSubmit', async: true },
-      { event: 'PostToolUse', async: true },
-      // Synchronous for the same reason as Claude's: an async Stop can still
-      // hold the session lock when SessionEnd starts, and Codex kills
-      // SessionEnd hooks at 3 s whatever their timeout, losing the end.
-      { event: 'Stop', timeout: 5 },
-      { event: 'SubagentStop', async: true },
-      { event: 'Interrupt', timeout: 1 },
-      { event: 'SessionEnd', timeout: 3 },
-    ],
-  },
-  agy: {
-    configDirEnv: 'ANTIGRAVITY_CONFIG_DIR',
-    defaultConfigDir: path.join('.gemini', 'config'),
-    settingsFile: 'hooks.json',
-    stubFile: path.join('hooks', 'lcars-hook.sh'),
-    entries: [
-      { event: 'SessionStart', timeout: 10 },
-      { event: 'PreInvocation', timeout: 10 },
-      { event: 'PostToolUse', timeout: 10 },
-      { event: 'Stop', timeout: 10 },
-    ],
-  },
-};
+/** Runtimes that register hooks as entries in a settings file. OpenCode and
+ *  Pi instead load code from a directory; see their functions below. */
+type SettingsRuntime = SettingsHooksPipeline;
 
 interface ResolvedTarget {
   readonly settingsPath: string;
@@ -118,7 +53,7 @@ export function resolveTarget(
   homeDirectory: string,
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedTarget {
-  const target = INTEGRATION_TARGETS[runtime];
+  const target = HARNESS_INTEGRATION[runtime];
   const relocated = env[target.configDirEnv]?.trim();
   if (relocated && /["`$\\]/u.test(relocated)) {
     // The path is embedded in a double-quoted shell command.
@@ -138,7 +73,7 @@ export function resolveTarget(
 export function stubCommand(
   runtime: SettingsRuntime,
   event: string,
-  stubRef = `$HOME/${path.join(INTEGRATION_TARGETS[runtime].defaultConfigDir, INTEGRATION_TARGETS[runtime].stubFile)}`,
+  stubRef = `$HOME/${path.join(HARNESS_INTEGRATION[runtime].defaultConfigDir, HARNESS_INTEGRATION[runtime].stubFile)}`,
 ): string {
   if (runtime === 'agy') {
     return `[ -x "${stubRef}" ] && sh "${stubRef}" agy ${event} || printf '{}\\n'`;
@@ -255,7 +190,7 @@ export interface IntegrationStatus {
   readonly installed: boolean;
 }
 
-export const INTEGRATION_CLI_USAGE = `usage: lcars integration (install|uninstall|status) (${HOOK_RUNTIMES.join('|')}|all)`;
+export const INTEGRATION_CLI_USAGE = `usage: lcars integration (install|uninstall|status) (${HOOK_RUNTIMES.join('|')}|all) [--only hooks|mcp]`;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -325,11 +260,11 @@ function expectedHandlers(
 ): JsonRecord[] {
   const telemetry = {
     type: 'command',
-    command: stubCommand(runtime, spec.event, stubRef),
+    command: stubCommand(runtime, spec.native, stubRef),
     ...(spec.async && { async: true }),
     ...(spec.timeout !== undefined && { timeout: spec.timeout }),
   };
-  if (spec.event !== 'PostToolUse' || runtime === 'agy') return [telemetry];
+  if (spec.native !== 'PostToolUse' || runtime === 'agy') return [telemetry];
   // A background hook can finish after the last model request of a turn.
   // Keep notice delivery synchronous and telemetry off the critical path.
   return [
@@ -440,7 +375,8 @@ function settingsIntegrationStatus(
   homeDirectory: string,
   env: NodeJS.ProcessEnv = process.env,
 ): IntegrationStatus {
-  const target = INTEGRATION_TARGETS[runtime];
+  const target = HARNESS_INTEGRATION[runtime];
+  const { events: entries } = HARNESS_LIFECYCLE[runtime];
   const resolved = resolveTarget(runtime, homeDirectory, env);
   let script: string | undefined;
   try {
@@ -455,14 +391,14 @@ function settingsIntegrationStatus(
   let duplicateEntries = 0;
   try {
     const settings = readSettings(resolved.settingsPath);
-    const hooksKey = runtime === 'agy' ? 'lcars' : 'hooks';
+    const hooksKey = target.settingsKey;
     const hooks = isRecord(settings[hooksKey]) ? settings[hooksKey] : {};
-    for (const spec of target.entries) {
+    for (const spec of entries) {
       let managedHooks: unknown[];
       if (runtime === 'agy') {
-        managedHooks = agyManagedHooksForEvent(hooks, spec.event);
+        managedHooks = agyManagedHooksForEvent(hooks, spec.native);
       } else {
-        const groups = hooks[spec.event];
+        const groups = hooks[spec.native];
         if (!Array.isArray(groups)) continue;
         managedHooks = groups.flatMap((group) =>
           isRecord(group) && Array.isArray(group['hooks'])
@@ -507,9 +443,9 @@ function settingsIntegrationStatus(
     ...(stubVersion !== undefined && { stubVersion }),
     stubCurrent,
     entriesPresent,
-    entriesExpected: target.entries.length,
+    entriesExpected: entries.length,
     duplicateEntries,
-    installed: stubCurrent && entriesCurrent === target.entries.length,
+    installed: stubCurrent && entriesCurrent === entries.length,
   };
 }
 
@@ -518,37 +454,37 @@ function settingsInstallIntegration(
   homeDirectory: string,
   env: NodeJS.ProcessEnv = process.env,
 ): IntegrationStatus {
-  const target = INTEGRATION_TARGETS[runtime];
+  const { events: entries } = HARNESS_LIFECYCLE[runtime];
   const resolved = resolveTarget(runtime, homeDirectory, env);
   writeAtomically(resolved.stubPath, stubScript(runtime), 0o700);
   const settingsPath = resolved.settingsPath;
   const settings = readSettings(settingsPath);
   if (runtime === 'agy') {
     const hookSet: JsonRecord = {};
-    for (const spec of target.entries) {
+    for (const spec of entries) {
       const handler: JsonRecord = {
         type: 'command',
-        command: stubCommand(runtime, spec.event, resolved.stubRef),
+        command: stubCommand(runtime, spec.native, resolved.stubRef),
         ...(spec.timeout !== undefined && { timeout: spec.timeout }),
       };
-      hookSet[spec.event] =
-        spec.event === 'PostToolUse' || spec.event === 'PreToolUse'
+      hookSet[spec.native] =
+        spec.native === 'PostToolUse' || spec.native === 'PreToolUse'
           ? [{ matcher: '*', hooks: [handler] }]
           : [handler];
     }
     settings['lcars'] = hookSet;
   } else {
     const hooks = isRecord(settings['hooks']) ? settings['hooks'] : {};
-    for (const spec of target.entries) {
+    for (const spec of entries) {
       placeOurGroup(
         hooks,
-        spec.event,
+        spec.native,
         expectedHandlers(runtime, spec, resolved.stubRef),
       );
     }
     // Events we no longer install into (or stray copies) lose only our entries.
     for (const [event, groups] of Object.entries(hooks)) {
-      if (target.entries.some((spec) => spec.event === event)) continue;
+      if (entries.some((spec) => spec.native === event)) continue;
       if (Array.isArray(groups) && groups.some(groupIsOurs)) {
         const remaining = groups.filter((group) => !groupIsOurs(group));
         if (remaining.length === 0) delete hooks[event];
@@ -774,7 +710,7 @@ export function uninstallIntegration(
 }
 
 function formatStatus(status: IntegrationStatus): string {
-  if (status.runtime === 'opencode' || status.runtime === 'pi') {
+  if (HARNESS_INTEGRATION[status.runtime].mechanism !== 'settings-hooks') {
     const plugin = status.stubInstalled
       ? `plugin v${status.stubVersion ?? '?'}${status.stubCurrent ? '' : ' (outdated)'}`
       : 'plugin missing';
@@ -802,7 +738,7 @@ export function executeIntegrationCommand(
     dependencies.stdout ?? ((line) => process.stdout.write(`${line}\n`));
   const stderr =
     dependencies.stderr ?? ((line) => process.stderr.write(`${line}\n`));
-  const [action, runtimeArg] = argv;
+  const [action, runtimeArg, onlyFlag, only] = argv;
   const runtimes: HookRuntime[] = isHookRuntime(runtimeArg)
     ? [runtimeArg]
     : runtimeArg === 'all'
@@ -810,26 +746,50 @@ export function executeIntegrationCommand(
       : [];
   if (
     (action !== 'install' && action !== 'uninstall' && action !== 'status') ||
-    runtimes.length === 0
+    runtimes.length === 0 ||
+    argv.length > 4 ||
+    (onlyFlag !== undefined &&
+      (onlyFlag !== '--only' || (only !== 'hooks' && only !== 'mcp')))
   ) {
     stderr(INTEGRATION_CLI_USAGE);
     return 1;
   }
   let exitCode = 0;
-  for (const runtime of runtimes) {
+  const attempt = (subject: string, run: () => boolean) => {
     try {
-      const status =
-        action === 'install'
-          ? installIntegration(runtime, home, env)
-          : action === 'uninstall'
-            ? uninstallIntegration(runtime, home, env)
-            : integrationStatus(runtime, home, env);
-      stdout(formatStatus(status));
-      if (action === 'status' && !status.installed) exitCode = 1;
+      if (!run() && action === 'status') exitCode = 1;
     } catch (error) {
-      stderr(`${runtime}: ${action} failed: ${(error as Error).message}`);
+      stderr(`${subject}: ${action} failed: ${(error as Error).message}`);
       exitCode = 1;
     }
+  };
+  for (const runtime of runtimes) {
+    if (only !== 'mcp')
+      attempt(runtime, () => {
+        const status =
+          action === 'install'
+            ? installIntegration(runtime, home, env)
+            : action === 'uninstall'
+              ? uninstallIntegration(runtime, home, env)
+              : integrationStatus(runtime, home, env);
+        stdout(formatStatus(status));
+        return status.installed;
+      });
+    if (only !== 'hooks')
+      attempt(`${runtime} MCP server`, () => {
+        const state = manageMcpRegistration(action, runtime, {
+          homeDirectory: home,
+          env,
+        });
+        const note = {
+          custom: 'your own entry, left as it is',
+          unavailable: 'skipped, its CLI is not installed',
+        };
+        stdout(
+          `${runtime} MCP server: ${state === 'custom' || state === 'unavailable' ? note[state] : state}`,
+        );
+        return state !== 'missing' && state !== 'outdated';
+      });
   }
   return exitCode;
 }

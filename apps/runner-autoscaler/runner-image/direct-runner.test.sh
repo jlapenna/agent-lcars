@@ -62,6 +62,22 @@ unset HINDSIGHT_API_TOKEN HINDSIGHT_DISABLED HINDSIGHT_CONFIG HINDSIGHT_BANK_ID
 # settings.json that way).
 unset CLAUDE_CONFIG_DIR CODEX_HOME ANTIGRAVITY_CONFIG_DIR OPENCODE_CONFIG \
   OPENCODE_CONFIG_DIR OPENCODE_BASE_CONFIG_DIR OPENCODE_CONFIG_CONTENT XDG_CONFIG_HOME
+# Processes a scenario started that are still running. Every one inherited a
+# path under $tmp; the scan itself must not.
+leftover_processes() {
+  # shellcheck disable=SC2016 # Expanded by the inner shell.
+  env -i PATH="$real_path" FIXTURE_ROOT_PATTERN="${tmp##*/}/" /bin/bash -c '
+    pattern="$FIXTURE_ROOT_PATTERN"
+    unset FIXTURE_ROOT_PATTERN
+    for entry in /proc/[0-9]*; do
+      [ "${entry#/proc/}" != "$$" ] || continue
+      { tr "\0" "\n" < "$entry/environ"; } 2>/dev/null | env -i /bin/grep -qF "$pattern" &&
+        printf "%s\n" "${entry#/proc/}"
+    done
+    exit 0
+  '
+}
+
 cleanup() {
   local result=$?
   trap - EXIT
@@ -78,6 +94,10 @@ cleanup() {
       fi
     done
   fi
+  local leftover
+  leftover="$(leftover_processes)"
+  # shellcheck disable=SC2086 # One pid per word.
+  [ -z "$leftover" ] || kill $leftover 2>/dev/null || true
   rm -rf "$tmp"
   exit "$result"
 }
@@ -662,7 +682,7 @@ FAKE
 set -eu
 test -s "$PI_CODING_AGENT_DIR/models.json"
 test -d "$PI_CODING_AGENT_SESSION_DIR"
-[[ "$*" == *"--no-approve --no-mcp --provider homelab --model default"* ]]
+[[ "$*" == *"--no-approve --provider homelab --model default"* ]]
 [[ "$*" == *"--skill $HOME/.claude/plugins/marketplaces/egm/skills "* ]]
 if [[ "$*" == *"--session-id "* ]]; then
   args="$*"
@@ -1708,8 +1728,10 @@ for hook_pipeline in claude codex opencode; do
     grep -qx "$HOOK_TELEMETRY_CREDENTIALS_FILE|[^|][^|]*/[^|][^|]*" "$OPENCODE_ENV_LOG.hook" ||
       fail "hook telemetry opencode: opencode did not see the hook client context ($(cat "$OPENCODE_ENV_LOG.hook"))"
   else
-    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline" "$NODE_ARGS_LOG" ||
+    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline --only hooks" "$NODE_ARGS_LOG" ||
       fail "hook telemetry $hook_pipeline: hook entries were not installed ($(cat "$NODE_ARGS_LOG"))"
+    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline --only mcp" "$NODE_ARGS_LOG" ||
+      fail "hook telemetry $hook_pipeline: the MCP server was not registered ($(cat "$NODE_ARGS_LOG"))"
   fi
   drain_line="$(grep -nx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
   finalize_line="$(grep -n -- 'runner finalize' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
@@ -1731,9 +1753,11 @@ run_scenario hook-telemetry-unavailable claude
 [ "$rc" -eq 0 ] || fail "hook telemetry unavailable: expected exit 0, got $rc"
 grep -q '^::warning::hook telemetry install failed; this run has no live telemetry' "$scenario_log" ||
   fail "hook telemetry unavailable: no warning annotation ($(cat "$scenario_log"))"
-if grep -q 'integration install' "$NODE_ARGS_LOG"; then
+if grep -q 'integration install claude --only hooks' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: installed hooks without a readable credentials file"
 fi
+grep -q 'integration install claude --only mcp' "$NODE_ARGS_LOG" ||
+  fail "hook telemetry unavailable: the MCP server needs no telemetry credentials but was not registered"
 if grep -qx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: drained a hook spool that was never enabled"
 fi
@@ -3718,5 +3742,17 @@ PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/agy-job-auth.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-environment.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/job-secret-environment.test.mjs"
+fi
+
+# A runner that ends must take its background loops with it.
+for _ in 1 2 3 4 5; do
+  leftover="$(leftover_processes)"
+  [ -n "$leftover" ] || break
+  sleep 1
+done
+if [ -n "$leftover" ]; then
+  # shellcheck disable=SC2086 # One pid per word.
+  ps -o pid=,args= -p $leftover >&2 || true
+  fail "scenarios left processes running"
 fi
 echo "direct-runner.sh ${1:-all}: OK"
