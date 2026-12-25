@@ -28,15 +28,10 @@ function resumableAgentFor(pipeline: string): string | undefined {
     : undefined;
 }
 
-/** The artifact a resume actually restores from. Claude and Codex archive
- *  their raw session, so it is the transcript itself; OpenCode's transcript
- *  is a sanitized rendering whose every word is a redaction marker, so only
- *  its separate raw export can carry the conversation -- an OpenCode
- *  session therefore never falls back to `transcriptGcsUri`, even when it
- *  has one (e.g. the raw-export capture failed but the sanitized capture
- *  didn't; see `opencode-export-capture.ts`). Falling back there would
- *  silently resume into redaction markers, exactly what `resumeGcsUri` was
- *  added to prevent. */
+/**
+ * OpenCode requires an explicit resume URI even when the same full export
+ * serves the timeline. A transcript alone may be a metadata-only fallback.
+ */
 export function resumeUriFor(doc: SessionDoc): string | undefined {
   if (doc.source !== 'issue-agent' || doc.transcriptGcsUri === undefined) {
     return undefined;

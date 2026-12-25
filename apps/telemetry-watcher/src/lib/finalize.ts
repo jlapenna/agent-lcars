@@ -67,11 +67,6 @@ export interface FinalizeSidecarOptions {
   /** Test-only injection points, mirrored from `StartSidecarOptions`. */
   discover?: (rootPath: string, allowlist: string[]) => string[];
   readFile?: (filePath: string) => string;
-  /** Test-only injection point; production uses real `fs.existsSync`. Used
-   * to check for the OpenCode raw-export sibling file beside the
-   * discovered transcript (see {@link finalizeSummary}'s `resumeGcsUri`
-   * block) without a hard dependency on `fs` in the test double. */
-  exists?: (filePath: string) => boolean;
   resolveGitBranch?: (cwd: string) => Promise<string | undefined>;
   resolveGitRepo?: (
     cwd: string,
@@ -152,7 +147,7 @@ export async function finalizeSidecar(
   const readRaw =
     options.readFile ?? ((p: string) => fs.readFileSync(p, 'utf8'));
   const readFile = (p: string): string => redactSecrets(readRaw(p), secrets);
-  const exists = options.exists ?? ((p: string) => fs.existsSync(p));
+  const captures = new Map<string, string | undefined>();
   const resolveGitBranch = options.resolveGitBranch ?? defaultResolveGitBranch;
   const resolveGitRepo = options.resolveGitRepo ?? defaultResolveGitRepo;
   const uploadTranscript = options.uploadTranscript ?? defaultUploadTranscript;
@@ -175,6 +170,7 @@ export async function finalizeSidecar(
     try {
       await captureOpenCodeExports({
         workspaceDir: config.opencodeWorkspaceDir,
+        onCaptured: (file, full) => captures.set(file, full),
         exportsDir: config.opencodeExportsDir,
         lastMessageFile: config.opencodeLastMessageFile,
         resolvedModel: config.opencodeResolvedModel,
@@ -214,6 +210,8 @@ export async function finalizeSidecar(
   let shippedCount = 0;
 
   for (const { file, root } of discovered) {
+    // Discovery can also find scratch files left over from an earlier pass.
+    if (root.adapter === 'opencode' && !captures.has(file)) continue;
     const adapter = getTranscriptAdapter(root.adapter);
     if (!adapter) {
       continue;
@@ -259,8 +257,7 @@ export async function finalizeSidecar(
           uploadTranscript,
           statusAnnotations,
           titleOverlay,
-          file,
-          exists,
+          fullExport: captures.get(file),
           readFile,
         });
         if (shipped) shippedCount++;
@@ -309,39 +306,46 @@ async function finalizeSummary(
      * `undefined` when `config.sessionStateDir` was unset there. */
     statusAnnotations?: ReadonlyMap<string, SessionStatusAnnotationV1>;
     titleOverlay?: ReturnType<typeof defaultReadSessionTitleOverlay>;
-    /** The discovered transcript file this summary was reduced from —
-     * needed to locate the OpenCode raw-export sibling (see the
-     * `resumeGcsUri` block below), which discovery never reports on its
-     * own (it only ever matches `*.jsonl`). */
-    file: string;
-    exists: (filePath: string) => boolean;
+    fullExport: string | undefined;
     readFile: (filePath: string) => string;
   },
 ): Promise<boolean> {
   const { config, store } = deps;
   let transcriptGcsUri: string | undefined;
+  let resumeGcsUri: string | undefined;
   if (config.transcriptsBucket) {
-    // A function of the watch root's own declared adapter, not a hardcoded
-    // 'claude-code' literal (the fix for Bug 1, agent-lcars#645) — every
-    // Codex transcript used to archive under the claude-code/ prefix
-    // regardless of which agent actually produced it.
-    const object = transcriptObjectPath({
-      runId: config.runId,
-      adapter,
-      sessionId: summary.sessionId,
-    });
-    try {
+    const bucket = config.transcriptsBucket;
+    const key = { runId: config.runId, adapter, sessionId: summary.sessionId };
+    const upload = async (object: string, contents: string) => {
       await deps.uploadTranscript({
         projectId: config.firestoreProjectId,
-        bucket: config.transcriptsBucket,
+        bucket,
         object,
-        contents: rawContent,
+        contents,
       });
-      transcriptGcsUri = `gs://${config.transcriptsBucket}/${object}`;
-    } catch (error) {
-      const message = `agent-lcars-telemetry-watcher: finalize failed to upload transcript for session ${summary.sessionId}, shipping doc without transcriptGcsUri`;
-      logger.warn(message, error);
-      annotateWarning(`${message}: ${error}`);
+      return `gs://${bucket}/${object}`;
+    };
+    if (adapter === 'opencode' && deps.fullExport) {
+      try {
+        resumeGcsUri = await upload(
+          resumeObjectPath(key),
+          deps.readFile(deps.fullExport),
+        );
+        transcriptGcsUri = resumeGcsUri;
+      } catch {
+        const message = `agent-lcars-telemetry-watcher: full OpenCode archive failed for ${summary.sessionId}, falling back to metadata`;
+        logger.warn(message);
+        annotateWarning(message);
+      }
+    }
+    if (!transcriptGcsUri) {
+      try {
+        transcriptGcsUri = await upload(transcriptObjectPath(key), rawContent);
+      } catch (error) {
+        const message = `agent-lcars-telemetry-watcher: finalize failed to upload transcript for session ${summary.sessionId}, shipping doc without transcriptGcsUri`;
+        logger.warn(message, error);
+        annotateWarning(`${message}: ${error}`);
+      }
     }
   }
 
@@ -368,42 +372,6 @@ async function finalizeSummary(
   });
   if (workspacePlan) {
     finalSummary.plan = workspacePlan;
-  }
-
-  // The resumable sibling of the sanitized transcript above (spec decision
-  // 3, decided 2026-09-04, resumable-conversations plan 4). Discovery only
-  // ever reports `*.jsonl`, so the raw export is located beside it by
-  // extension rather than discovered on its own. Only OpenCode's raw
-  // export can carry a conversation forward -- `--sanitize` replaces every
-  // word with a redaction marker -- so this is entirely additive for
-  // Claude and Codex, which never have one.
-  let resumeGcsUri: string | undefined;
-  const rawExport = deps.file.replace(/\.jsonl$/u, '.export.json');
-  if (
-    config.transcriptsBucket &&
-    adapter === 'opencode' &&
-    deps.exists(rawExport)
-  ) {
-    const object = resumeObjectPath({
-      runId: config.runId,
-      adapter,
-      sessionId: summary.sessionId,
-    });
-    try {
-      await deps.uploadTranscript({
-        projectId: config.firestoreProjectId,
-        bucket: config.transcriptsBucket,
-        object,
-        contents: deps.readFile(rawExport),
-      });
-      resumeGcsUri = `gs://${config.transcriptsBucket}/${object}`;
-    } catch (error) {
-      // Same fail-soft shape as the transcript upload above: losing the
-      // resumable artifact costs continuity, never the run.
-      const message = `agent-lcars-telemetry-watcher: finalize failed to upload the resumable export for session ${summary.sessionId}, shipping doc without resumeGcsUri`;
-      logger.warn(message, error);
-      annotateWarning(`${message}: ${error}`);
-    }
   }
 
   // Issue #1289: join the session-status overlay straight onto
@@ -450,7 +418,23 @@ async function finalizeSummary(
   });
 
   try {
-    await store.upsertSession(write);
+    // Only finalization knows whether this run archived successfully.
+    // An ordinary lifecycle event with no URI must preserve the archive.
+    if (adapter === 'opencode' && !resumeGcsUri) {
+      await store.upsertSession({
+        doc: write.doc,
+        clearFields: transcriptGcsUri
+          ? [...write.clearFields, 'resumeGcsUri']
+          : [
+              ...write.clearFields,
+              'resumeGcsUri',
+              'transcriptGcsUri',
+              'renderable',
+            ],
+      });
+    } else {
+      await store.upsertSession(write);
+    }
     logger.info(
       `agent-lcars-telemetry-watcher: finalized session ${summary.sessionId} (run ${config.runId ?? 'unknown'})${
         transcriptGcsUri ? ` with transcript at ${transcriptGcsUri}` : ''
