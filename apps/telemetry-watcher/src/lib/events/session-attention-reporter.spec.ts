@@ -21,6 +21,7 @@ import {
   type SessionAttentionStore,
 } from './session-attention-reporter';
 import type { ForwardResult } from './subscribe-forwarder';
+import type { TerminalLook } from './terminal-status';
 import type { TargetCheck } from './terminal-target';
 
 const T0 = Date.parse('2026-12-25T12:00:00.000Z');
@@ -89,12 +90,16 @@ function harness(options: {
       saves += 1;
     },
   };
+  const looks: TerminalLook[] = [];
   const metrics = new DeliveryMetrics();
   const reporter = new SessionAttentionReporter({
     listSessions: () => sessions,
     readSession: (id) => sessions.find((s) => s.sessionId === id),
     checkTarget: async () => check,
     getTerminal: async () => answer,
+    onLook: async (_session, look) => {
+      looks.push(look);
+    },
     report: async (sessionId, attention, occurredAt, terminal) => {
       reports.push([sessionId, attention, occurredAt]);
       terminals.push(terminal);
@@ -109,6 +114,7 @@ function harness(options: {
   return {
     reporter,
     reports,
+    looks,
     terminals,
     store,
     metrics,
@@ -183,6 +189,21 @@ describe('attentionFromTerminal', () => {
 });
 
 describe('SessionAttentionReporter', () => {
+  it('hands each look at a terminal on, and its end once', async () => {
+    const h = harness({});
+    h.setTerminal(terminal('blocked'));
+    await h.reporter.tick();
+    h.setCheck({ kind: 'unavailable' });
+    await h.reporter.tick();
+    h.setCheck({ kind: 'gone', reason: 'terminal-gone' });
+    await h.reporter.tick();
+    await h.reporter.tick();
+    expect(h.looks).toEqual([
+      expect.objectContaining({ kind: 'live', address: 't1' }),
+      { kind: 'gone' },
+    ]);
+  });
+
   it('reports a wait once it has held for the settle time, with when it began', async () => {
     const t = harness({});
     t.setTerminal(terminal('done', { status_ms: T0 - 4_000 }));

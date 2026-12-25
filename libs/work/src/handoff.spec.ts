@@ -83,6 +83,7 @@ describe('handoffStanding', () => {
     expect(handoffStanding('fleet', undefined)).toBe(true);
     expect(handoffStanding('fleet', 'ended')).toBe(true);
     expect(handoffStanding('session', 'live')).toBe(true);
+    expect(handoffStanding('session', 'blocked')).toBe(true);
     expect(handoffStanding('session', 'idle')).toBe(true);
     expect(handoffStanding('session', 'ended')).toBe(false);
     expect(handoffStanding('session', 'stale')).toBe(false);

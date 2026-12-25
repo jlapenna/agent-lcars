@@ -125,11 +125,12 @@ export const LOGICAL_WORK_TONE: Record<LogicalWorkState, StateTone> = {
   unknown: 'idle',
 };
 
-/** `idle` is waiting on its user; `stale` has no watcher heartbeat, like an
+/** `blocked` waits on its user inside a turn and `idle` at its prompt; `stale` has no watcher heartbeat, like an
  * offline runner; `ended` also covers a frozen watcher, so it never reads
  * healthy. */
 export const SESSION_LIVENESS_TONE: Record<SessionLiveness, StateTone> = {
   live: 'busy',
+  blocked: 'warn',
   idle: 'warn',
   ended: 'neutral',
   stale: 'fail',

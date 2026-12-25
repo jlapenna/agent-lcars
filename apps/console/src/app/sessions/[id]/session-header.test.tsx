@@ -6,7 +6,28 @@ import { MantineProvider } from '@mantine/core';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SessionHeader } from './session-header';
+import {
+  SessionDetails,
+  SessionResults,
+  SessionStanding,
+} from './session-header';
+
+/** The page's three sections drawn from the session document, in order. */
+function SessionHeader({
+  doc,
+  now,
+}: {
+  doc: CliSessionDoc | IssueAgentSessionDoc;
+  now: string;
+}) {
+  return (
+    <>
+      <SessionStanding doc={doc} now={now} />
+      <SessionResults doc={doc} />
+      <SessionDetails doc={doc} />
+    </>
+  );
+}
 
 // react-markdown/remark-gfm are pulled in transitively via artifact-viewer.tsx
 // - ESM-only (unified ecosystem), stubbed the same way as
@@ -71,6 +92,8 @@ function renderHeader(doc: CliSessionDoc | IssueAgentSessionDoc) {
       <SessionHeader doc={doc} now={NOW} />
     </MantineProvider>,
   );
+  // Session details is closed on arrival; the figure tests read it open.
+  screen.getByTestId<HTMLDetailsElement>('session-details').open = true;
 }
 
 describe('SessionHeader', () => {
@@ -93,12 +116,62 @@ describe('SessionHeader', () => {
     expect(screen.getByText('Attributable usage unavailable')).toBeVisible();
   });
 
-  it('keeps its details below the shared page heading', () => {
+  it('names its sections and leaves the title to the shared page heading', () => {
     renderHeader(cliDoc({ title: 'Fix flaky login test' }));
-    expect(screen.queryByRole('heading')).toBeNull();
+    expect(
+      screen.getAllByRole('heading').map((heading) => heading.textContent),
+    ).toEqual(['Standing', 'Session details']);
   });
 
-  it('renders CLI host/cwd/worktree/branch fields', () => {
+  it('leads with where the session stands, in a sentence', () => {
+    renderHeader(cliDoc({ lastActivityAt: NOW }));
+    expect(screen.getByTestId('session-standing').textContent).toMatch(
+      /^Working · active /u,
+    );
+    cleanup();
+    renderHeader(
+      agentDoc({
+        startedAt: '2026-07-10T08:00:00.000Z',
+        lastActivityAt: '2026-07-10T08:05:00.000Z',
+        result: { subtype: 'error_max_turns', isError: true },
+      }),
+    );
+    const failed = screen.getByTestId('session-standing');
+    expect(failed.textContent).toMatch(
+      /^Failed .+ after 5m 0s: stopped at the turn limit$/u,
+    );
+    expect(failed.getAttribute('data-tone')).toBe('fail');
+  });
+
+  it('opens the task of a fleet run, and offers none for a local session', () => {
+    renderHeader(agentDoc({ runId: 'work:01M91C0BQFYGXFA2DBTP19RNQY/r2' }));
+    expect(screen.getByTestId('session-open-task').getAttribute('href')).toBe(
+      '/work/01M91C0BQFYGXFA2DBTP19RNQY',
+    );
+    cleanup();
+    renderHeader(agentDoc({ runId: '77', issueNumber: 1247 }));
+    expect(screen.getByTestId('session-open-task').getAttribute('href')).toBe(
+      '/task/supersprinklesracing/sprinkles/1247',
+    );
+    cleanup();
+    renderHeader(cliDoc());
+    expect(screen.queryByTestId('session-open-task')).toBeNull();
+  });
+
+  it('keeps identity, usage and environment closed on arrival', () => {
+    render(
+      <MantineProvider>
+        <SessionHeader doc={cliDoc()} now={NOW} />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId<HTMLDetailsElement>('session-details').open).toBe(
+      false,
+    );
+    expect(screen.getByText('Cost-weighted tokens')).not.toBeVisible();
+    expect(screen.getByText('cli-1')).not.toBeVisible();
+  });
+
+  it('renders CLI host/cwd/worktree/branch fields, and says where it runs up front', () => {
     renderHeader(
       cliDoc({
         host: 'joes-workstation',
@@ -107,10 +180,14 @@ describe('SessionHeader', () => {
         branch: 'feat/x',
       }),
     );
-    expect(screen.getByText('joes-workstation')).toBeTruthy();
-    expect(screen.getByText('/home/dev/project')).toBeTruthy();
-    expect(screen.getByText('feat-x')).toBeTruthy();
-    expect(screen.getByText('feat/x')).toBeTruthy();
+    const standing = screen.getByTestId('session-header');
+    expect(standing.textContent).toContain('joes-workstation');
+    expect(standing.textContent).toContain('feat/x');
+    const details = screen.getByTestId('session-details');
+    expect(details.textContent).toContain('joes-workstation');
+    expect(details.textContent).toContain('/home/dev/project');
+    expect(details.textContent).toContain('feat-x');
+    expect(details.textContent).toContain('feat/x');
   });
 
   it('labels an OpenCode model selection as the requested route', () => {
@@ -226,6 +303,32 @@ describe('SessionHeader', () => {
     expect(screen.getByTestId('session-header-liveness').textContent).toBe(
       'live',
     );
+  });
+
+  it('leads a blocked session with what it waits for, and marks a failed turn', () => {
+    renderHeader(
+      cliDoc({
+        liveness: 'blocked',
+        lastActivityAt: '2026-07-10T10:08:00.000Z',
+        blocked: { reason: 'question', since: '2026-07-10T10:08:00.000Z' },
+      }),
+    );
+    expect(screen.getByTestId('session-standing').textContent).toContain(
+      'Waiting for an answer · since',
+    );
+    expect(screen.getByTestId('session-header-liveness').textContent).toBe(
+      'needs answer',
+    );
+    cleanup();
+    renderHeader(
+      cliDoc({
+        lastActivityAt: NOW,
+        stopFailure: { reason: 'rate_limit', at: NOW },
+      }),
+    );
+    expect(
+      screen.getByTestId('session-header-liveness-stop-failure').textContent,
+    ).toBe('turn failed: rate limit');
   });
 
   it('renders the agent-declared status with its own age under the badges', () => {

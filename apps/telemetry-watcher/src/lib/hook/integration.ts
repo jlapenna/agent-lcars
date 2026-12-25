@@ -33,7 +33,7 @@ import { PI_EXTENSION } from './pi-extension-source';
  * New ordinary hooks pass stdin directly. The event-less SessionEnd command
  * retains its buffered handoff, including for already-loaded old commands.
  */
-export const INTEGRATION_VERSION = 2;
+export const INTEGRATION_VERSION = 3;
 
 type HookEntrySpec = HarnessLifecycleEvent;
 
@@ -84,13 +84,19 @@ export function stubCommand(
     return `[ -x "${stubRef}" ] && sh "${stubRef}" ${runtime} notice || true`;
   }
   const argument =
-    runtime === 'codex' && event !== 'SessionEnd' ? ` ${event}` : '';
+    runtime === 'codex'
+      ? event !== 'SessionEnd'
+        ? ` ${event}`
+        : ''
+      : event === 'StopFailure'
+        ? ` ${event}`
+        : '';
   return `[ -x "${stubRef}" ] && sh "${stubRef}" ${runtime}${argument} || true`;
 }
 
 /** Current commands plus the previous event-less command, for managed-entry migration. */
 const OUR_COMMAND_RE =
-  /^\[ -x "([^"]+\/lcars-hook\.sh)" \] && sh "\1" (claude(?: notice)?|codex(?: (?:notice|SessionStart|UserPromptSubmit|PostToolUse|Stop|SubagentStop|Interrupt))?|agy (?:SessionStart|PreInvocation|PostToolUse|Stop)) \|\| (?:true|printf '\{\}\\n')$/u;
+  /^\[ -x "([^"]+\/lcars-hook\.sh)" \] && sh "\1" (claude(?: (?:notice|StopFailure))?|codex(?: (?:notice|SessionStart|UserPromptSubmit|PostToolUse|Stop|SubagentStop|Interrupt|PermissionRequest))?|agy (?:SessionStart|PreInvocation|PostToolUse|Stop)) \|\| (?:true|printf '\{\}\\n')$/u;
 
 export function stubScript(runtime: SettingsRuntime): string {
   return [
@@ -120,13 +126,17 @@ export function stubScript(runtime: SettingsRuntime): string {
           'fi',
         ]
       : []),
-    ...(runtime === 'codex'
+    ...(runtime !== 'agy'
       ? [
-          'if [ "${2:-SessionEnd}" = SessionEnd ]; then',
+          runtime === 'codex'
+            ? 'if [ "${2:-SessionEnd}" = SessionEnd ]; then'
+            : 'if [ "${2:-}" = StopFailure ]; then',
           'input="$(mktemp "${TMPDIR:-/tmp}/lcars-hook.XXXXXX")" || exit 0',
           'trap \'rm -f "$input"\' EXIT HUP INT TERM',
           'cat >"$input" 2>/dev/null || exit 0',
-          ...CODEX_SESSION_END_HANDOFF,
+          ...detachedHandoff(
+            runtime === 'codex' ? 'SessionEnd' : 'StopFailure',
+          ),
           'exec <"$input"',
           'rm -f "$input"',
           'trap - EXIT HUP INT TERM',
@@ -140,7 +150,7 @@ export function stubScript(runtime: SettingsRuntime): string {
   ].join('\n');
 }
 
-/** Directory, under the hook state root, holding SessionEnd payloads a
+/** Directory, under the hook state root, holding the payloads a
  *  detached client has not finished with. The runner's drain waits for it to
  *  empty before fencing (runtime/hook-telemetry-bootstrap.sh). */
 export const HOOK_INFLIGHT_DIRECTORY = 'hook-inflight';
@@ -154,9 +164,12 @@ export const HOOK_INFLIGHT_DIRECTORY = 'hook-inflight';
  * runner's drain cannot fence it away. A match only changes where the
  * payload is handled; `lcars hook` still parses it properly. Escaped quotes
  * inside model text cannot match the unescaped key pattern.
+ *
+ * Claude Code does not wait for StopFailure hooks at all: `claude -p` exits
+ * and kills them, so its failed turns take the same way out.
  */
-const CODEX_SESSION_END_HANDOFF: readonly string[] = [
-  `if grep -q '"hook_event_name"[[:space:]]*:[[:space:]]*"SessionEnd"' "$input" 2>/dev/null &&`,
+const detachedHandoff = (event: string): readonly string[] => [
+  `if grep -q '"hook_event_name"[[:space:]]*:[[:space:]]*"${event}"' "$input" 2>/dev/null &&`,
   `  inflight="\${HOME:-}/${path.posix.join('.local', 'state', 'agent-lcars', HOOK_INFLIGHT_DIRECTORY)}" &&`,
   '  [ -n "${HOME:-}" ] && (umask 077 && mkdir -p "$inflight") 2>/dev/null &&',
   '  pending="$(mktemp "$inflight/end.XXXXXX" 2>/dev/null)"; then',

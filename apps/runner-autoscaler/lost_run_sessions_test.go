@@ -75,31 +75,33 @@ func newTestLostRunSessionEnder(store lostRunSessionStore) (*lostRunSessionEnder
 	return &lostRunSessionEnder{store: store, logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}, &logs
 }
 
-func TestLostRunSessionsEndsLiveAndIdleOnly(t *testing.T) {
+func TestLostRunSessionsEndsActiveOnly(t *testing.T) {
 	store := &fakeLostRunSessionStore{docs: map[string]sessionDocState{
-		"ses_live":  lostRunDoc("ses_live", lostRunID, "live"),
-		"ses_idle":  lostRunDoc("ses_idle", lostRunID, "idle"),
-		"ses_ended": lostRunDoc("ses_ended", lostRunID, "ended"),
-		"ses_stale": lostRunDoc("ses_stale", lostRunID, "stale"),
-		"ses_other": lostRunDoc("ses_other", "jlapenna/homelab#2397/r2", "live"),
+		"ses_live":    lostRunDoc("ses_live", lostRunID, "live"),
+		"ses_idle":    lostRunDoc("ses_idle", lostRunID, "idle"),
+		"ses_blocked": lostRunDoc("ses_blocked", lostRunID, "blocked"),
+		"ses_ended":   lostRunDoc("ses_ended", lostRunID, "ended"),
+		"ses_stale":   lostRunDoc("ses_stale", lostRunID, "stale"),
+		"ses_other":   lostRunDoc("ses_other", "jlapenna/homelab#2397/r2", "live"),
 	}}
 	ender, _ := newTestLostRunSessionEnder(store)
 
 	ender.endRunSessions(context.Background(), lostRunID)
 
 	for id, want := range map[string]string{
-		"ses_live":  "ended",
-		"ses_idle":  "ended",
-		"ses_ended": "ended",
-		"ses_stale": "stale",
-		"ses_other": "live",
+		"ses_live":    "ended",
+		"ses_idle":    "ended",
+		"ses_blocked": "ended",
+		"ses_ended":   "ended",
+		"ses_stale":   "stale",
+		"ses_other":   "live",
 	} {
 		if got := store.liveness(id); got != want {
 			t.Errorf("%s liveness = %q, want %q", id, got, want)
 		}
 	}
-	if len(store.ended) != 2 {
-		t.Fatalf("ended %v, want only ses_live and ses_idle", store.ended)
+	if len(store.ended) != 3 {
+		t.Fatalf("ended %v, want only ses_live, ses_idle and ses_blocked", store.ended)
 	}
 	// An already-terminal doc is never even re-read in a transaction.
 	for _, id := range store.ended {

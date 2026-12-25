@@ -69,6 +69,9 @@ export interface SessionTranscriptResult {
    * transcript can't be shown (never a 500 - see the detail page's own
    * try/catch-free design, since this function absorbs the failure). */
   warning?: string;
+  /** The last messages of the whole archive, when the caller asked for them
+   * and this read parsed all of it (`GetSessionTranscriptOptions.latest`). */
+  latest?: SessionTrajectoryPreview['messages'];
 }
 
 export interface TranscriptPageApiResponse {
@@ -253,10 +256,11 @@ export async function getSessionTurnContext(
   };
 }
 
-export async function getSessionTrajectoryPreview(
-  target: EligibleTarget,
+/** The last messages among parsed events, each bound to `snapshotId`. */
+async function trajectoryPreview(
+  events: readonly TranscriptTimelineEvent[],
+  snapshotId: string,
 ): Promise<SessionTrajectoryPreview> {
-  const { events } = await readPreviewWindow(target);
   const messages: SessionTrajectoryPreview['messages'] = [];
   let fromEnd = 0;
   for (
@@ -271,7 +275,7 @@ export async function getSessionTrajectoryPreview(
     if (!text.trim()) continue;
     messages.unshift({
       role: event.role,
-      anchor: await transcriptLink(target.snapshotId, fromEnd, event),
+      anchor: await transcriptLink(snapshotId, fromEnd, event),
       text:
         text.length > TRAJECTORY_MESSAGE_CHARS
           ? text.slice(0, TRAJECTORY_MESSAGE_CHARS).trimEnd() + '…'
@@ -279,6 +283,13 @@ export async function getSessionTrajectoryPreview(
     });
   }
   return { messages };
+}
+
+export async function getSessionTrajectoryPreview(
+  target: EligibleTarget,
+): Promise<SessionTrajectoryPreview> {
+  const { events } = await readPreviewWindow(target);
+  return trajectoryPreview(events, target.snapshotId);
 }
 
 export function encodeTranscriptCursor(cursor: TranscriptPageCursor): string {
@@ -385,6 +396,10 @@ export interface GetSessionTranscriptOptions {
   pageBytes?: number;
   pageEvents?: number;
   maxSingleLineBytes?: number;
+  /** Also return the archive's last messages when this read parses the
+   * whole archive anyway: the first page of an OpenCode export. The session
+   * page's Latest section then needs no second read of the export. */
+  latest?: boolean;
 }
 
 function transcriptStorageFailure(
@@ -449,6 +464,10 @@ async function getOpenCodeTranscriptPage(
     events: renderedEvents,
     ...(options?.snapshotId && { snapshotId: options.snapshotId }),
     ...(nextCursor && { nextCursor, hasMore: true }),
+    ...(options?.latest &&
+      offset === 0 && {
+        latest: (await trajectoryPreview(events, snapshotId)).messages,
+      }),
     ...(hadUnparseableLines &&
       (offset === 0 || events.length === 0) && {
         warning:

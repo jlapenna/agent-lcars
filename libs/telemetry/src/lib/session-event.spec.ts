@@ -10,6 +10,8 @@ describe('livenessForSessionEvent', () => {
       tool: 'live',
       heartbeat: 'live',
       stop: 'idle',
+      'stop-failed': 'idle',
+      blocked: 'blocked',
       end: 'ended',
     };
     for (const kind of SESSION_EVENT_KINDS) {

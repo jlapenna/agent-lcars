@@ -494,11 +494,88 @@ values. Keep the original transcript available in Sessions. A selected
 native item that has resumed follows its latest run. An old question and
 its snooze action must not appear as a current decision.
 
+### Blocked sessions in session lists
+
+A session waiting on a permission prompt or a question is `blocked`
+([hooks-telemetry-design.md](hooks-telemetry-design.md#48-blocked-sessions-and-failed-stops)).
+The Inbox lists the ones its host reports, as
+[Local sessions that need you](#local-sessions-that-need-you) describes.
+
+Session lists, Bridge's CLI sessions and the session page show the state
+as "needs approval", "needs answer", "needs sign-in" or "blocked". Bridge lists
+blocked sessions first. A session whose last turn failed also shows "turn
+failed" with the reason, until its next turn.
+
+### Session page
+
+`/sessions/<id>` is read by a developer steering or finishing work, so it
+answers their questions in order: where the session stands and what can be
+done about it, what it said last, what it produced, then how it got there.
+Usage, environment and archive figures come last. Six sections, in this
+order; one with nothing to show is omitted:
+
+| Section         | Shows                                                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Standing        | The state in a sentence, the agent's declared status with its age, the agent, repository, branch and task, the actions, and messages sent from here |
+| Latest          | The last messages of the conversation, the closing one open and earlier ones folded, each linking to its place in the transcript                    |
+| Results         | Pull requests, branch, commits, artifacts and Work handoffs                                                                                         |
+| Plan            | The structured [session plan](session-plans.md)                                                                                                     |
+| Transcript      | The recording (see "Session transcript")                                                                                                            |
+| Session details | Identity, model, usage, cost, times, host and paths, the run and issue on GitHub, and the archive's location                                        |
+
+The page subtitle names the kind of session, its agent and repository
+("Local session · claude-code · jlapenna/agent-lcars"). The session id is in
+Session details.
+
+Standing leads with one sentence built from the session's displayed liveness
+and recorded result. The liveness mark beside it keeps the word the lists use,
+and a last turn that failed is marked beside that.
+
+| Session                            | Sentence                                                                      |
+| ---------------------------------- | ----------------------------------------------------------------------------- |
+| blocked                            | Waiting for approval · since \<age\>, or "an answer", "sign-in" or "a person" |
+| live                               | Working · active \<age\>                                                      |
+| idle                               | Idle · last active \<age\>                                                    |
+| stale                              | Stale · last active \<age\>                                                   |
+| ended, result recorded as success  | Finished \<age\> after \<duration\>                                           |
+| ended, result recorded as an error | Failed \<age\> after \<duration\>, with the reason                            |
+| ended, no result recorded          | Ended \<age\> after \<duration\>                                              |
+
+A turn-limit result reads "stopped at the turn limit" and an execution error
+"failed during execution"; any other error subtype is shown as recorded.
+Idle never claims the session waits on a person: liveness decays with age and
+cannot tell a finished turn from a long tool call.
+
+Standing holds the page's only action controls, each shown only when it
+applies:
+
+- **Message session**, for a local session live on its workstation.
+- **Open live ↗**, for a session in a terminal its host's viewer can show.
+- **Open task**, the session's Work item: a fleet run's issue or native
+  item, through the one item address helper. Replies, retries and review
+  happen there, and the note that a reply continues the conversation points
+  at it.
+- **Continue locally**, the resume-from-archive command for a root Claude
+  fleet run, folded until asked for.
+
+Latest reads the same bounded tail as the Inbox preview and draws it with the
+Inbox's conversation component. It is omitted when no readable archive
+exists, and a failed read never takes the page down. An OpenCode export is
+read once: its last messages come from the transcript's own parse. A shared
+live window supplies Latest for a session being followed, and Latest
+disappears with that window, at expiry by the tab's own clock.
+
+Follow local file, a second way to read the recording, sits below the
+Transcript.
+
+Session details is a disclosure, closed on arrival. It carries every figure
+the page showed before this order existed, unchanged: none is removed.
+
 ### Session transcript
 
-On `/sessions/<id>`, when the session carries a structured [session plan](session-plans.md)
+On `/sessions/<id>`, a structured [session plan](session-plans.md)
 (EGM, OpenSpec, Claude, Codex, Antigravity, OpenCode, Superpowers, or Markdown
-checklist), a `Plan` panel sits between the `Session` summary panel and the
+checklist) draws a `Plan` panel between `Results` and the
 `Transcript` panel, showing the plan format, progress counter and bar,
 proof/review gates, and bounded step list. `SessionRow` shows only a compact
 progress indicator (`format · completed/total`) when a plan is present, leaving
@@ -556,7 +633,8 @@ Show tool errors and explicit turn outcomes separately, so a failed tool
 can be followed by a successful turn.
 Label the chosen file separately from the session archive. Never merge its
 events with the archive, upload them or persist the handle. Stop returns to
-the archive. Local reads show up to 250 recent events from the last 2 MiB
+the archive. Opening a turn link also returns to the archive, where the
+turn is. Local reads show up to 250 recent events from the last 2 MiB
 of a JSONL file or a complete OpenCode export up to 2 MiB. This local view is independent of remote terminal access and
 does not change archive consent or turn metadata-only hooks into a content
 stream.
@@ -860,17 +938,17 @@ light mode; the chosen mix clears 5.7:1 everywhere.
 
 A thing's state maps to one tone wherever it is drawn:
 
-| Thing             | State → tone                                                                                                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                           |
-| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                  |
-| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                        |
-| Session           | live `busy`; idle `warn` (waiting on its user); stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
-| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                            |
-| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                    |
-| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
-| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
-| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                          |
+| Thing             | State → tone                                                                                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                                                                                                                   |
+| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                                                                                                          |
+| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                                                                                                                |
+| Session           | live `busy`; blocked `warn` (named for what it needs); idle `warn` (waiting on its user); last turn failed `fail`, beside the liveness; stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
+| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                                                                                                                    |
+| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                                                                                                            |
+| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                                                                                                              |
+| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                                                                                                        |
+| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                                                                                                                  |
 
 What folding the rows changed on screen: nothing visible. Each list and preview draws the fields, links, marks, test ids
 and classes it drew before. Two attributes were added: `data-status` on the

@@ -33,8 +33,9 @@ import {
 } from './slack-control';
 import { privateChannel, slackApi, verifyChannel } from './slack-http';
 import { lifecycle, statusDialog } from './slack-status';
+import { awaitingForm } from './work-form';
 import { grantForPrincipal, workGrants } from './work-grants';
-import { awaitingForm, interact } from './work-interactions-router';
+import { interact } from './work-interactions-router';
 import type { WorkContext } from './work-mint';
 import {
   sessionDocsForRuns,

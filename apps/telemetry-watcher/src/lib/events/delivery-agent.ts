@@ -5,6 +5,7 @@ import {
   renderAgentEventNotice,
 } from '@agent-lcars/work';
 
+import type { CodexSteer } from './codex-notice';
 import type { DeliveredStore, TimedDeliveryStore } from './delivered-store';
 import {
   type AgentEventDelivery,
@@ -91,6 +92,13 @@ export interface DeliveryAgentDependencies {
     since: number,
     render: (ids: readonly string[]) => Promise<string | undefined>,
   ) => Promise<boolean>;
+  /** Adds notices to a running Codex turn, where the host can. */
+  readonly steerCodex?: (
+    sessionId: string,
+    ids: readonly string[],
+    since: number,
+    render: (ids: readonly string[]) => string | undefined,
+  ) => Promise<CodexSteer>;
   readonly hooks?: Pick<HookNotices, 'offer'>;
   /** Sessions that take notices through their harness's own input API. They
    * are preferred: no terminal is read or typed into for them. */
@@ -1128,6 +1136,46 @@ export class DeliveryAgent {
     }
   }
 
+  /** Adds the notice to a running Codex turn. Undefined says the turn cannot
+   * take it that way, and nothing was submitted. */
+  private async attemptSteer(
+    item: PendingItem,
+    state: SessionQueueState,
+  ): Promise<Attempt | undefined> {
+    const { deps } = this;
+    if (!deps.steerCodex) return undefined;
+    this.takeCompanions(item, state, true);
+    const companions = item.companions ?? [];
+    const group = [item, ...companions];
+    const ids = group.map((entry) => entry.delivery.receiptId);
+    const result = await deps.steerCodex(
+      item.delivery.sessionId,
+      ids,
+      Math.min(...group.map((e) => e.message.publishTime.getTime())),
+      (missing) =>
+        group.some((entry) => !this.canJoinDigest(entry))
+          ? undefined
+          : this.renderGroup(group, missing),
+    );
+    switch (result) {
+      case 'delivered':
+        return {
+          kind: 'delivered',
+          attempt: 1,
+          channel: 'codex-steer',
+          companions,
+        };
+      case 'unconfirmed':
+        // Codex may hold it: later attempts look for the receipt first.
+        for (const id of ids) deps.codexSubmissions?.record(id, deps.now());
+        return { kind: 'retry', why: 'codex-steer-unconfirmed' };
+      case 'declined':
+      case 'unavailable':
+        this.restoreCompanions(item, state);
+        return undefined;
+    }
+  }
+
   private async attemptLoop(
     item: PendingItem,
     state: SessionQueueState,
@@ -1176,6 +1224,17 @@ export class DeliveryAgent {
           state.next = first;
           return { kind: 'yield' };
         }
+      }
+      if (
+        running &&
+        check.codex &&
+        this.canDeliverWhileWorking(item) &&
+        typed === 0
+      ) {
+        const steered = await this.attemptSteer(item, state);
+        if (steered) return steered;
+        const canceledMeanwhile = this.checkCanceled(item);
+        if (canceledMeanwhile) return canceledMeanwhile;
       }
       if (
         running &&
