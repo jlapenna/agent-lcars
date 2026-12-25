@@ -982,12 +982,14 @@ run_timed_provider() {
 }
 
 # One round through the harness's own protocol. Arguments: harness, seconds
-# left, prompt, final-message file, then the harness command.
+# left, prompt, final-message file, then the harness command. The caller may set
+# DRIVEN_ROUND_ENV to `env` options for the driver and everything it starts.
 # Bash runs a trap only between foreground commands, so the round runs in the
 # background for SIGTERM to reach the driver at once. The trap stays after the
 # round: the executor may retire a canceled run while it is being finalized.
 # A SIGTERM before the provider is done is remembered, so no later round starts.
 DRIVEN_ROUND_PID=''
+DRIVEN_ROUND_ENV=()
 PROVIDER_TERMINATED=''
 terminate_driven_round() {
   PROVIDER_TERMINATED=1
@@ -1002,7 +1004,7 @@ run_driven_round() {
   shift 4
   trap terminate_driven_round TERM INT
   PROVIDER_FAILURE_FILE="${PROVIDER_FAILURE_FILE:-}" \
-    timeout --signal=TERM --kill-after=30s "${remaining}s" \
+    env "${DRIVEN_ROUND_ENV[@]}" timeout --signal=TERM --kill-after=30s "${remaining}s" \
     "$PROVIDER_PROCESS_NODE" "$PROVIDER_DRIVE_HELPER" "$harness" "$prompt_file" "$@" \
     > "$message_file" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) &
   DRIVEN_ROUND_PID=$!
@@ -1687,8 +1689,9 @@ never end a turn waiting on one."
   OPENCODE_ROUND_MESSAGE_FILE="$RUNNER_TEMP/opencode-round-message.txt"
   OPENCODE_SESSION_FILE="$RUNNER_TEMP/opencode-session"
   run_driven_opencode_round() {
-    # Unset for the round's processes, as the one-shot command does.
-    local OPENCODE_LLM_API_KEY GITHUB_TOKEN GH_TOKEN
+    # As the one-shot command does. Bash passes an exported variable on to
+    # child processes even where a `local` one hides it.
+    local DRIVEN_ROUND_ENV=(-u OPENCODE_LLM_API_KEY -u GITHUB_TOKEN -u GH_TOKEN)
     PROVIDER_MODEL="$OPENCODE_MODEL" PROVIDER_RESUME_SESSION="${4:-}" \
       PROVIDER_SESSION_FILE="$OPENCODE_SESSION_FILE" \
       run_timed_provider run_driven_round opencode "$1" "$2" "$OPENCODE_ROUND_MESSAGE_FILE" "$OPENCODE_BIN"
