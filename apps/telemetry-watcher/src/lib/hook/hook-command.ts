@@ -367,6 +367,17 @@ export function flusherBundlePath(entry = process.argv[1] ?? ''): string {
 
 export const FLUSHER_BUNDLE = 'lcars-hook-flush.cjs';
 
+/** Whether a named transcript holds nothing yet: missing or zero bytes.
+ * An unnamed or unreadable one is not evidence of a new conversation. */
+function transcriptIsEmpty(transcriptPath: string | undefined): boolean {
+  if (!transcriptPath) return false;
+  try {
+    return fs.statSync(transcriptPath).size === 0;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
 function stateDirectoryFor(deps: HookCommandDependencies): string {
   return path.join(deps.homeDirectory, SESSION_STATE_DIRECTORY);
 }
@@ -615,12 +626,15 @@ async function handleRuntimeHook(
     }
     // An event that names no directory, or too many, cannot be placed.
     if (seen.length === 0 || payload.directoriesTruncated) seen.push('outside');
+    // Only a start the harness calls a new conversation begins a record.
+    // One that names no source must show an empty transcript instead.
     const begins =
       payload.hookEventName === 'SessionStart' &&
       !payload.isSubagent &&
-      (payload.source === undefined ||
-        payload.source === 'startup' ||
-        payload.source === 'clear');
+      (payload.source === 'startup' ||
+        payload.source === 'clear' ||
+        (payload.source === undefined &&
+          transcriptIsEmpty(payload.transcriptPath)));
     if (!recordSessionScope(stateDirectory, payload.sessionId, seen, begins))
       log('scope-unrecorded', `session=${payload.sessionId.slice(0, 8)}`);
   }

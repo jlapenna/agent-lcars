@@ -252,6 +252,7 @@ describe('lcars hook claude', () => {
       readSessionScope(path.join(home, STATE_DIR), SESSION_ID);
     const LISTED = { owner: 'jlapenna', name: 'agent-lcars' };
     const UNLISTED = { owner: 'someone', name: 'private' };
+    const START = { source: 'startup' };
     const run = (
       home: string,
       event: string,
@@ -288,7 +289,7 @@ describe('lcars hook claude', () => {
 
     it('marks a session seen in an unlisted checkout, for good', async () => {
       const home = tempHome();
-      await run(home, 'SessionStart');
+      await run(home, 'SessionStart', START);
       const unlisted = await run(home, 'PostToolUse', {}, UNLISTED);
       expect(unlisted.action).toBe('skipped-unlisted');
       await run(home, 'PostToolUse');
@@ -297,7 +298,7 @@ describe('lcars hook claude', () => {
 
     it('marks a session that starts in an unlisted checkout, before it has any state', async () => {
       const home = tempHome();
-      await run(home, 'SessionStart', {}, UNLISTED);
+      await run(home, 'SessionStart', START, UNLISTED);
       expect(
         readHookSessionState(path.join(home, STATE_DIR), SESSION_ID),
       ).toBeUndefined();
@@ -311,6 +312,24 @@ describe('lcars hook claude', () => {
       expect(scope(home)).toEqual({ leftScope: true, repos: [] });
     });
 
+    it('starts a record without a named source only when the transcript is empty', async () => {
+      const home = tempHome();
+      // The fixture transcript already holds history.
+      await run(home, 'SessionStart');
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
+      const fresh = tempHome();
+      await run(fresh, 'SessionStart', {
+        transcript_path: path.join(fresh, 'not-written-yet.jsonl'),
+      });
+      expect(scope(fresh)).toEqual({
+        leftScope: false,
+        repos: ['jlapenna/agent-lcars'],
+      });
+      const unnamed = tempHome();
+      await run(unnamed, 'SessionStart', { transcript_path: undefined });
+      expect(scope(unnamed)).toEqual({ leftScope: true, repos: [] });
+    });
+
     it.each(['resume', 'fork', 'compact'])(
       'marks a session that starts from earlier history (%s)',
       async (source) => {
@@ -322,7 +341,7 @@ describe('lcars hook claude', () => {
 
     it('marks a session for an event the hook otherwise ignores', async () => {
       const home = tempHome();
-      await run(home, 'SessionStart');
+      await run(home, 'SessionStart', START);
       const ignored = await run(home, 'Notification', {}, UNLISTED);
       expect(ignored.action).toBe('ignored');
       expect(scope(home)?.leftScope).toBe(true);
@@ -330,7 +349,7 @@ describe('lcars hook claude', () => {
 
     it('marks a session for an event that names no directory', async () => {
       const home = tempHome();
-      await run(home, 'SessionStart');
+      await run(home, 'SessionStart', START);
       await run(home, 'PostToolUse', { cwd: undefined });
       expect(scope(home)?.leftScope).toBe(true);
     });
@@ -345,7 +364,11 @@ describe('lcars hook claude', () => {
         ['claude'],
         deps(
           home,
-          payload('SessionStart', { cwd: undefined, workspacePaths: roots }),
+          payload('SessionStart', {
+            ...START,
+            cwd: undefined,
+            workspacePaths: roots,
+          }),
           { resolveGitRepo },
         ),
       );
@@ -355,7 +378,7 @@ describe('lcars hook claude', () => {
 
     it("counts a subagent's checkout against its parent, even when its event is skipped", async () => {
       const home = tempHome();
-      await run(home, 'SessionStart');
+      await run(home, 'SessionStart', START);
       // A subagent event this hook skips: no child transcript to verify.
       const skipped = await run(
         home,
