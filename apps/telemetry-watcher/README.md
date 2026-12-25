@@ -234,15 +234,19 @@ hooks reported in the last 24 hours. It follows one when all of these hold:
   that session unshared until the operator runs `lcars session archive
 --consent` for it again;
 - the operator is not following it with `--consent <path> --follow`. The
-  sharer leaves that window alone and takes over once it has lapsed.
+  sharer leaves that window alone and takes over once it has lapsed. A
+  snapshot the sharer was already uploading when that follow starts still
+  publishes, and the follow then stops at its next renewal: start it again.
 
 The hook keeps the transcript path in the session's local state file, and
 where it saw the session in two files beside it that only ever grow:
 `<session>.scope`, one repository a line, and the empty mark
 `<session>.left-scope`. It writes them first, for every hook event, before
 it decides whether to ignore, skip or send the event, and none of it is
-sent. When it cannot write the mark it spoils or removes the record
-instead, so the session is still never shared. The consent and the
+sent. The record appears whole or not at all, and one found empty or cut
+off mid-line, as a hook killed while writing would leave it, counts as
+outside the consent. When the hook cannot write the mark it spoils or
+removes the record instead, so the session is still never shared. The consent and the
 allowlist are read again on every look and before every upload and
 publication, so narrowing either one stops sharing within about ten
 seconds, without a snapshot.
@@ -258,8 +262,9 @@ agent removes live windows and archives nothing. The sharer checks again
 before it claims a capture, before it uploads and before it publishes: a
 transcript is not uploaded once consent is withdrawn, an upload already under
 way is removed instead of published, and the abandoned capture is recorded as
-failed so the session is not left pending. A snapshot never overwrites a revocation made after
-the command read the session, for the per-session command as well.
+failed so the session is not left pending. A snapshot never overwrites a
+revocation made after the command read the session, for the per-session
+command as well.
 
 A session that cannot be followed is tried again with a delay that doubles
 from thirty seconds to ten minutes; a change to the consent or the allowlist
