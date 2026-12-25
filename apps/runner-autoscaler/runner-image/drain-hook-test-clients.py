@@ -7,6 +7,7 @@ names = {}
 empty_scans = 0
 
 KNOWN_LABELS = {
+    'agy': 'agy',
     'bash': 'bash',
     'claude': 'claude',
     'codex': 'codex',

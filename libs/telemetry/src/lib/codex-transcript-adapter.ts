@@ -293,7 +293,7 @@ export const codexAdapter: TranscriptAdapter = {
         }
       } else if (
         lineType === 'response_item' &&
-        payloadType === 'custom_tool_call'
+        (payloadType === 'custom_tool_call' || payloadType === 'function_call')
       ) {
         const name = asString(payload['name']);
         if (name) {
