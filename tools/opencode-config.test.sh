@@ -81,7 +81,7 @@ import pathlib, sys
 image, hook = (pathlib.Path(name).read_text() for name in sys.argv[1:])
 logical = ' '.join(image.replace('\\\n', '').split())
 expected = ('RUN --network=none python3 /usr/local/lib/agent-lcars/drain-hook-test-clients.test.py && '
-  'case "$(uname -m)" in aarch64 | arm64) claude --version && codex --version && opencode --version ;; '
+  'case "$(uname -m)" in aarch64 | arm64) claude --version && codex --version && agy --version && pi --version && opencode --version ;; '
   '*) bash /usr/local/lib/agent-lcars/hook-telemetry.test.sh ;; esac')
 assert expected in logical, 'runner image must execute the full hook gate on native builds without registry access'
 assert hook.rstrip().splitlines()[-1] == 'exec bash "$(dirname "${BASH_SOURCE[0]}")/opencode-continuation.test.sh"', 'full hook gate must unconditionally transfer to real OpenCode continuation'

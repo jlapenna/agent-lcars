@@ -1,5 +1,9 @@
-import { workRepository } from '@agent-lcars/work';
-import { itemStateSchema, workIdSchema } from '@agent-lcars/work';
+import {
+  isInternalWork,
+  itemStateSchema,
+  workIdSchema,
+  workRepository,
+} from '@agent-lcars/work';
 import type { ItemRunView } from '@agent-lcars/work/derive';
 
 import { isEventWork } from './event-work';
@@ -40,7 +44,8 @@ const WINDOW_MS: Record<WorkWindow, number> = {
 };
 
 export interface WorkViewFilters {
-  activity?: 'events';
+  /** Absent hides internal work; `events` and `all` include it. */
+  activity?: 'events' | 'all';
   agent?: string;
   window?: WorkWindow;
   q?: string;
@@ -62,7 +67,38 @@ export function parseWorkViewFilters(params: WorkListParams): WorkViewFilters {
     agent,
     window,
     q,
-    ...(params.activity === 'events' ? { activity: 'events' as const } : {}),
+    ...(params.activity === 'events' || params.activity === 'all'
+      ? { activity: params.activity }
+      : {}),
+  };
+}
+
+/** True when a filter narrows the view. All work only stops hiding internal
+ * work, so it narrows nothing. */
+export function narrowsWorkView(filters: WorkViewFilters): boolean {
+  return Boolean(
+    filters.activity === 'events' ||
+    filters.agent ||
+    filters.window ||
+    filters.q,
+  );
+}
+
+/** The view's row test, counting the internal work it left out: items that
+ * pass every other filter and are hidden only because no activity asked for
+ * them. */
+export function workViewMatcher(filters: WorkViewFilters, now: number) {
+  let hiddenInternal = 0;
+  return {
+    matches(item: Parameters<typeof matchesWorkView>[0]): boolean {
+      if (!matchesWorkView(item, filters, now)) return false;
+      if (filters.activity !== undefined || !isInternalWork(item)) return true;
+      hiddenInternal += 1;
+      return false;
+    },
+    get hiddenInternal() {
+      return hiddenInternal;
+    },
   };
 }
 

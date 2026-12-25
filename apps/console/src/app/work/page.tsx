@@ -24,13 +24,14 @@ import { WorkHome } from './work-home';
 import { WorkList } from './work-list';
 import {
   firstParamValues,
-  matchesWorkView,
+  narrowsWorkView,
   parseWorkListQuery,
   parseWorkViewFilters,
   WORK_PAGE_LIMIT,
   WORK_WINDOWS,
   workListHref,
   type WorkListParams,
+  workViewMatcher,
 } from './work-list-query';
 import { scanWorkPages } from './work-list-scan';
 import { queueName } from './work-queue';
@@ -70,26 +71,21 @@ const readWorkView = cache(async (key: string) => {
   } catch {
     return { invalid: true as const };
   }
-  const now = Date.now();
   const filtered = Boolean(
-    input.state ||
-    input.repo ||
-    input.principal ||
-    filters.activity ||
-    filters.agent ||
-    filters.window ||
-    filters.q,
+    input.state || input.repo || input.principal || narrowsWorkView(filters),
   );
+  const view = workViewMatcher(filters, Date.now());
   const scan = await scanWorkPages<ListedWork, ListError>({
     list: async (cursor) => {
       const [error, page] = await listItems({ ...input, cursor });
       return error ? { error } : { page };
     },
     cursor: input.cursor,
-    matches: (item) => matchesWorkView(item, filters, now),
-    scan: filtered,
+    matches: (item) => view.matches(item),
+    // Hiding internal work can empty a store page like any other filter.
+    scan: filtered || filters.activity === undefined,
   });
-  return { input, filtered, scan };
+  return { input, filtered, scan, hiddenInternal: view.hiddenInternal };
 });
 
 async function WorkBody({
@@ -108,7 +104,7 @@ async function WorkBody({
       </Text>
     );
   }
-  const { input, filtered, scan } = view;
+  const { input, filtered, scan, hiddenInternal } = view;
   if ('error' in scan) {
     const err = scan.error;
     return (
@@ -153,6 +149,21 @@ async function WorkBody({
             ? `Searched ${examined}${scan.nextCursor ? '; older work continues on the next page.' : ', through the oldest.'}`
             : `Showing ${examined}.`}
         </Text>
+        {hiddenInternal > 0 && (
+          <Text size="xs" c="dimmed" data-testid="work-internal-hidden">
+            {hiddenInternal} internal {hiddenInternal === 1 ? 'item' : 'items'}{' '}
+            hidden.{' '}
+            <Anchor
+              href={workListHref({
+                ...query,
+                cursor: undefined,
+                activity: 'all',
+              })}
+            >
+              Show all work
+            </Anchor>
+          </Text>
+        )}
         <Group mt="sm" wrap="wrap">
           {input.cursor && (
             <Anchor href={workListHref({ ...query, cursor: undefined })}>
@@ -231,8 +242,9 @@ function WorkViewContent({
                     label="Activity"
                     value={query.activity}
                     options={[
-                      { value: '', label: 'All work' },
+                      { value: '', label: 'Hide internal work' },
                       { value: 'events', label: 'Event-driven work' },
+                      { value: 'all', label: 'All work' },
                     ]}
                   />
                 ),

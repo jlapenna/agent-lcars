@@ -204,6 +204,19 @@ export function readStoredWorkSpec(
     : { title, pipeline };
 }
 
+/** Work LCARS admits for its own operation rather than for a person: the
+ * summaries it writes and its issue triage. Lists leave it out by default
+ * (docs/console-information-architecture.md, "Internal work"). */
+export function isInternalWork(work: {
+  origin: { principal: string };
+  spec: { pipeline: string };
+}): boolean {
+  return (
+    (SUMMARY_PIPELINES as readonly string[]).includes(work.spec.pipeline) ||
+    work.origin.principal === 'svc:fleet-triage'
+  );
+}
+
 /** Event-owned operations advance through their source, never manual replies. */
 export function isSourceManagedWork(payload: unknown): boolean {
   const parsed = storedWorkPayloadSchema.safeParse(payload);

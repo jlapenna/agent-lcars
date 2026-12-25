@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   clawWorkSpecSchema,
+  isInternalWork,
   isSourceManagedWork,
   PIPELINES,
   readStoredWorkSpec,
@@ -252,5 +253,38 @@ describe('clawWorkSpecSchema', () => {
     expect(workSpecSchema.safeParse(clawSpec).success).toBe(false);
     expect(storedClawWorkSpec({ origin, spec })).toBeUndefined();
     expect(storedClawWorkSpec(undefined)).toBeUndefined();
+  });
+});
+
+describe('isInternalWork', () => {
+  const user = { principal: 'user:jlapenna' };
+
+  it('names the work LCARS admits for itself: summaries and issue triage', () => {
+    for (const pipeline of ['inbox-summary', 'handoff-summary']) {
+      expect(
+        isInternalWork({
+          origin: { principal: 'svc:inbox-summary' },
+          spec: { pipeline },
+        }),
+      ).toBe(true);
+    }
+    expect(
+      isInternalWork({
+        origin: { principal: 'svc:fleet-triage' },
+        spec: { pipeline: 'opencode' },
+      }),
+    ).toBe(true);
+  });
+
+  it('leaves requested, scheduled, job and claw agent work visible', () => {
+    for (const pipeline of ['claude', 'goose', 'claw-openclaw']) {
+      expect(isInternalWork({ origin: user, spec: { pipeline } })).toBe(false);
+    }
+    expect(
+      isInternalWork({
+        origin: { principal: 'svc:scheduler' },
+        spec: { pipeline: 'codex' },
+      }),
+    ).toBe(false);
   });
 });

@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   firstParamValues,
   matchesWorkView,
+  narrowsWorkView,
   parseWorkListQuery,
   parseWorkViewFilters,
+  workViewMatcher,
 } from './work-list-query';
 
 const now = Date.parse('2026-10-13T12:00:00Z');
@@ -118,5 +120,58 @@ describe('Work view filters', () => {
     expect(matchesWorkView(item, { q: 'HEALTHZ' }, now)).toBe(true);
     expect(matchesWorkView(item, { q: 'agent-lcars' }, now)).toBe(true);
     expect(matchesWorkView(item, { q: 'nope' }, now)).toBe(false);
+  });
+});
+
+describe('internal work', () => {
+  const summary = {
+    ...item,
+    spec: {
+      title: 'Inbox summary: Verify PR #7532',
+      pipeline: 'inbox-summary',
+    },
+    origin: { principal: 'svc:inbox-summary' },
+    runs: [
+      {
+        pipeline: 'inbox-summary',
+        sourceRevision: { key: 'revision', input: { context: '{}' } },
+      },
+    ],
+  };
+  const triage = { ...item, origin: { principal: 'svc:fleet-triage' } };
+
+  it('is hidden and counted until an activity asks for it', () => {
+    const view = workViewMatcher(parseWorkViewFilters({}), now);
+    expect([item, summary, triage].map((row) => view.matches(row))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(view.hiddenInternal).toBe(2);
+  });
+
+  it.each(['all', 'events'])('is listed under activity=%s', (activity) => {
+    const view = workViewMatcher(parseWorkViewFilters({ activity }), now);
+    expect(view.matches(summary)).toBe(true);
+    expect(view.hiddenInternal).toBe(0);
+  });
+
+  it('counts only the hidden items the other filters would have listed', () => {
+    const view = workViewMatcher(parseWorkViewFilters({ q: 'healthz' }), now);
+    expect(view.matches(summary)).toBe(false);
+    expect(view.matches(triage)).toBe(false);
+    expect(view.hiddenInternal).toBe(1);
+  });
+
+  it('treats All work as no narrowing, and an unknown activity as the default', () => {
+    expect(narrowsWorkView(parseWorkViewFilters({ activity: 'all' }))).toBe(
+      false,
+    );
+    expect(narrowsWorkView(parseWorkViewFilters({ activity: 'events' }))).toBe(
+      true,
+    );
+    expect(
+      parseWorkViewFilters({ activity: 'other' }).activity,
+    ).toBeUndefined();
   });
 });

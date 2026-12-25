@@ -889,6 +889,7 @@ COPY --from=telemetry-watcher-build \
     /repo/apps/runner-autoscaler/runner-image/drain-hook-test-clients.test.py \
     /repo/apps/runner-autoscaler/runner-image/hook-telemetry.test.sh \
     /repo/apps/runner-autoscaler/runner-image/hook-telemetry-assertions.sh \
+    /repo/apps/runner-autoscaler/runner-image/pace-hook-events.sh \
     /repo/apps/runner-autoscaler/runner-image/opencode-continuation.test.sh \
     /repo/apps/runner-autoscaler/runner-image/opencode-continuation.test.py \
     /usr/local/lib/agent-lcars/
@@ -928,9 +929,9 @@ RUN --network=none bash /usr/local/lib/agent-lcars/prepare-opencode-store.sh
 # The script documents why bare concurrent startups are a lock race (#2071).
 RUN --network=none bash /usr/local/lib/agent-lcars/check-opencode-concurrent-readers.sh
 
-# The hook fixture runs the real Claude/Codex clients, then one real OpenCode
-# run that proves both telemetry and automatic compaction/continuation with the
-# global instructions/plugins. Every assertion gates publication; no registry
+# The hook fixture runs the real Claude, Codex, Antigravity and Pi clients, then
+# one real OpenCode run that proves both telemetry and automatic
+# compaction/continuation with the global instructions/plugins. Every assertion gates publication; no registry
 # connection may hide an unprepared dependency during this proof.
 # The arm64 variant is built under QEMU, where the full contract takes ~520s
 # against ~20s natively and flakes at its deadline (#3070). The amd64 build and
@@ -938,7 +939,7 @@ RUN --network=none bash /usr/local/lib/agent-lcars/check-opencode-concurrent-rea
 # proves that its binaries and hook clients execute at all.
 RUN --network=none python3 /usr/local/lib/agent-lcars/drain-hook-test-clients.test.py && \
     case "$(uname -m)" in \
-      aarch64 | arm64) claude --version && codex --version && opencode --version ;; \
+      aarch64 | arm64) claude --version && codex --version && agy --version && pi --version && opencode --version ;; \
       *) bash /usr/local/lib/agent-lcars/hook-telemetry.test.sh ;; \
     esac
 
