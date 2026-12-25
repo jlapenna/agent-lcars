@@ -41,6 +41,11 @@ const SNAPSHOT_PREFIX = 'lcars-opencode-';
 const STALE_SNAPSHOT_MS = 10 * 60 * 1000;
 // Upper bound on how long shutdown waits for in-flight reports.
 const DISPOSE_WAIT_MS = 5000;
+// OpenCode sets up a changed plugin again in the same process. The old copy
+// leaves its attached sessions here for the new one, which would otherwise
+// not know an idle session until its next turn.
+const HANDOFF = Symbol.for('agent-lcars.notice-sessions');
+const HANDOFF_MS = 10000;
 // Lifecycle events outrank tool events when a report is queued behind one
 // already in flight.
 const PRIORITY = {
@@ -444,13 +449,27 @@ export default {
       })();
     }
 
+    for (const [sessionID, was] of globalThis[HANDOFF] ?? []) {
+      const fresh = Date.now() - was.at < HANDOFF_MS;
+      if (fresh && was.fallbackDirectory !== fallbackDirectory) continue;
+      globalThis[HANDOFF].delete(sessionID);
+      if (fresh) trackState(sessionID, was.state);
+    }
+
     return async () => {
       // Let queued microtasks on the event iterable deliver final execution
       // events before aborting the subscription and draining in-flight hooks.
       await Promise.resolve();
       await Promise.resolve();
       ac.abort();
-      for (const sessionID of attachedSessions) detachNotices(sessionID);
+      const left = (globalThis[HANDOFF] ??= new Map());
+      for (const sessionID of attachedSessions) {
+        detachNotices(sessionID);
+        // Deleted sessions have no state.
+        const state = sessionStates.get(sessionID);
+        if (!state) continue;
+        left.set(sessionID, { state, fallbackDirectory, at: Date.now() });
+      }
       if (eventLoop) await eventLoop.catch(() => undefined);
       await drain();
     };

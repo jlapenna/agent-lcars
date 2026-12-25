@@ -294,3 +294,54 @@ it('adds notice context for a completed tool to the running turn', async () => {
   });
   await cleanup?.();
 });
+
+it('attaches the open sessions again when OpenCode reloads the plugin', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('LCARS_RUN_ID', '');
+  const setUp = async (directory: string, events: unknown[] = []) => {
+    const cleanup = await telemetry.setup({
+      location: { directory },
+      session: {
+        get: async ({ sessionID }: { sessionID: string }) => ({
+          id: sessionID,
+          location: { directory },
+        }),
+        context: async () => [],
+      },
+      event: {
+        subscribe: async function* () {
+          yield* events;
+        },
+      },
+    } as never);
+    await vi.advanceTimersByTimeAsync(1);
+    return cleanup as () => Promise<void>;
+  };
+  const created = (sessionID: string) => ({
+    type: 'session.created',
+    data: { sessionID },
+  });
+  const attached = () =>
+    vi
+      .mocked(attachNotices)
+      .mock.calls.map(([, id, state]) => `${id}:${state}`);
+
+  const cleanup = await setUp('/a', [
+    created('open'),
+    created('gone'),
+    { type: 'session.deleted', data: { sessionID: 'gone' } },
+  ]);
+  vi.mocked(attachNotices).mockClear();
+  await cleanup();
+  await setUp('/b');
+  expect(attached()).toEqual([]);
+  const reloaded = await setUp('/a');
+  expect(attached()).toEqual(['open:idle']);
+
+  // A later start is not a reload.
+  vi.mocked(attachNotices).mockClear();
+  await reloaded();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await setUp('/a');
+  expect(attached()).toEqual([]);
+});
