@@ -510,8 +510,8 @@ source in its own `telemetry-watcher-build` stage.
 
 ## Event delivery agent (`lcars events agent`)
 
-A long-running user service on each workstation (#3538, #3568) that types
-event notices into the sessions that subscribed to them. The workstation
+A long-running user service on each workstation (#3538, #3568) that
+delivers event notices to the sessions that subscribed to them. The workstation
 launcher sends `lcars events ...` to its own bundle
 (`src/events-agent-cli.ts`), so no other command loads the Pub/Sub client.
 
@@ -539,6 +539,11 @@ launcher sends `lcars events ...` to its own bundle
   typed. A finished delivery id is recorded under
   `~/.local/state/agent-lcars/events-agent/delivered.json`, so a repeat is
   dropped.
+- **Attached sessions:** a Claude Code, OpenCode or Pi session that attached
+  over `notices.sock` gets its notices through the harness's own input API,
+  working or idle, in a terminal or not
+  ([contract](../../docs/event-subscriptions.md#attached-sessions)). The target
+  check and delivery below apply to every other session.
 - **Target check:** for Codex, the host reads the full thread UUID from the live Codex TUI status line. Include `thread-id` in `tui.status_line`. The status line must sit immediately above a recognized footer hint, including `tab to queue message`.
   Exactly one complete local screen must identify the requested thread with a known status.
   A failed read or hidden identity on another terminal cannot veto that match.
@@ -578,4 +583,6 @@ launcher sends `lcars events ...` to its own bundle
   with the digest. A refused submission returns its entries to the queue.
 - **Observability:** Prometheus metrics on `127.0.0.1:9478/metrics`
   (`LCARS_EVENTS_METRICS_PORT`), `/healthz`, and JSON log lines on stdout that
-  never carry notice text.
+  never carry notice text. A delivery's `channel`, in its log line and in
+  `lcars_events_agent_deliveries_total`, says how it arrived
+  ([values](../../docs/lifecycle-systems.md#host-delivery-outcomes)).

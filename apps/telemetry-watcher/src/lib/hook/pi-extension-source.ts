@@ -1,5 +1,6 @@
-// Installed verbatim. Pi loads this file in its own extension runtime.
-export const PI_EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=2
+import { OPENCODE_NOTICES_MODULE } from './opencode-plugin-source';
+
+const EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=3
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -32,13 +33,26 @@ export default function (pi) {
       child.stdin.end(body);
     })).catch(() => {});
   }
+  function attach(ctx, state) {
+    const id = ctx.sessionManager.getSessionId();
+    attachNotices('pi', id, state, ({ ids, text }) => pi.sendMessage(
+      { customType: 'lcars-notice', content: text, display: true, details: { ids } },
+      { triggerTurn: true, deliverAs: 'steer' },
+    ));
+  }
   pi.on('session_start', (event, ctx) => {
     lastTool = 0;
+    attach(ctx, 'idle');
     submit('SessionStart', ctx, {source: event.reason});
+  });
+  pi.on('message_start', ({ message }, ctx) => {
+    if (message.role !== 'custom' || message.customType !== 'lcars-notice') return;
+    settleNotices(ctx.sessionManager.getSessionId(), message.details.ids, true);
   });
   pi.on('agent_start', (_, ctx) => {
     failed = false;
     openPrompts = 0;
+    attach(ctx, 'working');
     submit('UserPromptSubmit', ctx);
   });
   pi.on('tool_execution_end', (_, ctx) => {
@@ -59,10 +73,12 @@ export default function (pi) {
   });
   pi.on('agent_before_settle', (event) => { failed = event.outcome === 'error'; });
   pi.on('agent_settled', (_, ctx) => {
+    attach(ctx, 'idle');
     if (failed) submit('StopFailure', ctx);
     else submit('Stop', ctx);
   });
   pi.on('session_shutdown', async (event, ctx) => {
+    detachNotices(ctx.sessionManager.getSessionId());
     submit('SessionEnd', ctx, {reason: event.reason});
     let timer;
     await Promise.race([pending, new Promise(resolve => { timer = setTimeout(resolve, 5000); })]);
@@ -70,3 +86,7 @@ export default function (pi) {
   });
 }
 `;
+
+/** Installed verbatim. Pi loads this one file in its own extension runtime,
+ *  so the shared attach client is appended to it. */
+export const PI_EXTENSION = `${EXTENSION}\n${OPENCODE_NOTICES_MODULE}`;

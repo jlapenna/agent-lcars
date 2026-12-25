@@ -1,5 +1,6 @@
 import * as http from 'node:http';
 
+import { HARNESS_CHANNEL } from '@agent-lcars/telemetry';
 import {
   SESSION_ATTENTION_STATES,
   SESSION_MESSAGE_OUTCOMES,
@@ -33,6 +34,18 @@ export const DELIVERY_OUTCOMES = [
   'dropped',
 ] as const;
 export type DeliveryOutcome = (typeof DELIVERY_OUTCOMES)[number];
+
+/** How a delivered notice reached its session. */
+export const DELIVERY_CHANNELS = [
+  /** The harness's own input API, in an attached session. */
+  'native',
+  /** Context a tool or model hook returned during a running turn. */
+  'hook',
+  'codex-queue',
+  /** Typed into the session's herdr-core terminal. */
+  'terminal',
+] as const;
+export type DeliveryChannel = (typeof DELIVERY_CHANNELS)[number];
 
 /** Session reports: reported; retried (will try again); rejected (LCARS
  * refused it, so it is not retried); failed (given up after retries). */
@@ -111,6 +124,7 @@ export class DeliveryMetrics {
   /** Unix seconds; 0 until the first successful pull. */
   lastSuccessfulPull = 0;
   streamErrors = 0;
+  attachedSessions: () => ReadonlyMap<string, number> = () => new Map();
   readonly deliveries = new Map<DeliveryOutcome, number>(
     DELIVERY_OUTCOMES.map((outcome) => [outcome, 0]),
   );
@@ -135,7 +149,7 @@ export class DeliveryMetrics {
   operatorMessagesAccepted: () => boolean = () => false;
 
   private readonly registry = new Registry();
-  private readonly deliveriesCounter: Counter<'outcome'>;
+  private readonly deliveriesCounter: Counter<'outcome' | 'channel'>;
   private readonly undeliverableCounter: Counter<'reason'>;
   private readonly localRequestsCounter: Counter<'op' | 'outcome'>;
   private readonly sessionReportsCounter: Counter<'kind' | 'outcome'>;
@@ -277,13 +291,33 @@ export class DeliveryMetrics {
 
     this.deliveriesCounter = new Counter({
       name: `${PREFIX}_deliveries_total`,
-      help: 'Deliveries by outcome; retried is a delivery released back to Pub/Sub while its session stayed busy.',
-      labelNames: ['outcome'] as const,
+      help: 'Deliveries by outcome, and by channel once delivered; retried is a delivery released back to Pub/Sub while its session stayed busy.',
+      labelNames: ['outcome', 'channel'] as const,
       registers,
     });
     for (const outcome of DELIVERY_OUTCOMES) {
-      this.deliveriesCounter.inc({ outcome }, 0);
+      for (const channel of outcome === 'delivered'
+        ? DELIVERY_CHANNELS
+        : ['none'])
+        this.deliveriesCounter.inc({ outcome, channel }, 0);
     }
+
+    const attachedSessions = () => this.attachedSessions();
+    new Gauge({
+      name: `${PREFIX}_attached_sessions`,
+      help: 'Sessions attached for native delivery now; zero is idle when none runs.',
+      labelNames: ['runtime'] as const,
+      registers,
+      collect() {
+        this.reset();
+        const counts = attachedSessions();
+        for (const [runtime, { interactive }] of Object.entries(
+          HARNESS_CHANNEL,
+        ))
+          if (interactive.transport === 'in-process')
+            this.set({ runtime }, counts.get(runtime) ?? 0);
+      },
+    });
 
     this.undeliverableCounter = new Counter({
       name: `${PREFIX}_undeliverable_total`,
@@ -416,9 +450,9 @@ export class DeliveryMetrics {
     return this.registry.contentType;
   }
 
-  count(outcome: DeliveryOutcome): void {
+  count(outcome: DeliveryOutcome, channel?: DeliveryChannel): void {
     this.deliveries.set(outcome, (this.deliveries.get(outcome) ?? 0) + 1);
-    this.deliveriesCounter.inc({ outcome });
+    this.deliveriesCounter.inc({ outcome, channel: channel ?? 'none' });
   }
 
   countUndeliverable(reason: UndeliverableReason): void {

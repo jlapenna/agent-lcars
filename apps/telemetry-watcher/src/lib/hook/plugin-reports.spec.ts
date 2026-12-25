@@ -1,17 +1,23 @@
 import * as fs from 'node:fs';
+import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { OPENCODE_TELEMETRY_PLUGIN } from './opencode-plugin-source';
+import {
+  OPENCODE_NOTICES_MODULE,
+  OPENCODE_TELEMETRY_PLUGIN,
+} from './opencode-plugin-source';
 import { PI_EXTENSION } from './pi-extension-source';
 
 /** Runs the installed plugin sources against a fake `lcars` that records the
- * payloads it is given. */
+ * payloads it is given, and a fake events agent that records the states. */
 let home: string;
-beforeEach(() => {
+let events: http.Server;
+let states: string[];
+beforeEach(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-plugin-'));
   const bin = path.join(home, '.local/bin');
   fs.mkdirSync(bin, { recursive: true });
@@ -22,9 +28,28 @@ beforeEach(() => {
   );
   vi.stubEnv('HOME', home);
   vi.stubEnv('LCARS_RUN_ID', '');
+  // Never the host's own events agent.
+  vi.stubEnv('LCARS_EVENTS_SOCKET', path.join(home, 'events.sock'));
+  states = [];
+  events = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      const { state } = JSON.parse(body) as { state?: string };
+      if (state) states.push(state);
+      // An attached session's stream stays open.
+      if (request.url === '/attach') response.write('');
+      else response.end();
+    });
+  });
+  await new Promise<void>((resolve) =>
+    events.listen(path.join(home, 'notices.sock'), resolve),
+  );
 });
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllEnvs();
+  events.closeAllConnections();
+  await new Promise((resolve) => events.close(resolve));
   fs.rmSync(home, { recursive: true, force: true });
 });
 
@@ -49,13 +74,15 @@ const names = () => payloads().map((p) => p['hook_event_name']);
 
 describe('OpenCode plugin', () => {
   it('reports prompts for the root session, their answer, and a failed turn', async () => {
+    fs.writeFileSync(path.join(home, 'package.json'), '{"type":"module"}');
+    fs.writeFileSync(path.join(home, 'notices.js'), OPENCODE_NOTICES_MODULE);
     const plugin = await load('plugin.mjs', OPENCODE_TELEMETRY_PLUGIN);
-    const events: unknown[] = [];
+    const queue: unknown[] = [];
     let wake = () => undefined as void;
     async function* subscribe({ signal }: { signal: AbortSignal }) {
       signal.addEventListener('abort', () => wake());
       while (!signal.aborted) {
-        const next = events.shift();
+        const next = queue.shift();
         if (next) yield next;
         else await new Promise<void>((resolve) => (wake = resolve));
       }
@@ -72,12 +99,12 @@ describe('OpenCode plugin', () => {
       },
     });
     const emit = async (type: string, data: unknown, count: number) => {
-      events.push({ type, data });
+      queue.push({ type, data });
       wake();
       await vi.waitFor(() => expect(payloads()).toHaveLength(count), 5_000);
     };
     await emit('session.created', { sessionID: 'root' }, 1);
-    events.push({
+    queue.push({
       type: 'session.created',
       data: { sessionID: 'child', parentID: 'root' },
     });
@@ -92,16 +119,24 @@ describe('OpenCode plugin', () => {
       3,
     );
     // Neither a parallel tool nor the first answer closes the question.
-    events.push({
+    queue.push({
       type: 'session.tool.success',
       data: { id: 't1', sessionID: 'root' },
     });
-    events.push({
+    queue.push({
       type: 'permission.replied',
       data: { sessionID: 'child', requestID: 'p1', reply: 'once' },
     });
     await emit('form.replied', { id: 'f1', sessionID: 'root' }, 4);
+    queue.push({
+      type: 'session.execution.started',
+      data: { sessionID: 'root' },
+    });
+    wake();
+    await vi.waitFor(() => expect(states.at(-1)).toBe('working'), 5_000);
     await emit('session.execution.failed', { sessionID: 'root' }, 5);
+    // A failed turn leaves the session free to take a notice.
+    await vi.waitFor(() => expect(states.at(-1)).toBe('idle'), 5_000);
     await dispose();
     expect(names()).toEqual([
       'SessionStart',
@@ -144,6 +179,7 @@ describe('Pi extension', () => {
     emit('ui_prompt_end', { kind: 'select' });
     emit('agent_before_settle', { outcome: 'error' });
     emit('agent_settled', { aborted: false });
+    await vi.waitFor(() => expect(states).toEqual(['working', 'idle']), 5_000);
     emit('agent_start');
     emit('agent_before_settle', { outcome: 'completed' });
     emit('agent_settled', { aborted: false });
