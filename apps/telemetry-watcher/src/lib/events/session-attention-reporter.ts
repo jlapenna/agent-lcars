@@ -39,17 +39,6 @@ export const ATTENTION_RETRY_INITIAL_MS = 5_000;
 export const ATTENTION_RETRY_MAX_MS = 5 * 60_000;
 export const SESSION_ATTENTION_FILE = 'session-attention.json';
 
-export const SESSION_ATTENTION_OUTCOMES = [
-  'reported',
-  /** Will be tried again. */
-  'retried',
-  /** LCARS refused the wait; not sent again until the session waits on
-   * something else. */
-  'rejected',
-] as const;
-export type SessionAttentionOutcome =
-  (typeof SESSION_ATTENTION_OUTCOMES)[number];
-
 /** A wait LCARS holds for a session, as far as this host knows. A session
  * with no entry has none there. */
 export interface ReportedAttention {

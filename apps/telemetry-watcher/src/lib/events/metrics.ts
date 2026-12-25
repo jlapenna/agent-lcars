@@ -6,10 +6,6 @@ import {
 } from '@agent-lcars/work';
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
 
-import {
-  SESSION_ATTENTION_OUTCOMES,
-  type SessionAttentionOutcome,
-} from './session-attention-reporter';
 import type { SessionReportKind } from './subscribe-forwarder';
 import {
   UNDELIVERABLE_REASONS,
@@ -45,6 +41,17 @@ export const SESSION_REPORT_OUTCOMES = [
   'failed',
 ] as const;
 export type SessionReportOutcome = (typeof SESSION_REPORT_OUTCOMES)[number];
+
+export const SESSION_ATTENTION_OUTCOMES = [
+  'reported',
+  /** Will be tried again. */
+  'retried',
+  /** LCARS refused the wait; not sent again until the session waits on
+   * something else. */
+  'rejected',
+] as const;
+export type SessionAttentionOutcome =
+  (typeof SESSION_ATTENTION_OUTCOMES)[number];
 
 /** Seconds from the router publishing a delivery to its turn starting. */
 const LATENCY_BUCKETS = [1, 5, 15, 30, 60, 300, 900, 3_600, 21_600] as const;
