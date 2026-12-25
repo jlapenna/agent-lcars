@@ -67,6 +67,9 @@ export function notificationDecisions(
 ): NotificationDecisionSnapshot[] {
   return cards.flatMap((card) => {
     if ('session' in card) {
+      // A finished turn is an Inbox row, not a notification: turns finish
+      // all day across a workstation's sessions and none is a decision.
+      if (card.attention !== 'blocked') return [];
       // Only a title the session declared: one its harness took from the
       // conversation (Codex's is the first user message) would put message
       // text on a lock screen.
@@ -77,14 +80,11 @@ export function notificationDecisions(
       return [
         {
           id: inboxCardKey(card),
-          // Each new wait notifies once: its reason and when it began.
+          // Each new block notifies once: when it began.
           generation: inboxCardSignature(card),
           ...(title ? { title } : {}),
           // The reason and the host only, never text from the session.
-          decision:
-            card.attention === 'blocked'
-              ? `Waiting on an approval or question on ${card.host}`
-              : `Finished a turn on ${card.host}`,
+          decision: `Waiting on an approval or question on ${card.host}`,
         },
       ];
     }

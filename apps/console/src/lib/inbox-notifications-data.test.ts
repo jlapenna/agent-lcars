@@ -121,7 +121,7 @@ describe('notification authorization and privacy', () => {
       warnings: [],
     });
   });
-  it('notifies for a local session that needs its operator, naming the reason and host only', async () => {
+  it('notifies for a blocked local session only, naming the reason and host', async () => {
     mocks.native.mockResolvedValue([]);
     mocks.attention.mockResolvedValue({
       cards: [waitingSession('waiting'), waitingSession('blocked', 's2')],
@@ -130,13 +130,8 @@ describe('notification authorization and privacy', () => {
     });
     const snapshot = await loadInboxNotificationSnapshot();
     expect(snapshot.available).toBe(true);
+    // The finished turn (s1) is an Inbox row, never a notification.
     expect(snapshot.decisions).toEqual([
-      {
-        id: 'session:s1',
-        generation: 'waiting|2026-10-10T01:00:00.000Z',
-        title: 'Fix the importer',
-        decision: 'Finished a turn on pike',
-      },
       {
         id: 'session:s2',
         generation: 'blocked|2026-10-10T01:00:00.000Z',
@@ -166,12 +161,6 @@ describe('notification authorization and privacy', () => {
     const snapshot = await loadInboxNotificationSnapshot();
     expect(snapshot.decisions).toEqual([
       {
-        id: 'session:s1',
-        generation: 'waiting|2026-10-10T01:00:00.000Z',
-        title: 'Session on pike',
-        decision: 'Finished a turn on pike',
-      },
-      {
         id: 'session:s2',
         generation: 'blocked|2026-10-10T01:00:00.000Z',
         title: 'Session on pike',
@@ -196,19 +185,50 @@ describe('notification authorization and privacy', () => {
           lastActivityAt: since,
         },
         host: 'test-host',
-        attention: 'waiting',
+        attention: 'blocked',
         since,
       },
     ]);
     expect(preview).toMatchObject({
       title: 'Session on test-host',
-      decision: 'Finished a turn on test-host',
+      decision: 'Waiting on an approval or question on test-host',
     });
   });
 
-  it('snoozes one wait of a session and notifies again for its next one', async () => {
+  it('names an untitled blocked session by its repository and host', () => {
+    const since = '2026-01-01T00:00:00.000Z';
+    const [preview] = notificationDecisions([
+      {
+        session: {
+          sessionId: 'untitled',
+          title: 'FIRST_USER_MESSAGE',
+          branch: 'feature/private-topic',
+          repo: { owner: 'jlapenna', name: 'agent-lcars', alias: 'lcars' },
+          agent: 'codex',
+          liveness: 'idle',
+          turns: 1,
+          totalTokens: 10,
+          startedAt: since,
+          lastActivityAt: since,
+        },
+        host: 'worf',
+        attention: 'blocked',
+        since,
+      },
+    ]);
+    expect(preview).toMatchObject({
+      title: 'lcars session on worf',
+      decision: 'Waiting on an approval or question on worf',
+    });
+  });
+
+  it('never notifies for a session that only finished a turn', () => {
+    expect(notificationDecisions([waitingSession('waiting')])).toEqual([]);
+  });
+
+  it('snoozes one block of a session and notifies again for its next one', async () => {
     mocks.native.mockResolvedValue([]);
-    const card = waitingSession('waiting');
+    const card = waitingSession('blocked');
     mocks.attention.mockResolvedValue({
       cards: [card],
       available: true,
