@@ -202,8 +202,9 @@ Only this command writes it. It is read on this host and never uploaded. A
 missing, unreadable or malformed file is no consent.
 
 A transcript holds everything the session printed, tool output included, and
-it is not redacted. Name repositories instead of sharing all of them when
-that matters.
+it is not redacted. Consent is by where a session works, as its hooks see
+it: a session can still read or print any file on the host. Name
+repositories instead of sharing all of them when that matters.
 
 While the file grants consent, the [events agent](#event-delivery-agent-lcars-events-agent)
 runs one sharer process from the flusher bundle
@@ -213,31 +214,46 @@ hooks reported in the last 24 hours. It follows one when all of these hold:
 
 - the harness is Claude Code, Codex or Antigravity, and the session is not a
   subagent;
-- its hook recorded a transcript path. The hook keeps that path in the
-  session's local state file only; it is never sent;
+- its hook recorded a transcript path;
 - it has not recorded its end;
 - it exists in telemetry as a CLI session of this host, in a repository the
-  consent covers and the allowlist still lists. A session without a
-  repository is never shared;
+  consent covers and the allowlist lists. A session without a repository is
+  never shared;
+- the consent and the allowlist cover every repository its hooks saw it
+  work in, and its hooks never saw it in a checkout the allowlist does not
+  list. A session seen there once is never shared again, and neither is one
+  seen in more than eight repositories;
 - the operator has not revoked it. `lcars session archive --revoke` keeps
   that session unshared until the operator runs `lcars session archive
---consent` for it again.
+--consent` for it again;
+- the operator is not following it with `--consent <path> --follow`. The
+  sharer leaves that window alone and takes over once it has lapsed.
+
+The hook keeps the transcript path, the repositories it saw the session in
+and the mark for a session seen outside the allowlist in the session's
+local state only; none of it is sent. The consent and the allowlist are read
+again on every look and before every upload and publication, so narrowing
+either one stops sharing within about ten seconds, without a snapshot.
 
 Following is the same publisher as `--consent <path> --follow`, with the
 same validation, pinning, 512 KiB window, two-minute lease and fencing. It
 uploads at most once every thirty seconds, where the foreground command
 uploads at most once every five. When a followed session records its end,
-or its hooks have been silent for 24 hours, the sharer removes the live
+or its hook state has not changed for 24 hours, the sharer removes the live
 window and archives one snapshot, exactly as `--consent <path>` does. A new
 hook event starts following again. Withdrawing consent or stopping the
-agent removes live windows and archives nothing.
+agent removes live windows and archives nothing; a snapshot still uploading
+then is not published. A snapshot never overwrites a revocation made after
+the command read the session, for the per-session command as well.
 
 A session that cannot be followed is tried again with a delay that doubles
-from thirty seconds to ten minutes. The sharer never scans for transcript
-files, and it shares nothing for a session whose hook did not name one.
+from thirty seconds to ten minutes; a change to the consent or the allowlist
+looks at every session afresh. The sharer never scans for transcript files,
+and it shares nothing for a session whose hook did not name one.
 
 The agent restarts a sharer that exits while consent stands, with the same
-doubling delay, and stops it when consent is withdrawn. It reports:
+doubling delay, and stops it when consent is withdrawn. The delay starts
+over once a sharer has run for ten minutes. It reports:
 
 - `lcars_events_agent_transcript_sharing{state}`: 1 for the current state,
   one of `off` (no consent), `running` and `failed` (the sharer exited and
