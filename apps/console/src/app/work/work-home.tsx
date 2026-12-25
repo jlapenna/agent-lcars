@@ -188,30 +188,34 @@ async function FocusedTask({
 }
 
 async function TaskList({ repo, queue, isAdmin }: Scope) {
-  const { native, github, warnings, automation } = await developerData(
-    repo,
-    isAdmin,
-    queue === 'all' || queue === 'review',
-  );
+  // Every queue reads the same sample, so a total that Overview links to
+  // is the number of rows its queue lists.
+  const data = await developerData(repo, isAdmin, true);
+  const { native, github, warnings } = data;
   const overview = queue === 'all';
+  const automation =
+    overview || queue === 'review' ? data.automation : undefined;
   const projectView = !!repo && overview;
   const sections = workQueue(native, queue);
   const tiers = groups.slice(1).flatMap(([key, label]) => {
     if (!overview && queue !== key) return [];
+    const anchors = github.filter(
+      (row) => key === (row.review ? 'review' : 'active'),
+    );
+    // A repository overview lists its idle pull requests in their own
+    // group. The queue lists them with the rest, so the total counts them.
+    const listed = projectView
+      ? anchors.filter((row) => row.review || row.item.kind !== 'pr')
+      : anchors;
     const rows = [
       ...(sections.find((g) => g.key === key)?.rows ?? []).map(nativeRow),
-      ...github
-        .filter(
-          (row) =>
-            key === (row.review ? 'review' : 'active') &&
-            !(projectView && !row.review && row.item.kind === 'pr'),
-        )
-        .map(anchorRow),
+      ...listed.map(anchorRow),
     ];
     if (key !== 'review') rows.sort(byActivity);
     const shown =
       overview && key !== 'review' ? rows.slice(0, OVERVIEW_ROWS) : rows;
-    return [{ key, label, rows, shown }];
+    const total = rows.length + anchors.length - listed.length;
+    return [{ key, label, rows, shown, total }];
   });
   const visible = new Set(tiers.flatMap((t) => t.shown.map((row) => row.id)));
   const summaries = isAdmin
@@ -230,7 +234,7 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
   function group(tier: Tier) {
     const found = tiers.find((t) => t.key === tier);
     if (!found) return null;
-    const { key, label, rows, shown } = found;
+    const { key, label, rows, shown, total } = found;
     if (!rows.length && overview && key !== 'review') return null;
     return (
       <section data-group={key} data-empty={rows.length ? undefined : ''}>
@@ -253,13 +257,13 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
             note={summaries?.get(row.id)}
           />
         ))}
-        {shown.length < rows.length && (
+        {shown.length < total && (
           <Link
             className="desk-search"
             href={homeLink(repo, key)}
             prefetch={false}
           >
-            All {rows.length} {label.toLowerCase()} →
+            All {total} {label.toLowerCase()} →
           </Link>
         )}
       </section>

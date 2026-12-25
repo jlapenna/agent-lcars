@@ -27,6 +27,36 @@ export interface WorkRow {
   live: boolean;
 }
 
+/** Stands in for an inline code span while formatting is removed. */
+const CODE = '\uE000';
+
+/** A line without its Markdown formatting. Text that only looks like
+ *  formatting stays: `foo_bar`, `2 * 3`, a glob, anything in a code span. */
+function plainLine(line: string) {
+  const spans: string[] = [];
+  return (
+    line
+      .replaceAll(CODE, '')
+      // Block markers: headings, quotes, list bullets, numbered items.
+      .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
+      .replace(/`([^`]+)`/g, (_, code: string) => {
+        spans.push(code);
+        return CODE;
+      })
+      .replace(/!?\[([^[\]]{0,300})\]\([^()]{0,2000}\)/g, '$1')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/~~|`/g, '')
+      // Emphasis opens before a word and closes after one.
+      .replace(/(?<![\p{L}\p{N}_*\uE000])[*_]{1,3}(?=[\p{L}\p{N}\uE000])/gu, '')
+      .replace(
+        /(?<=[\p{L}\p{N}.!?)\uE000])[*_]{1,3}(?![\p{L}\p{N}_*\uE000])/gu,
+        '',
+      )
+      .replaceAll(CODE, () => spans.shift() ?? '')
+      .trim()
+  );
+}
+
 /** One line of the agent's own words for a list row, or nothing when the
  *  text is a command, a bare link or only markup. */
 export function preview(text?: string): string | undefined {
@@ -35,15 +65,7 @@ export function preview(text?: string): string | undefined {
   const plain = text
     ?.slice(0, 2000)
     .split('\n')
-    .map((line) =>
-      line
-        // Block markers: headings, quotes, list bullets, numbered items.
-        .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
-        .replace(/!?\[([^[\]]{0,300})\]\([^()]{0,2000}\)/g, '$1')
-        .replace(/https?:\/\/\S+/g, '')
-        .replace(/[*_`~]{1,3}/g, '')
-        .trim(),
-    )
+    .map(plainLine)
     // Keep lines with words in them that are not a slash command.
     .filter(
       (line) =>
@@ -109,7 +131,7 @@ export function nativeRow({
         : run.queue.providerProcessStartedAt
           ? 'Running'
           : 'Queued',
-      preview: preview(run?.reply),
+      // The latest message here is the person's reply, not the agent's.
       live: true,
     };
   return {

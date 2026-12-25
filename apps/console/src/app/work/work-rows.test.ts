@@ -60,6 +60,16 @@ it('previews prose and drops commands, links and markup', () => {
   ).toEqual([undefined, undefined, undefined, undefined]);
 });
 
+it('keeps identifiers, code and globs as written', () => {
+  expect(preview('Rename `foo_bar` to `foobar`?')).toBe(
+    'Rename foo_bar to foobar?',
+  );
+  expect(preview('Set max_retries in **`*.config.ts`** under /tmp/*.d')).toBe(
+    'Set max_retries in *.config.ts under /tmp/*.d',
+  );
+  expect(preview('_Done_ after 2 * 3 runs.')).toBe('Done after 2 * 3 runs.');
+});
+
 it('reads only the start of a long message', () => {
   // Unbounded, the link pattern is quadratic on this input and times out.
   expect(preview('['.repeat(200_000))).toBeUndefined();
@@ -78,6 +88,16 @@ it('leads a parked row with its question and a failed row with its task', () => 
   const failed = nativeRow(queueEntry(withResult('failed', 'Let me look.')));
   expect(failed).toMatchObject({ preview: 'Let me look.', action: 'Retry' });
   expect(failed.lead).toBeUndefined();
+});
+
+it("never previews the person's reply on running work", () => {
+  const running: ItemView = {
+    ...withResult('running', 'Earlier question?'),
+  };
+  running.runs[0] = { ...running.runs[0], reply: 'Use Firestore.' };
+  const row = nativeRow(queueEntry(running));
+  expect(row).toMatchObject({ tier: 'active', live: true });
+  expect(row.preview).toBeUndefined();
 });
 
 it('gives quiet rows a state and no action', () => {
