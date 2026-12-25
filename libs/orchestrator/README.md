@@ -54,18 +54,17 @@ Automatic retries reuse that reference. The task keeps its current tracker
 metadata. Dispatch briefs and individual Work details read the admitted body
 from the snapshot.
 
-## Backfill the internal-work marker
+## Backfill the internal-work kind
 
-Work admitted before `origin.internal` existed
-([Work origin](../work/README.md#work-origin)) carries no marker. Until it
-does, `isInternalWork` also recognises it by the rule the lists used before:
-a summary pipeline, the triage principal, or a scheduler follow-up with one
-of four titles. The backfill marks exactly those items so that rule can be
-removed.
+`origin.internal` names the kind of internal work
+([Work origin](../work/README.md#work-origin)). Items admitted while the
+marker was a plain `true` still store `true`. The backfill replaces it with
+the kind, which it reads from what identified the item then: a summary
+pipeline, the triage principal, or the follow-up's title.
 
-After the marker-aware Console is deployed, run the tool with Application
+After the kind-aware Console is deployed, run the tool with Application
 Default Credentials for the target project. The first command scans without
-writing. The second sets `origin.internal` on each candidate in its own
+writing. The second rewrites `origin.internal` on each candidate in its own
 transaction and advances the task's revision.
 
 ```bash
@@ -73,12 +72,14 @@ pnpm exec tsx tools/backfill-internal-work.mts --project <project-id> --database
 pnpm exec tsx tools/backfill-internal-work.mts --project <project-id> --database <database-id> --apply
 ```
 
-The tool prints JSON progress after every page. On interruption, repeat the
-command or use `--start-after '<nextCursor>'` with the last printed cursor.
-A scan from the beginning with zero candidates verifies that the backfill is
-complete. Then remove `isLegacyInternalWork`, this tool and this section. Do
-not run it before the deployment: an older Console rejects the marker when
-it reads a stored item.
+The tool prints JSON progress after every page, with the candidates counted
+by kind on a scan. `unclassified` counts items that store `true` and match no kind; it
+must be zero before anything is applied. On interruption, repeat the command
+or use `--start-after '<nextCursor>'` with the last printed cursor. A scan
+from the beginning with zero candidates verifies that the backfill is
+complete. Then stop accepting `true`, and remove this tool and this section.
+Do not run it before the deployment: an older Console rejects a kind when it
+reads a stored item.
 
 ## The decision layer
 
