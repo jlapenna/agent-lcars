@@ -758,8 +758,9 @@ async function handleRuntimeHook(
         sessionId: childSessionId,
         transcriptPath: resolveClaudeChildTranscriptPath(payload),
       };
-    } else if (toolCallKeepsParentLive && (kind === 'tool' || attention)) {
-      // `session_id` already names the parent; keep it.
+    } else if (attention || (toolCallKeepsParentLive && kind === 'tool')) {
+      // `session_id` already names the parent; keep it. A person answers a
+      // subagent's prompt in the parent's terminal, whatever the harness.
       parentLiveness = true;
     } else {
       return skipSubagent();

@@ -23,7 +23,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=8
+ * LCARS_INTEGRATION_VERSION=9
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -266,21 +266,30 @@ function createTelemetryReporter({
     hold(report(hookEventName, sessionID));
   }
 
-  function reportWait(hookEventName, sessionID, asked = {}) {
+  /**
+   * Reports a prompt or its answer for a root session. A prompt's `request`
+   * holds the session that asks (the root or its subagent), a promise of the
+   * directory it asked from, and what it asked.
+   */
+  function reportWait(hookEventName, sessionID, request) {
     const occurredAt = new Date().toISOString();
     const send = async () => {
       await firstReports.get(sessionID);
       // The client places a session by its directory, so one whose own
       // directory is unknown is not reported.
-      const cwd = await loadDirectory(sessionID);
-      if (!cwd) return;
+      const subagent = request && request.asker !== sessionID;
+      const cwd = await (request?.directory ?? loadDirectory(sessionID));
+      if (!cwd && !subagent) return;
       await runHook(
         JSON.stringify({
           hook_event_name: hookEventName,
           session_id: sessionID,
+          ...request?.asked,
+          // The client leaves out what a subagent asks when it works outside
+          // the allowlist, so it needs the subagent's directory, or none.
           cwd,
+          ...(subagent && { agent_id: request.asker }),
           occurred_at: occurredAt,
-          ...asked,
         }),
       );
     };
@@ -311,6 +320,10 @@ export default {
     const startedSessions = new Set();
     const reportedPrompts = new Set();
     const fallbackDirectory = ctx.location?.directory;
+    const loadDirectory = async (sessionID) => {
+      const info = await ctx.session.get({ sessionID });
+      return info?.directory ?? info?.location?.directory;
+    };
     const { childSessions, deletedInfo, track, reportWait, drain } =
       createTelemetryReporter({
         fallbackDirectory,
@@ -321,10 +334,7 @@ export default {
           const messages = await ctx.session.context({ sessionID });
           return { info, messages };
         },
-        loadDirectory: async (sessionID) => {
-          const info = await ctx.session.get({ sessionID });
-          return info?.directory ?? info?.location?.directory;
-        },
+        loadDirectory,
       });
 
     function ensureStarted(sessionID) {
@@ -356,9 +366,16 @@ export default {
       if (typeof sessionID !== 'string' || !requestID) return;
       const root = rootOf(sessionID);
       const open = waiting.get(root) ?? new Map();
-      open.set(requestID, { hookEventName, asked });
+      const request = {
+        hookEventName,
+        asker: sessionID,
+        // Looked up once: a session moved later still asked from here.
+        directory: loadDirectory(sessionID).catch(() => undefined),
+        asked,
+      };
+      open.set(requestID, request);
       waiting.set(root, open);
-      reportWait(hookEventName, root, asked);
+      reportWait(hookEventName, root, request);
     }
 
     function closeWait(sessionID, requestID) {
@@ -370,8 +387,7 @@ export default {
       const next = [...open.values()].at(-1);
       if (next) {
         // The request reported last was answered; show one that still waits.
-        if (shown === requestID)
-          reportWait(next.hookEventName, root, next.asked);
+        if (shown === requestID) reportWait(next.hookEventName, root, next);
         return;
       }
       waiting.delete(root);
