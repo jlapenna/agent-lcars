@@ -727,6 +727,33 @@ describe('GET and DELETE /events/subscriptions', () => {
     ).toEqual([ids[1]]);
   });
 
+  it('refuses cleanup for a registration replaced before DELETE reaches the Console', async () => {
+    const { store, pike, ids } = await seeded();
+    const id = ids[0]!;
+    const stale = new Date(NOW.getTime() - 1000).toISOString();
+    const result = await call(pike, 'DELETE', '/events/subscriptions/' + id, {
+      expectedCreatedAt: stale,
+    });
+    expect(result.status).toBe(409);
+    expect((await store.get(id))?.createdAt).toBe(NOW.toISOString());
+  });
+
+  it('preserves a replacement made between authorization and unsubscribe', async () => {
+    const { store, pike, ids } = await seeded();
+    const id = ids[0]!;
+    const original = (await store.get(id))!;
+    const replacement = { ...original, createdAt: '2026-11-25T12:01:00.000Z' };
+    vi.spyOn(store, 'get').mockImplementationOnce(async () => {
+      await store.delete(id);
+      await store.create(replacement);
+      return original;
+    });
+
+    const result = await call(pike, 'DELETE', `/events/subscriptions/${id}`);
+    expect(await store.get(id)).toEqual(replacement);
+    expect(result.status).toBe(409);
+  });
+
   it("deletes the calling host's subscription and hides another host's", async () => {
     const { store, pike, ids } = await seeded();
     const other = await call(pike, 'DELETE', `/events/subscriptions/${ids[2]}`);
@@ -736,7 +763,7 @@ describe('GET and DELETE /events/subscriptions', () => {
     const own = await call(pike, 'DELETE', `/events/subscriptions/${ids[0]}`);
     expect(own).toEqual({
       status: 200,
-      json: { id: ids[0], deleted: true },
+      json: { id: ids[0], deleted: true, createdAt: NOW.toISOString() },
     });
     expect(store.documents.has(ids[0]!)).toBe(false);
     expect(

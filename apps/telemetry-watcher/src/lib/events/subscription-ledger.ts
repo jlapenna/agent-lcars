@@ -24,7 +24,14 @@ export type EndedSubscriptionRecord =
       readonly at: number;
     };
 
+// Public IDs are deterministic. Neither the subscription ID nor the timestamp
+// can contain '@', so a new watch has a disjoint key even after a restart.
+export function registrationKey(id: string, createdAt?: string): string {
+  return createdAt ? id + '@' + createdAt : id;
+}
+
 export interface SubscriptionLedger {
+  latest?(subscriptionId: string): EndedSubscriptionRecord | undefined;
   get(subscriptionId: string): EndedSubscriptionRecord | undefined;
   recordEnded(
     subscriptionId: string,
@@ -64,6 +71,14 @@ function subscriptionLedger(
 ): SubscriptionLedger {
   return {
     get: (id) => entries.get(id),
+    latest: (id) => {
+      // Only used to explain a DELETE that found no remote watch.
+      // Use registration order, since Pub/Sub can deliver older events last.
+      let latest = id;
+      for (const key of entries.keys())
+        if (key.startsWith(id + '@') && key > latest) latest = key;
+      return entries.get(latest);
+    },
     recordEnded: (id, record) => {
       const existing = entries.get(id);
       if (existing?.reason === 'unsubscribed') return;

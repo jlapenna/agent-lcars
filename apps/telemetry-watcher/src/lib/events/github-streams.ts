@@ -87,9 +87,16 @@ export class GithubStreams {
           return subscribed;
         } catch {
           if (!before.value.some((s) => s.id === subscribed.value.id)) {
-            const removed = await base.unsubscribe(subscribed.value.id);
-            if (removed.ok || removed.error === 'not-found')
-              this.remove(subscribed.value.id);
+            const removed = await base.unsubscribe(
+              subscribed.value.id,
+              subscribed.value.createdAt,
+            );
+            if (
+              removed.ok ||
+              removed.error === 'not-found' ||
+              removed.error === 'conflict'
+            )
+              this.remove(subscribed.value.id, subscribed.value.createdAt);
             else {
               const stream = this.streams.get(subscribed.value.key);
               if (stream) this.retry(stream);
@@ -104,26 +111,44 @@ export class GithubStreams {
           };
         }
       },
-      unsubscribe: async (id) => {
-        const result = await base.unsubscribe(id);
-        if (result.ok || result.error === 'not-found') this.remove(id);
+      unsubscribe: async (id, expectedCreatedAt) => {
+        const previous = [...this.streams.values()]
+          .map((stream) => stream.subscriptions.get(id))
+          .find(Boolean);
+        const result = await base.unsubscribe(id, expectedCreatedAt);
+        if (result.ok)
+          this.remove(id, result.value.createdAt ?? previous?.createdAt);
+        else if (result.error === 'not-found')
+          this.remove(id, previous?.createdAt);
         return result;
       },
       reportSession: async (sessionId, kind, occurredAt) => {
+        // Snapshot before the first await. A resumed session can replace a
+        // watch while its earlier end notice is in flight.
+        const closing =
+          kind === 'ended'
+            ? [...this.streams.values()].flatMap((stream) =>
+                [...stream.subscriptions.values()].filter(
+                  (s) =>
+                    s.target.type === 'session' &&
+                    s.target.sessionId === sessionId,
+                ),
+              )
+            : [];
         const result = await base.reportSession(sessionId, kind, occurredAt);
-        if (result.ok && kind === 'ended') {
-          for (const stream of this.streams.values())
-            for (const subscription of stream.subscriptions.values()) {
-              if (
-                subscription.target.type === 'session' &&
-                subscription.target.sessionId === sessionId
-              ) {
-                const removed = await base.unsubscribe(subscription.id);
-                if (removed.ok || removed.error === 'not-found')
-                  this.remove(subscription.id);
-                else return removed;
-              }
-            }
+        if (!result.ok) return result;
+        for (const subscription of closing) {
+          const removed = await base.unsubscribe(
+            subscription.id,
+            subscription.createdAt,
+          );
+          if (
+            !removed.ok &&
+            removed.error !== 'not-found' &&
+            removed.error !== 'conflict'
+          )
+            return removed;
+          this.remove(subscription.id, subscription.createdAt);
         }
         return result;
       },
@@ -310,14 +335,16 @@ export class GithubStreams {
         );
         if (stream.stopped) return;
         for (const event of events) {
+          // The response can arrive after a new registration reused the ID.
+          const recipients = [...stream.subscriptions.values()];
           const result = await this.deps.forwarder.reportGithub(event);
           if (!result.ok) throw new Error('GitHub event publication failed');
-          for (const s of [...stream.subscriptions.values()]) {
+          for (const s of recipients) {
             if (
               subscriptionMatches(s, event) &&
               eventEndsSubscription(s, event)
             )
-              this.remove(s.id);
+              this.remove(s.id, s.createdAt);
           }
         }
         // Cover the API's entire supported host clock skew plus timestamp
@@ -363,8 +390,9 @@ export class GithubStreams {
     }, delay);
   }
 
-  private remove(id: string): void {
+  private remove(id: string, createdAt: string | undefined): void {
     for (const stream of this.streams.values()) {
+      if (stream.subscriptions.get(id)?.createdAt !== createdAt) continue;
       if (!stream.subscriptions.delete(id) || stream.subscriptions.size)
         continue;
       stream.stopped = true;

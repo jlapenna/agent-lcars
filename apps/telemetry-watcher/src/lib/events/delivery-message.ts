@@ -22,6 +22,7 @@ import { z } from 'zod';
 export interface AgentEventDelivery {
   readonly deliveryId: string;
   readonly subscriptionId: string;
+  readonly subscriptionCreatedAt?: string;
   readonly event: AgentEvent;
   /** The subscription ends with this delivery. */
   readonly ended: boolean;
@@ -60,6 +61,7 @@ const subscriptionIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
 const deliveryBodySchema = z.object({
   deliveryId: z.string().min(1).max(512),
   subscriptionId: z.string().regex(subscriptionIdPattern),
+  subscriptionCreatedAt: z.iso.datetime().optional(),
   event: z.unknown(),
   ended: z.boolean(),
   notice: z.string().max(8192),
@@ -112,6 +114,9 @@ export function parseAgentEventDelivery(
     value: {
       deliveryId: body.data.deliveryId,
       subscriptionId: body.data.subscriptionId,
+      ...(body.data.subscriptionCreatedAt && {
+        subscriptionCreatedAt: body.data.subscriptionCreatedAt,
+      }),
       event: event.data,
       ended: body.data.ended,
       sessionId: target.data.sessionId,

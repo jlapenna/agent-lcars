@@ -885,7 +885,8 @@ export interface CoalescedAgentEventsPartition<
  * - A terminal event (`ended: true` or a source's terminal kind such as
  *   `merged`) supersedes every earlier pending event for that scope and key.
  * - For a coalesced kind (`pushed`, `checks-finished`, `auto-merge`, …), only
- *   the latest pending event per scope, key and kind survives.
+ *   the latest pending event per scope, key and kind survives. A later
+ *   nonterminal event cannot supersede a watch-ending notice.
  */
 export function partitionCoalescedAgentEvents<E extends CoalesceableAgentEvent>(
   pending: readonly E[],
@@ -911,38 +912,26 @@ export function partitionCoalescedAgentEvents<E extends CoalesceableAgentEvent>(
   const supersededByIndex = new Map<number, E[]>();
   const superseded: { readonly event: E; readonly by: E }[] = [];
 
+  const droppedIndices = new Set<number>();
   pending.forEach((event, index) => {
     const scope = `${event.subscriptionId ?? ''}\u0000${event.key}`;
     const terminal = terminalIndex.get(scope);
     let winnerIndex: number | undefined;
     if (terminal !== undefined && index < terminal) {
       winnerIndex = terminal;
-    } else {
+    } else if (index !== terminal) {
       const slot = latestCoalesced.get(`${scope}\u0000${event.kind}`);
       if (slot !== undefined && slot !== index) {
         winnerIndex = slot;
       }
     }
     if (winnerIndex !== undefined) {
+      droppedIndices.add(index);
       const by = pending[winnerIndex];
       superseded.push({ event, by });
       const list = supersededByIndex.get(winnerIndex);
       if (list) list.push(event);
       else supersededByIndex.set(winnerIndex, [event]);
-    }
-  });
-
-  const droppedIndices = new Set<number>();
-  pending.forEach((event, index) => {
-    const scope = `${event.subscriptionId ?? ''}\u0000${event.key}`;
-    const terminal = terminalIndex.get(scope);
-    if (terminal !== undefined && index < terminal) {
-      droppedIndices.add(index);
-      return;
-    }
-    const slot = latestCoalesced.get(`${scope}\u0000${event.kind}`);
-    if (slot !== undefined && slot !== index) {
-      droppedIndices.add(index);
     }
   });
 
@@ -1052,6 +1041,7 @@ export function renderAgentEventDigest(
 export const agentEventDeliverySchema = z.strictObject({
   deliveryId: z.string().min(1).max(400),
   subscriptionId: agentEventSubscriptionIdSchema,
+  subscriptionCreatedAt: z.iso.datetime().optional(),
   deliver: agentEventDeliveryModeSchema.optional(),
   target: agentEventTargetSchema,
   event: agentEventSchema,

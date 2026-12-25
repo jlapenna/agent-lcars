@@ -84,7 +84,13 @@ function updateCommentReceipts(
   ];
 }
 
-export interface StoredAgentEventSubscription extends AgentEventSubscription {
+export interface Registration extends AgentEventSubscription {
+  /** Absent on watches created before the host scoped its delivery receipts.
+   * Keep those envelopes stable when a publish is retried after an upgrade. */
+  readonly scopedDelivery?: true;
+}
+
+export interface StoredAgentEventSubscription extends Registration {
   /** The most recent event ids already published for this subscription. */
   readonly commentReceipts?: readonly StoredCommentReceipt[];
   readonly routedEventIds?: readonly string[];
@@ -99,7 +105,7 @@ export interface AgentEventSubscriptionStore {
   /** Creates the subscription, or returns the one already stored under its
    * id. */
   create(
-    subscription: AgentEventSubscription,
+    subscription: Registration,
   ): Promise<{ subscription: StoredAgentEventSubscription; created: boolean }>;
   get(id: string): Promise<StoredAgentEventSubscription | undefined>;
   /** Session subscriptions addressed to one host, optionally one session. */
@@ -127,9 +133,10 @@ export interface AgentEventSubscriptionStore {
   delete(id: string, createdAt?: string): Promise<boolean>;
   /** Records that `eventId` was published for the subscription, or removes
    * the subscription when that event ended it. A subscription removed in
-   * the meantime stays removed. */
+   * the meantime stays removed. A replacement with the same id keeps its
+   * own delivery history and lifetime. */
   settleRouted(
-    id: string,
+    subscription: Pick<AgentEventSubscription, 'id' | 'createdAt'>,
     eventId: string,
     ended: boolean,
     undeliverable?: boolean,
@@ -152,9 +159,7 @@ function remember(
 }
 
 /** Writes only defined fields: the repository never stores `undefined`. */
-function toDocument(
-  subscription: AgentEventSubscription,
-): StoredAgentEventSubscription {
+function toDocument(subscription: Registration): StoredAgentEventSubscription {
   return {
     id: subscription.id,
     key: subscription.key,
@@ -174,6 +179,7 @@ function toDocument(
     ...(subscription.pendingExpiresAt === undefined
       ? {}
       : { pendingExpiresAt: subscription.pendingExpiresAt }),
+    ...(subscription.scopedDelivery && { scopedDelivery: true }),
     target: { ...subscription.target },
     createdAt: subscription.createdAt,
   };
@@ -224,7 +230,7 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
     });
   }
 
-  async create(subscription: AgentEventSubscription) {
+  async create(subscription: Registration) {
     const ref = this.collection().doc(subscription.id);
     try {
       const batch = this.firestore().batch();
@@ -360,7 +366,7 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
   }
 
   async settleRouted(
-    id: string,
+    { id, createdAt }: Pick<AgentEventSubscription, 'id' | 'createdAt'>,
     eventId: string,
     ended: boolean,
     undeliverable = false,
@@ -370,6 +376,7 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
       const snapshot = await transaction.get(ref);
       if (!snapshot.exists) return;
       const current = snapshot.data() as StoredAgentEventSubscription;
+      if (current.createdAt !== createdAt) return;
       if (ended) {
         const documentId = outlineDocumentId(current);
         if (documentId !== undefined)
@@ -412,7 +419,7 @@ export class MemoryAgentEventSubscriptionStore implements AgentEventSubscription
     return updates.length > 0;
   }
 
-  async create(subscription: AgentEventSubscription) {
+  async create(subscription: Registration) {
     const existing = this.documents.get(subscription.id);
     if (existing !== undefined)
       return { subscription: structuredClone(existing), created: false };
@@ -510,13 +517,13 @@ export class MemoryAgentEventSubscriptionStore implements AgentEventSubscription
   }
 
   async settleRouted(
-    id: string,
+    { id, createdAt }: Pick<AgentEventSubscription, 'id' | 'createdAt'>,
     eventId: string,
     ended: boolean,
     undeliverable = false,
   ) {
     const current = this.documents.get(id);
-    if (current === undefined) return;
+    if (current?.createdAt !== createdAt) return;
     if (ended) {
       const documentId = outlineDocumentId(current);
       if (documentId !== undefined)

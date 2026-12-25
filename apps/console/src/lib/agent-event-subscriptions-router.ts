@@ -32,6 +32,7 @@ import { implement, ORPCError } from '@orpc/server';
 import {
   type AgentEventSubscriptionStore,
   CommentReceiptConflict,
+  type Registration,
 } from './agent-event-store';
 import {
   hookAudienceAllows,
@@ -746,8 +747,19 @@ export const agentEventsRouter = os.router({
         )
           throw errors.NOT_FOUND();
       }
-      if (!(await context.store.delete(input.id))) throw errors.NOT_FOUND();
-      return { id: input.id, deleted: true as const };
+      if (
+        (input.expectedCreatedAt !== undefined &&
+          input.expectedCreatedAt !== existing.createdAt) ||
+        !(await context.store.delete(input.id, existing.createdAt))
+      )
+        throw errors.CONFLICT();
+      return {
+        id: input.id,
+        deleted: true as const,
+        ...(existing.scopedDelivery && {
+          createdAt: existing.createdAt,
+        }),
+      };
     },
   ),
 });
@@ -767,8 +779,9 @@ async function createOrReuseSubscription(args: {
   errors: { CONFLICT: (opts: { message: string }) => unknown };
 }) {
   const { context, validated, availability, target, now } = args;
-  const subscription: AgentEventSubscription = {
+  const subscription: Registration = {
     ...validated,
+    ...(target.type === 'session' && { scopedDelivery: true }),
     id: agentEventSubscriptionId({ ...validated, target }),
     ...(availability === 'pending'
       ? {

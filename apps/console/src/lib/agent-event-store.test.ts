@@ -172,18 +172,19 @@ describe.each(stores)('%s agent event subscription store', (_name, make) => {
     'records routed events and removes an ended subscription',
     async () => {
       const store = make!();
-      await store.create(subscription('a'));
-      await store.settleRouted('a', 'event-1', false);
-      await store.settleRouted('a', 'event-2', false);
-      await store.settleRouted('a', 'event-1', false);
+      const watch = subscription('a');
+      await store.create(watch);
+      await store.settleRouted(watch, 'event-1', false);
+      await store.settleRouted(watch, 'event-2', false);
+      await store.settleRouted(watch, 'event-1', false);
       expect((await store.get('a'))?.routedEventIds).toEqual([
         'event-2',
         'event-1',
       ]);
-      await store.settleRouted('a', 'event-3', true);
+      await store.settleRouted(watch, 'event-3', true);
       expect(await store.get('a')).toBeUndefined();
       // A removed subscription stays removed.
-      await store.settleRouted('a', 'event-4', false);
+      await store.settleRouted(watch, 'event-4', false);
       expect(await store.get('a')).toBeUndefined();
     },
   );
@@ -200,16 +201,16 @@ describe.each(stores)('%s agent event subscription store', (_name, make) => {
       expect(await store.outlineFallbackEligible(documentId)).toBe(false);
       await store.create(outline('a'));
       await store.create(outline('b'));
-      await store.settleRouted('a', 'notice-1', true, true);
+      await store.settleRouted(outline('a'), 'notice-1', true, true);
       expect(await store.listForKey(key)).toHaveLength(1);
       await store.delete('b');
       expect(await store.outlineFallbackEligible(documentId)).toBe(false);
 
       await store.create(outline('a'));
-      await store.settleRouted('a', 'notice-2', true, true);
+      await store.settleRouted(outline('a'), 'notice-2', true, true);
       expect(await store.outlineFallbackEligible(documentId)).toBe(true);
       await store.create(outline('a'));
-      await store.settleRouted('a', 'notice-3', true);
+      await store.settleRouted(outline('a'), 'notice-3', true);
       expect(await store.outlineFallbackEligible(documentId)).toBe(false);
     },
   );
