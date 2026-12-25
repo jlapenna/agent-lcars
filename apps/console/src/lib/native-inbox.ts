@@ -9,7 +9,7 @@ import {
   taskKey,
   withFullRunMessages,
 } from '@agent-lcars/orchestrator';
-import { isSourceManagedWork } from '@agent-lcars/work';
+import { isInternalWork, isSourceManagedWork } from '@agent-lcars/work';
 import { toWorkSummary } from '@agent-lcars/work/derive';
 
 import {
@@ -18,6 +18,7 @@ import {
   REPORT_INBOX_WINDOW_MS,
 } from '../app/inbox-card';
 import { agentEventSubscriptionStore } from './agent-event-store';
+import { reportsNoFailure } from './factory';
 import { readHandoffActions } from './handoff-summary-work';
 import { shareInFlight } from './in-flight';
 import { readNativeEventWait } from './native-event-wait';
@@ -183,6 +184,12 @@ async function cardFor(
     (work.state !== 'parked' && !freshReport && work.id !== selectedItemKey)
   )
     return undefined;
+  // LCARS reads a verification's report itself; only a failure is for people.
+  const handledReport =
+    freshReport &&
+    isInternalWork(work) &&
+    reportsNoFailure((await readFullRunMessage(store, report)) ?? '');
+  if (handledReport && work.id !== selectedItemKey) return undefined;
   const latest = work.runs.at(-1);
   let waitingOnEvent;
   try {
@@ -228,7 +235,7 @@ async function cardFor(
     queued:
       !closedSource &&
       !waitingOnEvent &&
-      (work.state === 'parked' || freshReport),
+      (work.state === 'parked' || (freshReport && !handledReport)),
     // A follow-up on a report starts a new round, as a reply to a park does.
     canReply:
       !closedSource &&
