@@ -145,9 +145,14 @@ item's Work is admitted. Without the summary settings, the summary reader
 (`getInboxDecisionSummary` in `apps/console/src/lib/inbox-decision-summary.ts`)
 returns before admitting Work. The Work's
 revision key hashes the bounded context and the decision's observation times,
-so an unchanged source is a duplicate request. Changed comments, handoffs or
+so an unchanged source is a duplicate request. Displaying an item whose context
+already is the desired revision writes nothing: a later observation of the same
+context is not recorded. Changed comments, handoffs or
 decision state become the desired revision only when at least one source
-observation advances and none is older than the recorded one. Only the latest finished revision whose
+observation advances and none is older than the recorded one. A display that
+read the source before such an unrecorded observation can therefore still
+replace the desired revision; the next display of the current context restores
+it. Only the latest finished revision whose
 context matches is shown. When work is pending, the request's `after` callback
 drains the outbox and runs summary attempts once the response is sent;
 the maintenance tick recovers any that callback did not finish.
