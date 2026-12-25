@@ -202,6 +202,45 @@ describe('where a session was seen', () => {
     expect(readSessionScope(dir, 's1')).toEqual({ leftScope: true, repos: [] });
   });
 
+  it('adds to the record when a second event also claims the beginning', () => {
+    const dir = tempState();
+    recordSessionScope(dir, 's1', [widget], true);
+    recordSessionScope(dir, 's1', [other], true);
+    expect(readSessionScope(dir, 's1')).toEqual({
+      leftScope: false,
+      repos: ['acme/widget', 'acme/other'],
+    });
+    // Nothing but the record is left behind.
+    expect(fs.readdirSync(path.join(dir, 'hook-sessions'))).toEqual([
+      's1.scope',
+    ]);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['cut off mid-line', 'acme/wid'],
+  ])('marks a session whose record a killed hook left %s', (_name, content) => {
+    const record = (dir: string) => path.join(dir, 'hook-sessions', 's1.scope');
+    // Read on its own, it is already out of scope.
+    const unread = tempState();
+    fs.mkdirSync(path.join(unread, 'hook-sessions'), { recursive: true });
+    fs.writeFileSync(record(unread), content);
+    expect(readSessionScope(unread, 's1')?.leftScope).toBe(true);
+    // The next event, of any kind, marks it instead of adding to it: the
+    // repository the killed hook saw is unknown.
+    for (const begins of [false, true]) {
+      const dir = tempState();
+      fs.mkdirSync(path.join(dir, 'hook-sessions'), { recursive: true });
+      fs.writeFileSync(record(dir), content);
+      expect(recordSessionScope(dir, 's1', [widget], begins)).toBe(true);
+      expect(fs.readFileSync(record(dir), 'utf8')).toBe(content);
+      expect(
+        fs.existsSync(path.join(dir, 'hook-sessions', 's1.left-scope')),
+      ).toBe(true);
+      expect(readSessionScope(dir, 's1')?.leftScope).toBe(true);
+    }
+  });
+
   it('spoils the record when the mark cannot be written', () => {
     const dir = tempState();
     recordSessionScope(dir, 's1', [widget], true);

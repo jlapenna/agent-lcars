@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -59,6 +60,16 @@ const SCOPE_SUFFIX = '.scope';
 const LEFT_SCOPE_SUFFIX = '.left-scope';
 const SPOILED = '!';
 
+/**
+ * The repositories in a scope record, or `spoiled` for one that cannot be
+ * trusted to be complete: every entry ends its own line, so an empty file or
+ * an unfinished last line is a write that was cut off.
+ */
+function parseScopeRecord(text: string): string[] | 'spoiled' {
+  if (!text.endsWith('\n')) return 'spoiled';
+  return text.split('\n').filter(Boolean);
+}
+
 /** Where a hook event found a session or one of its subagents working: an
  * allowlisted repository, or `outside` every one (an unlisted checkout, or
  * no checkout at all). */
@@ -82,9 +93,11 @@ export interface SessionScope {
  *
  * A record starts only when `begins` says this event is the session's
  * first: one first seen later, or already holding state, has a history this
- * host did not see, so it is marked. Returns false when the event could not
- * be recorded at all. It first tries to spoil the record so the session is
- * still never shared.
+ * host did not see, so it is marked. The record appears whole or not at
+ * all, and one found empty or cut off mid-line is marked too: a hook killed
+ * while writing must not leave a record that reads as a clean start.
+ * Returns false when the event could not be recorded at all. It first tries
+ * to spoil the record so the session is still never shared.
  */
 export function recordSessionScope(
   stateDirectory: string,
@@ -128,27 +141,43 @@ export function recordSessionScope(
       slugs.some((slug) => !slug || !OBSERVED_REPO.test(slug))
     )
       return mark();
-    let known: string[] | undefined;
-    try {
-      known = fs.readFileSync(record, 'utf8').split('\n').filter(Boolean);
-    } catch {
-      known = undefined;
+    const read = (): string[] | 'spoiled' | undefined => {
+      try {
+        return parseScopeRecord(fs.readFileSync(record, 'utf8'));
+      } catch {
+        return undefined;
+      }
+    };
+    const lines = (entries: readonly string[]) =>
+      entries.map((slug) => `${slug}\n`).join('');
+    const seenNow = [...new Set(slugs as string[])];
+    let known = read();
+    if (known === 'spoiled') return mark();
+    if (!known) {
+      if (!begins || fs.existsSync(path.join(directory, `${sessionId}.json`)))
+        return mark();
+      if (seenNow.length > MAX_OBSERVED_REPOS) return mark();
+      // Written elsewhere and linked into place, so the record is never
+      // seen empty or half-written; the link fails if another hook of this
+      // session got there first, and this one then adds to that record.
+      const draft = `${record}.${process.pid}.${randomUUID()}.tmp`;
+      try {
+        fs.writeFileSync(draft, lines(seenNow), { flag: 'wx', mode: 0o600 });
+        fs.linkSync(draft, record);
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      } finally {
+        fs.rmSync(draft, { force: true });
+      }
+      known = read();
+      if (!known || known === 'spoiled') return mark();
     }
-    if (
-      !known &&
-      (!begins || fs.existsSync(path.join(directory, `${sessionId}.json`)))
-    )
-      return mark();
-    const unique = new Set(known ?? []);
-    const added = [...new Set(slugs as string[])].filter(
-      (slug) => !unique.has(slug),
-    );
+    const unique = new Set(known);
+    const added = seenNow.filter((slug) => !unique.has(slug));
     if (added.length === 0) return true;
     if (unique.size + added.length > MAX_OBSERVED_REPOS) return mark();
-    fs.writeFileSync(record, added.map((slug) => `${slug}\n`).join(''), {
-      flag: 'a',
-      mode: 0o600,
-    });
+    fs.writeFileSync(record, lines(added), { flag: 'a', mode: 0o600 });
     return true;
   } catch {
     return mark();
@@ -164,20 +193,24 @@ export function readSessionScope(
   const leftScope = fs.existsSync(
     path.join(directory, `${sessionId}${LEFT_SCOPE_SUFFIX}`),
   );
-  let repos: string[] | undefined;
+  let repos: string[] | 'spoiled' | undefined;
   try {
-    repos = fs
-      .readFileSync(path.join(directory, `${sessionId}${SCOPE_SUFFIX}`), 'utf8')
-      .split('\n')
-      .filter(Boolean);
+    repos = parseScopeRecord(
+      fs.readFileSync(
+        path.join(directory, `${sessionId}${SCOPE_SUFFIX}`),
+        'utf8',
+      ),
+    );
   } catch {
     repos = undefined;
   }
   if (!leftScope && !repos) return undefined;
-  const unique = [...new Set(repos ?? [])];
+  const spoiled = repos === 'spoiled';
+  const unique = [...new Set(repos === 'spoiled' ? [] : (repos ?? []))];
   return {
     leftScope:
       leftScope ||
+      spoiled ||
       unique.length > MAX_OBSERVED_REPOS ||
       !unique.every((repo) => OBSERVED_REPO.test(repo)),
     repos: unique,
