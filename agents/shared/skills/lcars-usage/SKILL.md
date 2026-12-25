@@ -104,7 +104,9 @@ the daily schedule rerun the arm for any PR whose event was missed.
 
 To hold your own pull request's merge until something else happens (a
 deployment, a published image, another merge), add `status:blocked` and
-comment what it waits on; remove the label to release it. Do not use
+comment what it waits on; remove the label to release it. Add it before the
+pull request can merge: once its approval and checks are in, the merge may
+already be under way and the label holds nothing. Do not use
 `status:needs-human` as a hold: it tells the maintainer to act, and the item
 appears in their Inbox and in Work's Needs you with an Answer button.
 
