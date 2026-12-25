@@ -680,6 +680,10 @@ is not running or has no credential, such a session reads as live and then
 idle, as before. A dispatched run is headless and never waits on a prompt, so
 runners report failed stops only.
 
+An OpenCode or Pi session outside a terminal still reaches the Inbox, from its
+hooks ([session attention](lifecycle-systems.md#session-attention)). A Claude
+Code or Codex session outside one shows as blocked in session lists only.
+
 **The terminal join.** Every harness above reports its program status to its
 terminal, and herdr-core publishes it. The host events agent already reads that
 status for [session attention](lifecycle-systems.md#session-attention), which

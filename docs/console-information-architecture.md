@@ -1262,10 +1262,10 @@ The session's own host reports the state
 never infers it from telemetry liveness, which cannot tell a finished turn
 from one nobody has read. Two reasons exist:
 
-| Reason          | Meaning                                                                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Session blocked | Its terminal shows an approval or question dialog. Listed for a worker's terminal too.                                                                 |
-| Session waiting | It finished or failed a turn, sits at its prompt, and nobody has looked at it. A worker's terminal is not listed: its parent session reads the result. |
+| Reason          | Meaning                                                                                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session blocked | Its terminal shows an approval or question dialog, or, with no terminal known, its hooks report one that is still open. Listed for a worker's terminal too. |
+| Session waiting | It finished or failed a turn, sits at its prompt, and nobody has looked at it. A worker's terminal is not listed: its parent session reads the result.      |
 
 A session leaves the Inbox when its operator looks at its terminal, it starts
 working again, it ends or its terminal closes. Nothing is dismissed from the
@@ -1282,7 +1282,8 @@ nothing behind.
 - **Preview** (`?item=session:<id>`). The session through `SessionRow`'s
   `preview` form, the same component the lists use, then one row of
   buttons: **Open session** for the timeline, **Reply** for a waiting
-  session, and **Open live ↗** when the host's viewer can show its terminal.
+  session, and **Open live ↗** when the host's viewer can show its terminal; a
+  session with no terminal known has none.
   Open live opens the terminal the host reported the wait from, in a new
   tab. It is a button here, so the preview leaves out its own inline Open
   live link and the action appears once. Reply opens the
