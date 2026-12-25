@@ -213,7 +213,7 @@ async function lookupTarget(
   // `status !== 'working'` here and `hc send` itself).
   const statusMs = terminal['status_ms'];
   const stoppedAt =
-    session.lastKind === 'stop'
+    session.lastKind === 'stop' || session.lastKind === 'stop-failed'
       ? Date.parse(session.lastShippedAt ?? session.updatedAt)
       : Number.NaN;
   const hookStoppedAfterStatus =

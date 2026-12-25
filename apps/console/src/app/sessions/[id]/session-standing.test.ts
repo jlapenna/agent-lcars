@@ -53,6 +53,25 @@ describe('sessionStanding', () => {
     });
   });
 
+  it('says what a blocked session waits for, since it began to wait', () => {
+    const since = '2026-07-10T10:04:00.000Z';
+    expect(
+      sessionStanding(
+        { ...local, blocked: { reason: 'permission', since } },
+        'blocked',
+      ),
+    ).toEqual({
+      tone: 'warn',
+      lead: 'Waiting for approval · since',
+      at: since,
+      over: false,
+    });
+    expect(sessionStanding(local, 'blocked')).toMatchObject({
+      lead: 'Waiting for a person · since',
+      at: local.lastActivityAt,
+    });
+  });
+
   it('reads an ended session from its recorded result', () => {
     expect(sessionStanding(local, 'ended')).toMatchObject({
       tone: 'neutral',

@@ -1,0 +1,134 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+import {
+  type SessionAgent,
+  type SessionBlockReason,
+  type SessionEventV1,
+} from '@agent-lcars/telemetry';
+
+import { acquireFileLock, releaseFileLock } from './file-lock';
+import {
+  answeredAfter,
+  hookSessionLockPath,
+  isCurrentEvent,
+  isHookFenced,
+  lastEventMs,
+  readHookSessionState,
+  SESSION_ITSELF,
+  writeHookSessionState,
+} from './hook-state';
+import { appendToSpool, spoolPath } from './spool';
+
+/**
+ * One change a session's terminal reported (docs/hooks-telemetry-design.md
+ * §4.8). `answered`, `stopped` and `gone` only ever end a recorded block.
+ */
+export type PaneChange =
+  | {
+      readonly kind: 'blocked';
+      readonly reason: SessionBlockReason;
+      /** Set when the hooks could not find the terminal themselves. */
+      readonly paneId?: string;
+    }
+  | { readonly kind: 'answered' | 'stopped' | 'failed' | 'gone' };
+
+const EVENT_KINDS = {
+  blocked: 'blocked',
+  answered: 'heartbeat',
+  stopped: 'stop',
+  failed: 'stop-failed',
+  gone: 'end',
+} as const;
+
+/** The same turn's stop hook can fire just after the terminal's error. */
+const FAILURE_SLACK_MS = 10_000;
+
+export interface PaneEventDependencies {
+  readonly stateDirectory: string;
+  readonly host: string;
+  readonly clientVersion: string;
+  readonly randomId: () => string;
+}
+
+/**
+ * Spools a change for a session the hooks already record, under the same
+ * lock and `seq` they use. False when it says nothing new.
+ */
+export async function recordPaneChange(
+  deps: PaneEventDependencies,
+  session: { readonly sessionId: string; readonly agent: SessionAgent },
+  change: PaneChange,
+  occurredAt: string,
+): Promise<boolean> {
+  const { stateDirectory } = deps;
+  const { sessionId, agent } = session;
+  const lockPath = hookSessionLockPath(stateDirectory, sessionId);
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true, mode: 0o700 });
+  if (!(await acquireFileLock(lockPath, { waitMs: 5_000, staleMs: 30_000 })))
+    return false;
+  try {
+    if (isHookFenced(stateDirectory)) return false;
+    const state = readHookSessionState(stateDirectory, sessionId);
+    if (!state || state.seq === 0 || state.lastKind === 'end') return false;
+    if (state.outsideAt) return false;
+    const wasBlocked = state.lastKind === 'blocked';
+    const kind = EVENT_KINDS[change.kind];
+    let at = occurredAt;
+    if (change.kind === 'blocked') {
+      // The hook that reported this block could not name the terminal.
+      if (wasBlocked && change.paneId)
+        at = new Date(
+          Math.max(Date.parse(occurredAt), lastEventMs(state)),
+        ).toISOString();
+      else if (wasBlocked) return false;
+    } else if (change.kind === 'failed') {
+      // Only that stop: an error older than a new prompt is the last turn's.
+      const slack = state.lastKind === 'stop' ? FAILURE_SLACK_MS : 0;
+      if (Date.parse(occurredAt) < lastEventMs(state) - slack) return false;
+    } else if (!wasBlocked) {
+      return false;
+    }
+    if (!isCurrentEvent(state, { kind, at })) return false;
+
+    const seq = state.seq + 1;
+    const event: SessionEventV1 = {
+      version: 1,
+      eventId: deps.randomId(),
+      seq,
+      occurredAt: at,
+      host: deps.host,
+      agent,
+      sessionId,
+      kind,
+      runtime: {
+        name: agent,
+        hookEvent: 'herdr-core',
+        clientVersion: deps.clientVersion,
+      },
+      ...(change.kind === 'blocked' && {
+        blocked: { reason: change.reason },
+        ...(change.paneId && { herdrPane: { paneId: change.paneId } }),
+      }),
+      ...(change.kind === 'failed' && { stopFailure: { reason: 'unknown' } }),
+    };
+    appendToSpool(spoolPath(stateDirectory), event);
+    const { blocked, ...rest } = state;
+    writeHookSessionState(stateDirectory, {
+      ...rest,
+      seq,
+      lastKind: kind,
+      ...(kind === 'blocked' && {
+        blocked: { at, ...(blocked?.by && { by: blocked.by }) },
+      }),
+      ...(kind === 'blocked' || kind === 'heartbeat'
+        ? { lastLivenessAt: at }
+        : { lastShippedAt: at }),
+      ...answeredAfter(state, { kind, at, by: SESSION_ITSELF }),
+      updatedAt: at,
+    });
+    return true;
+  } finally {
+    releaseFileLock(lockPath);
+  }
+}

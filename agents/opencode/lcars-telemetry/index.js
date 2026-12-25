@@ -8,7 +8,9 @@
  * report survives OpenCode exiting; a sweep at startup removes any snapshot an
  * interrupted client left behind. session.deleted arrives after OpenCode
  * removed the session, so its SessionEnd is lifecycle-only (no snapshot, no
- * summary).
+ * summary). A permission request or a question, and its answer, are
+ * lifecycle-only too, and are reported for the root session, whose terminal
+ * shows them; only the event's name leaves this process.
  *
  * Work happens off the session's critical path: every report is
  * fire-and-forget, writes are asynchronous, and any failure is swallowed.
@@ -21,7 +23,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=4
+ * LCARS_INTEGRATION_VERSION=5
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -48,7 +50,9 @@ const PRIORITY = {
   UserPromptSubmit: 1,
   SessionStart: 1,
   Stop: 2,
-  SessionEnd: 3,
+  // An idle event follows a failed turn and must not replace it.
+  StopFailure: 3,
+  SessionEnd: 4,
 };
 
 function isTelemetryDisabledOnRunner() {
@@ -102,7 +106,11 @@ async function sweepStaleSnapshots() {
   }
 }
 
-function createTelemetryReporter({ fallbackDirectory, loadSession }) {
+function createTelemetryReporter({
+  fallbackDirectory,
+  loadSession,
+  loadDirectory,
+}) {
   sweepStaleSnapshots().catch(() => undefined);
   const lastToolReport = new Map();
   const childSessions = new Set();
@@ -114,7 +122,7 @@ function createTelemetryReporter({ fallbackDirectory, loadSession }) {
   // messages, so its end report is lifecycle-only, built from the event.
   const deletedInfo = new Map();
 
-  async function snapshotAndReport(hookEventName, sessionID) {
+  async function snapshotAndReport(hookEventName, sessionID, occurredAt) {
     if (hookEventName === 'SessionEnd' && deletedInfo.has(sessionID)) {
       const info = deletedInfo.get(sessionID);
       deletedInfo.delete(sessionID);
@@ -155,6 +163,7 @@ function createTelemetryReporter({ fallbackDirectory, loadSession }) {
           session_id: sessionID,
           cwd,
           transcript_path: snapshot,
+          occurred_at: occurredAt,
         }),
       );
       if (started) scratch = undefined;
@@ -172,6 +181,7 @@ function createTelemetryReporter({ fallbackDirectory, loadSession }) {
   async function report(hookEventName, sessionID) {
     if (typeof sessionID !== 'string' || sessionID.length === 0) return;
     if (childSessions.has(sessionID)) return;
+    const occurredAt = new Date().toISOString();
     if (hookEventName === 'PostToolUse') {
       const now = Date.now();
       if (
@@ -184,17 +194,17 @@ function createTelemetryReporter({ fallbackDirectory, loadSession }) {
     }
     if (inFlight.has(sessionID)) {
       const existing = queued.get(sessionID);
-      if (!existing || PRIORITY[hookEventName] >= PRIORITY[existing]) {
-        queued.set(sessionID, hookEventName);
+      if (!existing || PRIORITY[hookEventName] >= PRIORITY[existing.name]) {
+        queued.set(sessionID, { name: hookEventName, occurredAt });
       }
       return;
     }
     inFlight.add(sessionID);
     try {
-      let next = hookEventName;
+      let next = { name: hookEventName, occurredAt };
       while (next) {
         queued.delete(sessionID);
-        await snapshotAndReport(next, sessionID);
+        await snapshotAndReport(next.name, sessionID, next.occurredAt);
         next = queued.get(sessionID);
       }
     } finally {
@@ -202,10 +212,33 @@ function createTelemetryReporter({ fallbackDirectory, loadSession }) {
     }
   }
 
-  function track(hookEventName, sessionID) {
-    const running = report(hookEventName, sessionID).catch(() => undefined);
+  function hold(work) {
+    const running = work.catch(() => undefined);
     pending.add(running);
     void running.finally(() => pending.delete(running));
+  }
+
+  function track(hookEventName, sessionID) {
+    hold(report(hookEventName, sessionID));
+  }
+
+  function reportWait(hookEventName, sessionID) {
+    const occurredAt = new Date().toISOString();
+    const send = async () => {
+      // The client places a session by its directory, so one whose own
+      // directory is unknown is not reported.
+      const cwd = await loadDirectory(sessionID);
+      if (!cwd) return;
+      await runHook(
+        JSON.stringify({
+          hook_event_name: hookEventName,
+          session_id: sessionID,
+          cwd,
+          occurred_at: occurredAt,
+        }),
+      );
+    };
+    hold(send());
   }
 
   async function drain() {
@@ -219,7 +252,7 @@ function createTelemetryReporter({ fallbackDirectory, loadSession }) {
     clearTimeout(timer);
   }
 
-  return { childSessions, deletedInfo, track, drain };
+  return { childSessions, deletedInfo, track, reportWait, drain };
 }
 
 export default {
@@ -232,7 +265,7 @@ export default {
     const startedSessions = new Set();
     const reportedPrompts = new Set();
     const fallbackDirectory = ctx.location?.directory;
-    const { childSessions, deletedInfo, track, drain } =
+    const { childSessions, deletedInfo, track, reportWait, drain } =
       createTelemetryReporter({
         fallbackDirectory,
         loadSession: async (sessionID) => {
@@ -241,6 +274,10 @@ export default {
           if (info.parentID) return { info, messages: [] };
           const messages = await ctx.session.context({ sessionID });
           return { info, messages };
+        },
+        loadDirectory: async (sessionID) => {
+          const info = await ctx.session.get({ sessionID });
+          return info?.directory ?? info?.location?.directory;
         },
       });
 
@@ -255,6 +292,36 @@ export default {
       }
       startedSessions.add(sessionID);
       track('SessionStart', sessionID);
+    }
+
+    const parents = new Map();
+    // Requests waiting on a person, by root session. The session works again
+    // only once none is left.
+    const waiting = new Map();
+
+    function rootOf(sessionID) {
+      let root = sessionID;
+      for (let depth = 0; parents.has(root) && depth < 32; depth++)
+        root = parents.get(root);
+      return root;
+    }
+
+    function openWait(hookEventName, sessionID, requestID) {
+      if (typeof sessionID !== 'string' || !requestID) return;
+      const root = rootOf(sessionID);
+      const open = waiting.get(root) ?? new Set();
+      open.add(requestID);
+      waiting.set(root, open);
+      reportWait(hookEventName, root);
+    }
+
+    function closeWait(sessionID, requestID) {
+      if (typeof sessionID !== 'string') return;
+      const root = rootOf(sessionID);
+      const open = waiting.get(root);
+      if (!open?.delete(requestID) || open.size > 0) return;
+      waiting.delete(root);
+      reportWait('ElicitationResult', root);
     }
 
     // Notices OpenCode holds in a session's inbox, by inbox item.
@@ -345,7 +412,10 @@ export default {
         case 'session.created': {
           const parentID = data.parentID ?? data.info?.parentID;
           if (parentID) {
-            if (typeof sessionID === 'string') childSessions.add(sessionID);
+            if (typeof sessionID === 'string') {
+              childSessions.add(sessionID);
+              parents.set(sessionID, parentID);
+            }
             return;
           }
           ensureStarted(sessionID);
@@ -385,7 +455,8 @@ export default {
           const call = toolCalls.get(data.id);
           toolCalls.delete(data.id);
           ensureStarted(sessionID);
-          track('PostToolUse', sessionID);
+          // Another tool finishing beside an open prompt does not answer it.
+          if (!waiting.has(rootOf(sessionID))) track('PostToolUse', sessionID);
           if (call) {
             addToolContext(sessionID, call, data.content).catch(
               () => undefined,
@@ -393,11 +464,31 @@ export default {
           }
           return;
         }
+        case 'permission.asked':
+          openWait('PermissionRequest', data.sessionID, data.id);
+          return;
+        case 'permission.replied':
+          closeWait(data.sessionID, data.requestID);
+          return;
+        // The question tool asks through a form.
+        case 'form.created':
+          openWait('Elicitation', data.form?.sessionID, data.form?.id);
+          return;
+        case 'form.replied':
+        case 'form.cancelled':
+          closeWait(data.sessionID, data.id);
+          return;
+        case 'session.execution.failed':
+          ensureStarted(sessionID);
+          waiting.delete(sessionID);
+          track('StopFailure', sessionID);
+          trackState(sessionID, 'idle');
+          return;
         case 'session.idle':
         case 'session.execution.succeeded':
-        case 'session.execution.failed':
         case 'session.execution.interrupted':
           ensureStarted(sessionID);
+          waiting.delete(sessionID);
           track('Stop', sessionID);
           trackState(sessionID, 'idle');
           return;

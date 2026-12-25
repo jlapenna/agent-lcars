@@ -1,4 +1,8 @@
-import type { SessionDoc, SessionLiveness } from '@agent-lcars/telemetry';
+import type {
+  SessionBlockReason,
+  SessionDoc,
+  SessionLiveness,
+} from '@agent-lcars/telemetry';
 
 import { type ItemAnchor, itemHref } from '../../../lib/item-href';
 import type { StateTone } from '../../ops-primitives';
@@ -12,7 +16,8 @@ export interface SessionStanding {
   tone: StateTone;
   /** Before the age: "Working · active", "Finished". */
   lead: string;
-  /** The time the sentence dates itself by: the session's last activity. */
+  /** The time the sentence dates itself by: when a blocked session began to
+   * wait, otherwise its last activity. */
   at: string;
   /** Whether the sentence adds "after <duration>". Only a session that is
    * over has a duration worth stating. */
@@ -29,6 +34,13 @@ function failureReason(subtype: string): string {
   return subtype;
 }
 
+const WAITING_FOR: Record<SessionBlockReason, string> = {
+  permission: 'Waiting for approval · since',
+  question: 'Waiting for an answer · since',
+  auth: 'Waiting for sign-in · since',
+  unknown: 'Waiting for a person · since',
+};
+
 /**
  * `liveness` is the displayed one (`displayLiveness`), so the sentence and
  * the mark beside it never disagree. Idle never claims the session waits on
@@ -36,10 +48,17 @@ function failureReason(subtype: string): string {
  * long tool call.
  */
 export function sessionStanding(
-  doc: Pick<SessionDoc, 'lastActivityAt' | 'result'>,
+  doc: Pick<SessionDoc, 'blocked' | 'lastActivityAt' | 'result'>,
   liveness: SessionLiveness,
 ): SessionStanding {
   const at = doc.lastActivityAt;
+  if (liveness === 'blocked')
+    return {
+      tone: 'warn',
+      lead: WAITING_FOR[doc.blocked?.reason ?? 'unknown'],
+      at: doc.blocked?.since ?? at,
+      over: false,
+    };
   if (liveness === 'live')
     return { tone: 'busy', lead: 'Working · active', at, over: false };
   if (liveness === 'idle')

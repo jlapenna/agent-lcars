@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { CliSessionDoc } from '@agent-lcars/telemetry';
+import { type CliSessionDoc, isActiveLiveness } from '@agent-lcars/telemetry';
 
 import { sessionReferencesItemNumber } from './claimed-idle';
 import {
@@ -66,8 +66,7 @@ export const anchorSessionReads: AnchorSessionReads = {
 };
 
 /** Whether a session is working, as the owner verdict counts it. */
-const active = (session: CliSession) =>
-  session.liveness === 'live' || session.liveness === 'idle';
+const active = (session: CliSession) => isActiveLiveness(session.liveness);
 
 /**
  * Applies the handoff records to the sessions found on an anchor

@@ -494,6 +494,18 @@ values. Keep the original transcript available in Sessions. A selected
 native item that has resumed follows its latest run. An old question and
 its snooze action must not appear as a current decision.
 
+### Blocked sessions in session lists
+
+A session waiting on a permission prompt or a question is `blocked`
+([hooks-telemetry-design.md](hooks-telemetry-design.md#48-blocked-sessions-and-failed-stops)).
+The Inbox lists the ones its host reports, as
+[Local sessions that need you](#local-sessions-that-need-you) describes.
+
+Session lists, Bridge's CLI sessions and the session page show the state
+as "needs approval", "needs answer", "needs sign-in" or "blocked". Bridge lists
+blocked sessions first. A session whose last turn failed also shows "turn
+failed" with the reason, until its next turn.
+
 ### Session page
 
 `/sessions/<id>` is read by a developer steering or finishing work, so it
@@ -516,16 +528,18 @@ The page subtitle names the kind of session, its agent and repository
 Session details.
 
 Standing leads with one sentence built from the session's displayed liveness
-and recorded result. The liveness mark beside it keeps the word the lists use.
+and recorded result. The liveness mark beside it keeps the word the lists use,
+and a last turn that failed is marked beside that.
 
-| Session                            | Sentence                                           |
-| ---------------------------------- | -------------------------------------------------- |
-| live                               | Working · active \<age\>                           |
-| idle                               | Idle · last active \<age\>                         |
-| stale                              | Stale · last active \<age\>                        |
-| ended, result recorded as success  | Finished \<age\> after \<duration\>                |
-| ended, result recorded as an error | Failed \<age\> after \<duration\>, with the reason |
-| ended, no result recorded          | Ended \<age\> after \<duration\>                   |
+| Session                            | Sentence                                                                      |
+| ---------------------------------- | ----------------------------------------------------------------------------- |
+| blocked                            | Waiting for approval · since \<age\>, or "an answer", "sign-in" or "a person" |
+| live                               | Working · active \<age\>                                                      |
+| idle                               | Idle · last active \<age\>                                                    |
+| stale                              | Stale · last active \<age\>                                                   |
+| ended, result recorded as success  | Finished \<age\> after \<duration\>                                           |
+| ended, result recorded as an error | Failed \<age\> after \<duration\>, with the reason                            |
+| ended, no result recorded          | Ended \<age\> after \<duration\>                                              |
 
 A turn-limit result reads "stopped at the turn limit" and an execution error
 "failed during execution"; any other error subtype is shown as recorded.
@@ -923,17 +937,17 @@ light mode; the chosen mix clears 5.7:1 everywhere.
 
 A thing's state maps to one tone wherever it is drawn:
 
-| Thing             | State → tone                                                                                                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                           |
-| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                  |
-| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                        |
-| Session           | live `busy`; idle `warn` (waiting on its user); stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
-| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                            |
-| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                    |
-| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
-| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
-| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                          |
+| Thing             | State → tone                                                                                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                                                                                                                   |
+| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                                                                                                          |
+| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                                                                                                                |
+| Session           | live `busy`; blocked `warn` (named for what it needs); idle `warn` (waiting on its user); last turn failed `fail`, beside the liveness; stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
+| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                                                                                                                    |
+| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                                                                                                            |
+| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                                                                                                              |
+| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                                                                                                        |
+| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                                                                                                                  |
 
 What folding the rows changed on screen: nothing visible. Each list and preview draws the fields, links, marks, test ids
 and classes it drew before. Two attributes were added: `data-status` on the

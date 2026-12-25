@@ -6,11 +6,15 @@ import type { CliSessionDoc, SessionLiveness } from './types';
 const DISPLAY_LIVE_THRESHOLD_MS = 5 * 60 * 1000;
 const DISPLAY_IDLE_THRESHOLD_MS = 60 * 60 * 1000;
 const DISPLAY_OBSERVATION_THRESHOLD_MS = 10 * 60 * 1000;
+/** Nothing is reported while a session waits on a person, so a block stands
+ * far longer than any other observation. */
+const DISPLAY_BLOCKED_THRESHOLD_MS = 12 * 60 * 60 * 1000;
 
 /**
  * Liveness to *display* for a stored session doc, recomputed at read time.
  *
- * Recent transcript activity wins outright; beyond that, a recent live/idle
+ * A stored block stands, then reads as unknown (`stale`), never as idle or
+ * ended. Otherwise recent transcript activity wins outright; beyond that, a recent live/idle
  * hook observation stands within `DISPLAY_OBSERVATION_THRESHOLD_MS`, a terminal
  * stored state stands, and an older non-terminal one decays with age instead of
  * trusting a frozen `live`.
@@ -22,6 +26,11 @@ export function displayLiveness(
   observedAt?: string,
 ): SessionLiveness {
   const ageMs = Date.parse(now) - Date.parse(lastActivityAt);
+  if (stored === 'blocked') {
+    const blockedAgeMs =
+      Date.parse(now) - Date.parse(observedAt ?? lastActivityAt);
+    return blockedAgeMs <= DISPLAY_BLOCKED_THRESHOLD_MS ? 'blocked' : 'stale';
+  }
   if (ageMs <= DISPLAY_LIVE_THRESHOLD_MS) return 'live';
   const observationAgeMs = observedAt
     ? Date.parse(now) - Date.parse(observedAt)
@@ -34,6 +43,12 @@ export function displayLiveness(
   }
   if (stored === 'ended' || stored === 'stale') return stored;
   return ageMs <= DISPLAY_IDLE_THRESHOLD_MS ? 'idle' : 'ended';
+}
+
+/** Whether a displayed liveness means the session can still be reached: it
+ * is working, waiting on a person, or at its prompt. */
+export function isActiveLiveness(liveness: SessionLiveness): boolean {
+  return liveness === 'live' || liveness === 'blocked' || liveness === 'idle';
 }
 
 /**
