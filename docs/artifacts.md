@@ -39,6 +39,9 @@ The interface addresses gaps in the earlier publishing tools:
    `agy`, `pi`) without invalidating Codex's hook-command trust hashes (Codex hashes
    the exact command string in its hook config for user approval) or coupling
    outbound artifact publishing into the telemetry flusher.
+5. Show an artifact's viewer beside the workstation session that produced it
+   when that session runs in an Ovis pane (§5.4), without storing or proxying
+   anything new in LCARS.
 
 ### 1.3 Non-goals (v1)
 
@@ -298,13 +301,13 @@ matching `watchKey` against active subscriptions for the session or Work item.
 
 ```sh
 # Pass-through upload/update + pointer upsert + optional lcars watch
-lcars artifact publish <outline|garage> [provider-options...] [--watch | --no-watch] [FILE...]
+lcars artifact publish <outline|garage> [provider-options...] [--watch | --no-watch] [--no-open] [FILE...]
 
 # Read normalized human feedback (comments, anchors, prose diff)
 lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]
 
 # Attach an existing editor/viewer URL without uploading files (x1c, labels, future services)
-lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch]
+lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open]
 
 # Inspect registered artifacts
 lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--json]
@@ -354,7 +357,7 @@ LCARS schema changes.
     body only after passing the human-edit conflict check), `--force-replace`
     (explicit override after reconciling human edits), `--summary` /
     `--summary-file`, `--collection <name>` (default `Shares`), `--viewer <slug>`,
-    `--watch` / `--no-watch`, `[FILE...]`.
+    `--watch` / `--no-watch`, `--no-open` (§5.4), `[FILE...]`.
   - **Human-edit conflict protection (per-owner, works across ephemeral runners):**
     `ArtifactRecord` is the single source of truth for the Outline
     `remoteRevision` and `contentSha256` from the agent's last write for that
@@ -403,6 +406,60 @@ LCARS schema changes.
   compiled manifest caches, and external plugin `execFile` IPC are deferred
   until at least three independent external providers require automatic format
   dispatch.
+
+### 5.4 Ovis viewer panel beside the publishing session
+
+[Ovis](https://github.com/ovis-sh/ovis) is the browser and phone client that
+shows a workstation's herdr-core terminals. When a workstation session running
+in a terminal Ovis shows publishes or registers an artifact that has a
+`viewerUrl`, `lcars` asks that host's own Ovis to open the viewer as a browser
+panel beside the session's pane, so the person reviews the artifact in its
+LCARS viewer (Outline, `share-viewer`, a domain editor) without leaving the
+conversation.
+
+- **Trigger:** a successful `lcars artifact publish outline` (the Outline
+  document URL) or `lcars artifact register` whose pointer carries a
+  `viewerUrl`. This includes the detached `Stop` delivered-artifact publish
+  and Tier B passive capture (§7.3). `publish garage` has no viewer and opens
+  nothing. `--no-open` skips the request for one call.
+- **Where it applies:** workstations only, never a dispatched run
+  (`LCARS_RUN_ID`), and only when the process carries its own herdr-core
+  terminal ID (`HC_TERMINAL_ID`), which is the pane ID Ovis opens that
+  terminal by ([hooks-telemetry-design.md](hooks-telemetry-design.md)).
+  `lcars` never picks a pane from focus or from another session.
+- **Request:** one `POST /api/browser-panels` to Ovis on the same host with
+  `{ "pane_id", "url", "profile": "viewer", "placement": "pane" }`, bounded
+  to 3 seconds. Ovis reuses an existing panel for the same URL.
+- **`profile: "viewer"` is the gate.** It asks Ovis to draw the page in the
+  person's own browser, with their own sign-ins. Ovis draws a site it has not
+  been told to frame only in the PC's agent browser, where the person sees a
+  notice in place of the viewer; for such a site it answers this request with
+  `403 browser_profile_not_shared` and opens nothing. An Ovis whose operator
+  lists the viewer's origin as one its windows frame accepts the same request.
+  `lcars` never requests the agent profile and never starts a browser control.
+- **Address and credential:** `OVIS_URL` and `OVIS_TOKEN` from the
+  environment when set. Otherwise the port and token come from Ovis's own
+  herdr plugin settings (`env`, then `.env`, in
+  `<XDG_CONFIG_HOME>/herdr/plugins/config/devswha.ovis/`, keys `PORT` and
+  `OVIS_TOKEN`), defaulting to `http://127.0.0.1:7317` with no token. Only a
+  loopback address is called: an `OVIS_URL` that names another computer
+  opens nothing. The token is read at call time and is never stored, logged,
+  printed or sent to LCARS.
+- **Zero-content boundary:** the request carries the pane ID and the
+  `viewerUrl` that already passed §3.3 hygiene, and goes only to the same
+  host's Ovis. Nothing is added to `ArtifactRecord` or sent to the Work API.
+- **Best effort:** publication and pointer registration never depend on it.
+  An absent Ovis, a refusal, a timeout or a full panel list
+  (`409 browser_panels_full`; Ovis keeps a bounded number of panels per PC)
+  leaves the exit status and stdout unchanged. On success `lcars` prints one
+  stderr line saying the artifact is shown beside the session; a full panel
+  list prints one stderr line naming that limit; every other outcome is
+  silent.
+- **Owned elsewhere:** which origins an Ovis window frames is Ovis's own
+  per-PC configuration, and which origins may frame Outline and
+  `share-viewer` is Homelab's Caddy policy (`jlapenna/homelab`
+  `docs/outline.md`). Until both allow a viewer's origin, this section has no
+  visible effect.
 
 ## 6. `share-viewer` interface contract (cross-repo boundary)
 
@@ -739,3 +796,19 @@ domain repository adds a lightweight registration call in its own PR:
   `lcars artifact register <viewerUrl> --title "<text>" --provider labels --display-name "Label Editor" --watch hook:labels`.
 - **Verification:** workstation session test in each repo confirming Console
   displays the `displayName` badge and `hook:<service>` wakes the session.
+
+### Follow-up — Ovis viewer panel (`jlapenna/agent-lcars`, Ovis, `jlapenna/homelab`)
+
+§5.4 is three independent changes that only show a viewer once all are live:
+
+- `jlapenna/agent-lcars`: `lcars artifact publish outline` and
+  `lcars artifact register` send the §5.4 request (`ovis-panel.ts` beside the
+  artifact command), with `--no-open`.
+- Ovis: a per-PC list of site origins its windows frame themselves, so a
+  `profile: "viewer"` request for a listed origin is accepted.
+- `jlapenna/homelab`: Caddy lets the Ovis origin frame Outline, the
+  `share-viewer` page and the share sandbox origin.
+- **Verification:** unit tests for the request, gate and refusal handling; on
+  a workstation, a publish from an Ovis pane against an Ovis that does not
+  list the origin opens nothing and exits `0`; once Ovis and Homelab allow the
+  origin, the same publish shows the Outline document beside the pane.
