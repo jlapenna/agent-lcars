@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { required } from '@agent-lcars/util-server';
-import type { SessionAttention } from '@agent-lcars/work';
+import type { AcceptedSessionAttention } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 
 /**
@@ -19,7 +19,9 @@ export interface StoredSessionAttention {
   sessionId: string;
   /** The host that reported it, from its verified identity. */
   host: string;
-  attention: 'blocked';
+  /** The Inbox lists `blocked` only; `waiting` is an older host agent's
+   * finished turn, kept to order its reports. */
+  attention: Exclude<AcceptedSessionAttention, 'none'>;
   /** When the session entered the state, by the host's clock. */
   since: string;
   /** When its host last reported or confirmed it, by the Console's clock. */
@@ -31,7 +33,7 @@ export interface StoredSessionAttention {
 export interface SessionAttentionReport {
   sessionId: string;
   host: string;
-  attention: SessionAttention;
+  attention: AcceptedSessionAttention;
   occurredAt: string;
   terminal?: string;
   now: Date;
@@ -53,7 +55,7 @@ function isStored(value: unknown): value is StoredSessionAttention {
   return (
     typeof record['sessionId'] === 'string' &&
     typeof record['host'] === 'string' &&
-    record['attention'] === 'blocked' &&
+    (record['attention'] === 'blocked' || record['attention'] === 'waiting') &&
     typeof record['since'] === 'string' &&
     Number.isFinite(Date.parse(record['since'])) &&
     typeof record['reportedAt'] === 'string' &&

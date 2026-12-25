@@ -2652,9 +2652,9 @@ export const agentEventsContract = {
           'not recorded as ended; sending the same report again confirms ' +
           'the wait, and terminal names the herdr-core terminal the session ' +
           'was found in. Telemetry that cannot be read answers 5xx, to be ' +
-          'retried. none clears only a wait the calling host reported, and ' +
+          'retried. none clears only a wait the calling host reported. ' +
           'waiting, which older host agents send for a finished turn, is ' +
-          'taken as none. ' +
+          'accepted as blocked is and never listed. ' +
           'This is a state the Inbox lists, not an event: nothing is routed ' +
           'to subscribers. A report older than the stored one is ignored.',
       }),

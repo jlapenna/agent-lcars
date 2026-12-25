@@ -1031,6 +1031,23 @@ describe('fileSessionAttentionStore', () => {
     await t.reporter.tick();
     expect(t.reports.map(([, attention]) => attention)).toEqual(['none']);
     expect(t.store.entries.has(SESSION)).toBe(false);
+
+    // A dialog that opens during the first look is a new wait: it settles from
+    // the second look and is reported with its own time.
+    const dialog = harness({
+      stored: Object.fromEntries(fileSessionAttentionStore(file).entries),
+    });
+    dialog.setTerminal(terminal('blocked', { status_ms: T0 + 1 }));
+    await dialog.reporter.tick();
+    expect(dialog.reports).toEqual([]);
+    dialog.advance(1_000);
+    await dialog.reporter.tick();
+    expect(dialog.reports).toEqual([]);
+    dialog.advance(ATTENTION_SETTLE_MS);
+    await dialog.reporter.tick();
+    expect(dialog.reports).toEqual([
+      [SESSION, 'blocked', new Date(T0 + 1).toISOString()],
+    ]);
   });
 
   it('round-trips reports and drops malformed entries', () => {

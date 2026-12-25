@@ -1636,27 +1636,25 @@ describe('POST /events/session/attention', () => {
     expect(stored(ctx).size).toBe(0);
   });
 
-  it("takes an older agent's finished turn as none: nothing is listed, and a dialog clears", async () => {
+  it("keeps an older agent's finished turn, so a late report of the dialog before it stays out", async () => {
     const ctx = context();
     const waiting = {
       sessionId: 'session-a',
       attention: 'waiting',
       occurredAt: '2026-11-25T11:59:40.000Z',
-      terminal: 't1',
     };
-    expect((await report(ctx, waiting)).status).toBe(200);
-    expect(stored(ctx).size).toBe(0);
-    await report(ctx, {
-      sessionId: 'session-a',
-      attention: 'blocked',
-      occurredAt: at,
-    });
-    expect(stored(ctx).size).toBe(1);
     expect(await report(ctx, waiting)).toEqual({
       status: 200,
       json: { recorded: true },
     });
-    expect(stored(ctx).size).toBe(0);
+    expect(
+      await report(ctx, {
+        sessionId: 'session-a',
+        attention: 'blocked',
+        occurredAt: at,
+      }),
+    ).toEqual({ status: 200, json: { recorded: false } });
+    expect(stored(ctx).get('session-a')?.attention).toBe('waiting');
   });
 
   it('accepts a wait from a session telemetry no longer shows as live', async () => {

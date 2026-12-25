@@ -58,8 +58,10 @@ export async function readSessionAttentionCards(
     const now = deps.now();
     const stored = (await deps.store.list()).filter(
       (entry) =>
+        // A session at its prompt needs nobody.
+        entry.attention === 'blocked' &&
         now.getTime() - Date.parse(entry.reportedAt) <=
-        SESSION_ATTENTION_FRESH_MS,
+          SESSION_ATTENTION_FRESH_MS,
     );
     const docs = new Map(
       (await deps.getSessionDocs(stored.map((entry) => entry.sessionId))).map(

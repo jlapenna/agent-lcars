@@ -49,7 +49,9 @@ export const SESSION_ATTENTION_FILE = 'session-attention.json';
 /** A wait LCARS holds for a session, as far as this host knows. A session
  * with no entry has none there. */
 export interface ReportedAttention {
-  readonly attention: Exclude<SessionAttention, 'none'>;
+  /** `waiting` is a finished turn an older agent reported. It is never
+   * reported now, and is cleared or replaced on the next look. */
+  readonly attention: 'blocked' | 'waiting';
   /** When the session entered the state, as reported. */
   readonly since: string;
   /** When LCARS last took the report or its confirmation. */
@@ -70,7 +72,7 @@ function isReportedAttention(value: unknown): value is ReportedAttention {
   const record = asRecord(value);
   return (
     record !== undefined &&
-    record['attention'] === 'blocked' &&
+    (record['attention'] === 'blocked' || record['attention'] === 'waiting') &&
     typeof record['since'] === 'string' &&
     Number.isFinite(Date.parse(record['since'])) &&
     typeof record['reportedAt'] === 'string' &&
@@ -94,15 +96,11 @@ export function fileSessionAttentionStore(
     for (const [sessionId, value] of Object.entries(
       asRecord(parsed?.['sessions']) ?? {},
     )) {
-      if (!agentEventSessionIdSchema.safeParse(sessionId).success) continue;
-      // An older agent kept a finished turn as `waiting`, in place of a dialog
-      // LCARS may still list: held as uncertain, its state is sent again.
-      const record = asRecord(value);
-      const entry =
-        record?.['attention'] === 'waiting'
-          ? { ...record, attention: 'blocked', uncertain: true }
-          : value;
-      if (isReportedAttention(entry)) entries.set(sessionId, entry);
+      if (
+        agentEventSessionIdSchema.safeParse(sessionId).success &&
+        isReportedAttention(value)
+      )
+        entries.set(sessionId, value);
     }
   } catch {
     // Start empty.
@@ -237,7 +235,8 @@ export class SessionAttentionReporter {
   private publishWaiting(): void {
     const waiting = { blocked: 0 };
     for (const entry of this.deps.store.entries.values())
-      if (!entry.uncertain) waiting[entry.attention] += 1;
+      if (!entry.uncertain && entry.attention === 'blocked')
+        waiting.blocked += 1;
     this.deps.metrics.sessionAttentionWaiting = waiting;
   }
 

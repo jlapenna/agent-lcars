@@ -10,13 +10,14 @@ import { z } from 'zod';
  */
 export const SESSION_ATTENTION_STATES = ['blocked', 'none'] as const;
 export type SessionAttention = (typeof SESSION_ATTENTION_STATES)[number];
-/** Older host agents report a finished turn as `waiting`, which needs
- * nobody: it reads as `none`, so it also clears a dialog that came before. */
-export const sessionAttentionSchema = z
-  .enum([...SESSION_ATTENTION_STATES, 'waiting'])
-  .transform((state): SessionAttention =>
-    state === 'waiting' ? 'none' : state,
-  );
+/** What the Console accepts. Older host agents also report a finished turn as
+ * `waiting`. It needs nobody and is never listed, but it is stored, so a late
+ * report of the dialog before it still reads as older. */
+export const sessionAttentionSchema = z.enum([
+  ...SESSION_ATTENTION_STATES,
+  'waiting',
+]);
+export type AcceptedSessionAttention = z.infer<typeof sessionAttentionSchema>;
 /** The address herdr-core gives one of its own terminals (`t36`), as
  * telemetry's `isHerdrPaneId` accepts it. */
 export const sessionAttentionTerminalSchema = z
