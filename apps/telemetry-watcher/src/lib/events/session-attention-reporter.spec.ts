@@ -71,6 +71,8 @@ function harness(options: {
     value: { recorded: true },
   };
   const reports: Report[] = [];
+  /** Runs while a report is with LCARS, before its answer. */
+  let duringReport: (() => void) | undefined;
   /** The terminal each report named, in step with `reports`. */
   const terminals: (string | undefined)[] = [];
   let saves = 0;
@@ -96,6 +98,7 @@ function harness(options: {
     report: async (sessionId, attention, occurredAt, terminal) => {
       reports.push([sessionId, attention, occurredAt]);
       terminals.push(terminal);
+      duringReport?.();
       return result;
     },
     store,
@@ -124,6 +127,9 @@ function harness(options: {
     },
     setResult: (next: ForwardResult<{ recorded: boolean }>) => {
       result = next;
+    },
+    setDuringReport: (next: (() => void) | undefined) => {
+      duringReport = next;
     },
   };
 }
@@ -595,6 +601,34 @@ describe('SessionAttentionReporter', () => {
       attention: 'waiting',
     });
     expect(t.store.entries.get(SESSION)?.uncertain).toBeUndefined();
+  });
+
+  it('asks once more when the first delivery happened while LCARS was refusing', async () => {
+    const t = harness({});
+    t.setTerminal(terminal('done'));
+    t.setResult({
+      ok: false,
+      error: 'forbidden',
+      message: 'no such session',
+      retryable: false,
+    });
+    // LCARS reads no telemetry, then the hook flusher delivers the first
+    // event before the refusal reaches this host.
+    t.setDuringReport(() =>
+      t.setSessions([state({ lastDeliveredAt: '2026-12-25T12:00:10.000Z' })]),
+    );
+    await t.reporter.tick();
+    t.advance(ATTENTION_SETTLE_MS);
+    await t.reporter.tick();
+    expect(t.reports).toHaveLength(1);
+    t.setDuringReport(undefined);
+    t.setResult({ ok: true, value: { recorded: true } });
+    await t.reporter.tick();
+    expect(t.reports).toHaveLength(2);
+    expect(t.reports[1]).toEqual(t.reports[0]);
+    expect(t.store.entries.get(SESSION)).toMatchObject({
+      attention: 'waiting',
+    });
   });
 
   it('leaves alone a session LCARS refused although its telemetry had arrived', async () => {

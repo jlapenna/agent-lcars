@@ -198,8 +198,8 @@ export class SessionAttentionReporter {
   /** The wait LCARS refused for a session, as the look that found it; not
    * sent again until the session waits on something else. A restart forgets
    * it and asks once more, and so does the first telemetry delivery of a
-   * session refused before any (`undelivered`): LCARS refuses a session it
-   * has no telemetry for. */
+   * session whose wait was sent before any (`undelivered`): LCARS refuses
+   * a session it has no telemetry for. */
   private readonly refused = new Map<
     string,
     { readonly candidate: Candidate; readonly undelivered: boolean }
@@ -432,6 +432,10 @@ export class SessionAttentionReporter {
       if (want.nextAttemptAt > this.deps.now()) continue;
       const before = entries.get(sessionId);
       const sentAt = this.deps.now();
+      // Read before the request: a first delivery made while LCARS answers
+      // must not make a refusal for having no telemetry look final.
+      const undelivered =
+        this.deps.readSession(sessionId)?.lastDeliveredAt === undefined;
       if (want.attention !== 'none') {
         // LCARS may hold it from the moment it is sent, answer or not.
         entries.set(sessionId, {
@@ -493,11 +497,7 @@ export class SessionAttentionReporter {
         this.wanted.delete(sessionId);
         const refused = this.candidates.get(sessionId);
         if (refused)
-          this.refused.set(sessionId, {
-            candidate: refused,
-            undelivered:
-              this.deps.readSession(sessionId)?.lastDeliveredAt === undefined,
-          });
+          this.refused.set(sessionId, { candidate: refused, undelivered });
         if (before) entries.set(sessionId, before);
         else entries.delete(sessionId);
         this.deps.store.save();
