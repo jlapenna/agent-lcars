@@ -1,9 +1,6 @@
 'use client';
 
-import {
-  elideTranscriptTimeline,
-  type TranscriptTextEvent,
-} from '@agent-lcars/telemetry';
+import { elideTranscriptTimeline } from '@agent-lcars/telemetry';
 import { Button, Group, Stack, Text } from '@mantine/core';
 import {
   memo,
@@ -21,6 +18,7 @@ import {
   PageFailure,
   parseTurnLink,
   readArchive,
+  type TurnSelection,
 } from './archive-pages';
 import { SessionTimeline } from './session-timeline';
 import {
@@ -61,7 +59,7 @@ export function PaginatedTranscriptView({
   const [failure, setFailure] = useState<PageFailure>();
   const [progress, setProgress] = useState<number>();
   const [notice, setNotice] = useState<string>();
-  const [turn, setTurn] = useState<TranscriptTextEvent>();
+  const [turn, setTurn] = useState<TurnSelection>();
   const active = useRef<
     { controller: AbortController; action: Action } | undefined
   >(undefined);
@@ -102,6 +100,21 @@ export function PaginatedTranscriptView({
     setProgress(0);
     setNotice(undefined);
     try {
+      if (action === 'turn' && snapshotId && fromEnd) {
+        const match = await locateTurn(
+          sessionId,
+          archive,
+          snapshotId,
+          hash,
+          fromEnd,
+          signal,
+        );
+        if (signal.aborted) return;
+        setTurn(match);
+        if (!match) setNotice(missingTurn);
+        return;
+      }
+      if (turn) clearTurn();
       const result = await readArchive(
         sessionId,
         archive,
@@ -110,12 +123,6 @@ export function PaginatedTranscriptView({
       );
       if (signal.aborted) return;
       const all = loadedEvents(result.events);
-      if (action === 'turn' && snapshotId && fromEnd) {
-        const match = await locateTurn(all, snapshotId, hash, fromEnd);
-        if (signal.aborted) return;
-        setTurn(match);
-        if (!match) setNotice(missingTurn);
-      }
       setArchive(
         result.next
           ? result
@@ -167,14 +174,17 @@ export function PaginatedTranscriptView({
       window.removeEventListener('hashchange', onHash);
     };
   }, []);
+  const windowed = turn?.context;
   const more = !!archive.next && !stopped;
   return (
     <OpsPanel
       title="Transcript"
       count={
-        archive.next
-          ? `${archive.events.length}+`
-          : loadedEvents(archive.events).length
+        windowed
+          ? 'Context'
+          : archive.next
+            ? `${archive.events.length}+`
+            : loadedEvents(archive.events).length
       }
     >
       <Stack gap="sm">
@@ -183,7 +193,9 @@ export function PaginatedTranscriptView({
             {loading ? (
               <>
                 <Text size="sm" role="status">
-                  Reading archive… {progress} additional pages loaded
+                  {progress === 0
+                    ? 'Reading transcript…'
+                    : `Reading archive… ${progress} additional pages loaded`}
                 </Text>
                 <Button
                   size="xs"
@@ -223,17 +235,18 @@ export function PaginatedTranscriptView({
           </Text>
         )}
         <ArchiveTimeline
-          events={archive.events}
+          events={windowed?.events ?? archive.events}
           agent={agent}
           sessionId={sessionId}
           partial={!!failure}
-          warning={failure?.message ?? archive.warning}
+          warning={failure?.message ?? windowed?.warning ?? archive.warning}
           hasMore={!!archive.next}
           searchRef={input}
-          linkedTurn={turn}
+          linkedTurn={turn?.event}
+          linkedWindow={!!windowed}
           onClearTurn={clearTurn}
         />
-        {more && (
+        {more && !windowed && (
           <Group justify="flex-start">
             <Button
               variant="default"

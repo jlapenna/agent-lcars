@@ -334,10 +334,29 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   [data-slot='trajectory-transcript-task-state'][data-state='running'] {
   display: none;
 }
+.lcars-trajectory-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mantine-spacing-sm);
+  max-width: 48rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
 .lcars-trajectory > ol {
-  padding: 0.5rem;
-  list-style: none;
+  padding: var(--mantine-spacing-xs);
   max-width: none;
+  margin: 0;
+  list-style: none;
+}
+
+.lcars-trajectory [aria-label='Prompt'] {
+  border-inline-end: 3px solid var(--lcars-accent-ink);
+}
+
+.lcars-trajectory-reply {
+  border-inline-start: 3px solid var(--lcars-accent-ink);
+  padding-inline-start: var(--mantine-spacing-xs);
 }
 .lcars-trajectory a {
   color: var(--lcars-accent-ink);

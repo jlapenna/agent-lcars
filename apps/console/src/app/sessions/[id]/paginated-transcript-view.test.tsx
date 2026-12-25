@@ -343,30 +343,63 @@ describe('complete archive reads', () => {
   });
 
   it('focuses the right repeated message across a page boundary, ignoring nested messages', async () => {
-    const item = text('Again');
+    const item = text('Again'.repeat(500));
     const hash = await transcriptLink('snap', 2, item);
     window.history.replaceState(null, '', hash);
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       Response.json({
+        index: 3,
         events: [
+          text('Earlier'),
+          text('Neighbor'),
+          text('Previous'),
           item,
           { kind: 'sidechain-group', events: [item] },
-          text('Again'),
+          item,
         ],
-        hasMore: false,
       }),
     );
     mount('next');
     expect(
-      await screen.findByText('Linked message · Event 2 of 4'),
+      await screen.findByText('Linked message · Recent context'),
     ).toBeVisible();
     expect(document.activeElement).toHaveTextContent('Again');
     await waitFor(() =>
       expect(document.activeElement).toHaveAttribute('aria-current', 'true'),
     );
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      '/api/sessions/s/transcript?view=turn-context&snapshot=snap&fromEnd=2',
+      expect.objectContaining({ cache: 'no-store' }),
+    );
+    expect(screen.queryByText('Earlier')).toBeNull();
+    expect(screen.queryByText('Load more transcript')).toBeNull();
+    const focused = document.activeElement;
+    expect(focused?.querySelector('details')).toHaveAttribute('open');
+    fireEvent.click(screen.getByText('Show more context'));
+    expect(document.activeElement).toBe(focused);
+    expect(focused?.querySelector('details')).toHaveAttribute('open');
+    expect(screen.getByText('Earlier')).toBeVisible();
     fireEvent.click(screen.getByText('Show full timeline'));
+    expect(screen.getByText('Load more transcript')).toBeVisible();
+    expect(screen.getByText('First')).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
     expect(window.location.hash).toBe('');
     expect(screen.queryByText(/Linked message/)).toBeNull();
+  });
+
+  it('checks the message digest before focusing even when the snapshot matches', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      await transcriptLink('snap', 1, text('Expected')),
+    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ index: 0, events: [text('Replacement')] }),
+    );
+    mount('next');
+    expect(await screen.findByText(/message is unavailable/)).toBeVisible();
+    expect(screen.queryByText('Replacement')).toBeNull();
+    expect(screen.getByText('First')).toBeVisible();
   });
 
   it('does not fetch a replacement archive or guess a changed message', async () => {

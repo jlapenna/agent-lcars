@@ -3,7 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 import { resetCliSessions } from './seed';
-import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
+import {
+  E2E_ADMIN_HEADERS,
+  useE2eAdminBeforeEach,
+} from './util/e2e-test-utils';
 
 useE2eAdminBeforeEach();
 
@@ -348,4 +351,41 @@ test('shows and revokes a live CLI window without reloading the detail page', as
   await expect(page.getByTestId('cli-transcript-state')).toContainText(
     'expired',
   );
+});
+
+test('jumps from an Inbox preview to a later page without traversing cursors', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const path = '/sessions/e2e-claude-paginated';
+  const api = '/api' + path + '/transcript';
+  const preview = await page.request.get(api, {
+    headers: E2E_ADMIN_HEADERS,
+    params: { view: 'recent-messages', runId: 'work:paginated/r1' },
+  });
+  expect(preview.ok()).toBe(true);
+  const { messages } = await preview.json();
+  const requests: URL[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === api) requests.push(url);
+  });
+  await page.goto(path + messages.at(-1).anchor);
+  await expect(page.getByText('Linked message · Recent context')).toBeVisible();
+  await expect(
+    page
+      .locator('[aria-current="true"]')
+      .filter({ hasText: 'Second page terminal turn.' }),
+  ).toBeFocused();
+  await page.getByRole('button', { name: 'Show more context' }).click();
+  await expect(
+    page.getByText('Page chunk 39 ', { exact: false }).first(),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Show full timeline' }).click();
+  await expect(page.getByText('First page prompt.')).toBeVisible();
+  await expect(page.getByTestId('transcript-load-more')).toBeVisible();
+  expect(requests.map((url) => url.searchParams.get('view'))).toEqual([
+    'turn-context',
+  ]);
+  expect(requests[0].searchParams.has('cursor')).toBe(false);
 });

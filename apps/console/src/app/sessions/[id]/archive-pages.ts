@@ -1,10 +1,13 @@
 import {
   mergeTranscriptTimelinePages,
-  type TranscriptTimelineEvent,
+  type TranscriptTextEvent,
 } from '@agent-lcars/telemetry';
 
-import type { TranscriptPageApiResponse } from '../../../lib/session-transcript';
-import { transcriptLink } from '../../../lib/transcript-link';
+import type {
+  TranscriptPageApiResponse,
+  TurnContext,
+} from '../../../lib/session-transcript';
+import { transcriptLink, turnIndex } from '../../../lib/transcript-link';
 import { loadedEvents, type TimelineEntry } from './timeline-tools';
 
 export type Archive = {
@@ -87,18 +90,55 @@ export function parseTurnLink(hash: string, snapshot?: string) {
   return Number(match[2]);
 }
 
+export interface TurnSelection {
+  event: TranscriptTextEvent;
+  context?: TurnContext;
+}
+
 export async function locateTurn(
-  events: TranscriptTimelineEvent[],
+  sessionId: string,
+  archive: Archive,
   snapshot: string,
   hash: string,
   fromEnd: number,
-) {
-  for (let i = events.length - 1, position = 0; i >= 0; i--) {
-    const event = events[i];
-    if (event.kind !== 'text' || ++position !== fromEnd) continue;
-    if ((await transcriptLink(snapshot, position, event)) === hash)
-      return event;
-    break;
+  signal: AbortSignal,
+): Promise<TurnSelection | undefined> {
+  let context: TurnContext | undefined;
+  if (archive.next) {
+    const params = new URLSearchParams({
+      view: 'turn-context',
+      snapshot,
+      fromEnd: String(fromEnd),
+    });
+    const response = await fetch(
+      `/api/sessions/${encodeURIComponent(sessionId)}/transcript?${params}`,
+      {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal,
+      },
+    );
+    if (response.status === 404) return;
+    if (!response.ok)
+      throw new PageFailure(
+        response.status === 409
+          ? 'Transcript snapshot changed. Reload the session.'
+          : response.status === 410
+            ? 'Transcript unavailable (archive retention expired).'
+            : 'Failed to load message context. Reload the session.',
+        response.status,
+      );
+    context = await response.json();
+    signal.throwIfAborted();
+    if (!Array.isArray(context?.events) || !Number.isInteger(context.index))
+      return;
   }
-  return undefined;
+  const events = context?.events ?? loadedEvents(archive.events);
+  const event = events[context?.index ?? turnIndex(events, fromEnd)];
+  if (
+    event?.kind !== 'text' ||
+    (await transcriptLink(snapshot, fromEnd, event)) !== hash
+  )
+    return;
+  return { event, context };
 }

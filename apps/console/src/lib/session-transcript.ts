@@ -29,7 +29,7 @@ import {
 import { isE2eTesting } from '@agent-lcars/util-server';
 
 import { getE2eTranscript } from './e2e-transcript-fixtures';
-import { transcriptLink } from './transcript-link';
+import { transcriptLink, turnIndex } from './transcript-link';
 
 /** Events returned per page when paginating a single-envelope OpenCode export. */
 export const DEFAULT_OPENCODE_PAGE_EVENTS = 500;
@@ -194,9 +194,12 @@ function previewText({ role, text }: TranscriptTextEvent) {
   return text.slice(header[0].length, boundary);
 }
 
-export async function getSessionTrajectoryPreview(
-  target: Extract<ResolvedSessionTranscriptTarget, { status: 'eligible' }>,
-): Promise<SessionTrajectoryPreview> {
+type EligibleTarget = Extract<
+  ResolvedSessionTranscriptTarget,
+  { status: 'eligible' }
+>;
+
+async function readPreviewWindow(target: EligibleTarget) {
   const { agent, transcriptGcsUri } = target;
   const fixture = isE2eTesting()
     ? getE2eTranscript(transcriptGcsUri)
@@ -223,7 +226,37 @@ export async function getSessionTrajectoryPreview(
       raw = tail.toString('utf8');
     }
   }
-  const { events } = parseTranscriptTimeline(raw, agent);
+  return parseTranscriptTimeline(raw, agent);
+}
+
+export type TurnContext = {
+  events: TranscriptTimelineEvent[];
+  index: number;
+  warning?: string;
+};
+
+export async function getSessionTurnContext(
+  target: EligibleTarget,
+  fromEnd: number,
+): Promise<TurnContext | undefined> {
+  const { events, hadUnparseableLines } = await readPreviewWindow(target);
+  const index = turnIndex(events, fromEnd);
+  if (index < 0) return;
+  const radius = 12;
+  const start = Math.max(0, index - radius);
+  return {
+    events: events.slice(start, index + radius + 1),
+    index: index - start,
+    ...(hadUnparseableLines && {
+      warning: 'Some transcript lines could not be parsed and were skipped.',
+    }),
+  };
+}
+
+export async function getSessionTrajectoryPreview(
+  target: EligibleTarget,
+): Promise<SessionTrajectoryPreview> {
+  const { events } = await readPreviewWindow(target);
   const messages: SessionTrajectoryPreview['messages'] = [];
   let fromEnd = 0;
   for (

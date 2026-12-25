@@ -522,7 +522,8 @@ export async function POST(req: NextRequest) {
         sessionId: E2E_PAGINATED_SESSION_ID,
         agent: 'claude-code',
         title: `Paginated archive ${E2E_PAGINATED_SESSION_ID}`,
-        transcriptGcsUri: `gs://e2e-transcripts/${E2E_PAGINATED_SESSION_ID}.jsonl`,
+        runId: 'work:paginated/r1',
+        transcriptGcsUri: `gs://e2e-transcripts/runs/work:paginated/r1/claude-code/${E2E_PAGINATED_SESSION_ID}.jsonl`,
         renderable: true,
       });
     }
