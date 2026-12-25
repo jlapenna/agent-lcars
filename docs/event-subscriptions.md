@@ -12,6 +12,19 @@ lcars watch 'lcars://github/pr/example/widget%2371?kinds=comment,merged&exclude-
 
 Equivalent legacy keys, GitHub URLs and URI registrations share a subscription ID. An explicit account exclusion applies to everyone using that account. Exact self-exclusion compares a session ID and host, or a native Work ID across runs. An eligible event that ends the watch always reaches the subscriber.
 
+## Repeating a watch
+
+The same request returns the same public subscription ID. After a watch ends or
+is removed, a new registration can reuse that ID with a different `createdAt`.
+Settlement and deletion apply only to the registration that the Console read.
+Session deliveries carry its `subscriptionCreatedAt` and a successful session
+DELETE returns its `createdAt`. These fields are optional for rolling upgrades.
+The host scopes cancellations, terminal notices, coalescing and delivery receipts
+to the registration. Late messages and retries for an old registration must
+neither silence a new watch nor revive the old one. Older envelopes retain
+their original delivery IDs and suppression records. A refused or unavailable
+DELETE must not cancel the local watch.
+
 ## Pull request `ready-to-merge`
 
 `github:pr` includes a coalesced `ready-to-merge` kind in both the `attention` preset and the host GitHub preview stream. A source adapter emits `ready-to-merge` at most once per head commit (`github.ready-to-merge.<sha>` for webhooks, stable per-head preview event ID for preview streams) when an open, non-draft pull request has `mergeable_state === 'clean'` and `auto_merge` is unset. When auto-merge is already armed, GitHub merges the pull request itself and emits `merged`, so `ready-to-merge` stays quiet. When auto-merge is not armed (for example Renovate PRs, external PRs, drafts or parked PRs), `attention` wakes the watching session once the last review, check, thread or mergeability gate clears.
