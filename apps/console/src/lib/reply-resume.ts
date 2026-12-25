@@ -107,6 +107,10 @@ export async function admitWaitingReply(
   const outcome = await deps.orchestrator.request({
     taskId,
     requestId: reply.requestId,
+    // Choosing the session took time: a run may have started, or a cancel
+    // dropped the reply, since the task was read.
+    startsWaitingReply: true,
+    expectedWorkRunId: `${taskKey(taskId)}/r${task.runCount}`,
     pipeline: reply.pipeline,
     ...(reply.priority === undefined ? {} : { priority: reply.priority }),
     ...(reply.providerFallback === undefined
@@ -124,7 +128,11 @@ export async function admitWaitingReply(
   // Another run took the task first; it may take the reply, or its settlement
   // hands it on.
   if (outcome.reason === 'task-busy') return 'busy';
-  if (outcome.reason === 'duplicate-request') return 'nothing';
+  if (
+    outcome.reason === 'duplicate-request' ||
+    outcome.reason === 'stale-lease'
+  )
+    return 'nothing';
   logger.warn(
     'agent-lcars: waiting reply for %s refused: %s',
     taskKey(taskId),
