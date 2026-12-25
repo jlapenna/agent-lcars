@@ -651,7 +651,8 @@ takes `{ sessionId, attention, occurredAt, terminal? }`. The host comes from
 the caller's verified identity. `terminal` is the herdr-core terminal the
 agent just found the session in, sent with `blocked`; when the
 session moves to another terminal while its wait stands, the agent sends the
-report again at once. `blocked` is accepted for a CLI session the telemetry attributes to that host and has not recorded as ended.
+report again at once. `blocked` is accepted for a CLI session the
+telemetry attributes to that host and has not recorded as ended.
 `none` clears only a wait that host itself reported, and is accepted when
 there is none. Older host agents also send `waiting` for a finished turn; the
 Console takes it as `none`. The Console keeps one `sessionAttention/<sessionId>` document

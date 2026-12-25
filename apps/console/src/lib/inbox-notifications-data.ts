@@ -63,13 +63,6 @@ function formatHumanDecision(decision: HumanDecision): string | undefined {
     : `${combined.slice(0, NOTIFICATION_DECISION_MAX - 1).trimEnd()}…`;
 }
 
-/** Only a session blocked on a dialog notifies. A finished turn is an Inbox
- * row, not a notification: turns finish all day across a workstation's
- * sessions and none is a decision. */
-function sessionNotifies(card: SessionAttentionCard): boolean {
-  return card.attention === 'blocked';
-}
-
 /** The question or approval itself, after its kind and host. */
 function sessionDecision(card: SessionAttentionCard): string {
   const ask = sessionCardAsk(card);
@@ -91,7 +84,6 @@ export function notificationDecisions(
 ): NotificationDecisionSnapshot[] {
   return cards.flatMap((card) => {
     if ('session' in card) {
-      if (!sessionNotifies(card)) return [];
       // Only a title the session declared: one its harness took from the
       // conversation (Codex's is the first user message) would put message
       // text on a lock screen.
@@ -165,24 +157,22 @@ export async function loadInboxNotificationSnapshot(
   );
 }
 
-/** The decisions the Inbox pill counts: every decision that notifies, plus
- * local sessions that only finished a turn, which are listed and counted
- * without a notification. A degraded read is `available: false`: the count
- * is then unknown, not zero. */
+/** The decisions the Inbox pill counts: every decision that notifies. A
+ * degraded read is `available: false`: the count is then unknown, not zero. */
 export async function loadInboxDecisionCount(
   activityRead?: ReturnType<typeof getCachedAgentActivity>,
 ): Promise<{ available: boolean; count: number }> {
   const session = await auth();
   if (!session?.user?.isAdmin || !session.user.id)
     throw new Error('Unauthorized');
-  const { snapshot, quietSessions } = await readInboxDecisions(
+  const snapshot = await readInboxDecisions(
     session.user.id,
     await workContext(),
     activityRead,
   );
   return {
     available: snapshot.available,
-    count: snapshot.decisions.length + quietSessions,
+    count: snapshot.decisions.length,
   };
 }
 
@@ -193,7 +183,7 @@ export async function loadNotificationSnapshotFor(
    * read inside a render, so a Route Handler passes its own. */
   activityRead?: ReturnType<typeof getCachedAgentActivity>,
 ): Promise<InboxNotificationSnapshot> {
-  return (await readInboxDecisions(userId, ctx, activityRead)).snapshot;
+  return readInboxDecisions(userId, ctx, activityRead);
 }
 
 async function readInboxDecisions(
@@ -202,11 +192,7 @@ async function readInboxDecisions(
   activityRead: ReturnType<
     typeof getCachedAgentActivity
   > = getCachedAgentActivity(),
-): Promise<{
-  snapshot: InboxNotificationSnapshot;
-  /** Unsnoozed sessions listed in the Inbox that do not notify. */
-  quietSessions: number;
-}> {
+): Promise<InboxNotificationSnapshot> {
   // The native read time also covers the session attention read, which
   // starts with it.
   const nativeReadStartedAt = Date.now();
@@ -253,12 +239,7 @@ async function readInboxDecisions(
     ),
   };
   return {
-    snapshot: {
-      ...snapshot,
-      available: notificationSnapshotFresh(snapshot, now),
-    },
-    quietSessions: attention.cards.filter(
-      (card) => unsnoozed(card) && !sessionNotifies(card),
-    ).length,
+    ...snapshot,
+    available: notificationSnapshotFresh(snapshot, now),
   };
 }

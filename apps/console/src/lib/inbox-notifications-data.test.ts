@@ -76,8 +76,7 @@ const native = (
     canReply,
   }) as InboxCard;
 
-const waitingSession = (
-  attention: 'blocked' | 'waiting',
+const blockedSession = (
   sessionId = 's1',
   title: { text?: string; declared?: boolean } = {},
 ): InboxCard =>
@@ -90,7 +89,6 @@ const waitingSession = (
       liveness: 'idle',
     },
     host: 'pike',
-    attention,
     since: '2026-10-10T01:00:00.000Z',
     ...(title.declared !== false && { titleDeclared: true }),
   }) as InboxCard;
@@ -123,16 +121,15 @@ describe('notification authorization and privacy', () => {
       warnings: [],
     });
   });
-  it('notifies for a blocked local session only, naming the reason and host', async () => {
+  it('notifies for a blocked local session, naming the reason and host', async () => {
     mocks.native.mockResolvedValue([]);
     mocks.attention.mockResolvedValue({
-      cards: [waitingSession('waiting'), waitingSession('blocked', 's2')],
+      cards: [blockedSession('s2')],
       available: true,
       warnings: [],
     });
     const snapshot = await loadInboxNotificationSnapshot();
     expect(snapshot.available).toBe(true);
-    // The finished turn (s1) is an Inbox row, never a notification.
     expect(snapshot.decisions).toEqual([
       {
         id: 'session:s2',
@@ -155,19 +152,13 @@ describe('notification authorization and privacy', () => {
       'Approval on pike: Bash: git push',
     ],
   ])('puts a %s itself in the notification', (reason, ask, decision) => {
-    const withAsk = (attention: 'blocked' | 'waiting') => {
-      const card = waitingSession(attention) as SessionAttentionCard;
-      card.session.blocked = { reason, since: card.since, ask };
-      return card;
-    };
-    expect(notificationDecisions([withAsk('blocked')])[0]?.decision).toBe(
-      decision,
-    );
-    expect(notificationDecisions([withAsk('waiting')])).toEqual([]);
+    const card = blockedSession() as SessionAttentionCard;
+    card.session.blocked = { reason, since: card.since, ask };
+    expect(notificationDecisions([card])[0]?.decision).toBe(decision);
   });
 
   it('bounds a long question to what a notification accepts', () => {
-    const card = waitingSession('blocked') as SessionAttentionCard;
+    const card = blockedSession() as SessionAttentionCard;
     card.session.blocked = {
       reason: 'question',
       since: card.since,
@@ -183,11 +174,7 @@ describe('notification authorization and privacy', () => {
     // Codex titles a session with its first user message.
     mocks.attention.mockResolvedValue({
       cards: [
-        waitingSession('waiting', 's1', {
-          text: 'FIRST_USER_MESSAGE with a customer name',
-          declared: false,
-        }),
-        waitingSession('blocked', 's2', {
+        blockedSession('s2', {
           text: 'FIRST_USER_MESSAGE with a customer name',
           declared: false,
         }),
@@ -222,7 +209,6 @@ describe('notification authorization and privacy', () => {
           lastActivityAt: since,
         },
         host: 'test-host',
-        attention: 'blocked',
         since,
       },
     ]);
@@ -249,7 +235,6 @@ describe('notification authorization and privacy', () => {
           lastActivityAt: since,
         },
         host: 'worf',
-        attention: 'blocked',
         since,
       },
     ]);
@@ -259,33 +244,20 @@ describe('notification authorization and privacy', () => {
     });
   });
 
-  it('counts a finished turn in the Inbox pill without notifying for it', async () => {
+  it('counts a blocked session in the Inbox pill until it is snoozed', async () => {
     mocks.native.mockResolvedValue([]);
-    const quiet = waitingSession('waiting');
+    const card = blockedSession();
     mocks.attention.mockResolvedValue({
-      cards: [quiet, waitingSession('blocked', 's2')],
+      cards: [card],
       available: true,
       warnings: [],
     });
-    expect((await loadInboxNotificationSnapshot()).decisions).toHaveLength(1);
-    expect(await loadInboxDecisionCount()).toEqual({
-      available: true,
-      count: 2,
-    });
-    // One row, zero notifications.
-    mocks.attention.mockResolvedValue({
-      cards: [quiet],
-      available: true,
-      warnings: [],
-    });
-    expect((await loadInboxNotificationSnapshot()).decisions).toEqual([]);
     expect(await loadInboxDecisionCount()).toEqual({
       available: true,
       count: 1,
     });
-    // A snoozed finished turn is not counted either.
     mocks.snoozes.mockResolvedValue({
-      'session:s1': { signature: inboxCardSignature(quiet) },
+      'session:s1': { signature: inboxCardSignature(card) },
     });
     expect(await loadInboxDecisionCount()).toEqual({
       available: true,
@@ -305,13 +277,9 @@ describe('notification authorization and privacy', () => {
     await expect(loadInboxDecisionCount()).rejects.toThrow('Unauthorized');
   });
 
-  it('never notifies for a session that only finished a turn', () => {
-    expect(notificationDecisions([waitingSession('waiting')])).toEqual([]);
-  });
-
   it('snoozes one block of a session and notifies again for its next one', async () => {
     mocks.native.mockResolvedValue([]);
-    const card = waitingSession('blocked');
+    const card = blockedSession();
     mocks.attention.mockResolvedValue({
       cards: [card],
       available: true,

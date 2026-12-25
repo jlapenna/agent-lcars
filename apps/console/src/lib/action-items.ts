@@ -24,10 +24,7 @@ export type ActionType =
   | 'report-ready'
   /** A workstation session whose terminal shows an approval or question
    *  dialog, as its host reports it. No GitHub item carries it. */
-  | 'session-blocked'
-  /** A workstation session that finished a turn nobody has looked at. No
-   *  GitHub item carries it. */
-  | 'session-waiting';
+  | 'session-blocked';
 
 export type MergeableState =
   'clean' | 'dirty' | 'blocked' | 'unstable' | 'behind' | 'draft' | 'unknown';
@@ -106,7 +103,6 @@ const ACTION_PRIORITY: Record<ActionType, number> = {
   blocked: 2,
   'report-ready': 2,
   'session-blocked': 0,
-  'session-waiting': 1,
 };
 
 const LABELS_SHOWN_AS_ACTION_TYPES = new Set([

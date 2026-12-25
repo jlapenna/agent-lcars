@@ -1266,9 +1266,8 @@ The session's own host reports the state
 never infers it from telemetry liveness.
 
 A session leaves the Inbox when its dialog is answered, it ends or its
-terminal closes. Nothing is dismissed from the
-Console except by Snooze, which binds to that one dialog: a later one on
-the same session is listed again. A wait its host has not confirmed for
+terminal closes. Nothing is dismissed from the Console except by Snooze, which
+binds to that one dialog: a later one on the same session is listed again. A wait its host has not confirmed for
 forty-five minutes is not listed, so a workstation that went offline leaves
 nothing behind.
 
@@ -1279,7 +1278,8 @@ nothing behind.
   decisions.
 - **Preview** (`?item=session:<id>`). The session through `SessionRow`'s
   `preview` form, the same component the lists use, then one row of
-  buttons: **Open session** for the timeline and **Open live ↗** when the host's viewer can show its terminal.
+  buttons: **Open session** for the timeline and **Open live ↗**
+  when the host's viewer can show its terminal.
   Open live opens the terminal the host reported the wait from, in a new
   tab. It is a button here, so the preview leaves out its own inline Open
   live link and the action appears once. There is no Reply: a

@@ -89,26 +89,4 @@ test.describe('messaging a local session', () => {
     await page.reload();
     await expect(page.getByTestId('session-message')).toHaveCount(0);
   });
-
-  test('offers Reply on a waiting session in the Inbox, and not on a blocked one', async ({
-    page,
-    request,
-  }) => {
-    const selected = `/inbox?item=${encodeURIComponent(`session:${SESSION}`)}`;
-    await seed(request, { action: 'session-attention', attention: 'waiting' });
-    await page.goto(selected);
-    const detail = page.getByTestId(`session-attention-${SESSION}`);
-    await detail.getByRole('button', { name: 'Reply' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Reply' });
-    await expect(dialog.getByRole('textbox')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close' }).click();
-    await expect(dialog).toHaveCount(0);
-
-    await seed(request, { action: 'session-attention', attention: 'blocked' });
-    await page.goto(selected);
-    await expect(
-      detail.getByRole('link', { name: 'Open session' }),
-    ).toBeVisible();
-    await expect(detail.getByRole('button', { name: 'Reply' })).toHaveCount(0);
-  });
 });

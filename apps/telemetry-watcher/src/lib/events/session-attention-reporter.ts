@@ -16,15 +16,15 @@ import type { TerminalLook } from './terminal-status';
 import type { TargetCheck } from './terminal-target';
 
 /**
- * Reports which of this host's sessions wait on their operator, so the
+ * Reports which of this host's sessions are blocked on a dialog, so the
  * Console can list them in the Inbox (docs/lifecycle-systems.md, "Session
  * attention").
  *
  * herdr-core already decides this for the terminal a session runs in:
- * `blocked` is an approval or question dialog, and `done` is a finished turn
- * nobody has looked at (looking at the terminal turns it into `idle`). The
- * reporter reads that status after the same identity check a delivery makes
- * and reports the state, not its transitions: `blocked`, `waiting` or `none`.
+ * `blocked` is an approval or question dialog. Any other status, a session at
+ * its prompt included, needs nobody. The reporter reads that status after the
+ * same identity check a delivery makes and reports the state, not its
+ * transitions: `blocked` or `none`.
  *
  * What it last reported is kept in a small file, so a restart neither
  * repeats a report nor strands a wait: a remembered session is looked at on
@@ -70,7 +70,7 @@ function isReportedAttention(value: unknown): value is ReportedAttention {
   const record = asRecord(value);
   return (
     record !== undefined &&
-    (record['attention'] === 'blocked' || record['attention'] === 'waiting') &&
+    record['attention'] === 'blocked' &&
     typeof record['since'] === 'string' &&
     Number.isFinite(Date.parse(record['since'])) &&
     typeof record['reportedAt'] === 'string' &&
@@ -127,11 +127,10 @@ export function attentionFromTerminal(
     typeof statusMs === 'number' && Number.isFinite(statusMs) && statusMs > 0
       ? statusMs
       : undefined;
-  if (status === 'blocked') return { attention: 'blocked', sinceMs };
-  // A worker's parent session reads its result; only a dialog needs a person.
-  const root = record['parent'] === null || record['parent'] === undefined;
-  return root && (status === 'done' || status === 'error')
-    ? { attention: 'waiting', sinceMs }
+  // Only a dialog needs a person: a session at its prompt, read or unread,
+  // does not.
+  return status === 'blocked'
+    ? { attention: 'blocked', sinceMs }
     : { attention: 'none' };
 }
 
@@ -169,7 +168,7 @@ interface Candidate {
   /** When this reporter first saw it. */
   readonly seenAt: number;
   /** When herdr-core says the status began, when it says. A later time with
-   * the same attention is a new wait: the next dialog, the next turn. */
+   * the same attention is a new wait: the next dialog. */
   readonly herdrSinceMs?: number;
   /** When the state began, for the report. */
   readonly sinceMs: number;
@@ -232,7 +231,7 @@ export class SessionAttentionReporter {
 
   /** The waits LCARS took and has not been told are over. */
   private publishWaiting(): void {
-    const waiting = { blocked: 0, waiting: 0 };
+    const waiting = { blocked: 0 };
     for (const entry of this.deps.store.entries.values())
       if (!entry.uncertain) waiting[entry.attention] += 1;
     this.deps.metrics.sessionAttentionWaiting = waiting;

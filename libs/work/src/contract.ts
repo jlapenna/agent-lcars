@@ -2645,14 +2645,16 @@ export const agentEventsContract = {
         path: '/events/session/attention',
         operationId: 'reportAgentSessionAttention',
         summary:
-          'Report whether a session on the calling host waits on its operator',
+          'Report whether a session on the calling host is blocked on a dialog',
         description:
-          'Requires events.deliver. blocked and waiting are accepted for a ' +
+          'Requires events.deliver. blocked is accepted for a ' +
           'CLI session the telemetry attributes to the calling host and has ' +
           'not recorded as ended; sending the same report again confirms ' +
           'the wait, and terminal names the herdr-core terminal the session ' +
           'was found in. Telemetry that cannot be read answers 5xx, to be ' +
-          'retried. none clears only a wait the calling host reported. ' +
+          'retried. none clears only a wait the calling host reported, and ' +
+          'waiting, which older host agents send for a finished turn, is ' +
+          'taken as none. ' +
           'This is a state the Inbox lists, not an event: nothing is routed ' +
           'to subscribers. A report older than the stored one is ignored.',
       }),

@@ -160,7 +160,7 @@ describe('queue-list Markdown separation (#2201)', () => {
   });
 });
 
-describe('server-rendered waiting session', () => {
+describe('server-rendered blocked session', () => {
   const OVIS = 'AGENT_LCARS_OVIS_URL_BY_HOST';
   afterEach(() => {
     delete process.env[OVIS];
@@ -179,7 +179,6 @@ describe('server-rendered waiting session', () => {
       lastActivityAt: '2026-10-09T00:30:00Z',
     },
     host: 'pike',
-    attention: 'waiting',
     since: '2026-10-09T00:30:00Z',
   };
 

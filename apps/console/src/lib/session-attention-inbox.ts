@@ -91,7 +91,6 @@ export async function readSessionAttentionCards(
               }),
             },
             host: entry.host,
-            attention: entry.attention,
             since: entry.since,
             ...(doc.titleSource === 'declared' && {
               titleDeclared: true as const,
@@ -115,7 +114,7 @@ export async function readSessionAttentionCards(
   }
 }
 
-/** The local sessions waiting on their operator. Pages and the frame's
+/** The local sessions blocked on a dialog. Pages and the frame's
  * readouts ask at the same moment and share one read in flight. */
 export function getSessionAttentionCards(): Promise<SessionAttentionRead> {
   return shareInFlight('session-attention-cards', () =>
