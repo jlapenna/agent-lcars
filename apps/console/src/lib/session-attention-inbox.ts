@@ -41,7 +41,9 @@ function listed(
 ): doc is CliSessionDoc {
   return (
     doc?.source === 'cli' &&
-    doc.host === stored.host &&
+    // A verified host name is lower case; telemetry keeps the host's own
+    // spelling, as the report handler allows for.
+    doc.host?.toLowerCase() === stored.host &&
     // Only a recorded end rules a session out: nothing is written while it
     // waits, so its display liveness ages to ended long before it is seen.
     doc.liveness !== 'ended' &&

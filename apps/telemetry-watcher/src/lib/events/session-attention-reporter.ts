@@ -43,21 +43,24 @@ export const SESSION_ATTENTION_OUTCOMES = [
   'reported',
   /** Will be tried again. */
   'retried',
-  /** LCARS refused it; not tried again until the attention changes. */
+  /** LCARS refused the wait; not sent again until the session waits on
+   * something else. */
   'rejected',
 ] as const;
 export type SessionAttentionOutcome =
   (typeof SESSION_ATTENTION_OUTCOMES)[number];
 
-/** What stands in LCARS for a session, as far as this host knows. */
+/** A wait LCARS holds for a session, as far as this host knows. A session
+ * with no entry has none there. */
 export interface ReportedAttention {
   readonly attention: Exclude<SessionAttention, 'none'>;
   /** When the session entered the state, as reported. */
   readonly since: string;
   /** When LCARS last took the report or its confirmation. */
   readonly reportedAt: string;
-  /** LCARS refused the report: nothing stands there to clear. */
-  readonly rejected?: true;
+  /** A report of it, or the clearing of it, got no answer: LCARS may or may
+   * not hold it, so the session's state is sent again whatever it is. */
+  readonly uncertain?: true;
 }
 
 export interface SessionAttentionStore {
@@ -74,13 +77,14 @@ function isReportedAttention(value: unknown): value is ReportedAttention {
     Number.isFinite(Date.parse(record['since'])) &&
     typeof record['reportedAt'] === 'string' &&
     Number.isFinite(Date.parse(record['reportedAt'])) &&
-    (record['rejected'] === undefined || record['rejected'] === true)
+    (record['uncertain'] === undefined || record['uncertain'] === true)
   );
 }
 
-/** The reports this host made, in an owner-only file. A missing or
+/** The waits this host reported, in an owner-only file. A missing or
  * unreadable file starts empty: a wait still showing is reported again, and
- * one LCARS still holds for a vanished session ages out of the Inbox. */
+ * one LCARS still holds for a vanished session stops being listed once it
+ * goes unconfirmed. */
 export function fileSessionAttentionStore(
   filePath: string,
 ): SessionAttentionStore {
@@ -145,7 +149,10 @@ export interface SessionAttentionReporterDeps {
     occurredAt: string,
   ) => Promise<ForwardResult<{ readonly recorded: boolean }>>;
   readonly store: SessionAttentionStore;
-  readonly metrics: Pick<DeliveryMetrics, 'countSessionAttention'>;
+  readonly metrics: Pick<
+    DeliveryMetrics,
+    'countSessionAttention' | 'sessionAttentionWaiting'
+  >;
   readonly log: DeliveryLog;
   readonly now: () => number;
 }
@@ -154,27 +161,59 @@ interface Candidate {
   readonly attention: SessionAttention;
   /** When this reporter first saw it. */
   readonly seenAt: number;
+  /** When herdr-core says the status began, when it says. A later time with
+   * the same attention is a new wait: the next dialog, the next turn. */
+  readonly herdrSinceMs?: number;
   /** When the state began, for the report. */
   readonly sinceMs: number;
 }
 
-interface Wanted {
+/** One report to make. */
+interface Report {
   readonly attention: SessionAttention;
   readonly occurredAt: string;
+}
+
+interface Wanted extends Report {
   attempts: number;
   nextAttemptAt: number;
+}
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/** LCARS answered about the session itself and will not take the wait.
+ * Anything else (no answer, an identity or routing failure, an outage) says
+ * nothing about the session and is tried again. */
+function refusedTheWait(
+  result: Extract<ForwardResult<unknown>, { ok: false }>,
+): boolean {
+  return result.error === 'forbidden' || result.error === 'invalid-request';
 }
 
 export class SessionAttentionReporter {
   private readonly candidates = new Map<string, Candidate>();
   private readonly wanted = new Map<string, Wanted>();
+  /** The wait LCARS refused for a session, as the look that found it; not
+   * sent again until the session waits on something else. A restart forgets
+   * it and asks once more. */
+  private readonly refused = new Map<string, Candidate>();
   /** Sessions whose terminal was found gone, by the hook state that was
    * current then. Most of a day's sessions are long over, and a terminal
    * cannot come back to one without a new hook event. */
   private readonly gone = new Map<string, string>();
   private running = false;
 
-  constructor(private readonly deps: SessionAttentionReporterDeps) {}
+  constructor(private readonly deps: SessionAttentionReporterDeps) {
+    this.publishWaiting();
+  }
+
+  /** The waits LCARS took and has not been told are over. */
+  private publishWaiting(): void {
+    const waiting = { blocked: 0, waiting: 0 };
+    for (const entry of this.deps.store.entries.values())
+      if (!entry.uncertain) waiting[entry.attention] += 1;
+    this.deps.metrics.sessionAttentionWaiting = waiting;
+  }
 
   /** One look at every recent or remembered session, then due reports are
    * sent. A tick that starts while the last one runs does nothing. */
@@ -184,6 +223,7 @@ export class SessionAttentionReporter {
     try {
       await this.observe();
       await this.send();
+      this.publishWaiting();
     } finally {
       this.running = false;
     }
@@ -220,6 +260,46 @@ export class SessionAttentionReporter {
     return attentionFromTerminal(answer.result);
   }
 
+  /** What to tell LCARS about a session now, if anything. */
+  private plan(
+    sessionId: string,
+    candidate: Candidate,
+    now: number,
+  ): Report | undefined {
+    const held = this.deps.store.entries.get(sessionId);
+    if (candidate.attention === 'none') {
+      this.refused.delete(sessionId);
+      return held && { attention: 'none', occurredAt: iso(candidate.sinceMs) };
+    }
+    const sameAsHeld =
+      held !== undefined &&
+      held.attention === candidate.attention &&
+      !(
+        candidate.herdrSinceMs !== undefined &&
+        candidate.herdrSinceMs > Date.parse(held.since)
+      );
+    // A new wait must hold before it is reported; one LCARS already holds
+    // needs no second look.
+    if (!sameAsHeld && now - candidate.seenAt < ATTENTION_SETTLE_MS)
+      return undefined;
+    const report: Report = {
+      attention: candidate.attention,
+      // A wait LCARS holds keeps the time it was reported with: that time
+      // is what a snooze and a sent notification are bound to.
+      occurredAt: sameAsHeld ? held.since : iso(candidate.sinceMs),
+    };
+    if (this.refused.get(sessionId) === candidate)
+      // LCARS will not take this wait; an older one it holds is now wrong.
+      return held && { attention: 'none', occurredAt: iso(now) };
+    if (
+      sameAsHeld &&
+      !held.uncertain &&
+      now - Date.parse(held.reportedAt) < ATTENTION_CONFIRM_MS
+    )
+      return undefined;
+    return report;
+  }
+
   private async observe(): Promise<void> {
     const now = this.deps.now();
     const states = new Map<string, HookSessionState | undefined>();
@@ -235,93 +315,74 @@ export class SessionAttentionReporter {
       const seen = await this.observed(state);
       // Unanswered: what was last seen stands until herdr-core answers.
       if (!seen) continue;
+      const herdrSinceMs =
+        seen.sinceMs !== undefined && seen.sinceMs <= now
+          ? seen.sinceMs
+          : undefined;
       const previous = this.candidates.get(sessionId);
       const candidate: Candidate =
-        previous?.attention === seen.attention
+        previous?.attention === seen.attention &&
+        (herdrSinceMs === undefined || previous.herdrSinceMs === herdrSinceMs)
           ? previous
           : {
               attention: seen.attention,
               seenAt: now,
-              sinceMs:
-                seen.sinceMs !== undefined && seen.sinceMs <= now
-                  ? seen.sinceMs
-                  : now,
+              ...(herdrSinceMs !== undefined && { herdrSinceMs }),
+              sinceMs: herdrSinceMs ?? now,
             };
-      if (candidate !== previous) {
-        this.candidates.set(sessionId, candidate);
-        this.wanted.delete(sessionId);
-      }
-      const stands = this.deps.store.entries.get(sessionId);
-      if ((stands?.attention ?? 'none') === candidate.attention) {
-        const confirm =
-          stands !== undefined &&
-          !stands.rejected &&
-          now - Date.parse(stands.reportedAt) >= ATTENTION_CONFIRM_MS;
-        if (!confirm) this.wanted.delete(sessionId);
-        else if (!this.wanted.has(sessionId))
-          this.wanted.set(sessionId, {
-            attention: stands.attention,
-            occurredAt: stands.since,
-            attempts: 0,
-            nextAttemptAt: now,
-          });
-        continue;
-      }
-      if (candidate.attention === 'none' && stands?.rejected) {
-        // LCARS never took the wait, so there is nothing there to clear.
-        this.deps.store.entries.delete(sessionId);
-        this.deps.store.save();
-        continue;
-      }
-      if (
-        candidate.attention !== 'none' &&
-        now - candidate.seenAt < ATTENTION_SETTLE_MS
+      this.candidates.set(sessionId, candidate);
+      const report = this.plan(sessionId, candidate, now);
+      const want = this.wanted.get(sessionId);
+      if (!report) this.wanted.delete(sessionId);
+      else if (
+        want?.attention !== report.attention ||
+        // A clear keeps the time it was first wanted with.
+        (report.attention !== 'none' && want.occurredAt !== report.occurredAt)
       )
-        continue;
-      if (!this.wanted.has(sessionId))
         this.wanted.set(sessionId, {
-          attention: candidate.attention,
-          occurredAt: new Date(candidate.sinceMs).toISOString(),
+          ...report,
           attempts: 0,
           nextAttemptAt: now,
         });
     }
-    for (const sessionId of this.candidates.keys()) {
-      if (!states.has(sessionId)) this.candidates.delete(sessionId);
+    for (const known of [this.candidates, this.gone, this.refused]) {
+      for (const sessionId of known.keys()) {
+        if (!states.has(sessionId)) known.delete(sessionId);
+      }
     }
-    for (const sessionId of this.gone.keys()) {
-      if (!states.has(sessionId)) this.gone.delete(sessionId);
-    }
-  }
-
-  private settle(
-    sessionId: string,
-    want: Wanted,
-    outcome: 'reported' | 'rejected',
-  ): void {
-    this.wanted.delete(sessionId);
-    if (want.attention === 'none') this.deps.store.entries.delete(sessionId);
-    else
-      this.deps.store.entries.set(sessionId, {
-        attention: want.attention,
-        since: want.occurredAt,
-        reportedAt: new Date(this.deps.now()).toISOString(),
-        ...(outcome === 'rejected' && { rejected: true as const }),
-      });
-    this.deps.store.save();
-    this.deps.metrics.countSessionAttention(want.attention, outcome);
   }
 
   private async send(): Promise<void> {
+    const { entries } = this.deps.store;
     for (const [sessionId, want] of [...this.wanted]) {
       if (want.nextAttemptAt > this.deps.now()) continue;
+      const before = entries.get(sessionId);
+      if (want.attention !== 'none') {
+        // LCARS may hold it from the moment it is sent, answer or not.
+        entries.set(sessionId, {
+          attention: want.attention,
+          since: want.occurredAt,
+          reportedAt: before?.reportedAt ?? iso(this.deps.now()),
+          uncertain: true,
+        });
+        this.deps.store.save();
+      }
       const result = await this.deps.report(
         sessionId,
         want.attention,
         want.occurredAt,
       );
       if (result.ok) {
-        this.settle(sessionId, want, 'reported');
+        this.wanted.delete(sessionId);
+        if (want.attention === 'none') entries.delete(sessionId);
+        else
+          entries.set(sessionId, {
+            attention: want.attention,
+            since: want.occurredAt,
+            reportedAt: iso(this.deps.now()),
+          });
+        this.deps.store.save();
+        this.deps.metrics.countSessionAttention(want.attention, 'reported');
         this.deps.log({
           level: 'info',
           msg: 'session attention reported',
@@ -330,10 +391,16 @@ export class SessionAttentionReporter {
         });
         continue;
       }
-      if (!result.retryable) {
-        // LCARS will not take it (the session has no telemetry, say);
-        // retrying cannot change that.
-        this.settle(sessionId, want, 'rejected');
+      if (want.attention !== 'none' && refusedTheWait(result)) {
+        // The session has no telemetry, say; asking again cannot change
+        // that. LCARS took nothing, so it holds what it held before.
+        this.wanted.delete(sessionId);
+        const refused = this.candidates.get(sessionId);
+        if (refused) this.refused.set(sessionId, refused);
+        if (before) entries.set(sessionId, before);
+        else entries.delete(sessionId);
+        this.deps.store.save();
+        this.deps.metrics.countSessionAttention(want.attention, 'rejected');
         this.deps.log({
           level: 'warn',
           msg: 'session attention rejected',
@@ -342,6 +409,11 @@ export class SessionAttentionReporter {
           error: result.error,
         });
         continue;
+      }
+      if (want.attention === 'none' && before && !before.uncertain) {
+        // LCARS may have cleared it before the answer was lost.
+        entries.set(sessionId, { ...before, uncertain: true });
+        this.deps.store.save();
       }
       want.attempts += 1;
       const delay = Math.min(

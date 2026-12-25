@@ -31,6 +31,7 @@ import {
   inboxCardKey,
   inboxCardMetadata,
   inboxDecisionRunId,
+  SESSION_CARD_KEY_PREFIX,
 } from '../inbox-card';
 import { InboxNotificationsWatch } from '../inbox-notifications';
 import { LiveDashboard } from '../live-dashboard';
@@ -83,7 +84,11 @@ async function InboxBody({
       getNativeInboxCards(
         context.runtime.store,
         context.principal,
-        selectedItemKey,
+        // A selected session is never native work: keep the shared, bounded
+        // read instead of scanning every task for it.
+        selectedItemKey?.startsWith(SESSION_CARD_KEY_PREFIX)
+          ? undefined
+          : selectedItemKey,
       ),
     ),
     getSessionAttentionCards(),

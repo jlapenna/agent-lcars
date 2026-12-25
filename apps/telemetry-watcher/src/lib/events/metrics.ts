@@ -94,6 +94,9 @@ export class DeliveryMetrics {
   transcriptSharing: TranscriptSharingState = 'off';
   transcriptSharingSessions = { following: 0, retrying: 0 };
 
+  /** Waits LCARS holds for this host's sessions, as last reported. */
+  sessionAttentionWaiting = { blocked: 0, waiting: 0 };
+
   private readonly registry = new Registry();
   private readonly deliveriesCounter: Counter<'outcome'>;
   private readonly undeliverableCounter: Counter<'reason'>;
@@ -313,6 +316,17 @@ export class DeliveryMetrics {
         this.sessionAttentionCounter.inc({ attention, outcome }, 0);
       }
     }
+    const waiting = () => this.sessionAttentionWaiting;
+    new Gauge({
+      name: `${PREFIX}_session_attention_waiting`,
+      help: "This host's sessions LCARS lists as waiting on their operator, by attention: blocked (an approval or question dialog) or waiting (a finished turn nobody has looked at). Zero is nobody waiting.",
+      labelNames: ['attention'] as const,
+      registers,
+      collect() {
+        this.set({ attention: 'blocked' }, waiting().blocked);
+        this.set({ attention: 'waiting' }, waiting().waiting);
+      },
+    });
 
     this.latencyHistogram = new Histogram({
       name: `${PREFIX}_delivery_latency_seconds`,

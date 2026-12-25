@@ -85,6 +85,14 @@ describe('readSessionAttentionCards', () => {
     });
   });
 
+  it('lists a session whose host telemetry spells with capitals', async () => {
+    const { result } = await read(
+      [cliSession('s1', { host: 'Pike' })],
+      [{ sessionId: 's1' }],
+    );
+    expect(result.cards).toHaveLength(1);
+  });
+
   it("leaves out an ended session, another host's, a fleet run and one without telemetry", async () => {
     const { result } = await read(
       [
