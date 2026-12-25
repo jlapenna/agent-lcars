@@ -46,6 +46,9 @@ session-end report to clean up listeners.
 A queued Codex notice can disappear from the native queue before its turn is
 visible in history. Keep checking for its receipt on redelivery, but wait five
 minutes from the last submission attempt before adding that delivery again.
+When a receipt is still missing, the host delays release back to Pub/Sub for
+up to 30 seconds, capped by the remaining wait. This delay holds only that
+delivery. Other notices for the same session can proceed.
 The timestamp survives agent restarts. Seeing a receipt confirms delivery
 immediately. A timestamp alone never confirms delivery or extends the wait on
 retry. Once the wait expires, a still-missing notice can be submitted again.
