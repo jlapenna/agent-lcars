@@ -205,6 +205,12 @@ terminal Work records and missing session identity never earn a correction.
 Claude resumes its preallocated session ID, Codex the CLI's `thread.started`
 thread, and OpenCode and Antigravity their discovered session.
 
+The [provider drive](../../docs/lifecycle-systems.md#provider-drive) specifies
+how a round moves from the one-shot CLI to the harness's programmatic mode, one
+harness at a time. It changes the command inside a round and adds steering and
+native interrupt. This executor, the Job shape and its limits do not change, and
+the driver and any harness server count toward the same 2 CPU / 6 GiB lane.
+
 For a requested resume, the direct runner checks the restored file is
 nonempty or the OpenCode import returned the requested session ID. Empty
 output or an error stops execution and reports a setup failure. Report the
