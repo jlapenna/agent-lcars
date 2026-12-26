@@ -40,7 +40,6 @@ describe('runner drivers', () => {
     vi.clearAllMocks();
     vi.stubEnv('PROJECT_ID', 'demo-no-project');
     vi.stubEnv('DISPATCH_FIRESTORE_DATABASE_ID', '(default)');
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     db.get.mockResolvedValue({ data: () => undefined });
   });
 

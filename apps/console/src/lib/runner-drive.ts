@@ -5,6 +5,7 @@ import {
   DISPATCH_PIPELINES,
   isDispatchPipeline,
 } from '@agent-lcars/dispatch-contracts';
+import { logger } from '@agent-lcars/logging';
 import { required } from '@agent-lcars/util-server';
 import { Firestore } from '@google-cloud/firestore';
 import { z } from 'zod';
@@ -70,7 +71,10 @@ export async function readRunnerDriveSetting(): Promise<
     );
     return decode(snapshot.data());
   } catch (error) {
-    console.error('Runner driver setting unavailable', error);
+    logger.warn(
+      'agent-lcars: runner driver setting unavailable; runs use the one-shot CLI:',
+      error,
+    );
     return undefined;
   }
 }
