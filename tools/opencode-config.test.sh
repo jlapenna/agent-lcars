@@ -100,6 +100,13 @@ jq -e '
     .input + .output < .context and .output >= 4096)
 ' "$config" >/dev/null || fail "model limits lack a usable explicit input budget and backend headroom"
 
+# Thinking and the answer share the output limit; thinking gets at most half.
+jq -e '
+  .provider.homelab.models | to_entries | all(.[].value;
+    .options.thinking_token_budget > 0 and
+    .options.thinking_token_budget * 2 <= .limit.output)
+' "$config" >/dev/null || fail "every model needs a thinking budget that leaves half its output limit for the answer"
+
 # --- the runner owns the shared configuration --------------------------------
 jq -e '.provider.homelab.options.apiKey == "{file:/run/secrets/opencode-llm-api-key}"' "$config" >/dev/null ||
   fail "the OpenCode provider must read its LiteLLM key from the file mount, never an agent-inherited environment variable"

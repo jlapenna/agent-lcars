@@ -111,6 +111,7 @@ class Handler(BaseHTTPRequestHandler):
             "hasChildInstructions": "CHILD_INSTRUCTION_SENTINEL" in non_system_text,
             "maxTokens": body.get("max_tokens", body.get("max_completion_tokens")),
             "reasoningEffort": body.get("reasoning_effort"),
+            "thinkingTokenBudget": body.get("thinking_token_budget"),
         }
         with (root / "observations.ndjson").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(observation, sort_keys=True) + "\n")

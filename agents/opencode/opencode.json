@@ -38,8 +38,9 @@
           "limit": {
             "context": 262144,
             "input": 110000,
-            "output": 8192
-          }
+            "output": 16384
+          },
+          "options": { "thinking_token_budget": 8192 }
         }
       }
     }
