@@ -495,9 +495,7 @@ them:
 
 - **Self-installing integration.** `lcars integration install claude|codex|opencode|agy|pi|all`
   installs the OpenCode plugin, the Pi extension or the settings-based hooks.
-  It also removes the `lcars` MCP server entry that CLI releases of 2026-12-25
-  and 2026-12-26 registered; the CLI is the only way a session uses LCARS. A
-  person's own server of that name stays.
+  It registers no MCP server: the CLI is the only way a session uses LCARS.
   For Claude, Codex and Antigravity it writes the launcher script, idempotently, with `# LCARS_INTEGRATION_ID` /
   `# LCARS_INTEGRATION_VERSION` headers so `lcars integration status` can
   report an outdated or hand-edited install, and appends the hook entries,
