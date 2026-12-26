@@ -23459,10 +23459,6 @@
                         "jobSecrets": {
                           "type": "boolean",
                           "const": true
-                        },
-                        "drive": {
-                          "type": "string",
-                          "const": "driver"
                         }
                       },
                       "required": [
@@ -23851,10 +23847,6 @@
                         "jobSecrets": {
                           "type": "boolean",
                           "const": true
-                        },
-                        "drive": {
-                          "type": "string",
-                          "const": "driver"
                         }
                       },
                       "required": [
@@ -24214,10 +24206,6 @@
                         "jobSecrets": {
                           "type": "boolean",
                           "const": true
-                        },
-                        "drive": {
-                          "type": "string",
-                          "const": "driver"
                         },
                         "claw": {
                           "anyOf": [
@@ -24604,7 +24592,7 @@
                   },
                   "drive": {
                     "type": "string",
-                    "enum": ["driver", "cli"]
+                    "const": "driver"
                   }
                 },
                 "additionalProperties": false

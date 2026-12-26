@@ -2683,7 +2683,7 @@ describe('run-token gate', () => {
 });
 
 describe('provider drive', () => {
-  it('briefs a driven run, records its drive and accepts its messages', async () => {
+  it('records the drive a run reports and accepts its messages', async () => {
     const { store, orchestrator, now } = fixture();
     const workId = wid('work-drive');
     const runId = await seedQueuedRun(store, orchestrator, {
@@ -2705,9 +2705,6 @@ describe('provider drive', () => {
       ...context,
       bearerToken: token,
     };
-    const brief = await call(ctx, 'GET', runPath(runId, '/brief'));
-    expect(brief.json).toMatchObject({ drive: 'driver' });
-
     await call(ctx, 'POST', runPath(runId, '/heartbeat'), {
       providerProcessStarted: true,
       drive: 'driver',

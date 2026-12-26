@@ -1571,9 +1571,6 @@ const runBriefSharedSchema = {
    *  runner fetches `GET /runs/{runId}/job-secrets` before starting the
    *  provider process and cleans up materialized secret files on exit. */
   jobSecrets: z.literal(true).optional(),
-  /** Run each provider round through the harness's driver
-   * (docs/lifecycle/provider-drive.md#provider-drive). Absent means the CLI. */
-  drive: z.literal('driver').optional(),
 };
 
 /** Native Work preserves its existing top-level `id`/`spec` fields so an
@@ -1970,8 +1967,9 @@ export const runsContract = {
         providerProcessStarted: z.literal(true).optional(),
         /** Archive restore result only. Provider activity is separate. */
         sessionRestore: z.enum(['restored', 'failed']).optional(),
-        /** How the provider was started; read with `providerProcessStarted`. */
-        drive: z.enum(['driver', 'cli']).optional(),
+        /** The provider's driver takes messages; read with
+         * `providerProcessStarted`. Goose and claw jobs have no driver. */
+        drive: z.literal('driver').optional(),
       }),
     )
     .output(

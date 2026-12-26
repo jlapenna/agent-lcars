@@ -391,8 +391,8 @@ export const runQueueSchema = z.strictObject({
    * Server observation clock; not claim, heartbeat, authentication or first
    * model response. Optional on legacy workers; never inferred or backfilled. */
   providerProcessStartedAt: isoUtc.optional(),
-  /** How this claim's worker runs the harness, reported with that spawn.
-   * Absent on a worker image that predates drivers. */
+  /** The worker reported a driver with that spawn, so it takes messages.
+   * Absent for Goose and claw jobs. `cli` is only on older runs. */
   drive: runDriveSchema.optional(),
   /** First restore observation for this claim. Never supplied by admission. */
   sessionRestore: z

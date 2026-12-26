@@ -56,7 +56,7 @@ export interface ItemRunView {
     claimedAt?: string;
     firstHeartbeatAt?: string;
     providerProcessStartedAt?: string;
-    /** How the worker ran the harness: its driver or the one-shot CLI. */
+    /** How the worker ran the harness. `cli` is only on older runs. */
     drive?: 'driver' | 'cli';
     startDeadlineAt?: string;
     placement?: NonNullable<Run['queue']>['placement'];
