@@ -97,7 +97,7 @@ export function pipelineLiveClaimCeiling(
 /** Code reviews one provider may run at a time
  * (docs/code-review-qualification.md). The live-claim ceilings above still
  * apply. */
-export const MAX_ACTIVE_REVIEWS_PER_PROVIDER = 1;
+export const MAX_ACTIVE_REVIEWS_PER_PROVIDER = 2;
 
 /** Pipelines whose active code reviews already fill their allowance. Claims
  * skip a queued review on one of these, and backlog metrics count it as

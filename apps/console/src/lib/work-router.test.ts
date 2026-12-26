@@ -1283,7 +1283,7 @@ describe('items routes', () => {
     ]);
   });
 
-  it('reports a review that waits for its provider’s active review (#4443)', async () => {
+  it('reports a review that waits for its provider’s active reviews (#4443)', async () => {
     const drain = vi
       .fn()
       .mockResolvedValue({ dispatched: [], reported: [], failed: [] });
@@ -1293,7 +1293,7 @@ describe('items routes', () => {
     });
     const { orchestrator, store } = ctx.runtime;
     const now = '2026-08-26T10:00:00.000Z';
-    for (const issue of [7, 8]) {
+    for (const issue of [7, 8, 9]) {
       const { runId } = decidedRun(
         await orchestrator.request({
           taskId: { repo: 'octo/example', issue },
@@ -1314,6 +1314,7 @@ describe('items routes', () => {
         tokenHash: 'a'.repeat(64),
         automaticReviewsEnabledSince: null,
       });
+    expect(await claim()).toBeDefined();
     expect(await claim()).toBeDefined();
     expect(await claim()).toBeUndefined();
     const tick = await call(ctx, 'POST', '/maintenance/tick', {});
