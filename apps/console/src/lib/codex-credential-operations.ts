@@ -691,38 +691,55 @@ export async function persistCodexCredential(
   const cleanup =
     run.state === 'canceled' ? run.credentialOperation : undefined;
   const operation = new ReservedCodexOperation(context, run, cleanup);
-  const reserved =
-    cleanup === undefined ? await operation.begin('persist') : run;
-  let lease: CodexOwnedLease | undefined;
-  let persisted = false;
-  let loginChanged = false;
-  let result:
-    { status: 'skipped-burned' | 'unchanged' | 'updated' } | undefined;
-  let operationError: unknown;
+  const sha256 = crypto
+    .createHash('sha256')
+    .update(Buffer.from(input.authBase64, 'base64'))
+    .digest('hex');
+  const confirmedSave = (saved: Run) => {
+    const receipt = saved.credentialWriteReceipt;
+    return (
+      input.authFailure === undefined &&
+      receipt?.claimFingerprint === operation.claimFingerprint &&
+      receipt.expectedGeneration === input.generation &&
+      receipt.sha256 === sha256
+    );
+  };
+  const recordSaveFailure = () => {
+    if (
+      input.authFailure === undefined &&
+      sha256 !== input.restoredSha256 &&
+      !isSharedReaderCopy(input.authBase64)
+    )
+      recordCodexLoginOutcome({
+        outcome: 'save_failed',
+        runId: run.runId,
+        restoredGeneration: input.generation,
+      });
+  };
+  // Before any reservation: a refused reservation must not hide the report.
   if (input.authFailure !== undefined)
     recordCodexLoginOutcome({
       outcome: 'rejected',
       runId: run.runId,
       restoredGeneration: input.generation,
     });
+  let reserved = run;
+  if (cleanup === undefined)
+    try {
+      reserved = await operation.begin('persist');
+    } catch (error) {
+      if (!confirmedSave(run)) recordSaveFailure();
+      throw error;
+    }
+  let lease: CodexOwnedLease | undefined;
+  let persisted = false;
+  let result:
+    { status: 'skipped-burned' | 'unchanged' | 'updated' } | undefined;
+  let operationError: unknown;
   try {
-    const sha256 = crypto
-      .createHash('sha256')
-      .update(Buffer.from(input.authBase64, 'base64'))
-      .digest('hex');
-    loginChanged =
-      input.authFailure === undefined &&
-      sha256 !== input.restoredSha256 &&
-      !isSharedReaderCopy(input.authBase64);
-    const previous = reserved.credentialWriteReceipt;
     // Exact retry of a confirmed rotation: no new-generation rewrite and no
     // requirement to reacquire a credential lease already released by it.
-    if (
-      input.authFailure === undefined &&
-      previous?.claimFingerprint === operation.claimFingerprint &&
-      previous.expectedGeneration === input.generation &&
-      previous.sha256 === sha256
-    ) {
+    if (confirmedSave(reserved)) {
       persisted = true;
       result = { status: 'updated' };
     } else if (isSharedReaderCopy(input.authBase64)) {
@@ -788,16 +805,17 @@ export async function persistCodexCredential(
     }
   } catch (error) {
     operationError = error;
-    if (loginChanged && !persisted)
-      recordCodexLoginOutcome({
-        outcome: 'save_failed',
-        runId: run.runId,
-        restoredGeneration: input.generation,
-      });
   }
   // An unresolved auth write cannot be followed by cleanup, since that would
   // let another owner rotate while the original request is still in flight.
   const current = await context.store.readRun(run.runId);
+  // A write with no answer may still have landed: recovery settles it and
+  // reports the result.
+  if (
+    operationError !== undefined &&
+    current?.credentialOperation?.mutation?.kind !== 'auth-write'
+  )
+    recordSaveFailure();
   if (
     lease !== undefined &&
     current?.credentialOperation?.id === operation.id &&
@@ -872,6 +890,12 @@ export async function recoverCodexCredentialOperations(
           )
         )
           continue;
+        if (operation.mutation.kind === 'auth-write')
+          recordCodexLoginOutcome({
+            outcome: fenced.receipt === undefined ? 'save_failed' : 'renewed',
+            runId: run.runId,
+            restoredGeneration: operation.mutation.expectedGeneration,
+          });
       }
       const current = await context.store.readRun(run.runId);
       if (current?.credentialOperation?.id !== operation.id) continue;

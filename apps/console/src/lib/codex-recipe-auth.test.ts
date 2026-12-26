@@ -11,6 +11,7 @@ import { GcsCodexAuthStore } from './codex-auth-store';
 import {
   recoverCodexCredentialOperations,
   releaseCodexCredentialLease,
+  renewCodexCredentialLease,
 } from './codex-credential-operations';
 import { codexCentralAuthObject } from './deployment';
 import { hashRunToken } from './run-token';
@@ -340,6 +341,46 @@ it('logs whether a renewed Codex login was saved, without token text', async () 
     expect((await replaced.call('PUT', renewed)).status).not.toBe(200);
     expect(events('lcars-codex-login').map((e) => e['outcome'])).toEqual([
       'save_failed',
+    ]);
+
+    // A heartbeat holding the reservation refuses the save before it starts.
+    structured.mockClear();
+    const busy = await recipeFixture();
+    const entered = deferred(),
+      held = deferred();
+    const heartbeat = renewCodexCredentialLease(
+      busy.context,
+      (await busy.store.readRun(busy.runId))!,
+      async () => {
+        entered.resolve();
+        await held.promise;
+        return (await busy.store.readRun(busy.runId))!;
+      },
+    );
+    await entered.promise;
+    expect((await busy.call('PUT', renewed)).status).toBe(409);
+    expect(events('lcars-codex-login').map((e) => e['outcome'])).toEqual([
+      'save_failed',
+    ]);
+    held.resolve();
+    await heartbeat;
+    expect((await busy.call('PUT', renewed)).status).toBe(200);
+    expect(events('lcars-codex-login').at(-1)?.['outcome']).toBe('renewed');
+
+    // A lost storage answer is reported once recovery knows the write landed.
+    structured.mockClear();
+    const unknown = await recipeFixture();
+    unknown.fake.afterSave = async (attempt) => {
+      if (attempt.name === codexCentralAuthObject())
+        throw Object.assign(new Error('lost response'), { code: 503 });
+    };
+    expect((await unknown.call('PUT', renewed)).status).toBe(500);
+    expect(events('lcars-codex-login')).toEqual([]);
+    unknown.fake.afterSave = undefined;
+    unknown.now.setTime(unknown.now.getTime() + 6 * 60 * 1000);
+    await recoverCodexCredentialOperations(unknown.context);
+    expect(events('lcars-codex-login').map((e) => e['outcome'])).toEqual([
+      'renewed',
     ]);
 
     structured.mockClear();
