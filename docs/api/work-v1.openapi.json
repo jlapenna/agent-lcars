@@ -939,6 +939,10 @@
                                 "providerProcessStartedAt": {
                                   "type": "string"
                                 },
+                                "drive": {
+                                  "type": "string",
+                                  "enum": ["driver", "cli"]
+                                },
                                 "startDeadlineAt": {
                                   "type": "string"
                                 },
@@ -3568,6 +3572,10 @@
                                 "providerProcessStartedAt": {
                                   "type": "string"
                                 },
+                                "drive": {
+                                  "type": "string",
+                                  "enum": ["driver", "cli"]
+                                },
                                 "startDeadlineAt": {
                                   "type": "string"
                                 },
@@ -5948,6 +5956,10 @@
                               "providerProcessStartedAt": {
                                 "type": "string"
                               },
+                              "drive": {
+                                "type": "string",
+                                "enum": ["driver", "cli"]
+                              },
                               "startDeadlineAt": {
                                 "type": "string"
                               },
@@ -7434,6 +7446,10 @@
                               },
                               "providerProcessStartedAt": {
                                 "type": "string"
+                              },
+                              "drive": {
+                                "type": "string",
+                                "enum": ["driver", "cli"]
                               },
                               "startDeadlineAt": {
                                 "type": "string"
@@ -8942,6 +8958,10 @@
                               },
                               "providerProcessStartedAt": {
                                 "type": "string"
+                              },
+                              "drive": {
+                                "type": "string",
+                                "enum": ["driver", "cli"]
                               },
                               "startDeadlineAt": {
                                 "type": "string"
@@ -10465,6 +10485,10 @@
                               "providerProcessStartedAt": {
                                 "type": "string"
                               },
+                              "drive": {
+                                "type": "string",
+                                "enum": ["driver", "cli"]
+                              },
                               "startDeadlineAt": {
                                 "type": "string"
                               },
@@ -11938,6 +11962,10 @@
                                     "providerProcessStartedAt": {
                                       "type": "string"
                                     },
+                                    "drive": {
+                                      "type": "string",
+                                      "enum": ["driver", "cli"]
+                                    },
                                     "startDeadlineAt": {
                                       "type": "string"
                                     },
@@ -13405,6 +13433,10 @@
                               },
                               "providerProcessStartedAt": {
                                 "type": "string"
+                              },
+                              "drive": {
+                                "type": "string",
+                                "enum": ["driver", "cli"]
                               },
                               "startDeadlineAt": {
                                 "type": "string"
@@ -14927,6 +14959,10 @@
                               },
                               "providerProcessStartedAt": {
                                 "type": "string"
+                              },
+                              "drive": {
+                                "type": "string",
+                                "enum": ["driver", "cli"]
                               },
                               "startDeadlineAt": {
                                 "type": "string"
@@ -16482,6 +16518,10 @@
                               },
                               "providerProcessStartedAt": {
                                 "type": "string"
+                              },
+                              "drive": {
+                                "type": "string",
+                                "enum": ["driver", "cli"]
                               },
                               "startDeadlineAt": {
                                 "type": "string"
