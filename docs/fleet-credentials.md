@@ -399,7 +399,9 @@ decision, finish retains the reservation and resolves the exact lease first;
 a later prepared action invalidates an earlier resolution proof. Healthy renewal
 without completion retains its live lease. A different later result cannot replace it.
 Confirmed credential receipts permit exact persistence retries without rewriting
-a newer generation. Recovery errors log the run ID without credential material.
+a newer generation. A worker resends the same save for up to a minute while
+another operation of its run, such as a heartbeat, holds the reservation; any
+other refusal is final. Recovery errors log the run ID without credential material.
 
 These storage barriers do not revoke OAuth credentials already restored by a
 still-running worker. Existing worker termination and claim-release preconditions
