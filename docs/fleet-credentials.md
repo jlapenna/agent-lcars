@@ -416,6 +416,27 @@ The central activation contract is:
    change. Onboarding another target repository requires its normal LCARS
    authorization, but no additional Codex login or auth object.
 
+### Codex login renewal signal
+
+The Console logs two structured events, so a lost login is reported by the
+first run that meets it. Neither carries token text or account identity.
+
+- `lcars-codex-login`, once per run that reports back after a renewal or a
+  refusal. `outcome` is `renewed` (the new login was saved), `rejected` (OpenAI
+  refused the login: it was already refreshed elsewhere, revoked or could not
+  be refreshed) or `save_failed` (the run changed the login and the save did
+  not complete). It names the run and the generation it restored, plus the new
+  expiry for `renewed`. A run that left the login unchanged logs nothing.
+- `lcars-codex-login-state`, once per five-minute maintenance sweep, with
+  `refreshDueAt` from the recorded credential window, or `null` when there is
+  none. The sweep reads only that record, never the login.
+
+An expiry in the past is not a failure by itself. Codex renews when a run next
+uses the login, so an idle fleet passes the expiry and the next run renews it.
+A run that dies between renewing and saving logs nothing; the next Codex run
+then logs `rejected`. Homelab turns both events into `node_lcars_codex_login_*`
+gauges and alerts on `rejected` and `save_failed`. Recover with the steps below.
+
 ### Seed or recover the one lineage
 
 1. Mint into an **isolated `CODEX_HOME`**, not your real one. `codex login`
