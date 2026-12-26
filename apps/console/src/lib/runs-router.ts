@@ -3,7 +3,6 @@ import 'server-only';
 import type { IssueReference } from '@agent-lcars/dispatch-contracts';
 import {
   formatAttemptId,
-  isDispatchPipeline,
   parseRunGeneration,
   recordRunEvidence,
   REVIEWER_BOT_LOGIN,
@@ -1645,9 +1644,6 @@ export const runsRouter = os.router({
       ...(timeoutMinutes === undefined ? {} : { timeoutMinutes }),
       ...(run.params?.['jobSecrets'] === 'true'
         ? { jobSecrets: true as const }
-        : {}),
-      ...(mode !== 'claw' && isDispatchPipeline(run.pipeline)
-        ? { drive: 'driver' as const }
         : {}),
     };
 
