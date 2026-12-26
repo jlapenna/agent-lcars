@@ -158,7 +158,8 @@ outcome and the action available now. Keep actions tied to the relevant
 task or pull request. Offer inspection of a failed check and an editable
 request for a fix. Use existing reply, retry and cancellation capabilities.
 Running work offers **Reply** beside **Cancel** while its agent can take a
-message, which the item read reports as `takesReplies`. The agent reads the
+message, which the item read reports as `takesReplies`; a run at its
+[message limits](lifecycle-systems.md#what-can-steer-a-run) does not. The agent reads the
 reply during its current run; if that run finishes first, the reply starts the
 next one. Say so in the confirmation, stay on the task, and offer no new
 session, since the message joins the one at work. Other running work cannot

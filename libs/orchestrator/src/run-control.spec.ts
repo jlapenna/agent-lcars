@@ -11,7 +11,7 @@ import {
   taskSchema,
 } from './model';
 import { Orchestrator } from './orchestrator';
-import { runControl } from './run-control';
+import { runControl, takesReply } from './run-control';
 
 const WORK: WorkAnchor = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' };
 const T0 = '2026-11-25T12:00:00.000Z';
@@ -95,9 +95,15 @@ async function working(
     (await store.readTask(taskId))?.task.eventResumes?.pending.map(
       (item) => item.deliveryId,
     );
+  const canReply = async () =>
+    takesReply(
+      (await store.readTask(taskId))!.task,
+      (await store.readRun(runId))!,
+    );
   return {
     store,
     orchestrator,
+    takesReply: canReply,
     runId,
     event,
     reply,
@@ -203,6 +209,27 @@ describe('run control', () => {
     await f.event('one-more');
     expect(await f.control()).toEqual({ steers: [] });
     expect(await f.pending()).toEqual(['one-more']);
+  });
+
+  it('takes a reply only while the run would be offered it', async () => {
+    const full = await working();
+    for (let i = 0; i < MAX_WAITING_MESSAGES; i++) {
+      expect(await full.takesReply()).toBe(true);
+      await full.reply(`r${i}`);
+    }
+    expect(await full.takesReply()).toBe(false);
+
+    const spent = await working();
+    await spent.reply('r0');
+    await spent.orchestrator.acceptSteers(spent.runId, TOKEN, ['r0']);
+    // One accepted, so one fewer may wait for this run.
+    for (let i = 1; i < MAX_ACCEPTED_STEERS; i++) {
+      expect(await spent.takesReply()).toBe(true);
+      await spent.reply(`r${i}`);
+    }
+    expect(await spent.takesReply()).toBe(false);
+    // It is still kept, for the run that follows.
+    expect(isRefusal(await spent.reply('next-run'))).toBe(false);
   });
 
   it('interrupts a run that was canceled, settled or lost its claim', async () => {

@@ -8,6 +8,7 @@ import {
   type DeliveryBinding,
   type ProviderFallback,
   type Run,
+  takesReply,
   type Task,
   type TaskId,
   taskKey,
@@ -15,7 +16,6 @@ import {
 import {
   compareRunOrder,
   deriveItemState,
-  isSteerable,
   type ItemState,
   latestRun,
 } from '@agent-lcars/orchestrator';
@@ -229,9 +229,7 @@ export function toItemView(input: {
   sessions?: readonly ItemSessionView[];
 }): ItemView {
   const { ordered, ...header } = toItemHeader(input.task, input.runs);
-  const takesReplies = input.runs.some(
-    (run) => run.runId === input.task.activeRunId && isSteerable(run),
-  );
+  const takesReplies = input.runs.some((run) => takesReply(input.task, run));
   return {
     id: input.workId,
     ...header,

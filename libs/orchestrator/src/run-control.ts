@@ -33,12 +33,27 @@ const STEERABLE_MODES: ReadonlySet<string> = new Set([
 
 /** A review judges a fixed commit and an occurrence runs a pinned definition,
  * so neither takes new input. A run on the one-shot CLI has no channel. */
-export function isSteerable(run: Run): boolean {
+function isSteerable(run: Run): boolean {
   return (
     isLive(run.state) &&
     run.queue?.drive === 'driver' &&
     STEERABLE_MODES.has(run.params?.['mode'] ?? '') &&
     !run.params?.['jobOccurrence']
+  );
+}
+
+const waitingCount = (task: Task) =>
+  (task.waitingReplies?.length ?? 0) + (task.eventResumes?.pending.length ?? 0);
+
+/** Whether a reply sent now would be offered to this run: the task has room
+ * to hold it, and the run can still accept it after those already waiting. */
+export function takesReply(task: Task, run: Run): boolean {
+  const waiting = waitingCount(task);
+  return (
+    task.activeRunId === run.runId &&
+    isSteerable(run) &&
+    waiting < MAX_WAITING_MESSAGES &&
+    waiting + (run.acceptedSteers?.length ?? 0) < MAX_ACCEPTED_STEERS
   );
 }
 
@@ -99,8 +114,7 @@ export function queueReply(input: {
     !isSteerable(activeRun) ||
     activeRun.pipeline !== reply.pipeline ||
     Buffer.byteLength(reply.params['reply'] ?? '') > STEER_REPLY_MAX_BYTES ||
-    waiting.length + (task.eventResumes?.pending.length ?? 0) >=
-      MAX_WAITING_MESSAGES
+    waitingCount(task) >= MAX_WAITING_MESSAGES
   )
     return refused('task-busy', activeRun);
   return {
