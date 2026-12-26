@@ -425,12 +425,13 @@ native Codex run that meets it. Neither carries token text or account identity.
   refusal. `outcome` is `renewed` (the new login was saved), `rejected` (OpenAI
   refused the login: it was already refreshed elsewhere, revoked or could not be
   refreshed) or `save_failed` (the run changed the login and the save was
-  refused or did not complete). A save refused because a heartbeat holds the
-  run's credential reservation is retried by the runner, so `renewed` for the
-  same run supersedes an earlier `save_failed`. A save whose storage answer was
-  lost is reported by recovery, once it knows whether the write landed. It names
-  the run and the generation it restored, plus the new expiry for `renewed`. A
-  run that left the login unchanged logs nothing.
+  refused or did not complete). A heartbeat that holds the run's credential
+  reservation refuses the save; a skill-evals recipe then repeats it. `renewed`
+  for the same run supersedes an earlier `save_failed`. Without one, treat the
+  save as failed and do not wait for a retry. A save whose storage answer was
+  lost is reported by recovery, once it knows whether the write landed. Each
+  event names the run and the generation it restored, plus the new expiry for
+  `renewed`. A run that left the login unchanged logs nothing.
 - `lcars-codex-login-state`, once per five-minute maintenance sweep, with
   `refreshDueAt` from the recorded credential window, or `null` when there is
   none. The sweep reads only that record, never the login.
