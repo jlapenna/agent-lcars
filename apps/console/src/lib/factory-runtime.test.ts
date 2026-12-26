@@ -12,6 +12,7 @@ const data = vi.hoisted(() => ({
   jobs: vi.fn(),
   review: vi.fn(),
   budget: vi.fn(),
+  setting: vi.fn(),
 }));
 vi.mock('./factory-store', () => ({
   day: 86400000,
@@ -27,6 +28,9 @@ vi.mock('./factory-store', () => ({
   },
 }));
 vi.mock('./factory-github', () => ({ reviewSnapshot: data.review }));
+vi.mock('./merge-verification', () => ({
+  readMergeVerificationSetting: data.setting,
+}));
 vi.mock('./repository-jobs-runtime', () => ({
   repositoryJobs: data.jobs,
   jobAutomationPrincipal: () => 'svc:scheduler',
@@ -62,6 +66,7 @@ function setup(check?: string) {
   };
   data.queue = [row];
   data.budget.mockResolvedValue(true);
+  data.setting.mockResolvedValue({ enabled: true });
   data.review.mockResolvedValue({
     pr: {
       merged: true,
@@ -141,6 +146,28 @@ it('waits for named checks without minting paid reports', async () => {
   await tick();
   expect(row.state).toBe('awaiting checks');
   expect(await store.listRecentRuns(10)).toEqual([]);
+});
+
+it('starts no verification while it is off or its setting is unreadable', async () => {
+  const { row, tick, store } = setup();
+  data.setting.mockRejectedValueOnce(new Error('unavailable'));
+  await expect(tick()).rejects.toThrow('unavailable');
+  data.setting.mockResolvedValue({ enabled: false });
+  await tick();
+  expect(row).toMatchObject({ state: 'verification off' });
+  expect(row.due).toBeUndefined();
+  expect(row.verification).toBeUndefined();
+  // Regression capture is separate and still starts.
+  expect(row.regression).toBeDefined();
+  expect(await store.listRecentRuns(10)).toHaveLength(1);
+});
+
+it('finishes a verification that started before it was turned off', async () => {
+  const { row, tick } = setup();
+  await tick();
+  data.setting.mockResolvedValue({ enabled: false });
+  await tick();
+  expect(row.state).toBe('verifying');
 });
 
 it('withholds admissions on exhausted budget or revoked grant', async () => {

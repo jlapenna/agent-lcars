@@ -26,6 +26,7 @@ import {
   investigationSpec,
   verificationSpec,
 } from './factory-work';
+import { readMergeVerificationSetting } from './merge-verification';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import { regressionSpec } from './regression';
 import { jobDigest } from './repository-job-definition';
@@ -171,6 +172,11 @@ class Factory {
       !d.tests &&
       current.rows.some((row) => row.status === 'unknown' && !row.check)
     ) {
+      // An unreadable setting throws, which defers this receipt.
+      if (!d.verification && !(await readMergeVerificationSetting()).enabled) {
+        d.state = 'verification off';
+        return;
+      }
       const id = await this.start(
         d,
         'verification',

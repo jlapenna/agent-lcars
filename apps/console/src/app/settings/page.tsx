@@ -2,6 +2,10 @@ import { REVIEW_LABELS } from '@agent-lcars/dispatch-contracts';
 import { REVIEW_ROUNDS_PER_CLAIM } from '@agent-lcars/orchestrator';
 import { Text } from '@mantine/core';
 
+import {
+  type MergeVerificationSetting,
+  readMergeVerificationSetting,
+} from '@/lib/merge-verification';
 import { createOrchestratorRuntime } from '@/lib/orchestrator-runtime';
 import { UNIFIED_REVIEW_LABEL } from '@/lib/pr-review-routing';
 import {
@@ -20,6 +24,7 @@ import { DensityToggle } from '../density-toggle';
 import { InboxNotificationsToggle } from '../inbox-notifications';
 import { OpsPanel } from '../ops-primitives';
 import { ThemeToggle } from '../theme-toggle';
+import { MergeVerificationForm } from './merge-verification-form';
 import { ReviewPolicyForm } from './review-policy-form';
 import { RunnerDriveForm } from './runner-drive-form';
 
@@ -27,6 +32,7 @@ interface SettingsViewProps {
   policy?: EffectiveReviewPolicy;
   budget?: { limit: number; remaining: number | null };
   drive?: RunnerDriveSetting;
+  verification?: MergeVerificationSetting;
   isAdmin: boolean;
 }
 
@@ -38,6 +44,7 @@ function SettingsContent({
   policy,
   budget,
   drive,
+  verification,
 }: SettingsViewProps) {
   return (
     <ConsoleWorkspace variant="detail" ariaLabel="Settings">
@@ -76,6 +83,11 @@ function SettingsContent({
           <RunnerDriveForm initial={drive} />
         </OpsPanel>
       )}
+      {isAdmin && (
+        <OpsPanel title="Merge verification" className="ops-panel--stacked">
+          <MergeVerificationForm initial={verification} />
+        </OpsPanel>
+      )}
       <OpsPanel title="Account" className="ops-panel--stacked">
         <AccountIdentity />
       </OpsPanel>
@@ -89,13 +101,14 @@ export default consolePage({
   access: 'login',
   async render({ session }) {
     const isAdmin = session.user?.isAdmin === true;
-    const [policy, budget, drive] = isAdmin
+    const [policy, budget, drive, verification] = isAdmin
       ? await Promise.all([
           readEffectiveReviewPolicy(),
           createOrchestratorRuntime().store.readReviewBudget?.(
             new Date().toISOString(),
           ),
           readRunnerDriveSetting(),
+          readMergeVerificationSetting().catch(() => undefined),
         ])
       : [];
     return {
@@ -107,6 +120,7 @@ export default consolePage({
           policy={policy}
           budget={budget}
           drive={drive}
+          verification={verification}
         />
       ),
     };
