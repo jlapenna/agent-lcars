@@ -13,19 +13,13 @@ import {
 import {
   type Delivery,
   diagnosis,
-  evidence,
   type FailureGroup,
   type Outcome,
-  overlay,
   recoveryDecision,
 } from './factory';
 import { reviewSnapshot } from './factory-github';
 import { day, processDue, reserve } from './factory-store';
-import {
-  correctionSpec,
-  investigationSpec,
-  verificationSpec,
-} from './factory-work';
+import { investigationSpec } from './factory-work';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import { regressionSpec } from './regression';
 import { jobDigest } from './repository-job-definition';
@@ -55,20 +49,11 @@ class Factory {
     item: Outcome,
     kind: WorkInternalKind,
     key: string,
-    requested: WorkSpec,
-    previous?: WorkSpec,
+    spec: WorkSpec,
   ) {
     const id = await slotItemId(key, new Date(item.at));
     const { principal } = this.grant;
     const existing = await this.runtime.store.readTask({ workId: id });
-    // A verification may already be running across a rollout, even before
-    // its id is saved on the receipt. Match only the exact prior request.
-    const spec =
-      existing &&
-      previous &&
-      sameSpec(storedWorkPayloadSchema.parse(existing.task.work).spec, previous)
-        ? previous
-        : requested;
     if (!existing && Date.now() - Date.parse(item.at) > day) {
       item.state = 'expired';
       return;
@@ -163,53 +148,13 @@ class Factory {
       if (!id) return;
       d.regression = id;
     }
-    if (d.passed === d.total) {
-      d.state = 'verified';
-      return;
-    }
-    if (
-      !d.tests &&
-      current.rows.some((row) => row.status === 'unknown' && !row.check)
-    ) {
-      const id = await this.start(
-        d,
-        'verification',
-        'verification:' + source,
-        verificationSpec(d),
-        verificationSpec(d, 'original'),
-      );
-      if (!id) return;
-      d.verification = id;
-      const message = await this.readReport(id);
-      if (message === undefined) return wait(d, 'verifying');
-      const tests = message && evidence(message, head, current.id, d.total);
-      if (!tests) {
-        d.state = 'no valid report';
-        return;
-      }
-      d.tests = data.applicable(tests);
-    }
-    const rows = overlay(current.rows, data.applicable(d.tests ?? []));
-    d.passed = rows.filter((r) => r.status === 'passed').length;
-    if (
-      rows.some(
-        (r) => r.observed?.source === 'isolated' && r.status === 'failed',
-      )
-    ) {
-      const id = await this.start(
-        d,
-        'correction',
-        'correction:' + source,
-        correctionSpec(d),
-      );
-      if (!id) return;
-      d.correction = id;
-      d.state = 'correction requested';
-    } else if (d.passed === d.total) d.state = 'verified';
-    else if (rows.some((r) => r.check && r.status === 'unknown')) {
-      if (Date.now() - Date.parse(d.at) < day) wait(d, 'awaiting checks', 30);
-      else d.state = 'incomplete';
-    } else d.state = 'incomplete';
+    if (d.passed === d.total) d.state = 'verified';
+    else if (
+      current.rows.some((r) => r.check && r.status === 'unknown') &&
+      Date.now() - Date.parse(d.at) < day
+    )
+      wait(d, 'awaiting checks', 30);
+    else d.state = 'incomplete';
   }
 
   async group(g: FailureGroup) {

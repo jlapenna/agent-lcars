@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { evidence, mergeEvent, overlay, recoveryDecision } from './factory';
+import { mergeEvent, recoveryDecision } from './factory';
 
 const head = 'a'.repeat(40);
 const repo = 'example/project';
@@ -28,36 +28,6 @@ it('admits only same-repository default branch merges, never follow-up loops', (
       mergeEvent({ ...payload, pull_request: { ...pr, ...change } }),
     ).toBeUndefined();
   }
-});
-const test = {
-  index: 1,
-  status: 'passed',
-  source: 'isolated',
-  test: 'cart.test.ts > rejects empty order',
-};
-const report = { head, review: 15, tests: [test] };
-it('rejects ambiguous, stale, out of range and unlinked test results', () => {
-  expect(evidence(JSON.stringify(report), head, 15, 1)).toHaveLength(1);
-  for (const change of [
-    { head: 'stale' },
-    { review: 13 },
-    { tests: [test, test] },
-    { tests: [{ ...test, index: 2 }] },
-    { tests: [{ ...test, source: 'ci' }] },
-    { tests: [{ ...test, test: '' }] },
-  ])
-    expect(
-      evidence(JSON.stringify({ ...report, ...change }), head, 15, 1),
-    ).toBeUndefined();
-});
-it('never replaces live named check outcomes with an isolated result', () => {
-  const result = evidence(JSON.stringify(report), head, 15, 1) ?? [];
-  expect(
-    overlay([{ status: 'unknown' as const, check: 'E2E' }], result)[0]?.status,
-  ).toBe('unknown');
-  expect(overlay([{ status: 'unknown' as const }], result)[0]?.status).toBe(
-    'passed',
-  );
 });
 it('waits for a verified canary and stops on any unsuccessful retry', () => {
   expect(recoveryDecision('provider-limit', 'provider', [], 3)).toBe('retry');

@@ -50,20 +50,6 @@ export async function registerMerge(payload: unknown) {
   });
 }
 
-export async function deliveryEvidence(
-  repo: string,
-  number: number,
-  head: string,
-) {
-  const doc = await database()
-    .collection(collection)
-    .doc(key(repo, number, head))
-    .get();
-  if (!doc.exists) return;
-  const row = factorySchema.parse(doc.data());
-  return row.kind === 'delivery' ? row : undefined;
-}
-
 export interface ScheduledFailure {
   id: string;
   at: string;

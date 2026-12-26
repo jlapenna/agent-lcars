@@ -302,15 +302,7 @@ export async function seedFactoryReceipt() {
     interventions: 0,
     total: 1,
     passed: 1,
-    verification: NATIVE_WORK_ID,
-    tests: [
-      {
-        index: 1,
-        source: 'isolated',
-        test: 'Work evidence appears on the delivered PR',
-        status: 'passed',
-      },
-    ],
+    regression: NATIVE_WORK_ID,
   });
   return async () => {
     try {

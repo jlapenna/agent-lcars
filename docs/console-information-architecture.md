@@ -272,8 +272,7 @@ for its own operation:
 
 - inbox and handoff summaries;
 - issue triage;
-- the follow-ups it starts by itself: verifying a merged pull request,
-  capturing a regression case, correcting a verified defect and
+- the follow-ups it starts by itself: capturing a regression case and
   investigating a scheduled failure.
 
 Work a developer defined or started is never internal: scheduled jobs and
@@ -1409,9 +1408,8 @@ Work → Performance is an admin-only read of recent automation receipts.
 Compare this and the preceding seven-day interval, disclosing sample limits.
 On phones, place each metric above two equally wide columns. Label both
 periods in every row and wrap the supporting figures without sideways scrolling.
-Show links to source PRs, test evidence, regression and correction Work,
-diagnoses and retry progress. Acceptance detail overlays only matching
-review and head evidence and labels its source. Reading never starts Work.
+Show links to source PRs, regression Work, diagnoses and retry progress.
+Reading never starts Work.
 
 - Verified deliveries have all criteria passed. Divide attributed session
   spend for priced verified PRs by those PRs, with price coverage and

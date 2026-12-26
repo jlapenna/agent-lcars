@@ -86,19 +86,9 @@ function Receipt({ row }: { row: Outcome }) {
                 {row.passed} of {row.total} verified
               </Text>
             )}
-            {row.verification && (
-              <Link prefetch={false} href={'/work/' + row.verification}>
-                Verification
-              </Link>
-            )}
             {row.regression && (
               <Link prefetch={false} href={'/work/' + row.regression}>
                 Regression
-              </Link>
-            )}
-            {row.correction && (
-              <Link prefetch={false} href={'/work/' + row.correction}>
-                Correction
               </Link>
             )}
           </>
@@ -123,16 +113,6 @@ function Receipt({ row }: { row: Outcome }) {
       </Group>
       {row.kind === 'group' && row.diagnosis && (
         <Text size="sm">{row.diagnosis.recommendation}</Text>
-      )}
-      {row.kind === 'delivery' && Boolean(row.tests?.length) && (
-        <details>
-          <summary>Agent-reported test results</summary>
-          {row.tests?.map((t) => (
-            <Text key={t.index} size="sm">
-              {t.status} · {t.source} · {t.test}
-            </Text>
-          ))}
-        </details>
       )}
     </Stack>
   );
@@ -236,7 +216,7 @@ export default consolePage({
   access: 'signed-in',
   render({ session }) {
     return {
-      subtitle: 'Factory verification, regression capture and recovery',
+      subtitle: 'Factory delivery, regression capture and recovery',
       body: (
         <>
           <WorkSubnav current="performance" />

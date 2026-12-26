@@ -4,9 +4,7 @@ import { slotItemId } from '@agent-lcars/work';
 
 import { auth } from '@/auth';
 import { createAdminAction } from '@/lib/auth-guards';
-import { overlay } from '@/lib/factory';
 import { reviewSnapshot } from '@/lib/factory-github';
-import { deliveryEvidence } from '@/lib/factory-store';
 import { parseRepoFilterParam } from '@/lib/github-client';
 import { resolvePrincipal } from '@/lib/work-grants';
 
@@ -46,15 +44,7 @@ export async function inspectAcceptance(
   )
     return null;
   try {
-    const { pr, head, history, applicable, fingerprint } = await reviewSnapshot(
-      repo,
-      number,
-    );
-    const record =
-      pr.merged && history.length
-        ? await deliveryEvidence(repo, number, head).catch(() => undefined)
-        : undefined;
-    const match = record?.fingerprint === fingerprint ? record : undefined;
+    const { pr, head, history } = await reviewSnapshot(repo, number);
     return {
       head,
       regressionId:
@@ -64,14 +54,7 @@ export async function inspectAcceptance(
               new Date(pr.merged_at),
             )
           : undefined,
-      verification: match?.verification,
-      history: history.map((review) => ({
-        ...review,
-        rows: overlay(
-          review.rows,
-          review.stale ? [] : applicable(match?.tests ?? []),
-        ),
-      })),
+      history,
     };
   } catch {
     return null;

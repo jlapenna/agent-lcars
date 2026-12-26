@@ -1830,17 +1830,9 @@ criteria. Ignore forks, generated follow-up branches and missing or stale
 evidence. This is asynchronous post-merge work. It cannot approve, merge,
 deploy or change the original review. Keep existing pre-merge remediation.
 
-Wait on named Actions checks directly. Label per-test findings as agent-reported and validate CI check ids and conclusions against the current revision. With outstanding criteria, start
-one background Codex report through native Work. Discover the owning tests
-from the change and repository instructions. Collect individual results
-from that revision's CI or run targeted missing tests in a disposable
-checkout with isolated dependencies and synthetic data. No live services,
-review credentials, production secrets or external writes. The Console
-never evaluates commands from evidence. Accept only a complete successful
-report bound to the Work, head, review id and unique criterion positions.
-Distinguish CI test evidence from isolated observations and unknowns.
-Never override stale or contradictory live checks. One reproducible
-application failure may start one protected correction proposal per head.
+Read named Actions checks directly and wait for pending ones. A criterion with
+no named check stays unknown: LCARS starts no work to prove it after the merge.
+The receipt feeds Factory Performance and regression capture.
 
 A prior marked change request with a failed criterion followed by a
 different approved merged revision qualifies for automatic regression
@@ -1853,6 +1845,6 @@ Use the unique scheduler grant with live pipeline and repository policy.
 Maintenance processes bounded batches with deterministic Work and job ids,
 a transactional daily limit of 1,000 new automatic Work or retry reservations
 across the fleet (UTC), and a 24-hour admission window. Respect existing
-holds and cancellation. Missing authority, exhausted allowance, unavailable
-proof and failed comparisons cannot count as success. Store evidence and
+holds and cancellation. Missing authority, exhausted allowance and failed
+comparisons cannot count as success. Store evidence and
 links separately from original results. No historical paid backfill.

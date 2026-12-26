@@ -226,9 +226,9 @@ admission:
 | --------------- | ----------------------------------------------------- |
 | `summary`       | An inbox or handoff summary (the pipeline says which) |
 | `triage`        | Issue triage                                          |
-| `verification`  | Verifying a merged pull request                       |
+| `verification`  | Retired; stored items only                            |
 | `regression`    | Capturing a regression case                           |
-| `correction`    | Correcting a verified defect                          |
+| `correction`    | Retired; stored items only                            |
 | `investigation` | Investigating a scheduled failure                     |
 
 Only LCARS's own admitters set `internal`, each with its own kind. No API
