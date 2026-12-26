@@ -165,13 +165,14 @@ credential is refused in review as a form is.
   button they pressed.
 - **Slack:** the thread shows the prompt, the screen's `Text`, `Comparison`,
   `Code` and `Link` content in order, then the screen's own buttons and a link
-  to the item. Pressing a button opens a dialog that repeats the content, names
-  the button pressed and lists the inputs that button uses; submitting sends
-  that button's reply. The primary button lists every input and marks only the
+  to the item. A button that uses no inputs answers as soon as it is pressed,
+  as in Console. Any other button opens a dialog that repeats the content,
+  lists the inputs that button uses and says that submitting sends its reply;
+  nothing is sent before that. The primary button lists every input and marks only the
   ones without a `required` check as optional. Any other button lists only
   those optional inputs, because a required input belongs to the primary
-  button. Nothing is sent by the first press. Content past 9,000 characters is
-  cut with a note that it continues in LCARS.
+  button. Content past 9,000 characters is cut with a note that it continues in
+  LCARS.
 - **Inbox API and older clients:** the prompt and compiled fields.
 
 ### Runs that work on a GitHub issue or pull request
