@@ -647,8 +647,10 @@ FAKE
   # app-server. The real one reports a provider stop as text, not on stderr.
   cat > "$bindir/agy-acp.mjs" <<'FAKE'
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const send = (record) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...record })}\n`);
+const recordings = process.env.FAKE_LIMIT_RECORDINGS;
 const fresh = '33333333-3333-4333-8333-333333333333';
 let effort = [];
 let held;
@@ -662,6 +664,13 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     return console.error('fake agy is holding its turn');
   }
   const { sessionId } = params;
+  if (recordings) {
+    for (const line of readFileSync(`${recordings}/agy-acp.jsonl`, 'utf8').trim().split('\n')) {
+      const record = JSON.parse(line);
+      send(record.method ? { ...record, params: { ...record.params, sessionId } } : { ...record, id });
+    }
+    return;
+  }
   const update = (data) => send({ method: 'session/update', params: { sessionId, update: data } });
   const say = (text) => update({ sessionUpdate: 'agent_message_chunk', messageId: 'step-1', content: { type: 'text', text } });
   const child = spawn(process.argv[2], [...effort, '--conversation', sessionId, '-p', params.prompt[0].text], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -723,8 +732,10 @@ FAKE
   # `pi --mode rpc`, over the fake `pi --print` below.
   cat > "$bindir/pi-rpc.mjs" <<'FAKE'
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const send = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
+const recordings = process.env.FAKE_LIMIT_RECORDINGS;
 const [pi, ...args] = process.argv.slice(2);
 const settle = (stopReason, text = '') => {
   send({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], stopReason, errorMessage: 'fake pi failed' } });
@@ -738,7 +749,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const child = spawn(pi, [...args.slice(0, args.indexOf('--mode')), '--print', '--', message], { stdio: ['ignore', 'pipe', 'inherit'] });
   let text = '';
   child.stdout.on('data', (data) => (text += data));
-  child.on('close', (code) => settle(code === 0 ? 'stop' : 'error', text));
+  child.on('close', (code) => {
+    if (recordings) process.stdout.write(readFileSync(`${recordings}/pi-rpc.jsonl`, 'utf8'));
+    else settle(code === 0 ? 'stop' : 'error', text);
+  });
 }).on('close', () => process.exit(0));
 FAKE
   cat > "$bindir/pi" <<'FAKE'
@@ -765,6 +779,11 @@ else
   echo 2 > "$WORKER_RUN_COUNT_FILE"
 fi
 [[ "$*" != *"fake-opencode-llm-key"* ]]
+if [ -n "${FAKE_LIMIT_RECORDINGS:-}" ]; then
+  cp "$FAKE_LIMIT_RECORDINGS/litellm-backend-failures" "$RUNNER_TEMP/opencode-proxy/backend-failures"
+  cat "$FAKE_LIMIT_RECORDINGS/pi-print.stderr" >&2
+  exit 1
+fi
 printf '%s\n' 'pi final message'
 FAKE
   chmod +x "$bindir/pi"
@@ -3306,9 +3325,9 @@ done
 # A recorded limit (fixtures/provider-limits) gives the same outcome and the
 # same provider hold through the driver as through the one-shot CLI.
 export FAKE_LIMIT_RECORDINGS="$repo_root/apps/runner-autoscaler/runner-image/fixtures/provider-limits"
-# Arguments: pipeline, when the recorded run settled, its reset.
+# Arguments: pipeline, when the recorded run settled, the hold it causes.
 assert_recorded_limit() {
-  local pipeline="$1" settled="$2" reset="$3" path hold
+  local pipeline="$1" settled="$2" expected="$3" path hold
   for path in cli driver; do
     export FAKE_DRIVE="$path"
     run_scenario "$pipeline-recorded-limit-$path" "$pipeline"
@@ -3322,19 +3341,32 @@ assert_recorded_limit() {
         runId: "recorded/r1", state: "finished", pipeline, updatedAt,
         result: { ok: false, summary: outcome, message },
       }) ?? {};
-      console.log([cause, expiresAt, probeQuota].join(" "));
+      console.log([cause, expiresAt, probeQuota && "probed"].filter(Boolean).join(" "));
     ' "$repo_root/libs/orchestrator/src/provider-cooldown.ts" "$pipeline" "$settled")"
-    [ "$hold" = "provider-limit $reset true" ] ||
+    [ "$hold" = "$expected" ] ||
       fail "$name: wrong provider hold: $hold ($(cat "$COMPLETE_LOG"))"
     echo "scenario $name: OK"
   done
 }
 export FAKE_CODEX_EVENTS_FILE="$FAKE_LIMIT_RECORDINGS/codex-exec.jsonl"
-assert_recorded_limit codex 2026-12-04T19:09:00.000Z 2026-12-10T07:27:00.000Z
+assert_recorded_limit codex 2026-12-04T19:09:00.000Z 'provider-limit 2026-12-10T07:27:00.000Z probed'
 FAKE_CLAUDE_STDOUT="$(cat "$FAKE_LIMIT_RECORDINGS/claude-print.stdout")"
 export FAKE_CLAUDE_STDOUT FAKE_WORKER_EXIT=1
-assert_recorded_limit claude 2026-12-19T06:00:23.452Z 2026-12-20T00:00:00.000Z
-unset FAKE_LIMIT_RECORDINGS FAKE_CODEX_EVENTS_FILE FAKE_CLAUDE_STDOUT FAKE_WORKER_EXIT
+assert_recorded_limit claude 2026-12-19T06:00:23.452Z 'provider-limit 2026-12-20T00:00:00.000Z probed'
+unset FAKE_CODEX_EVENTS_FILE FAKE_CLAUDE_STDOUT
+FAKE_AGY_STDERR="$(cat "$FAKE_LIMIT_RECORDINGS/agy-print.stderr")"
+export FAKE_AGY_STDERR FAKE_WORKER_EXIT=3
+assert_recorded_limit agy 2026-12-11T03:01:46.767Z 'provider-limit 2026-12-13T18:49:58.767Z'
+unset FAKE_AGY_STDERR FAKE_WORKER_EXIT
+# OpenCode and Pi use the homelab model, whose recorded stop is an outage.
+FAKE_OPENCODE_BACKEND_FAILURES="$(cat "$FAKE_LIMIT_RECORDINGS/litellm-backend-failures")"
+FAKE_OPENCODE_STDERR="$(cat "$FAKE_LIMIT_RECORDINGS/opencode-run.stderr")"
+export FAKE_OPENCODE_BACKEND_FAILURES FAKE_OPENCODE_STDERR FAKE_OPENCODE_EXIT_CODE=1
+assert_recorded_limit opencode 2026-12-20T18:15:57.592Z 'provider-capacity 2026-12-20T18:30:57.592Z'
+unset FAKE_OPENCODE_BACKEND_FAILURES FAKE_OPENCODE_STDERR FAKE_OPENCODE_EXIT_CODE
+export FAKE_BRIEF_NO_RESUME=1
+assert_recorded_limit pi 2026-12-20T18:15:57.592Z 'provider-capacity 2026-12-20T18:30:57.592Z'
+unset FAKE_LIMIT_RECORDINGS FAKE_BRIEF_NO_RESUME
 export FAKE_DRIVE=driver
 export FAKE_CODEX_HOLD=1 FAKE_CANCEL_AT='fake codex is holding its turn'
 run_scenario codex-driven-cancel codex

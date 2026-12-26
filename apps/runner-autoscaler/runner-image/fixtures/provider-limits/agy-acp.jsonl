@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"2b52b2bc-8bc6-4c27-a6ac-3b7f2631dcf8","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n⚠ agent executor error: generating and executing: Error 429, Message: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 63h48m12s., Status: RESOURCE_EXHAUSTED, Details: []\n"},"messageId":"step-1"}}}
+{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":3}
