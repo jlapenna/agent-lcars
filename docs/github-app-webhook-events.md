@@ -123,13 +123,34 @@ existing handling and never changes it:
   matching subscription it stops there. Only when a subscription wants
   `checks-finished` or `threads-resolved` does it read GitHub with the App's
   token: the head's latest check runs and the pull request's current head, or
-  the pull request's review threads. Checks on a commit the pull request has
+  the pull request's review threads. A wanted `review` reads only the pull
+  request's state, described below. Checks on a commit the pull request has
   since moved past (a push while the delivery was queued) produce no event. A
   failed or truncated read produces no event and no retry. A routing failure answers 500 and Cloud Tasks retries the
   delivery, up to the same attempt cap as admission.
 - Event ids are `github.<X-GitHub-Delivery>.<kind>`, so a redelivery is
   idempotent. `checks-finished` is identified by the head and its newest
   check run instead, so a burst of completions becomes one notice.
+
+A notice's detail starts with the outcome that `kind:outcome` selectors match,
+and says enough that most readers need no lookup:
+
+```text
+checks-finished (2 failed: Full verification (console) at Check contracts, Verify - 1 open thread, merge blocked)
+review (changes_requested - 3 open threads, merge blocked)
+```
+
+- Failed checks are named, newest run per check. For the first one that is an
+  Actions job, its failed step follows `at`.
+- A `review` or `checks-finished` notice ends with the pull request's count of
+  open review threads and GitHub's merge state, read once per event and only
+  when a subscription wants it. Host preview streams name the failed checks
+  but add neither the step nor this state.
+- Check, job and step names come from workflow files in the base repository.
+  They are cut to the detail's plain character set and length. Comment, review
+  and pull request text never enters a notice.
+- These reads are optional: when one fails, or GitHub has not computed the
+  merge state yet, that part is left out and the event is still delivered.
 
 The mapping, the actor rule per kind and what is not mapped are documented at
 the top of `github-agent-events.ts`. In short: reviews and comments follow
