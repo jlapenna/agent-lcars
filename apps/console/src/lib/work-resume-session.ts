@@ -20,8 +20,9 @@ function resumableAgentFor(pipeline: string): string | undefined {
 }
 
 /**
- * OpenCode requires an explicit resume URI even when the same full export
- * serves the timeline. A transcript alone may be a metadata-only fallback.
+ * OpenCode and Antigravity require an explicit resume URI. An OpenCode
+ * transcript alone may be a metadata-only fallback, and Antigravity cannot
+ * open a conversation without its database.
  */
 export function resumeUriFor(doc: SessionDoc): string | undefined {
   if (doc.source !== 'issue-agent' || doc.transcriptGcsUri === undefined) {
@@ -30,7 +31,7 @@ export function resumeUriFor(doc: SessionDoc): string | undefined {
   if (parentSessionIdOf(doc) !== undefined) {
     return undefined;
   }
-  if (doc.agent === 'opencode') {
+  if (doc.agent === 'opencode' || doc.agent === 'antigravity') {
     return doc.resumeGcsUri;
   }
   return doc.resumeGcsUri ?? doc.transcriptGcsUri;

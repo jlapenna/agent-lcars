@@ -405,9 +405,10 @@ export interface ArchivedIssueAgentSessionDoc extends IssueAgentSessionDocBase {
    * export when available and a restricted JSONL projection on failure. */
   transcriptGcsUri: string;
   renderable: boolean;
-  /** OpenCode requires this explicit resume capability. It points to the
-   * full export, also used as the primary transcript on newer runs. Older
-   * runs may have a separate metadata-only transcript. */
+  /** OpenCode and Antigravity require this explicit resume capability. For
+   * OpenCode it points to the full export, also used as the primary
+   * transcript on newer runs. Older runs may have a separate metadata-only
+   * transcript. For Antigravity it holds the conversation database. */
   resumeGcsUri?: string;
 }
 

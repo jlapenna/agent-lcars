@@ -114,6 +114,19 @@ when available, without resume capability. Never reuse a previous full
 export for a failed capture. Clear stale archive references at finalization.
 Personal CLI archive consent and retention are unchanged.
 
+Antigravity keeps each conversation in its own SQLite database,
+`conversations/<id>.db`, and cannot resume from the transcript alone. After
+the provider exits, finalization stores a second object beside the
+transcript, `<id>.export.json`, that holds the transcript and a copy of that
+one database. `resumeGcsUri` names it; `transcriptGcsUri` still names the
+JSONL transcript that the timeline reads. The copy is a consistent snapshot
+that includes the write-ahead log, has runner secrets removed inside each
+stored value, and is refused above 32 MiB. It never contains the login,
+another conversation or other Antigravity state. A run without this object
+cannot be resumed: the Console starts a new session and records
+`missing-archive`. A copy that does not open as the requested conversation
+fails the restore before the provider starts.
+
 `runner finalize` accepts only the runner image's root-owned, non-writable
 `/usr/local/bin/opencode` and deliberately fails closed if that binary is
 absent or untrusted. The workflow's separate post-agent trajectory artifact
