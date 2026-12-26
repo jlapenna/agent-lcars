@@ -1954,6 +1954,48 @@ it('starts independent maintenance and waits for credential observations before 
   });
 });
 
+it('does not let a slow PR remediation sweep use up the job catalog refresh window', async () => {
+  const { deps } = fixture();
+  let finishSweep!: () => void;
+  const jobs = vi.fn(async () => undefined);
+  const maintenance = handleReconcile({
+    ...deps,
+    reconcileOpenPullRequestRemediations: () =>
+      new Promise<void>((resolve) => {
+        finishSweep = resolve;
+      }),
+    executeRepositoryJobs: jobs,
+  });
+  await vi.waitFor(() => expect(finishSweep).toBeDefined());
+  expect(jobs).toHaveBeenCalledOnce();
+  finishSweep();
+  expect(await maintenance).toMatchObject({ status: 200 });
+  expect(jobs).toHaveBeenCalledOnce();
+});
+
+it('waits for repository jobs before failing a tick whose drain failed', async () => {
+  const { deps } = fixture();
+  let finishJobs!: () => void;
+  let settled = false;
+  const maintenance = handleReconcile({
+    ...deps,
+    drain: async () => {
+      throw new Error('store unavailable');
+    },
+    executeRepositoryJobs: () =>
+      new Promise<void>((resolve) => {
+        finishJobs = resolve;
+      }),
+  }).finally(() => {
+    settled = true;
+  });
+  await vi.waitFor(() => expect(finishJobs).toBeDefined());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(settled).toBe(false);
+  finishJobs();
+  expect((await maintenance).status).toBeGreaterThanOrEqual(500);
+});
+
 describe('handleWebhookDelivery cross-model PR review and quota fallback', () => {
   it('does not turn a sticky operator review label into a later head request', async () => {
     const { deps, store } = fixture();

@@ -1008,6 +1008,12 @@ export async function handleReconcile(
       workflowDeadline,
       'Workflows',
     );
+    // The catalog refresh needs most of this window and shares nothing with
+    // the sweep or drain below, so a slow sweep must not delay it. Settled so
+    // a failure surfaces with the other passes, not as an unhandled rejection.
+    const repositoryJobs = Promise.allSettled([
+      deps.executeRepositoryJobs?.(modelDeadline),
+    ]);
     // Enqueue any missed open-PR remediations before the single outbox drain
     // below so newly minted `dispatch-run` entries share `drained` and its
     // failed-entry exclusion without a second drain pass.
@@ -1027,7 +1033,12 @@ export async function handleReconcile(
     // exclusion remains effective across all 30 claims. The five-minute
     // ticker continues any larger backlog on its next pass.
     const outboxLimit = 30;
-    const drained = await deps.drain(outboxLimit);
+    const drained = await deps
+      .drain(outboxLimit)
+      .catch(async (error: unknown) => {
+        await repositoryJobs;
+        throw error;
+      });
     // Health telemetry only, read beside the passes below and bounded by
     // the same deadline: a failed or slow catalog read omits the observation
     // (the executor reports it unavailable) and never fails or delays
@@ -1070,7 +1081,9 @@ export async function handleReconcile(
     // Await every pass even on failure; none may outlive the HTTP request.
     const maintenance = await Promise.allSettled([
       deps.executeModelWork?.(modelDeadline),
-      deps.executeRepositoryJobs?.(modelDeadline),
+      repositoryJobs.then(([result]) => {
+        if (result.status === 'rejected') throw result.reason;
+      }),
       deps.observeJobCredentials?.(),
       deps.executeFactory?.(modelDeadline),
     ]);

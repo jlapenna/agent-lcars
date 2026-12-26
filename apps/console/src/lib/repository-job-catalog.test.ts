@@ -1,3 +1,4 @@
+import { logger } from '@agent-lcars/logging';
 import { afterEach, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
 
@@ -16,6 +17,7 @@ import { RepositoryJobs } from './repository-jobs';
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const allocation = { cpu: 2, memory: '6Gi', storage: '24Gi' };
@@ -533,6 +535,36 @@ it('refreshes oldest repositories first within a bounded batch and advances on t
     'owner/repo2',
     'owner/repo3',
   ]);
+});
+
+it('names the enabled repositories a tick had no time to refresh', async () => {
+  const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+  const store = new MemoryJobStore();
+  const id = jobKey('owner/enabled', 'audit');
+  store.rows.set(id, {
+    id,
+    repository: 'owner/enabled',
+    name: 'audit',
+    enabled: true,
+    refreshedAt: '2026-10-27T11:00:00.000Z',
+  });
+  const refresh = (repositories: string[], rows: MemoryJobStore) =>
+    refreshJobCatalogs(
+      rows,
+      repositories,
+      tokens,
+      Date.now() + 20_000,
+      () => undefined,
+    );
+  await refresh(['owner/enabled', 'owner/other'], store);
+  expect(store.sources.size).toBe(0);
+  expect(warn).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('out of time'),
+    'owner/enabled',
+  );
+  // Undiscovered repositories can wait for a later tick without a warning.
+  await refresh(['owner/other'], new MemoryJobStore());
+  expect(warn).toHaveBeenCalledOnce();
 });
 
 it('refreshes repositories with enabled jobs first and keeps stored repositories current', async () => {

@@ -244,7 +244,17 @@ export async function refreshJobCatalogs(
     )
     .map(({ repository }) => repository);
   for (let offset = 0; offset < ordered.length; offset += 4) {
-    if (Date.now() + 25_000 > deadline) break;
+    if (Date.now() + 25_000 > deadline) {
+      const skipped = ordered
+        .slice(offset)
+        .filter((repository) => enabled.has(repository));
+      if (skipped.length > 0)
+        logger.warn(
+          'Repository job source refresh out of time; not refreshed: %s',
+          skipped.join(', '),
+        );
+      break;
+    }
     await Promise.all(
       ordered.slice(offset, offset + 4).map(async (repository) => {
         try {
