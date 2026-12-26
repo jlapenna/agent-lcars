@@ -81,7 +81,7 @@ async function requestSummary(
       origin: {
         principal: 'svc:inbox-summary',
         channel: 'console',
-        internal: true,
+        internal: 'summary',
       },
       spec,
     },

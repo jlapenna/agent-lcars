@@ -81,6 +81,19 @@ export const WORK_CHANNELS = Object.freeze([
   'slack',
 ] as const);
 
+/** The kinds of work LCARS admits for its own operation (README, "Work
+ *  origin"). A new kind of built-in maintenance adds its value here and
+ *  sets it in its admitter. */
+export const WORK_INTERNAL_KINDS = Object.freeze([
+  'summary',
+  'triage',
+  'verification',
+  'regression',
+  'correction',
+  'investigation',
+] as const);
+export type WorkInternalKind = (typeof WORK_INTERNAL_KINDS)[number];
+
 export const workOriginSchema = z.strictObject({
   /** LCARS-native principal, e.g. `user:jlapenna`, `svc:lcars-admin`,
    *  `github:<login>` for a task derived from a GitHub webhook or console
@@ -94,12 +107,13 @@ export const workOriginSchema = z.strictObject({
    *  with the rest of `work`, so `requestRun`'s write-once rule is
    *  unaffected. */
   thread: z.string().max(512).optional(),
-  /** Present when LCARS admitted this item for its own operation: a summary,
-   *  issue triage, or a follow-up it started by itself (README, "Work
-   *  origin"). Only LCARS's own admitters write it; no API input carries an
-   *  origin. Absent, never `false`, for everything a developer defined or
-   *  started. */
-  internal: z.literal(true).optional(),
+  /** The kind of internal work, when LCARS admitted this item for its own
+   *  operation (README, "Work origin"). Only LCARS's own admitters write
+   *  it, each with its own kind; no API input carries an origin. Absent for
+   *  everything a developer defined or started. `true` is the first version
+   *  of the marker: read until the backfill has converted it, never
+   *  written. */
+  internal: z.union([z.enum(WORK_INTERNAL_KINDS), z.literal(true)]).optional(),
 });
 export type WorkOrigin = z.infer<typeof workOriginSchema>;
 
@@ -210,40 +224,33 @@ export function readStoredWorkSpec(
     : { title, pipeline };
 }
 
-/** Work LCARS admitted for its own operation rather than for a person, as
- * its admitter recorded in `origin.internal`. Lists leave it out by default
- * (docs/console-information-architecture.md, "Internal work"). Items stored
- * before the marker existed are recognised by `isLegacyInternalWork` until
- * the backfill has marked them. */
-export function isInternalWork(
-  work: Parameters<typeof isLegacyInternalWork>[0] & {
-    origin: { internal?: true };
-  },
-): boolean {
-  return work.origin.internal === true || isLegacyInternalWork(work);
+/** Work LCARS admitted for its own operation rather than for a person:
+ * its admitter recorded a kind in `origin.internal`. Lists leave it out by
+ * default (docs/console-information-architecture.md, "Internal work"). */
+export function isInternalWork(work: {
+  origin: Pick<WorkOrigin, 'internal'>;
+}): boolean {
+  return work.origin.internal !== undefined;
 }
 
-/** Transitional: the internal work admitted before `origin.internal`
- * existed, by the rule the lists used then. The backfill
- * (libs/orchestrator/README.md, "Backfill the internal-work marker") marks
- * exactly these items; this function and its caller above go once a scan
- * finds none. Nothing new may depend on it. */
-export function isLegacyInternalWork(work: {
-  origin: { principal: string; channel: string };
+/** Transitional: the kind of an item stored while the marker was `true`,
+ * read from what identified internal work then. The backfill
+ * (libs/orchestrator/README.md, "Backfill the internal-work kind") uses it
+ * once; it goes with the tool. Undefined when nothing identifies a kind. */
+export function legacyInternalKind(work: {
+  origin: { principal: string };
   spec: { title: string; pipeline: string };
-}): boolean {
-  return (
-    (SUMMARY_PIPELINES as readonly string[]).includes(work.spec.pipeline) ||
-    work.origin.principal === 'svc:fleet-triage' ||
-    (work.origin.channel === 'cron' &&
-      work.origin.principal.startsWith('svc:') &&
-      [
-        'Verify PR #',
-        'Correct verified defect in PR #',
-        'Investigate scheduled failure ',
-        'Capture regression case for PR #',
-      ].some((title) => work.spec.title.startsWith(title)))
-  );
+}): WorkInternalKind | undefined {
+  if ((SUMMARY_PIPELINES as readonly string[]).includes(work.spec.pipeline))
+    return 'summary';
+  if (work.origin.principal === 'svc:fleet-triage') return 'triage';
+  const titles = [
+    ['Verify PR #', 'verification'],
+    ['Capture regression case for PR #', 'regression'],
+    ['Correct verified defect in PR #', 'correction'],
+    ['Investigate scheduled failure ', 'investigation'],
+  ] as const;
+  return titles.find(([title]) => work.spec.title.startsWith(title))?.[1];
 }
 
 /** Event-owned operations advance through their source, never manual replies. */

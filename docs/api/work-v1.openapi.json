@@ -5137,8 +5137,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -6613,8 +6628,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -8110,8 +8140,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -9621,8 +9666,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -11153,8 +11213,23 @@
                                 "maxLength": 512
                               },
                               "internal": {
-                                "type": "boolean",
-                                "const": true
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "summary",
+                                      "triage",
+                                      "verification",
+                                      "regression",
+                                      "correction",
+                                      "investigation"
+                                    ]
+                                  },
+                                  {
+                                    "type": "boolean",
+                                    "const": true
+                                  }
+                                ]
                               }
                             },
                             "required": ["principal", "channel"],
@@ -12540,8 +12615,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -14051,8 +14141,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -15595,8 +15700,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],

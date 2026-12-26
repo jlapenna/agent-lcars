@@ -219,18 +219,31 @@ admission:
 - `principal`: who asked, as LCARS verified it.
 - `channel`: the ingress it arrived through.
 - `thread`: the caller's own delivery address, when it gave one.
-- `internal`: `true` when LCARS admitted the item for its own operation
-  (inbox and handoff summaries, issue triage, and the follow-ups it starts by
-  itself). Absent for everything a developer defined or started.
+- `internal`: the kind of internal work, when LCARS admitted the item for
+  its own operation. Absent for everything a developer defined or started.
 
-Only LCARS's own admitters set `internal`. No API input carries an origin, so
-a caller cannot mark or unmark an item. `isInternalWork` reads the marker,
-and item responses return it in `origin`. Items stored before the marker
-existed are covered by a temporary rule until the
-[backfill](../orchestrator/README.md#backfill-the-internal-work-marker) has
-marked them. The Console's lists use it to leave
-internal work out by default
+| `internal`      | What LCARS admitted                                   |
+| --------------- | ----------------------------------------------------- |
+| `summary`       | An inbox or handoff summary (the pipeline says which) |
+| `triage`        | Issue triage                                          |
+| `verification`  | Verifying a merged pull request                       |
+| `regression`    | Capturing a regression case                           |
+| `correction`    | Correcting a verified defect                          |
+| `investigation` | Investigating a scheduled failure                     |
+
+Only LCARS's own admitters set `internal`, each with its own kind. No API
+input carries an origin, so a caller cannot mark or unmark an item. Work is
+internal exactly when the field is present (`isInternalWork`), and item
+responses return it in `origin`. The Console's lists use it to leave internal
+work out by default
 ([Console information architecture](../../docs/console-information-architecture.md)).
+A new kind of built-in maintenance adds a value here and sets it in its
+admitter; no reader changes.
+
+The first version of the marker stored `true`. Those items are converted to
+their kind by the
+[backfill](../orchestrator/README.md#backfill-the-internal-work-kind); `true`
+is accepted on read until then and is never written.
 
 ## Report deliverable
 

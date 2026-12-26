@@ -6,6 +6,7 @@ import { isLive, readFullRunMessage } from '@agent-lcars/orchestrator';
 import {
   slotItemId,
   storedWorkPayloadSchema,
+  type WorkInternalKind,
   type WorkSpec,
 } from '@agent-lcars/work';
 
@@ -48,8 +49,11 @@ class Factory {
     readonly deadline: number,
   ) {}
 
+  /** Admit one of the factory's own follow-ups, recording which kind of
+   *  internal work it is. */
   async start(
     item: Outcome,
+    kind: WorkInternalKind,
     key: string,
     requested: WorkSpec,
     previous?: WorkSpec,
@@ -80,8 +84,7 @@ class Factory {
         id,
         spec,
         grantsPrincipal: this.grant,
-        // Every follow-up the factory starts is LCARS's own maintenance.
-        origin: { principal, channel: 'cron', internal: true },
+        origin: { principal, channel: 'cron', internal: kind },
       },
     );
     if (outcome.kind === 'conflict' || outcome.kind === 'forbidden') {
@@ -153,6 +156,7 @@ class Factory {
     if (data.corrected && !d.regression) {
       const id = await this.start(
         d,
+        'regression',
         'regression:' + source,
         regressionSpec(repo, number, head),
       );
@@ -169,6 +173,7 @@ class Factory {
     ) {
       const id = await this.start(
         d,
+        'verification',
         'verification:' + source,
         verificationSpec(d),
         verificationSpec(d, 'original'),
@@ -191,7 +196,12 @@ class Factory {
         (r) => r.observed?.source === 'isolated' && r.status === 'failed',
       )
     ) {
-      const id = await this.start(d, 'correction:' + source, correctionSpec(d));
+      const id = await this.start(
+        d,
+        'correction',
+        'correction:' + source,
+        correctionSpec(d),
+      );
       if (!id) return;
       d.correction = id;
       d.state = 'correction requested';
@@ -218,6 +228,7 @@ class Factory {
     if (!g.diagnosis) {
       const id = await this.start(
         g,
+        'investigation',
         'investigate:' + g.signature,
         investigationSpec(representative, g.summary),
       );
