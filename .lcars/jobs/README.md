@@ -15,7 +15,8 @@ automatically; an operator disable is a sticky veto.
 
 `ci-times` runs every Thursday at 14:00 UTC on Codex, with Claude as the
 fallback. It runs `repo-ci-times` from `jlapenna/repo-tools` over `ci.yml` and `console-browser-ci.yml`,
-comparing the last 7 days with the 28 before. A regression is a median at
+comparing the last 7 days with the 28 before, then with the 28 days about a
+quarter earlier to catch slow creep. A regression is a median at
 least 10% and 10 seconds slower that a rank test does not put down to chance. The run
 proves the root cause and opens one protected fix PR, settles as a no-op when
 nothing regressed, or parks when the fix belongs elsewhere (runner capacity is
