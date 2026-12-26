@@ -59,6 +59,7 @@ describe('human-needed summarization', () => {
     expect(JSON.parse(init.body)).toMatchObject({
       model: 'small-summary-model',
       reasoning_effort: 'none',
+      response_format: { type: 'json_schema' },
       messages: [
         { role: 'system', content: expect.any(String) },
         { role: 'user', content: result.message },
@@ -116,15 +117,6 @@ describe('human-needed summarization', () => {
   });
 
   it.each([
-    {
-      output: {
-        actions: [
-          { text: 'Invented command', command: 'deployctl apply --force' },
-          actions[0],
-        ],
-      },
-      reason: 'invented-command',
-    },
     { output: { actions: [actions[0]] }, reason: 'invalid-summary' },
     {
       output: { actions: [...actions, ...actions] },
@@ -149,6 +141,52 @@ describe('human-needed summarization', () => {
       expect(warn).toHaveBeenCalledWith(
         `agent-lcars: human-needed summary unavailable (${reason}); preserving full handoff`,
       );
+    },
+  );
+
+  const fenced = {
+    ...result,
+    message: [
+      'Human ask: restart the exporter, then run `git status`.',
+      '',
+      '1. On the host:',
+      '',
+      '   ```bash',
+      '   cd /srv/exporter',
+      '   rm -rf ./cache/tmp',
+      '   systemctl restart exporter',
+      '   ```',
+    ].join('\n'),
+  };
+  it.each([
+    'git status',
+    'systemctl restart exporter',
+    'cd /srv/exporter\nrm -rf ./cache/tmp',
+  ])('keeps a command the handoff gives as code: %s', async (command) => {
+    fetchMock.mockResolvedValue(
+      response({ actions: [{ text: 'Run it.', command }, actions[0]] }),
+    );
+    expect(
+      (await summarizeHumanNeeded(fenced)).humanNeededActions?.[0],
+    ).toEqual({ text: 'Run it.', command });
+  });
+
+  it.each([
+    ['a blank', ''],
+    ['a placeholder', 'N/A'],
+    ['an invented command', 'deployctl apply --force'],
+    ['handoff prose', 'restart the exporter'],
+    ['a shortened command', 'rm -rf ./cache'],
+  ])(
+    'drops %s from the command field and keeps the action',
+    async (_, command) => {
+      fetchMock.mockResolvedValue(
+        response({ actions: [{ text: 'Do it.', command }, actions[0]] }),
+      );
+      expect((await summarizeHumanNeeded(fenced)).humanNeededActions).toEqual([
+        { text: 'Do it.' },
+        actions[0],
+      ]);
     },
   );
 
