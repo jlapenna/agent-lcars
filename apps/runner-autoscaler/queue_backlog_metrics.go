@@ -32,7 +32,7 @@ var (
 	queueBacklogTimestamp = prometheus.NewDesc("lcars_queue_backlog_observed_timestamp_seconds", "Console time of the durable queue backlog observation.", nil, nil)
 	queueOldestSeconds    = prometheus.NewDesc("lcars_product_oldest_queued_seconds", "Oldest queued run age in seconds, excluding time in provider waits.", []string{"pipeline"}, nil)
 	queueProviderWaitRuns = prometheus.NewDesc("lcars_product_provider_wait_runs", "Queued reviews deferred while every authorized provider is unavailable.", []string{"pipeline"}, nil)
-	queueReviewTurnWaits  = prometheus.NewDesc("lcars_product_review_turn_wait_runs", "Queued reviews held only because their provider already has its limit of active reviews.", []string{"pipeline"}, nil)
+	queueReviewTurnWaits  = prometheus.NewDesc("lcars_product_review_turn_wait_runs", "Queued reviews waiting for an active review to finish, on their provider or in total.", []string{"pipeline"}, nil)
 )
 
 func (m *queueBacklogCollector) record(snapshot *queueBacklogObservation, now time.Time) bool {

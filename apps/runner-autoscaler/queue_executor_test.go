@@ -217,7 +217,7 @@ lcars_product_oldest_queued_seconds{pipeline="unknown"} 0
 	// Only the provider that reported it: an older Console omits the field.
 	const turnMetric = "lcars_product_review_turn_wait_runs"
 	wantTurns := `
-# HELP lcars_product_review_turn_wait_runs Queued reviews held only because their provider already has its limit of active reviews.
+# HELP lcars_product_review_turn_wait_runs Queued reviews waiting for an active review to finish, on their provider or in total.
 # TYPE lcars_product_review_turn_wait_runs gauge
 lcars_product_review_turn_wait_runs{pipeline="claude"} 3
 `

@@ -223,6 +223,38 @@ describe('priority inside provider-fair selection', () => {
     ).toBe(implementation.runId);
   });
 
+  it('keeps one slot free of reviews across all providers', () => {
+    const review = (issue: number, pipeline: string): Run => ({
+      ...queued(issue, 'normal', pipeline),
+      params: { mode: 'review' },
+    });
+    const active = [
+      review(1, 'claude'),
+      review(2, 'claude'),
+      review(3, 'agy'),
+      review(4, 'codex'),
+    ].map((run) => ({ ...run, queue: { state: 'claimed' as const } }));
+    const waiting = review(5, 'agy');
+    const providers = ['claude', 'codex', 'agy'];
+    expect(
+      selectFairQueuedRun([waiting], active.slice(1), providers)?.runId,
+    ).toBe(waiting.runId);
+    expect(selectFairQueuedRun([waiting], active, providers)).toBeUndefined();
+    expect(
+      projectQueuedBacklog(
+        [...active, waiting],
+        '2026-10-10T00:10:00.000Z',
+      ).find(({ pipeline }) => pipeline === 'agy'),
+    ).toMatchObject({ reviewTurnWaitRuns: 1 });
+    const implementation = {
+      ...queued(6, 'normal', 'agy'),
+      params: { mode: 'implement' },
+    };
+    expect(
+      selectFairQueuedRun([waiting, implementation], active, providers)?.runId,
+    ).toBe(implementation.runId);
+  });
+
   it('keeps one review at a time on a provider that runs one task at a time', () => {
     const review = (issue: number, pipeline: string): Run => ({
       ...queued(issue, 'normal', pipeline),

@@ -17,7 +17,7 @@ import { providerCooldownExpiresAt } from './provider-cooldown';
 import { reviewWaitIsDeliberate } from './provider-fallback';
 import {
   isQueueAdmissionCandidate,
-  pipelinesAtReviewLimit,
+  reviewLimitReached,
 } from './queue-admission-status';
 import type { ReviewBudgetWindow } from './review-budget';
 
@@ -58,7 +58,7 @@ export function projectQueuedBacklog(
   holds: ReviewQueueHolds & { deferScheduledDreams?: boolean } = {},
 ) {
   const now = Date.parse(observedAt);
-  const atReviewLimit = pipelinesAtReviewLimit(runs);
+  const atReviewLimit = reviewLimitReached(runs);
   return PIPELINES.map((pipeline) => {
     let oldestQueuedSeconds = 0;
     let providerWaitRuns = 0;
@@ -76,11 +76,11 @@ export function projectQueuedBacklog(
           isPolicyHeldAutomaticReview(run, holds.reviewPolicy))
       )
         continue;
-      // Only another review holds this one, so it is neither a budget wait nor
-      // a provider sleep (#4443). Its age is judged as before.
+      // Active reviews hold this one, so it is neither a budget wait nor a
+      // provider sleep (#4443). Its age is judged as before.
       const waitsForTurn =
         run.params?.['mode'] === 'review' &&
-        atReviewLimit.has(run.pipeline) &&
+        atReviewLimit(run.pipeline) &&
         cooldownEndsAt <= now &&
         isQueueAdmissionCandidate(run, observedAt) &&
         !holds.agentDispatch?.off.includes(run.pipeline) &&
@@ -189,7 +189,7 @@ const HELP = {
   provider_wait_runs:
     'Queued runs in deliberate sleep: deferred provider waits, runs on a pipeline with an unexpired provider cooldown, and reviews waiting on an exhausted hourly review budget.',
   review_turn_wait_runs:
-    'Queued reviews held only because their provider already has its limit of active reviews.',
+    'Queued reviews waiting for an active review to finish, on their provider or in total.',
   oldest_queued_seconds:
     'Oldest queued run age in seconds, excluding provider and review-budget waits and automatic reviews held by the code-review policy.',
   latency_window_samples:

@@ -1899,10 +1899,11 @@ export class FirestoreStore implements OrchestratorStore {
             : 0,
         ]),
       );
+      // Cooling providers too: their active reviews count toward the total.
       const liveSnapshots = await Promise.all(
         LIVE_STATES.map((state) =>
           Promise.all(
-            [...new Set(granted.flatMap(claimPeers))].map((pipeline) =>
+            [...new Set(requested.flatMap(claimPeers))].map((pipeline) =>
               tx.get(
                 this.#runs
                   .where('state', '==', state)

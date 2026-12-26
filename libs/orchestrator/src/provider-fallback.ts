@@ -218,8 +218,8 @@ export function settleProviderFallback(input: {
     // unreviewed, and a retry must not land on the provider that just failed:
     // try the next authorized provider once each, never re-trying a provider
     // this round already attempted. Prefer one that is free now; otherwise queue
-    // behind a busy one, as a provider-limited round does. Codex and OpenCode
-    // run one review at a time, so "free now" alone often leaves nobody.
+    // behind a busy one, as a provider-limited round does. OpenCode,
+    // and Codex near its login renewal, run one review at a time, so "free now" alone often leaves nobody.
     const pipeline = selectQueueingFallback(previous, input);
     if (pipeline === undefined) return settled;
     return successor({
