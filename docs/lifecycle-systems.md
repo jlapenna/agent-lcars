@@ -1799,11 +1799,12 @@ application failure may start one protected correction proposal per head.
 
 An admin can turn verification off on Console Settings, under **Merge
 verification**. It is on until the first save. While it is off, LCARS starts no
-verification report, so no correction follows from one. A pull request that
-would have needed a report ends as `verification off` and is not verified if
-the setting is turned on again later. A report already started finishes and is
-used. Reading named checks, regression capture, failure investigation and
-pre-merge review and CI are unaffected.
+verification report, so no correction follows from one. Turning it on again
+covers only pull requests merged from then on. A skipped pull request keeps
+that decision, still waits for its named checks, and ends as `verified` if
+those settle everything or `verification off` if not. A report already started
+finishes and is used. Regression capture, failure investigation and pre-merge
+review and CI are unaffected.
 
 The setting is `console-settings/merge-verification` in the application
 dispatch database. Its `revisions` subcollection holds each edit, written the

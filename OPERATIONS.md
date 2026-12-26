@@ -224,8 +224,8 @@ their driver; cancel one with `lcars work cancel` if it is stuck. Read a run's
 
 On Console Settings, clear **Verify merged pull requests automatically** under
 **Merge verification** and save. LCARS starts no more verification reports.
-Cancel one already running with `lcars work cancel`. Pull requests merged while
-it is off are not verified later.
+Cancel one already running with `lcars work cancel`. Turning it on
+again covers only pull requests merged from then on.
 
 ### Verify a code-review pause
 
