@@ -1061,9 +1061,8 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events and replies, and the worker has a driver for all five harnesses. The
-Console's own reply control for a live run is not yet implemented. Claude is
-armed, to be proven on real work. Until a harness is armed (see
+events and replies, and the worker has a driver for all five harnesses. Claude
+is armed, to be proven on real work. Until a harness is armed (see
 [Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
