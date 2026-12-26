@@ -2,15 +2,21 @@ import { antigravityAdapter } from './antigravity-transcript-adapter';
 import { codexAdapter } from './codex-transcript-adapter';
 import { opencodeAdapter } from './opencode-transcript-adapter';
 import { piAdapter } from './pi-transcript-adapter';
-import { reduceTranscriptLines } from './reducer';
-import { TranscriptAdapter } from './transcript-adapter-types';
-import { SessionAgent, SessionSummary } from './types';
+import { openClaudeReduction } from './reducer';
+import {
+  type TranscriptAdapter,
+  transcriptAdapter,
+} from './transcript-adapter-types';
+import type { SessionAgent } from './types';
 import { asRecord } from './unknown-value';
 
 export { antigravityAdapter } from './antigravity-transcript-adapter';
 export { codexAdapter } from './codex-transcript-adapter';
 export { opencodeAdapter } from './opencode-transcript-adapter';
-export type { TranscriptAdapter } from './transcript-adapter-types';
+export type {
+  TranscriptAdapter,
+  TranscriptReduction,
+} from './transcript-adapter-types';
 
 /**
  * The seam phase 2/3 of #3123 build on to add non-Claude-Code agents to the
@@ -54,19 +60,13 @@ function looksLikeClaudeCodeLine(line: string): boolean {
   return typeof record?.['sessionId'] === 'string';
 }
 
-export const claudeCodeAdapter: TranscriptAdapter = {
+export const claudeCodeAdapter = transcriptAdapter({
   agent: 'claude-code',
   detect(firstLines: string[]): boolean {
     return firstLines.some(looksLikeClaudeCodeLine);
   },
-  reduce(lines: Iterable<string>, filePath?: string): SessionSummary[] {
-    // reduceTranscriptLines (not reduceTranscript) - lines are already
-    // split, so going through the string-based API would force a wasteful
-    // join-then-resplit round trip on every file, every tick. See
-    // reducer.ts's reduceLines doc comment.
-    return reduceTranscriptLines(lines, filePath ? { filePath } : undefined);
-  },
-};
+  open: (filePath) => openClaudeReduction(filePath ? { filePath } : undefined),
+});
 
 /** Every registered adapter, in priority order (earliest match wins in
  * {@link adapterFor}). */

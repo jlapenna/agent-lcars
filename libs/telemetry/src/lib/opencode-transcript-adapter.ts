@@ -1,7 +1,7 @@
 import { parseOpencodeTodoWrite } from './plan-parser';
 import type { SessionPlan } from './session-plan';
 import { emptyTokens } from './tokens';
-import type { TranscriptAdapter } from './transcript-adapter-types';
+import { transcriptAdapter } from './transcript-adapter-types';
 import { SessionSummary, TokenUsage } from './types';
 import {
   asArray,
@@ -51,118 +51,65 @@ function parseExport(
 }
 
 /** Reduces the JSON envelope emitted by `opencode export <sessionID>`. */
-export const opencodeAdapter: TranscriptAdapter = {
+export const opencodeAdapter = transcriptAdapter({
   agent: 'opencode',
   detect(firstLines: string[]): boolean {
     const raw = parseExport(firstLines);
     const info = raw && asRecord(raw['info']);
     return typeof info?.['id'] === 'string' && Array.isArray(raw?.['messages']);
   },
-  reduce(lines: Iterable<string>): SessionSummary[] {
-    const raw = parseExport(lines);
-    const info = raw && asRecord(raw['info']);
-    const messages = raw && asArray(raw['messages']);
-    const sessionId = asString(info?.['id']);
-    if (
-      !raw ||
-      !info ||
-      !messages ||
-      !sessionId ||
-      !isSafeIdentifier(sessionId)
-    ) {
-      return [];
-    }
+  open() {
+    // An export is one document: nothing is known until it is complete.
+    const lines: string[] = [];
+    return {
+      push: (line) => void lines.push(line),
+      read: () => reduceExport(lines),
+    };
+  },
+});
 
-    const infoTime = asRecord(info['time']);
-    const startedAt = timestamp(infoTime?.['created']) ?? '';
-    let lastActivityAt = timestamp(infoTime?.['updated']) ?? startedAt;
-    let turns = 0;
-    const summedTokens = emptyTokens();
-    let measuredMessageTokens = false;
-    let measuredMessageCost = false;
-    let summedCost = 0;
-    let messageModelId: string | undefined;
-    let messageProviderId: string | undefined;
-    const toolCallCounts: Record<string, number> = {};
-    let lastToolCall: SessionSummary['lastToolCall'];
-    let plan: SessionPlan | undefined;
+function reduceExport(lines: Iterable<string>): SessionSummary[] {
+  const raw = parseExport(lines);
+  const info = raw && asRecord(raw['info']);
+  const messages = raw && asArray(raw['messages']);
+  const sessionId = asString(info?.['id']);
+  if (
+    !raw ||
+    !info ||
+    !messages ||
+    !sessionId ||
+    !isSafeIdentifier(sessionId)
+  ) {
+    return [];
+  }
 
-    for (const messageValue of messages) {
-      const message = asRecord(messageValue);
-      if (!message) continue;
-      const messageInfo = asRecord(message['info']);
-      if (messageInfo) {
-        if (asString(messageInfo['role']) === 'user') turns++;
-        if (asString(messageInfo['role']) === 'assistant') {
-          messageModelId = asString(messageInfo['modelID']) ?? messageModelId;
-          messageProviderId =
-            asString(messageInfo['providerID']) ?? messageProviderId;
-        }
+  const infoTime = asRecord(info['time']);
+  const startedAt = timestamp(infoTime?.['created']) ?? '';
+  let lastActivityAt = timestamp(infoTime?.['updated']) ?? startedAt;
+  let turns = 0;
+  const summedTokens = emptyTokens();
+  let measuredMessageTokens = false;
+  let measuredMessageCost = false;
+  let summedCost = 0;
+  let messageModelId: string | undefined;
+  let messageProviderId: string | undefined;
+  const toolCallCounts: Record<string, number> = {};
+  let lastToolCall: SessionSummary['lastToolCall'];
+  let plan: SessionPlan | undefined;
 
-        const messageTime = asRecord(messageInfo['time']);
-        const messageActivity =
-          timestamp(messageTime?.['completed']) ??
-          timestamp(messageTime?.['created']);
-        if (
-          messageActivity &&
-          (!lastActivityAt || messageActivity > lastActivityAt)
-        ) {
-          lastActivityAt = messageActivity;
-        }
-
-        const messageTokens = tokenUsage(messageInfo['tokens']);
-        if (messageTokens) {
-          measuredMessageTokens = true;
-          addTokens(summedTokens, messageTokens);
-        }
-        const messageCost = asNumber(messageInfo['cost']);
-        if (messageCost !== undefined) {
-          measuredMessageCost = true;
-          summedCost += messageCost;
-        }
-
-        for (const partValue of asArray(message['parts']) ?? []) {
-          const part = asRecord(partValue);
-          if (!part || asString(part['type']) !== 'tool') continue;
-          const name = asString(part['tool']);
-          if (!name) continue;
-          toolCallCounts[name] = (toolCallCounts[name] ?? 0) + 1;
-
-          const state = asRecord(part['state']);
-          if (name.toLowerCase() === 'todowrite') {
-            const parsedPlan = parseOpencodeTodoWrite(
-              state?.['input'] ?? part['input'],
-              timestamp(asRecord(state?.['time'])?.['end']) ?? messageActivity,
-            );
-            if (parsedPlan) plan = parsedPlan;
-          }
-          const stateTime = asRecord(state?.['time']);
-          const toolTimestamp =
-            timestamp(stateTime?.['end']) ??
-            timestamp(stateTime?.['start']) ??
-            messageActivity;
-          if (
-            toolTimestamp &&
-            (!lastToolCall || toolTimestamp > lastToolCall.timestamp)
-          ) {
-            lastToolCall = { name, timestamp: toolTimestamp };
-          }
-        }
-        continue;
-      }
-
-      // OpenCode 2 exports and `ctx.session.context` snapshots flatten each
-      // item to `{ id, type, time, model, content, tokens, cost }`.
-      const messageType = asString(message['type']);
-      if (messageType === 'user') turns++;
-      if (messageType === 'assistant') {
-        const msgModel = asRecord(message['model']);
-        messageModelId = asString(msgModel?.['id']) ?? messageModelId;
+  for (const messageValue of messages) {
+    const message = asRecord(messageValue);
+    if (!message) continue;
+    const messageInfo = asRecord(message['info']);
+    if (messageInfo) {
+      if (asString(messageInfo['role']) === 'user') turns++;
+      if (asString(messageInfo['role']) === 'assistant') {
+        messageModelId = asString(messageInfo['modelID']) ?? messageModelId;
         messageProviderId =
-          asString(msgModel?.['providerID']) ?? messageProviderId;
+          asString(messageInfo['providerID']) ?? messageProviderId;
       }
 
-      const messageTime = asRecord(message['time']);
+      const messageTime = asRecord(messageInfo['time']);
       const messageActivity =
         timestamp(messageTime?.['completed']) ??
         timestamp(messageTime?.['created']);
@@ -173,38 +120,34 @@ export const opencodeAdapter: TranscriptAdapter = {
         lastActivityAt = messageActivity;
       }
 
-      const messageTokens = tokenUsage(message['tokens']);
+      const messageTokens = tokenUsage(messageInfo['tokens']);
       if (messageTokens) {
         measuredMessageTokens = true;
         addTokens(summedTokens, messageTokens);
       }
-      const messageCost = asNumber(message['cost']);
+      const messageCost = asNumber(messageInfo['cost']);
       if (messageCost !== undefined) {
         measuredMessageCost = true;
         summedCost += messageCost;
       }
 
-      for (const partValue of asArray(message['content']) ?? []) {
+      for (const partValue of asArray(message['parts']) ?? []) {
         const part = asRecord(partValue);
         if (!part || asString(part['type']) !== 'tool') continue;
-        const name = asString(part['name']) ?? asString(part['tool']);
+        const name = asString(part['tool']);
         if (!name) continue;
         toolCallCounts[name] = (toolCallCounts[name] ?? 0) + 1;
 
-        const partTime = asRecord(part['time']);
         const state = asRecord(part['state']);
         if (name.toLowerCase() === 'todowrite') {
           const parsedPlan = parseOpencodeTodoWrite(
-            part['input'] ?? state?.['input'],
-            timestamp(partTime?.['completed']) ?? messageActivity,
+            state?.['input'] ?? part['input'],
+            timestamp(asRecord(state?.['time'])?.['end']) ?? messageActivity,
           );
           if (parsedPlan) plan = parsedPlan;
         }
         const stateTime = asRecord(state?.['time']);
         const toolTimestamp =
-          timestamp(partTime?.['completed']) ??
-          timestamp(partTime?.['ran']) ??
-          timestamp(partTime?.['created']) ??
           timestamp(stateTime?.['end']) ??
           timestamp(stateTime?.['start']) ??
           messageActivity;
@@ -215,57 +158,122 @@ export const opencodeAdapter: TranscriptAdapter = {
           lastToolCall = { name, timestamp: toolTimestamp };
         }
       }
+      continue;
     }
 
-    const model = asRecord(info['model']);
-    const modelId = messageModelId ?? asString(model?.['id']);
-    const providerId = messageProviderId ?? asString(model?.['providerID']);
-    const title = asString(info['title']);
-    const infoCost = asNumber(info['cost']);
-    const resolvedModel = asString(info['resolvedModel']);
-    const location = asRecord(info['location']);
-    const cwd =
-      asString(info['directory']) ?? asString(location?.['directory']);
+    // OpenCode 2 exports and `ctx.session.context` snapshots flatten each
+    // item to `{ id, type, time, model, content, tokens, cost }`.
+    const messageType = asString(message['type']);
+    if (messageType === 'user') turns++;
+    if (messageType === 'assistant') {
+      const msgModel = asRecord(message['model']);
+      messageModelId = asString(msgModel?.['id']) ?? messageModelId;
+      messageProviderId =
+        asString(msgModel?.['providerID']) ?? messageProviderId;
+    }
 
-    return [
-      {
-        sessionId,
-        source: 'cli',
-        agent: 'opencode',
-        ...(cwd && { cwd }),
-        // OpenCode records the provider/model it requested. A gateway such
-        // as LiteLLM may resolve this route to a different physical backend.
-        ...(modelId && {
-          model: providerId ? `${providerId}/${modelId}` : modelId,
-        }),
-        ...(resolvedModel &&
-          isSafeIdentifier(resolvedModel) && { resolvedModel }),
-        startedAt,
-        lastActivityAt,
-        turns,
-        toolCallCounts,
-        tokens:
-          tokenUsage(info['tokens']) ??
-          (measuredMessageTokens ? summedTokens : emptyTokens()),
-        ...(lastToolCall && { lastToolCall }),
-        ...(title && {
-          title: truncateTitle(title),
-          titleSource: 'generated' as const,
-        }),
-        ...(plan && { plan }),
-        deliverables: {
-          // Production exports are sanitized and their strict materializer
-          // intentionally drops tool commands/output. No safe deliverable
-          // signal exists in this format, so never infer one from raw text.
-          prNumbers: [],
-          commitShas: [],
-        },
-        ...(infoCost !== undefined
-          ? { totalCostUsd: infoCost }
-          : measuredMessageCost
-            ? { totalCostUsd: summedCost }
-            : {}),
+    const messageTime = asRecord(message['time']);
+    const messageActivity =
+      timestamp(messageTime?.['completed']) ??
+      timestamp(messageTime?.['created']);
+    if (
+      messageActivity &&
+      (!lastActivityAt || messageActivity > lastActivityAt)
+    ) {
+      lastActivityAt = messageActivity;
+    }
+
+    const messageTokens = tokenUsage(message['tokens']);
+    if (messageTokens) {
+      measuredMessageTokens = true;
+      addTokens(summedTokens, messageTokens);
+    }
+    const messageCost = asNumber(message['cost']);
+    if (messageCost !== undefined) {
+      measuredMessageCost = true;
+      summedCost += messageCost;
+    }
+
+    for (const partValue of asArray(message['content']) ?? []) {
+      const part = asRecord(partValue);
+      if (!part || asString(part['type']) !== 'tool') continue;
+      const name = asString(part['name']) ?? asString(part['tool']);
+      if (!name) continue;
+      toolCallCounts[name] = (toolCallCounts[name] ?? 0) + 1;
+
+      const partTime = asRecord(part['time']);
+      const state = asRecord(part['state']);
+      if (name.toLowerCase() === 'todowrite') {
+        const parsedPlan = parseOpencodeTodoWrite(
+          part['input'] ?? state?.['input'],
+          timestamp(partTime?.['completed']) ?? messageActivity,
+        );
+        if (parsedPlan) plan = parsedPlan;
+      }
+      const stateTime = asRecord(state?.['time']);
+      const toolTimestamp =
+        timestamp(partTime?.['completed']) ??
+        timestamp(partTime?.['ran']) ??
+        timestamp(partTime?.['created']) ??
+        timestamp(stateTime?.['end']) ??
+        timestamp(stateTime?.['start']) ??
+        messageActivity;
+      if (
+        toolTimestamp &&
+        (!lastToolCall || toolTimestamp > lastToolCall.timestamp)
+      ) {
+        lastToolCall = { name, timestamp: toolTimestamp };
+      }
+    }
+  }
+
+  const model = asRecord(info['model']);
+  const modelId = messageModelId ?? asString(model?.['id']);
+  const providerId = messageProviderId ?? asString(model?.['providerID']);
+  const title = asString(info['title']);
+  const infoCost = asNumber(info['cost']);
+  const resolvedModel = asString(info['resolvedModel']);
+  const location = asRecord(info['location']);
+  const cwd = asString(info['directory']) ?? asString(location?.['directory']);
+
+  return [
+    {
+      sessionId,
+      source: 'cli',
+      agent: 'opencode',
+      ...(cwd && { cwd }),
+      // OpenCode records the provider/model it requested. A gateway such
+      // as LiteLLM may resolve this route to a different physical backend.
+      ...(modelId && {
+        model: providerId ? `${providerId}/${modelId}` : modelId,
+      }),
+      ...(resolvedModel &&
+        isSafeIdentifier(resolvedModel) && { resolvedModel }),
+      startedAt,
+      lastActivityAt,
+      turns,
+      toolCallCounts,
+      tokens:
+        tokenUsage(info['tokens']) ??
+        (measuredMessageTokens ? summedTokens : emptyTokens()),
+      ...(lastToolCall && { lastToolCall }),
+      ...(title && {
+        title: truncateTitle(title),
+        titleSource: 'generated' as const,
+      }),
+      ...(plan && { plan }),
+      deliverables: {
+        // Production exports are sanitized and their strict materializer
+        // intentionally drops tool commands/output. No safe deliverable
+        // signal exists in this format, so never infer one from raw text.
+        prNumbers: [],
+        commitShas: [],
       },
-    ];
-  },
-};
+      ...(infoCost !== undefined
+        ? { totalCostUsd: infoCost }
+        : measuredMessageCost
+          ? { totalCostUsd: summedCost }
+          : {}),
+    },
+  ];
+}

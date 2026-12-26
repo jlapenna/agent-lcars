@@ -12,7 +12,7 @@ import {
 import { parseCodexUpdatePlan } from './plan-parser';
 import type { SessionPlan } from './session-plan';
 import { emptyTokens } from './tokens';
-import type { TranscriptAdapter } from './transcript-adapter-types';
+import { transcriptAdapter } from './transcript-adapter-types';
 import {
   type CodexTokenUsage,
   type QualifiedSessionPR,
@@ -180,12 +180,12 @@ function spawningThread(payload: Record<string, unknown>): string | undefined {
   return parent && isSafeIdentifier(parent) ? parent : undefined;
 }
 
-export const codexAdapter: TranscriptAdapter = {
+export const codexAdapter = transcriptAdapter({
   agent: 'codex',
   detect(firstLines: string[]): boolean {
     return firstLines.some(looksLikeCodexLine);
   },
-  reduce(lines: Iterable<string>): SessionSummary[] {
+  open() {
     let sessionId: string | undefined;
     let cwd: string | undefined;
     let parentSessionId: string | undefined;
@@ -222,300 +222,306 @@ export const codexAdapter: TranscriptAdapter = {
     };
     const commitShas = new Set<string>();
 
-    for (const line of lines) {
-      if (!line.trim()) continue;
+    return {
+      push(line) {
+        if (!line.trim()) return;
 
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      const raw = asRecord(parsed);
-      const payload = raw && asRecord(raw['payload']);
-      if (!raw || !payload) continue;
-
-      const timestamp = asString(raw['timestamp']);
-      if (timestamp) {
-        if (!startedAt || timestamp < startedAt) startedAt = timestamp;
-        if (!lastActivityAt || timestamp > lastActivityAt) {
-          lastActivityAt = timestamp;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          return;
         }
-      }
+        const raw = asRecord(parsed);
+        const payload = raw && asRecord(raw['payload']);
+        if (!raw || !payload) return;
 
-      const lineType = asString(raw['type']);
-      const payloadType = asString(payload['type']);
-      if (lineType === 'session_meta') {
-        // A fork replays its parent's metadata after its own header.
-        if (sessionId) continue;
-        sessionId = asString(payload['id']) ?? asString(payload['session_id']);
-        cwd = asString(payload['cwd']) ?? cwd;
-        parentSessionId = spawningThread(payload) ?? parentSessionId;
-      } else if (lineType === 'turn_context') {
-        cwd = asString(payload['cwd']) ?? cwd;
-        model = asString(payload['model']) ?? model;
-        permissionMode = asString(payload['approval_policy']) ?? permissionMode;
-        const collaboration = asRecord(payload['collaboration_mode']);
-        const settings = asRecord(collaboration?.['settings']);
-        codexReasoningEffort =
-          asString(payload['effort']) ??
-          asString(payload['reasoning_effort']) ??
-          asString(settings?.['reasoning_effort']) ??
-          codexReasoningEffort;
-      } else if (
-        lineType === 'token_usage_record' &&
-        sessionId !== undefined &&
-        payload['thread_id'] === sessionId
-      ) {
-        threadUsage =
-          readCodexTokenUsage(payload['thread_token_usage']) ?? threadUsage;
-      } else if (lineType === 'event_msg') {
-        if (
-          payloadType === 'thread_settings_applied' &&
+        const timestamp = asString(raw['timestamp']);
+        if (timestamp) {
+          if (!startedAt || timestamp < startedAt) startedAt = timestamp;
+          if (!lastActivityAt || timestamp > lastActivityAt) {
+            lastActivityAt = timestamp;
+          }
+        }
+
+        const lineType = asString(raw['type']);
+        const payloadType = asString(payload['type']);
+        if (lineType === 'session_meta') {
+          // A fork replays its parent's metadata after its own header.
+          if (sessionId) return;
+          sessionId =
+            asString(payload['id']) ?? asString(payload['session_id']);
+          cwd = asString(payload['cwd']) ?? cwd;
+          parentSessionId = spawningThread(payload) ?? parentSessionId;
+        } else if (lineType === 'turn_context') {
+          cwd = asString(payload['cwd']) ?? cwd;
+          model = asString(payload['model']) ?? model;
+          permissionMode =
+            asString(payload['approval_policy']) ?? permissionMode;
+          const collaboration = asRecord(payload['collaboration_mode']);
+          const settings = asRecord(collaboration?.['settings']);
+          codexReasoningEffort =
+            asString(payload['effort']) ??
+            asString(payload['reasoning_effort']) ??
+            asString(settings?.['reasoning_effort']) ??
+            codexReasoningEffort;
+        } else if (
+          lineType === 'token_usage_record' &&
           sessionId !== undefined &&
           payload['thread_id'] === sessionId
         ) {
-          const settings = asRecord(payload['thread_settings']);
-          codexReasoningEffort =
-            asString(settings?.['reasoning_effort']) ?? codexReasoningEffort;
-        }
-        if (payloadType === 'task_started') turns += 1;
-        if (payloadType === 'user_message' && !title) {
+          threadUsage =
+            readCodexTokenUsage(payload['thread_token_usage']) ?? threadUsage;
+        } else if (lineType === 'event_msg') {
+          if (
+            payloadType === 'thread_settings_applied' &&
+            sessionId !== undefined &&
+            payload['thread_id'] === sessionId
+          ) {
+            const settings = asRecord(payload['thread_settings']);
+            codexReasoningEffort =
+              asString(settings?.['reasoning_effort']) ?? codexReasoningEffort;
+          }
+          if (payloadType === 'task_started') turns += 1;
+          if (payloadType === 'user_message' && !title) {
+            const message = userMessageText(payload);
+            if (message && !isInjectedContext(message)) {
+              title = truncateTitle(message);
+            }
+          }
+          if (payloadType === 'token_count') {
+            const info = asRecord(payload['info']);
+            eventUsage =
+              readCodexTokenUsage(info?.['total_token_usage']) ?? eventUsage;
+          }
+        } else if (
+          lineType === 'response_item' &&
+          (payloadType === 'custom_tool_call' ||
+            payloadType === 'function_call')
+        ) {
+          const name = asString(payload['name']);
+          if (name) {
+            toolCallCounts[name] = (toolCallCounts[name] ?? 0) + 1;
+            if (timestamp) lastToolCall = { name, timestamp };
+          }
+        } else if (
+          lineType === 'response_item' &&
+          payloadType === 'message' &&
+          asString(payload['role']) === 'user' &&
+          !title
+        ) {
           const message = userMessageText(payload);
           if (message && !isInjectedContext(message)) {
             title = truncateTitle(message);
           }
         }
-        if (payloadType === 'token_count') {
-          const info = asRecord(payload['info']);
-          eventUsage =
-            readCodexTokenUsage(info?.['total_token_usage']) ?? eventUsage;
-        }
-      } else if (
-        lineType === 'response_item' &&
-        (payloadType === 'custom_tool_call' || payloadType === 'function_call')
-      ) {
-        const name = asString(payload['name']);
-        if (name) {
-          toolCallCounts[name] = (toolCallCounts[name] ?? 0) + 1;
-          if (timestamp) lastToolCall = { name, timestamp };
-        }
-      } else if (
-        lineType === 'response_item' &&
-        payloadType === 'message' &&
-        asString(payload['role']) === 'user' &&
-        !title
-      ) {
-        const message = userMessageText(payload);
-        if (message && !isInjectedContext(message)) {
-          title = truncateTitle(message);
-        }
-      }
 
-      const deliverables = findDeliverables(raw);
-      for (const number of deliverables.prNumbers) prNumbers.add(number);
-      for (const sha of deliverables.commitShas) commitShas.add(sha);
+        const deliverables = findDeliverables(raw);
+        for (const number of deliverables.prNumbers) prNumbers.add(number);
+        for (const sha of deliverables.commitShas) commitShas.add(sha);
 
-      // Keep historical display hints, but financial attribution requires a
-      // qualified URL from the correlated result of a creating command.
-      if (lineType === 'response_item') {
-        const callId = asString(payload['call_id']);
-        if (
-          callId &&
-          (payloadType === 'function_call' ||
-            payloadType === 'custom_tool_call')
-        ) {
-          const input = payload['arguments'] ?? payload['input'];
-          const toolName = asString(payload['name']);
+        // Keep historical display hints, but financial attribution requires a
+        // qualified URL from the correlated result of a creating command.
+        if (lineType === 'response_item') {
+          const callId = asString(payload['call_id']);
           if (
-            toolName === 'update_plan' ||
-            toolName === 'functions.update_plan'
+            callId &&
+            (payloadType === 'function_call' ||
+              payloadType === 'custom_tool_call')
           ) {
-            let parsedArgs: unknown = input;
-            if (typeof input === 'string') {
-              try {
-                parsedArgs = JSON.parse(input);
-              } catch {
-                parsedArgs = undefined;
+            const input = payload['arguments'] ?? payload['input'];
+            const toolName = asString(payload['name']);
+            if (
+              toolName === 'update_plan' ||
+              toolName === 'functions.update_plan'
+            ) {
+              let parsedArgs: unknown = input;
+              if (typeof input === 'string') {
+                try {
+                  parsedArgs = JSON.parse(input);
+                } catch {
+                  parsedArgs = undefined;
+                }
               }
+              const parsedPlan = parseCodexUpdatePlan(parsedArgs, timestamp);
+              if (parsedPlan) plan = parsedPlan;
             }
-            const parsedPlan = parseCodexUpdatePlan(parsedArgs, timestamp);
-            if (parsedPlan) plan = parsedPlan;
-          }
-          // Call identities are single use, including non-creating calls.
-          if (seenCalls.has(callId)) {
-            creatingCalls.delete(callId);
-            codeCalls.delete(callId);
-            invalidatePendingExecs();
-            continue;
-          }
-          seenCalls.add(callId);
-          const invocation =
-            toolName === 'exec' || toolName === 'functions.exec'
-              ? codeModeInvocation(input)
-              : undefined;
-          if (invocation?.tool === 'exec_command') {
-            codeCalls.set(callId, {
-              identityReads: codeModePublication(invocation.args['cmd']),
-            });
-          } else if (invocation?.tool === 'write_stdin') {
-            const session = invocation.args['session_id'];
-            if (
-              typeof session === 'number' &&
-              (invocation.args['chars'] === undefined ||
-                invocation.args['chars'] === '')
-            ) {
-              const owned = pendingExecs.get(session);
-              // Reserve the session until this poll returns. Overlapping polls
-              // or an already consumed session have no unambiguous ownership.
-              pendingExecs.delete(session);
-              if (owned && !invalidExecs.has(session))
-                codeCalls.set(callId, owned);
-              else if (seenExecs.has(session)) invalidateExec(session);
-            } else if (typeof session === 'number') {
-              // Intervening stdin can change process behavior. No later empty
-              // poll may resurrect this publication's previous ownership.
-              invalidateExec(session);
-            }
-          } else {
-            if (toolName === 'exec' || toolName === 'functions.exec') {
-              // An unrecognized program could print or poll any pending exec.
-              // Without structured nested evidence, independence is unknown.
+            // Call identities are single use, including non-creating calls.
+            if (seenCalls.has(callId)) {
+              creatingCalls.delete(callId);
+              codeCalls.delete(callId);
               invalidatePendingExecs();
+              return;
             }
-            if (
-              toolName === 'write_stdin' ||
-              toolName === 'functions.write_stdin'
-            ) {
-              // Direct stdin calls are outside this code-mode grammar but can
-              // still mutate its owned process, so invalidate conservatively.
-              try {
-                const args = asRecord(
-                  typeof input === 'string' ? JSON.parse(input) : input,
-                );
-                const session = args?.['session_id'];
-                if (typeof session === 'number') invalidateExec(session);
-              } catch {
+            seenCalls.add(callId);
+            const invocation =
+              toolName === 'exec' || toolName === 'functions.exec'
+                ? codeModeInvocation(input)
+                : undefined;
+            if (invocation?.tool === 'exec_command') {
+              codeCalls.set(callId, {
+                identityReads: codeModePublication(invocation.args['cmd']),
+              });
+            } else if (invocation?.tool === 'write_stdin') {
+              const session = invocation.args['session_id'];
+              if (
+                typeof session === 'number' &&
+                (invocation.args['chars'] === undefined ||
+                  invocation.args['chars'] === '')
+              ) {
+                const owned = pendingExecs.get(session);
+                // Reserve the session until this poll returns. Overlapping polls
+                // or an already consumed session have no unambiguous ownership.
+                pendingExecs.delete(session);
+                if (owned && !invalidExecs.has(session))
+                  codeCalls.set(callId, owned);
+                else if (seenExecs.has(session)) invalidateExec(session);
+              } else if (typeof session === 'number') {
+                // Intervening stdin can change process behavior. No later empty
+                // poll may resurrect this publication's previous ownership.
+                invalidateExec(session);
+              }
+            } else {
+              if (toolName === 'exec' || toolName === 'functions.exec') {
+                // An unrecognized program could print or poll any pending exec.
+                // Without structured nested evidence, independence is unknown.
                 invalidatePendingExecs();
               }
+              if (
+                toolName === 'write_stdin' ||
+                toolName === 'functions.write_stdin'
+              ) {
+                // Direct stdin calls are outside this code-mode grammar but can
+                // still mutate its owned process, so invalidate conservatively.
+                try {
+                  const args = asRecord(
+                    typeof input === 'string' ? JSON.parse(input) : input,
+                  );
+                  const session = args?.['session_id'];
+                  if (typeof session === 'number') invalidateExec(session);
+                } catch {
+                  invalidatePendingExecs();
+                }
+              }
+              const command = publicationCommand(input);
+              if (
+                toolName &&
+                [
+                  'exec_command',
+                  'functions.exec_command',
+                  'shell',
+                  'Bash',
+                  'bash',
+                  // Preserve direct JSON shell arguments on historical exec calls.
+                  'exec',
+                  'functions.exec',
+                ].includes(toolName) &&
+                command &&
+                isPRPublicationCommand(command)
+              )
+                creatingCalls.add(callId);
             }
-            const command = publicationCommand(input);
-            if (
-              toolName &&
-              [
-                'exec_command',
-                'functions.exec_command',
-                'shell',
-                'Bash',
-                'bash',
-                // Preserve direct JSON shell arguments on historical exec calls.
-                'exec',
-                'functions.exec',
-              ].includes(toolName) &&
-              command &&
-              isPRPublicationCommand(command)
-            )
-              creatingCalls.add(callId);
-          }
-        } else if (
-          callId &&
-          codeCalls.has(callId) &&
-          (payloadType === 'function_call_output' ||
-            payloadType === 'custom_tool_call_output')
-        ) {
-          const owned = codeCalls.get(callId);
-          if (!owned) continue;
-          codeCalls.delete(callId);
-          const result = codeModeResult(payload['output']);
-          if (
-            !result ||
-            (owned.sessionId !== undefined &&
-              (invalidExecs.has(owned.sessionId) ||
-                (result.sessionId !== undefined &&
-                  result.sessionId !== owned.sessionId)))
-          )
-            continue;
-          if (
-            owned.sessionId === undefined &&
-            result.sessionId !== undefined &&
-            (seenExecs.has(result.sessionId) || result.exitCode !== undefined)
+          } else if (
+            callId &&
+            codeCalls.has(callId) &&
+            (payloadType === 'function_call_output' ||
+              payloadType === 'custom_tool_call_output')
           ) {
-            // Fresh exec results cannot reuse a session or simultaneously claim
-            // a running session and terminal success.
-            invalidateExec(result.sessionId);
-            continue;
-          }
-          if (result.exitCode !== undefined) {
-            if (owned.sessionId !== undefined)
-              pendingExecs.delete(owned.sessionId);
-            if (result.exitCode === 0 && owned.identityReads !== undefined) {
-              const pr = codeModePublishedPR(
-                result.output,
-                owned.identityReads,
-              );
-              if (pr)
-                qualifiedPRs.set(
-                  `${pr.repo.owner.toLowerCase()}/${pr.repo.name.toLowerCase()}#${pr.number}`,
-                  pr,
+            const owned = codeCalls.get(callId);
+            if (!owned) return;
+            codeCalls.delete(callId);
+            const result = codeModeResult(payload['output']);
+            if (
+              !result ||
+              (owned.sessionId !== undefined &&
+                (invalidExecs.has(owned.sessionId) ||
+                  (result.sessionId !== undefined &&
+                    result.sessionId !== owned.sessionId)))
+            )
+              return;
+            if (
+              owned.sessionId === undefined &&
+              result.sessionId !== undefined &&
+              (seenExecs.has(result.sessionId) || result.exitCode !== undefined)
+            ) {
+              // Fresh exec results cannot reuse a session or simultaneously claim
+              // a running session and terminal success.
+              invalidateExec(result.sessionId);
+              return;
+            }
+            if (result.exitCode !== undefined) {
+              if (owned.sessionId !== undefined)
+                pendingExecs.delete(owned.sessionId);
+              if (result.exitCode === 0 && owned.identityReads !== undefined) {
+                const pr = codeModePublishedPR(
+                  result.output,
+                  owned.identityReads,
                 );
+                if (pr)
+                  qualifiedPRs.set(
+                    `${pr.repo.owner.toLowerCase()}/${pr.repo.name.toLowerCase()}#${pr.number}`,
+                    pr,
+                  );
+              }
+            } else if (result.sessionId !== undefined) {
+              const session = result.sessionId;
+              if (!invalidExecs.has(session)) {
+                seenExecs.add(session);
+                pendingExecs.set(session, { ...owned, sessionId: session });
+              }
             }
-          } else if (result.sessionId !== undefined) {
-            const session = result.sessionId;
-            if (!invalidExecs.has(session)) {
-              seenExecs.add(session);
-              pendingExecs.set(session, { ...owned, sessionId: session });
-            }
+          } else if (
+            callId &&
+            creatingCalls.has(callId) &&
+            (payloadType === 'function_call_output' ||
+              payloadType === 'custom_tool_call_output')
+          ) {
+            creatingCalls.delete(callId);
+            for (const pr of findQualifiedPRs(
+              publicationOutput(payload['output']),
+            ))
+              qualifiedPRs.set(
+                `${pr.repo.owner}/${pr.repo.name}#${pr.number}`,
+                pr,
+              );
           }
-        } else if (
-          callId &&
-          creatingCalls.has(callId) &&
-          (payloadType === 'function_call_output' ||
-            payloadType === 'custom_tool_call_output')
-        ) {
-          creatingCalls.delete(callId);
-          for (const pr of findQualifiedPRs(
-            publicationOutput(payload['output']),
-          ))
-            qualifiedPRs.set(
-              `${pr.repo.owner}/${pr.repo.name}#${pr.number}`,
-              pr,
-            );
         }
-      }
-    }
-
-    if (!sessionId || !isSafeIdentifier(sessionId)) return [];
-    const codexUsage = threadUsage ?? eventUsage;
-    return [
-      {
-        sessionId,
-        source: 'cli',
-        agent: 'codex',
-        ...(parentSessionId &&
-          parentSessionId !== sessionId && { parentSessionId }),
-        ...(cwd && { cwd }),
-        ...(model && { model }),
-        ...(permissionMode && { permissionMode }),
-        startedAt: startedAt ?? '',
-        lastActivityAt: lastActivityAt ?? '',
-        turns,
-        toolCallCounts,
-        tokens: codexUsage
-          ? normalizeCodexTokenUsage(codexUsage)
-          : emptyTokens(),
-        ...(codexUsage && { codexUsage }),
-        ...(codexReasoningEffort && { codexReasoningEffort }),
-        ...(lastToolCall && { lastToolCall }),
-        ...(title && { title, titleSource: 'inferred' as const }),
-        ...(plan && { plan }),
-        deliverables: {
-          prNumbers: Array.from(prNumbers),
-          ...(qualifiedPRs.size > 0 && {
-            qualifiedPRs: [...qualifiedPRs.values()],
-          }),
-          commitShas: Array.from(commitShas),
-        },
       },
-    ];
+      read(): SessionSummary[] {
+        if (!sessionId || !isSafeIdentifier(sessionId)) return [];
+        const codexUsage = threadUsage ?? eventUsage;
+        return [
+          {
+            sessionId,
+            source: 'cli',
+            agent: 'codex',
+            ...(parentSessionId &&
+              parentSessionId !== sessionId && { parentSessionId }),
+            ...(cwd && { cwd }),
+            ...(model && { model }),
+            ...(permissionMode && { permissionMode }),
+            startedAt: startedAt ?? '',
+            lastActivityAt: lastActivityAt ?? '',
+            turns,
+            toolCallCounts,
+            tokens: codexUsage
+              ? normalizeCodexTokenUsage(codexUsage)
+              : emptyTokens(),
+            ...(codexUsage && { codexUsage }),
+            ...(codexReasoningEffort && { codexReasoningEffort }),
+            ...(lastToolCall && { lastToolCall }),
+            ...(title && { title, titleSource: 'inferred' as const }),
+            ...(plan && { plan }),
+            deliverables: {
+              prNumbers: Array.from(prNumbers),
+              ...(qualifiedPRs.size > 0 && {
+                qualifiedPRs: [...qualifiedPRs.values()],
+              }),
+              commitShas: Array.from(commitShas),
+            },
+          },
+        ];
+      },
+    };
   },
-};
+});
