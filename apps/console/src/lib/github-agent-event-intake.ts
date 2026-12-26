@@ -16,7 +16,9 @@ import {
 } from './agent-event-store';
 import { deployEvent } from './deploy-status';
 import {
+  agentEventDetail,
   type CheckRunState,
+  checksDetail,
   finalizeGithubAgentEvent,
   finishedChecks,
   type GithubAgentEventCandidate,
@@ -45,7 +47,14 @@ import { queueWorkEventResume } from './work-event-resume';
  * waiting on it; the task's route calls {@link routeGithubAgentEvents}.
  */
 
-/** The GitHub reads a derived kind needs, made with the App's token. */
+export interface PullState {
+  /** Undefined when there are more threads than this source reads. */
+  readonly openThreads: number | undefined;
+  /** GitHub's `mergeStateStatus`. */
+  readonly merge: string;
+}
+
+/** The GitHub reads behind an event, made with the App's token. */
 export interface GithubAgentEventReads {
   /** The latest check run per name on a commit, or undefined when there are
    * more than this source reads. */
@@ -55,12 +64,10 @@ export interface GithubAgentEventReads {
   ): Promise<CheckRunState[] | undefined>;
   /** The pull request's current head commit. */
   pullHeadSha(repository: string, number: number): Promise<string>;
-  /** Whether every review thread on the pull request is resolved, or
-   * undefined when there are more threads than this source reads. */
-  threadsResolved(
-    repository: string,
-    number: number,
-  ): Promise<boolean | undefined>;
+  /** What a pull request still needs before it can merge. */
+  pullState(repository: string, number: number): Promise<PullState>;
+  /** The step that failed in the Actions job behind a check run. */
+  failedStep(repository: string, jobId: number): Promise<string | undefined>;
 }
 
 const CHECK_RUN_PAGES = 3;
@@ -78,10 +85,11 @@ const checkRunsPage = z.object({
   ),
 });
 
-const reviewThreadsResponse = z.object({
+const pullStateResponse = z.object({
   repository: z.object({
     pullRequest: z
       .object({
+        mergeStateStatus: z.string(),
         reviewThreads: z.object({
           pageInfo: z.object({ hasNextPage: z.boolean() }),
           nodes: z.array(z.object({ isResolved: z.boolean() })),
@@ -91,9 +99,10 @@ const reviewThreadsResponse = z.object({
   }),
 });
 
-const REVIEW_THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+const PULL_STATE_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
+      mergeStateStatus
       reviewThreads(first: ${PAGE}) { pageInfo { hasNextPage } nodes { isResolved } }
     }
   }
@@ -124,18 +133,33 @@ export const githubAgentEventReads: GithubAgentEventReads = {
     }
     return undefined;
   },
-  async threadsResolved(repository, number) {
+  async pullState(repository, number) {
     const { owner, repo } = split(repository);
-    const data = reviewThreadsResponse.parse(
-      await getGithubClient().graphql(REVIEW_THREADS_QUERY, {
+    const data = pullStateResponse.parse(
+      await getGithubClient().graphql(PULL_STATE_QUERY, {
         owner,
         name: repo,
         number,
       }),
     );
-    const threads = data.repository.pullRequest?.reviewThreads;
-    if (threads === undefined || threads.pageInfo.hasNextPage) return undefined;
-    return threads.nodes.every((thread) => thread.isResolved);
+    const pull = data.repository.pullRequest;
+    if (pull === null) throw new Error(`${repository}#${number} not found`);
+    const { nodes, pageInfo } = pull.reviewThreads;
+    return {
+      openThreads: pageInfo.hasNextPage
+        ? undefined
+        : nodes.filter((thread) => !thread.isResolved).length,
+      merge: pull.mergeStateStatus,
+    };
+  },
+  async failedStep(repository, jobId) {
+    const { owner, repo } = split(repository);
+    const { data } = await getGithubClient().rest.actions.getJobForWorkflowRun({
+      owner,
+      repo,
+      job_id: jobId,
+    });
+    return data.steps?.find((step) => step.conclusion === 'failure')?.name;
   },
   async pullHeadSha(repository, number) {
     return (await readPullRequestMergeability(repository, number)).head.sha;
@@ -186,6 +210,76 @@ export interface GithubAgentEventResult {
   }[];
 }
 
+/** Merge states worth a word; GitHub reports UNKNOWN while it computes one. */
+const MERGE_WORDS: Readonly<Record<string, string>> = {
+  BEHIND: 'merge behind',
+  BLOCKED: 'merge blocked',
+  CLEAN: 'merge clean',
+  DIRTY: 'merge conflict',
+  DRAFT: 'draft',
+  HAS_HOOKS: 'merge clean',
+  UNSTABLE: 'merge unstable',
+};
+
+/** The end of a notice's detail. Optional: a failed read is logged and
+ * leaves the event as it was. */
+async function stateWords(
+  repository: string,
+  number: number,
+  reads: GithubAgentEventReads,
+): Promise<string[]> {
+  try {
+    const { openThreads, merge } = await reads.pullState(repository, number);
+    return [
+      ...(openThreads === undefined
+        ? []
+        : [`${openThreads} open ${openThreads === 1 ? 'thread' : 'threads'}`]),
+      ...(Object.hasOwn(MERGE_WORDS, merge) ? [MERGE_WORDS[merge]] : []),
+    ];
+  } catch (error) {
+    logger.warn(
+      'agent-lcars: GitHub pull request state for %s#%d not read:',
+      repository,
+      number,
+      error,
+    );
+    return [];
+  }
+}
+
+/** Adds the failed step to the first failed check that is an Actions job (a
+ * check run and its job share an id); another app's check has none. */
+async function withFailedStep(
+  repository: string,
+  failed: readonly CheckRunState[],
+  reads: GithubAgentEventReads,
+): Promise<{ name: string; step?: string }[]> {
+  if (failed.length === 0) return [];
+  const [first, ...rest] = failed;
+  const step = await reads
+    .failedStep(repository, first.id)
+    .catch(() => undefined);
+  return [{ name: first.name, step }, ...rest];
+}
+
+/** A review's detail also says what the pull request still needs. */
+async function withReviewState(
+  candidate: GithubAgentEventCandidate,
+  reads: GithubAgentEventReads,
+): Promise<GithubAgentEventCandidate> {
+  if (candidate.review === undefined || candidate.detail === undefined)
+    return candidate;
+  const { repository, number } = candidate.review;
+  return {
+    ...candidate,
+    detail: agentEventDetail(
+      candidate.detail,
+      [],
+      await stateWords(repository, number, reads),
+    ),
+  };
+}
+
 /** Completes a derived candidate with its GitHub reads (the review threads,
  * or the check runs and the PR's current head); undefined when
  * the condition does not hold. A failed read is logged and treated the same:
@@ -198,11 +292,11 @@ async function derive(
 ): Promise<GithubAgentEventCandidate | undefined> {
   try {
     if (read.type === 'threads-resolved') {
-      const resolved = await reads.threadsResolved(
+      const { openThreads } = await reads.pullState(
         read.repository,
         read.number,
       );
-      return resolved === true ? candidate : undefined;
+      return openThreads === 0 ? candidate : undefined;
     }
     const [head, runs] = await Promise.all([
       reads.pullHeadSha(read.repository, read.number),
@@ -213,9 +307,16 @@ async function derive(
     if (head !== read.headSha) return undefined;
     const finished =
       runs === undefined ? undefined : finishedChecks(read.headSha, runs);
-    return finished === undefined
-      ? undefined
-      : { ...candidate, id: finished.id, detail: finished.detail };
+    if (finished === undefined) return undefined;
+    const [failed, state] = await Promise.all([
+      withFailedStep(read.repository, finished.failed, reads),
+      stateWords(read.repository, read.number, reads),
+    ]);
+    return {
+      ...candidate,
+      id: finished.id,
+      detail: checksDetail(failed, state),
+    };
   } catch (error) {
     logger.warn(
       'agent-lcars: GitHub agent event %s for %s not derived:',
@@ -292,7 +393,7 @@ export async function routeGithubAgentEvents(
     if (subscriptions.length > 0) {
       const derived =
         candidate.derive === undefined
-          ? candidate
+          ? await withReviewState(candidate, deps.reads)
           : await derive(candidate, candidate.derive, deps.reads);
       derivedEvent =
         derived === undefined ? undefined : finalizeGithubAgentEvent(derived);

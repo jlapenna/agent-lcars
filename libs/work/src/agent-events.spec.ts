@@ -4,6 +4,7 @@ import {
   type AgentEvent,
   agentEventDeliveryId,
   agentEventDeliverySchema,
+  agentEventDetail,
   agentEventOutcome,
   agentEventSchema,
   agentEventTargetSchema,
@@ -890,5 +891,42 @@ describe('hook sources', () => {
     expect(renderAgentEventNotice(event, { id: 'sub1' }, true)).toContain(
       '[lcars-event] hook:bambu print-finished (object job-7)\nDetails: https://bambu.lan.jlapenna.net/jobs/7',
     );
+  });
+});
+
+describe('agentEventDetail', () => {
+  it('keeps the outcome readable by selectors whatever follows it', () => {
+    const event = (kind: string, detail: string) => ({
+      key: 'github:pr:jlapenna/homelab#7',
+      kind,
+      detail,
+    });
+    const failed = agentEventDetail(
+      '2 failed',
+      ['Full verification (console) at Lint', 'Verify'],
+      ['3 open threads', 'merge blocked'],
+    );
+    expect(failed).toBe(
+      '2 failed: Full verification (console) at Lint, Verify - 3 open threads, merge blocked',
+    );
+    expect(agentEventOutcome(event('checks-finished', failed))).toBe('failed');
+    expect(
+      agentEventOutcome(
+        event(
+          'review',
+          agentEventDetail('changes_requested', [], ['1 open thread']),
+        ),
+      ),
+    ).toBe('changes_requested');
+  });
+
+  it('cuts names to what an event accepts and never drops the state', () => {
+    const detail = agentEventDetail(
+      '9 failed',
+      ['bad\nname <b>`x`</b>', ...Array(8).fill('n'.repeat(80))],
+      ['merge blocked'],
+    );
+    expect(detail).toMatch(/^[A-Za-z0-9 _.:,/#()-]{1,120}$/u);
+    expect(detail).toMatch(/^9 failed: bad name b x \/b, n+ - merge blocked$/u);
   });
 });

@@ -298,11 +298,43 @@ const PASSED_CONCLUSIONS: ReadonlySet<string> = new Set([
   'skipped',
 ]);
 
+const MAX_AGENT_EVENT_DETAIL = 120;
+const MAX_DETAIL_NAME = 50;
+
+/**
+ * A detail that starts with an outcome, as `<outcome>: <names> - <state>`.
+ * Names come from GitHub (a check, a job, a step), so they are cut to the
+ * plain characters a detail allows. Names that do not fit are left out, as
+ * their count is already in the outcome; the state always fits.
+ */
+export function agentEventDetail(
+  outcome: string,
+  names: readonly string[] = [],
+  state: readonly string[] = [],
+): string {
+  const suffix = state.length === 0 ? '' : ` - ${state.join(', ')}`;
+  let detail = outcome;
+  for (const name of names) {
+    const plain = name
+      .replace(/[^A-Za-z0-9 _.:,/#()-]/gu, ' ')
+      .replace(/ +/gu, ' ')
+      .trim()
+      .slice(0, MAX_DETAIL_NAME)
+      .trim();
+    if (plain === '') continue;
+    const next = `${detail}${detail === outcome ? ': ' : ', '}${plain}`;
+    if (next.length + suffix.length > MAX_AGENT_EVENT_DETAIL) break;
+    detail = next;
+  }
+  return detail + suffix;
+}
+
 /**
  * An event's outcome in its kind's finite vocabulary
  * ({@link SourceDefinition.outcomes}), read from its LCARS-generated
  * `detail`: a review's state, `passed`/`failed` for checks and Actions runs,
- * a thread's action, an issue's close reason. Undefined when the kind has no
+ * a thread's action, an issue's close reason. What {@link agentEventDetail}
+ * adds after the outcome is ignored. Undefined when the kind has no
  * outcomes or the event carries none.
  */
 export function agentEventOutcome(
@@ -311,7 +343,10 @@ export function agentEventOutcome(
   const parsed = parseAgentEventKey(event.key);
   if (!parsed.ok) return undefined;
   const known = definition(parsed.value.source).outcomes[event.kind];
-  const detail = event.detail?.trim().toLowerCase();
+  const detail = event.detail
+    ?.split(/: | - /u, 1)[0]
+    .trim()
+    .toLowerCase();
   if (known === undefined || !detail) return undefined;
   let outcome: string;
   if (event.kind === 'checks-finished') {

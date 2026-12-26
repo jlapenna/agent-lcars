@@ -1,3 +1,5 @@
+import { agentEventDetail } from './agent-events';
+
 /** Conclusions that count as a failed check; `success`, `neutral` and
  * `skipped` pass. */
 const FAILED_CONCLUSIONS: ReadonlySet<string> = new Set([
@@ -30,6 +32,18 @@ function latestPerCheck(runs: readonly CheckRunState[]): CheckRunState[] {
   return [...latest.values()];
 }
 
+/** The `checks-finished` detail: the outcome, then the failed checks. */
+export function checksDetail(
+  failed: readonly { readonly name: string; readonly step?: string }[],
+  state: readonly string[] = [],
+): string {
+  return agentEventDetail(
+    failed.length === 0 ? 'all passed' : `${failed.length} failed`,
+    failed.map(({ name, step }) => (step ? `${name} at ${step}` : name)),
+    state,
+  );
+}
+
 /**
  * The `checks-finished` outcome for the latest run of each check on a head,
  * or undefined while any of them is still queued or running.
@@ -37,16 +51,17 @@ function latestPerCheck(runs: readonly CheckRunState[]): CheckRunState[] {
 export function finishedChecks(
   headSha: string,
   allRuns: readonly CheckRunState[],
-): { id: string; detail: string } | undefined {
+): { id: string; detail: string; failed: CheckRunState[] } | undefined {
   const runs = latestPerCheck(allRuns);
   if (runs.length === 0) return undefined;
   if (runs.some((run) => run.status !== 'completed')) return undefined;
-  const failed = runs.filter((run) =>
-    FAILED_CONCLUSIONS.has(run.conclusion ?? ''),
-  ).length;
+  const failed = runs
+    .filter((run) => FAILED_CONCLUSIONS.has(run.conclusion ?? ''))
+    .sort((a, b) => a.id - b.id);
   const newest = Math.max(...runs.map((run) => run.id));
   return {
     id: `github.checks.${headSha}.${newest}`,
-    detail: failed === 0 ? 'all passed' : `${failed} failed`,
+    detail: checksDetail(failed),
+    failed,
   };
 }

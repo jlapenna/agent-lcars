@@ -106,7 +106,10 @@ async function setup(
   let n = 0;
   const publish = vi.fn(async () => `message-${++n}`);
   const checkRuns = vi.fn(reads.checkRuns ?? (async () => []));
-  const threadsResolved = vi.fn(reads.threadsResolved ?? (async () => true));
+  const pullState = vi.fn(
+    reads.pullState ?? (async () => ({ openThreads: 0, merge: 'UNKNOWN' })),
+  );
+  const failedStep = vi.fn(reads.failedStep ?? (async () => undefined));
   const pullHeadSha = vi.fn(reads.pullHeadSha ?? (async () => SHA));
   const resumeWork = vi.fn(async () => ({ outcome: 'queued' as const }));
   const drain = vi.fn(async () => undefined);
@@ -117,14 +120,14 @@ async function setup(
     listForKey,
     publish,
     checkRuns,
-    threadsResolved,
+    pullState,
     pullHeadSha,
     deps: {
       store,
       publisher: { publish },
       resumeWork,
       drain,
-      reads: { checkRuns, threadsResolved, pullHeadSha },
+      reads: { checkRuns, pullState, failedStep, pullHeadSha },
       readMergeability: async (
         _repository: string,
         _number: number,
@@ -339,7 +342,7 @@ describe('routeGithubAgentEvents', () => {
         key: KEY,
         kind: 'review',
         actor: 'jlapenna',
-        detail: 'approved',
+        detail: 'approved - 0 open threads',
         link: 'https://github.com/jlapenna/homelab/pull/7#pullrequestreview-1',
         occurredAt: '2026-11-25T11:30:00Z',
       },
@@ -396,11 +399,11 @@ describe('routeGithubAgentEvents', () => {
     });
 
     it('makes no GitHub read for a subscriber that wants other kinds', async () => {
-      const { deps, threadsResolved, publish } = await setup([
+      const { deps, pullState, publish } = await setup([
         subscription('a', { kinds: ['thread'] }),
       ]);
       const result = await routeGithubAgentEvents(threadResolved(), deps);
-      expect(threadsResolved).not.toHaveBeenCalled();
+      expect(pullState).not.toHaveBeenCalled();
       expect(result.events.map((e) => [e.kind, e.outcome])).toEqual([
         ['thread', 'routed'],
         ['threads-resolved', 'no-subscriber'],
@@ -433,7 +436,7 @@ describe('routeGithubAgentEvents', () => {
         expect.objectContaining({
           id: `github.checks.${SHA}.12`,
           kind: 'checks-finished',
-          detail: '1 failed',
+          detail: '1 failed: check-12 - 0 open threads',
           link: 'https://github.com/jlapenna/homelab/pull/7/checks',
         }),
       ]);
@@ -459,9 +462,47 @@ describe('routeGithubAgentEvents', () => {
       expect(notices(failed.publish)).toEqual([
         expect.objectContaining({
           kind: 'checks-finished',
-          detail: '1 failed',
+          detail: '1 failed: check-11 - 0 open threads',
         }),
       ]);
+    });
+
+    it('names the failed step, the open threads and the merge state', async () => {
+      const failing = (name: string, id: number) => ({
+        id,
+        name,
+        status: 'completed',
+        conclusion: 'failure',
+      });
+      const { deps, publish } = await setup([subscription('a')], {
+        checkRuns: async () => [
+          failing('Verify', 21),
+          failing('Full verification (console)', 12),
+        ],
+        failedStep: async (_repository, jobId) =>
+          jobId === 12 ? 'Check contracts' : undefined,
+        pullState: async () => ({ openThreads: 1, merge: 'BLOCKED' }),
+      });
+      await routeGithubAgentEvents(checkRun(), deps);
+      expect(notices(publish)[0]).toMatchObject({
+        detail:
+          '2 failed: Full verification (console) at Check contracts, Verify - 1 open thread, merge blocked',
+      });
+    });
+
+    it('still delivers when the optional reads fail', async () => {
+      const refuse = async () => {
+        throw new Error('rate limited');
+      };
+      const { deps, publish } = await setup([subscription('a')], {
+        checkRuns: async () => [
+          { id: 9, name: 'E2E', status: 'completed', conclusion: 'failure' },
+        ],
+        failedStep: refuse,
+        pullState: refuse,
+      });
+      await routeGithubAgentEvents(checkRun(), deps);
+      expect(notices(publish)[0]).toMatchObject({ detail: '1 failed: E2E' });
     });
 
     it('coalesces completions that see the same finished set into one notice', async () => {
@@ -553,7 +594,7 @@ describe('routeGithubAgentEvents', () => {
 
   it('routes threads-resolved only when no unresolved thread remains', async () => {
     const open = await setup([subscription('a')], {
-      threadsResolved: async () => false,
+      pullState: async () => ({ openThreads: 1, merge: 'BLOCKED' }),
     });
     await routeGithubAgentEvents(threadResolved(), open.deps);
     expect(notices(open.publish).map((e) => e.kind)).toEqual(['thread']);
@@ -564,10 +605,7 @@ describe('routeGithubAgentEvents', () => {
       'thread',
       'threads-resolved',
     ]);
-    expect(resolved.threadsResolved).toHaveBeenCalledWith(
-      'jlapenna/homelab',
-      7,
-    );
+    expect(resolved.pullState).toHaveBeenCalledWith('jlapenna/homelab', 7);
   });
 
   it('reserves a failed ending notice for retry while its peer gets both events', async () => {
