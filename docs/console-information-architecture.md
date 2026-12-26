@@ -1232,6 +1232,22 @@ What moving onto the one helper and toolbar changed on screen:
 - Work gains an Apply button for browsers without JavaScript, after its
   hidden implicit-submit button.
 
+## Settings
+
+Settings (`/settings`) holds preferences for this browser and account, and, for
+admins, the controls that change how the fleet behaves. Each control is a
+panel with its own Save button. It shows the saved revision, who saved it and
+when, and rejects a save made against an older revision.
+
+| Panel          | Controls                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Review policy  | Automatic reviews, manual review labels and approval while paused ([policy](code-review-qualification.md#emergency-code-review-stop)) |
+| Runner drivers | One select per coding agent: Off, All except reviews or All runs ([rollout](lifecycle-systems.md#rollout))                            |
+
+When Runner drivers cannot be read, the panel says that new runs use the
+one-shot CLI and offers no controls. The design prototype has no Settings
+screen; these panels use the shared `OpsPanel` and form controls.
+
 ## Changing this
 
 Every Console feature starts here, before any code: a new destination,
