@@ -96,6 +96,19 @@ location under trusted, writable, executable ancestors when needed. Preserve
 SDK integrity checks, the existing `HOME`, Nx cache setup and normal hooks;
 do not change shared permissions or disable plugins to repair a local cache.
 
+Agents on one workstation share a memory limit, so `tools/nx` lets one heavy
+command (build, test, typecheck, lint, e2e) run at a time, or two when at least
+4 GiB is free, and sizes workers to the free memory. It counts the limit on the
+user's cgroup, which can be full while `free` still shows gigabytes. A waiting
+command says so on stderr and runs anyway after `NX_LOCK_WAIT_SECONDS` (900).
+Do not wrap `tools/nx` in your own `flock`. `VITEST_MAX_WORKERS` and
+`NX_PARALLEL` override the worker counts, and CI skips all of this. A direct
+`npx vitest` or `tsc` takes no slot; use the Nx target for a whole suite.
+
+To check one runner scenario, use
+`bash apps/runner-autoscaler/runner-image/direct-runner.test.sh --only <scenario>`
+(`--list` prints the names) instead of a cut-down copy of the file.
+
 A timeout alone does not prove a source defect or CPU throttling. Record the
 command, source revision and actual failure, diagnose the cause, and use the
 required CI checks for supported-runner evidence. Do not relax assertions or

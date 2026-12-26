@@ -228,6 +228,10 @@
    push-triggered `main` workflows naturally with no recovery dispatch. No
    ruleset requires an up-to-date branch, so a `BEHIND` armed PR still
    merges; do not rebase it only to chase `main`.
+   Do not merge `main` into it for that reason either: every push restarts CI
+   and dismisses the approval. Merge `main` only for a conflict GitHub reports,
+   or when a change on `main` clashes with this one in a way the checks have to
+   prove. Fold that merge into the round's next push when there is one.
 
    **The `Protect main` ruleset is the only thing protecting `main`.** The
    classic branch protection that used to sit alongside it was retired on
