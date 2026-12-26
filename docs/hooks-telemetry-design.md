@@ -88,6 +88,21 @@ install opencode` copies the plugin into
 in its OpenCode config instead, where it stays inert unless the bootstrap
 exported `LCARS_TELEMETRY_CREDENTIALS_FILE`.
 
+The SDK gives a plugin only the messages since the last compaction, so the plugin
+keeps the older ones itself. When a compaction starts, it reads the messages
+about to be dropped and saves what the reducer needs of them (IDs, times, model,
+usage, tool names and to-do lists, no other text) in
+`~/.local/state/agent-lcars/opencode-history/<session ID>.json`, mode `0600`.
+Each snapshot is that history followed by the current messages, matched by ID, so
+tool counts, turns and the plan cover the whole session after a compaction or an
+OpenCode restart. `runner resume` writes the same file from the archived export,
+because an imported session also starts at its last compaction.
+`session.deleted` removes the file. A session compacted while the plugin was not
+running keeps only the messages after it.
+
+The other four harnesses append to one transcript across a compaction and a
+resume, so their summaries always cover the whole session.
+
 ## 1. Problem
 
 Every session LCARS shows today is observed from the outside by a
@@ -387,26 +402,33 @@ runtime, clientVersion }` records provenance.
 
 In-Flight UI latency improves from a 10 s tick to the hook (seconds).
 
-**Driven runs (specified, not yet implemented).** On a run started through the
-[provider drive](lifecycle/provider-drive.md#provider-drive), the driver already
-receives every message, tool call, tool result and usage record. It feeds each
-one once into the harness's existing adapter, which gains an incremental form
-(`push` one record, read the current summary), and writes the resulting
-`SessionEventV1` to the same spool. The flusher, throttle, ordering, session
-doc and privacy rules above are unchanged.
+**Decision, 2026-12-26: driven runs keep hook telemetry.** The
+[provider drive](lifecycle/provider-drive.md#provider-drive) already receives
+every message, tool call and usage record, so it could feed the reducers itself
+and save reading the transcript again for each report. It does not, because that
+read is cheap. One read and reduction in a fresh process, over transcripts
+updated since 2026-12-19, plus about 30 ms for Node to start:
 
-- For the driven session, the `lcars hook` client records nothing: one writer
-  owns each session's `seq`. It still runs its non-telemetry work, such as
-  artifact handling, and still reports sessions the driver does not see,
-  including native children.
-- The driver converts a protocol record to the shape the adapter already
-  reads. There is no second reducer per harness.
-- A harness moves to driver telemetry only when the streamed summary equals
-  the summary reduced from the transcript of the same recorded session. Until
-  then its driven runs keep hook telemetry. A field the protocol does not carry
-  is recorded as a gap in the harness capability record.
-- `finalize` still reads the whole transcript once, after the provider exits,
-  and writes the authoritative ended doc and GCS archive.
+| Harness     | Median run    | Largest run   |
+| ----------- | ------------- | ------------- |
+| Claude      | 645 KB, 8 ms  | 1.7 MB, 18 ms |
+| Codex       | 296 KB, 20 ms | 1.1 MB, 26 ms |
+| Antigravity | 64 KB, 3 ms   | 453 KB, 9 ms  |
+| Pi          | 423 KB, 5 ms  | 428 KB, 9 ms  |
+| OpenCode    | 489 KB, 12 ms | 4.3 MB, 59 ms |
+
+- Tool events read at most once per 15 s per session (section 4.1), so even the
+  slowest run spends under 1% of one core on it.
+- The hooks would still have to run, for artifacts and native children, so the
+  driver would be a second writer to one session doc. Codex, OpenCode and
+  Antigravity protocol records would need converting, and every driver would
+  need the transcript anyway after a resume.
+- Two workstation sessions cost more: a 52 MB Claude transcript (267 ms) and a
+  7 MB Codex one (108 ms). A driver feed would not help them, because
+  workstation sessions have no driver, and one such read per 15 s is under 2%
+  of one core.
+
+Reopen this when a dispatched run's transcript costs more than 100 ms per read.
 
 ### 4.6 Workstation distribution (homegit)
 
@@ -1113,6 +1135,7 @@ same hook names and hands each to a detached `lcars hook opencode`:
 | `session.execution.failed`                                         | `StopFailure`                                    |
 | `permission.asked`, `form.created`                                 | `PermissionRequest`, `Elicitation` (no snapshot) |
 | `permission.replied`, `form.replied`, `form.cancelled`             | `ElicitationResult` (no snapshot)                |
+| `session.compaction.started`                                       | nothing; saves the messages about to be dropped  |
 | `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`                                     |
 
 OpenCode 2.6.7 sets the plugin up once per directory it has open, in one

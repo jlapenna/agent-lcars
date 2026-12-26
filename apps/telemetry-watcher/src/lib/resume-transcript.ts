@@ -23,7 +23,47 @@ import { downloadTranscript } from './transcript-upload';
  *  a small, fixed bound rather than reusing the much larger export caps. */
 const IMPORT_MAX_BYTES = 64 * 1024;
 
-const openCodeExport = z.object({ info: z.object({ id: z.string() }) });
+const openCodeTool = z
+  .object({
+    type: z.literal('tool'),
+    name: z.string().optional(),
+    tool: z.string().optional(),
+    time: z.unknown().optional(),
+    input: z.unknown().optional(),
+    state: z
+      .object({ time: z.unknown().optional(), input: z.unknown().optional() })
+      .optional(),
+  })
+  .transform(({ input, state, ...part }) => {
+    const isPlan = (part.name ?? part.tool)?.toLowerCase() === 'todowrite';
+    return {
+      ...part,
+      ...(isPlan && { input }),
+      state: { time: state?.time, ...(isPlan && { input: state?.input }) },
+    };
+  });
+
+/** A message as the telemetry plugin keeps it (`outline` in its index.js):
+ *  what the reducer reads, without the conversation's text. */
+const openCodeOutline = z.object({
+  id: z.string(),
+  type: z.string(),
+  time: z.unknown().optional(),
+  model: z.unknown().optional(),
+  tokens: z.unknown().optional(),
+  cost: z.unknown().optional(),
+  content: z
+    .array(z.unknown())
+    .catch([])
+    .transform((parts) =>
+      parts.flatMap((part) => openCodeTool.safeParse(part).data ?? []),
+    ),
+});
+
+const openCodeExport = z.object({
+  info: z.object({ id: z.string() }),
+  messages: z.array(z.unknown()).optional(),
+});
 
 const codexHeader = z.object({
   type: z.literal('session_meta'),
@@ -55,6 +95,8 @@ export interface ResumeTranscriptOptions {
   /** 'opencode' only: runs the trusted OpenCode binary. Defaults to the
    *  same trusted-path-resolving spawn `captureOpenCodeExports` uses. */
   runOpenCode?: RunOpenCode;
+  /** 'opencode' only: where the telemetry plugin reads earlier messages. */
+  openCodeHistoryDir?: string;
 }
 
 /**
@@ -198,6 +240,36 @@ export async function resumeTranscript(
 }
 
 /**
+ * OpenCode gives the telemetry plugin only the messages since the last
+ * compaction, so the plugin reads the earlier ones here
+ * (agents/opencode/lcars-telemetry/index.js).
+ */
+function saveOpenCodeHistory(
+  directory: string,
+  sessionId: string,
+  exported: unknown[],
+): void {
+  const messages = exported.flatMap(
+    (message) => openCodeOutline.safeParse(message).data ?? [],
+  );
+  if (!messages.some(({ type }) => type === 'compaction')) return;
+  try {
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(
+      path.join(directory, `${sessionId}.json`),
+      JSON.stringify({ messages }),
+      { mode: 0o600 },
+    );
+  } catch (error) {
+    // The session is restored; only its live counts start late.
+    logger.warn(
+      `agent-lcars-telemetry-watcher: could not save the history of OpenCode session ${sessionId}`,
+      error,
+    );
+  }
+}
+
+/**
  * Import, not a file write: OpenCode's store is a SQLite database, and
  * `import` is its own first-class way in. The binary is resolved through
  * the same trusted-path guard `captureOpenCodeExports` uses -- never PATH
@@ -262,6 +334,12 @@ async function resumeOpenCodeSession(
           timeout: OPENCODE_CAPTURE_LIMITS.timeoutMs,
           maxBytes: IMPORT_MAX_BYTES,
         },
+      );
+      saveOpenCodeHistory(
+        options.openCodeHistoryDir ??
+          path.join(os.homedir(), '.local/state/agent-lcars/opencode-history'),
+        options.sessionId,
+        parsed.data.messages ?? [],
       );
       return options.sessionId;
     } finally {

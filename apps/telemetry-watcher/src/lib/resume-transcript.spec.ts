@@ -1,3 +1,4 @@
+import { opencodeAdapter } from '@agent-lcars/telemetry';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -282,6 +283,71 @@ describe('resumeTranscript', () => {
       '/home/runner/_work/checkout',
     ]);
     expect(path).toBe('ses_1');
+  });
+
+  it('saves an outline of a compacted OpenCode session for its live counts', async () => {
+    const openCodeHistoryDir = path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-history-')),
+      'nested',
+    );
+    const resume = (sessionId: string, messages: unknown[]) =>
+      resumeTranscript({
+        agent: 'opencode',
+        sessionId,
+        transcriptGcsUri: 'gs://bucket/session.json',
+        cwd: '/work',
+        claudeProjectsDir: '/projects',
+        download: async () =>
+          JSON.stringify({ info: { id: sessionId }, messages }),
+        runOpenCode: async () => '',
+        openCodeHistoryDir,
+      });
+    const todos = {
+      todos: [{ content: 'Test', status: 'pending', priority: 'high' }],
+    };
+    const messages = [
+      { id: 'u', type: 'user', time: { created: 1 }, text: 'private' },
+      {
+        id: 'a',
+        type: 'assistant',
+        time: { created: 2 },
+        tokens: { input: 1 },
+        content: [
+          { type: 'text', text: 'private' },
+          {
+            type: 'tool',
+            name: 'shell',
+            input: 'private',
+            state: { input: { command: 'private' }, content: ['private'] },
+          },
+          { type: 'tool', name: 'todowrite', state: { input: todos } },
+        ],
+      },
+      { id: 'x', type: 'compaction', summary: 'private' },
+    ];
+    expect(await resume('ses_1', messages)).toBe('ses_1');
+    expect(await resume('ses_2', messages.slice(0, 2))).toBe('ses_2');
+    expect(fs.readdirSync(openCodeHistoryDir)).toEqual(['ses_1.json']);
+    const file = path.join(openCodeHistoryDir, 'ses_1.json');
+    const saved = fs.readFileSync(file, 'utf8');
+    expect(saved).not.toContain('private');
+    const reduce = (contents: unknown[]) => {
+      const [{ turns, toolCallCounts, tokens, plan }] = opencodeAdapter.reduce([
+        JSON.stringify({ info: { id: 'ses_1' }, messages: contents }),
+      ]);
+      return { turns, toolCallCounts, tokens, plan };
+    };
+    const outlined = reduce(
+      (JSON.parse(saved) as { messages: unknown[] }).messages,
+    );
+    expect(outlined).toEqual(reduce(messages));
+    expect(outlined).toMatchObject({
+      turns: 1,
+      toolCallCounts: { shell: 1, todowrite: 1 },
+      plan: expect.anything(),
+    });
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    fs.rmSync(path.dirname(openCodeHistoryDir), { recursive: true });
   });
 
   it.each([0, 1])(

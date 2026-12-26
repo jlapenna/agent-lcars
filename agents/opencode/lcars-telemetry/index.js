@@ -12,6 +12,10 @@
  * lifecycle-only too, and are reported for the root session, whose terminal
  * shows them; the client reads what is asked from the request's own fields.
  *
+ * OpenCode gives a plugin only the messages since the last compaction. The
+ * plugin saves what the reducer needs of the older ones when a compaction
+ * starts, and puts them in front of every later snapshot.
+ *
  * Work happens off the session's critical path: every report is
  * fire-and-forget, writes are asynchronous, and any failure is swallowed.
  * The cleanup `setup()` returns waits (bounded) for reports in flight so the
@@ -23,13 +27,22 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=10
+ * LCARS_INTEGRATION_VERSION=11
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import {
   attachNotices,
@@ -106,6 +119,82 @@ function runHook(payload, onExit = () => undefined) {
       resolve(true);
     });
   });
+}
+
+/** `lcars runner resume` writes the same file for a session it imports. */
+function historyFile(sessionID) {
+  return join(
+    homedir(),
+    '.local/state/agent-lcars/opencode-history',
+    `${sessionID}.json`,
+  );
+}
+
+/** What the OpenCode reducer reads of a message, without its text. */
+function outline({ id, type, time, model, tokens, cost, content }) {
+  const tools = (Array.isArray(content) ? content : [])
+    .filter((part) => part?.type === 'tool')
+    .map(({ type, name, tool, time, input, state }) => {
+      const isPlan = (name ?? tool)?.toLowerCase() === 'todowrite';
+      return {
+        type,
+        name,
+        tool,
+        time,
+        ...(isPlan && { input }),
+        state: { time: state?.time, ...(isPlan && { input: state?.input }) },
+      };
+    });
+  return { id, type, time, model, tokens, cost, content: tools };
+}
+
+/** Keeps the messages of each session that a compaction dropped. */
+function createHistory() {
+  const seen = new Map();
+
+  async function load(sessionID) {
+    try {
+      const saved = await readFile(historyFile(sessionID), 'utf8');
+      return JSON.parse(saved).messages;
+    } catch {
+      return [];
+    }
+  }
+
+  return {
+    /** The whole session: what was dropped, then the current messages. */
+    async complete(sessionID, current) {
+      let messages = current;
+      if (current.some((message) => message?.type === 'compaction')) {
+        const earlier = seen.get(sessionID) ?? (await load(sessionID));
+        const ids = new Set(current.map(({ id }) => id));
+        const overlap = earlier.findIndex(({ id }) => ids.has(id));
+        messages = [
+          ...(overlap < 0 ? earlier : earlier.slice(0, overlap)),
+          ...current,
+        ];
+      }
+      seen.set(sessionID, messages.map(outline));
+      return messages;
+    },
+    async save(sessionID) {
+      const file = historyFile(sessionID);
+      const draft = `${file}.${process.pid}`;
+      await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+      await writeFile(
+        draft,
+        JSON.stringify({ messages: seen.get(sessionID) }),
+        {
+          mode: 0o600,
+        },
+      );
+      await rename(draft, file);
+    },
+    async forget(sessionID) {
+      seen.delete(sessionID);
+      await rm(historyFile(sessionID), { force: true });
+    },
+  };
 }
 
 async function sweepStaleSnapshots() {
@@ -322,7 +411,15 @@ function createTelemetryReporter({
     clearTimeout(timer);
   }
 
-  return { childSessions, deletedInfo, directories, track, reportWait, drain };
+  return {
+    childSessions,
+    deletedInfo,
+    directories,
+    track,
+    reportWait,
+    hold,
+    drain,
+  };
 }
 
 export default {
@@ -339,6 +436,9 @@ export default {
       const info = await ctx.session.get({ sessionID });
       return info?.directory ?? info?.location?.directory;
     };
+    const history = createHistory();
+    const readMessages = async (sessionID) =>
+      history.complete(sessionID, await ctx.session.context({ sessionID }));
     const copies = (globalThis[COPIES] ??= []);
     const leads = () => copies[0] === takeOver;
     const {
@@ -347,6 +447,7 @@ export default {
       directories,
       track,
       reportWait,
+      hold,
       drain,
     } = createTelemetryReporter({
       fallbackDirectory,
@@ -355,8 +456,7 @@ export default {
         const info = await ctx.session.get({ sessionID });
         if (!info) return undefined;
         if (info.parentID) return { info, messages: [] };
-        const messages = await ctx.session.context({ sessionID });
-        return { info, messages };
+        return { info, messages: await readMessages(sessionID) };
       },
       loadDirectory,
     });
@@ -608,6 +708,11 @@ export default {
           track('Stop', sessionID);
           trackState(sessionID, 'idle');
           return;
+        case 'session.compaction.started':
+          // The compaction runs beside the turn, so its messages are still here.
+          if (!leads() || childSessions.has(sessionID)) return;
+          hold(readMessages(sessionID).then(() => history.save(sessionID)));
+          return;
         case 'session.deleted': {
           const parentID = data.parentID ?? data.info?.parentID;
           if (parentID) {
@@ -617,6 +722,7 @@ export default {
           if (!leads()) directories.delete(sessionID);
           else if (typeof sessionID === 'string') {
             deletedInfo.set(sessionID, data.info ?? data);
+            hold(history.forget(sessionID));
           }
           sessionStates.delete(sessionID);
           detachNotices(sessionID);

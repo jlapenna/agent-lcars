@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { opencodeAdapter } from '@agent-lcars/telemetry';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -85,8 +86,10 @@ const names = () => payloads().map((p) => p['hook_event_name']);
 describe('OpenCode plugin', () => {
   let childDirectory = '/child';
   let lookup: Promise<void> | undefined;
+  let context: Record<string, unknown>[];
   beforeEach(() => {
     lookup = undefined;
+    context = [];
     childDirectory = '/child';
   });
 
@@ -116,7 +119,7 @@ describe('OpenCode plugin', () => {
             directory: sessionID === 'child' ? childDirectory : '/own',
           };
         },
-        context: async () => [],
+        context: async () => context,
       },
     });
     return { queue, wake: () => wake(), dispose };
@@ -150,6 +153,75 @@ describe('OpenCode plugin', () => {
       );
     expect(at('PermissionRequest') <= at('ElicitationResult')).toBe(true);
     await dispose();
+  });
+
+  it('counts what a compaction dropped, also after a restart, until the session is deleted', async () => {
+    const tool = (id: string, name = 'shell') => ({
+      id,
+      type: 'assistant',
+      time: { created: 1 },
+      content: [
+        { type: 'text', text: 'private words' },
+        { type: 'tool', name, state: { input: { command: 'private' } } },
+      ],
+    });
+    const compaction = (id: string) => ({ id, type: 'compaction' });
+    const event = { data: { sessionID: 'root' } };
+    const history = path.join(
+      home,
+      '.local/state/agent-lcars/opencode-history/root.json',
+    );
+    const saved = () =>
+      (
+        JSON.parse(fs.readFileSync(history, 'utf8')) as {
+          messages: { id: string }[];
+        }
+      ).messages.map(({ id }) => id);
+    /** The tools that the report of the next idle event counts. */
+    async function counted(plugin: Awaited<ReturnType<typeof start>>) {
+      const stops = () =>
+        payloads().filter((p) => p['hook_event_name'] === 'Stop');
+      const before = stops().length;
+      plugin.queue.push({ type: 'session.idle', ...event });
+      plugin.wake();
+      await vi.waitFor(() => expect(stops()).toHaveLength(before + 1), 5_000);
+      const snapshot = String(stops().at(-1)?.['transcript_path']);
+      const [summary] = opencodeAdapter.reduce([
+        fs.readFileSync(snapshot, 'utf8'),
+      ]);
+      fs.rmSync(path.dirname(snapshot), { recursive: true });
+      return summary.toolCallCounts;
+    }
+
+    const first = await start();
+    // Nothing was reported before the first compaction starts.
+    context = [tool('a'), tool('b', 'read'), tool('c')];
+    first.queue.push({ type: 'session.compaction.started', ...event });
+    first.wake();
+    await vi.waitFor(() => expect(saved()).toEqual(['a', 'b', 'c']), 5_000);
+    expect(fs.readFileSync(history, 'utf8')).not.toContain('private');
+    expect(fs.statSync(history).mode & 0o777).toBe(0o600);
+    // It kept the last message, and the next one ran beside it.
+    context = [compaction('x'), tool('c'), tool('d')];
+    expect(await counted(first)).toEqual({ shell: 3, read: 1 });
+    context = [...context, tool('e')];
+    first.queue.push({ type: 'session.compaction.started', ...event });
+    first.wake();
+    await vi.waitFor(
+      () => expect(saved()).toEqual(['a', 'b', 'x', 'c', 'd', 'e']),
+      5_000,
+    );
+    context = [compaction('y'), tool('e'), tool('f')];
+    expect(await counted(first)).toEqual({ shell: 5, read: 1 });
+    await first.dispose();
+
+    Reflect.deleteProperty(globalThis, Symbol.for('agent-lcars.first-reports'));
+    const second = await start();
+    expect(await counted(second)).toEqual({ shell: 5, read: 1 });
+    second.queue.push({ type: 'session.deleted', ...event });
+    second.wake();
+    await vi.waitFor(() => expect(fs.existsSync(history)).toBe(false), 5_000);
+    await second.dispose();
   });
 
   it('reports each event once when several directories are open', async () => {
