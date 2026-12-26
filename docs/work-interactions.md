@@ -6,8 +6,10 @@ A form has a stable request ID, a prompt, and one to eight labeled fields with
 unique IDs. Supported kinds are text, number, date, choice, multiple and boolean.
 Choose from explicit options, require a value where indicated and never accept
 extra keys, credentials, privileged actions, remote code or agent-supplied markup.
-This small declarative catalog maps to native web controls and Block Kit. No
-client needs a general UI interpreter. A modal draft stays private on its device.
+This small declarative catalog maps to native web controls and Block Kit. A
+question that needs context beside its controls is an
+[interactive screen](#interactive-screens) instead. A draft stays private on
+its device.
 
 ## Asking for an Inbox decision
 
@@ -34,6 +36,147 @@ handoff, transcript, subscription IDs and diagnostic output in Console.
 If the agent declares an event wait, describe the wait without promising
 automatic resumption. Without a public request, direct readers to the Work
 item for details. Do not infer a request from free-form handoff text.
+
+## Interactive screens
+
+An agent can ask with a screen instead of a plain form: text, a comparison and
+code beside the controls, and more than one way to submit. The screen is an
+[A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/) `createSurface` message,
+so an agent writes a published format and LCARS adds no UI language of its own.
+
+```json
+{
+  "requestId": "mongo-upgrade",
+  "prompt": "How should NewsBlur's MongoDB get from 7.0 to 9.0?",
+  "surface": {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "mongo-upgrade",
+      "catalogId": "lcars.jlapenna.net:question/v1",
+      "dataModel": { "path": ["Step through 8.0 and keep the data"] },
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": ["why", "path", "notes", "go", "wait"]
+        },
+        {
+          "id": "why",
+          "component": "Text",
+          "text": "9.0 will not start on a 7.0 data directory."
+        },
+        {
+          "id": "path",
+          "component": "ChoicePicker",
+          "label": "Upgrade path",
+          "variant": "mutuallyExclusive",
+          "options": [
+            {
+              "label": "Step through 8.0 and keep the data",
+              "value": "Step through 8.0 and keep the data"
+            },
+            {
+              "label": "Start fresh and delete the data",
+              "value": "Start fresh and delete the data"
+            }
+          ],
+          "value": { "@path": "/path" }
+        },
+        {
+          "id": "notes",
+          "component": "TextField",
+          "label": "Notes",
+          "value": { "@path": "/notes" }
+        },
+        { "id": "go-label", "component": "Text", "text": "Use this path" },
+        {
+          "id": "go",
+          "component": "Button",
+          "variant": "primary",
+          "child": "go-label",
+          "action": { "event": { "name": "upgrade" } }
+        },
+        { "id": "wait-label", "component": "Text", "text": "Stay on 7.0" },
+        {
+          "id": "wait",
+          "component": "Button",
+          "child": "wait-label",
+          "action": { "event": { "name": "stay" } }
+        }
+      ]
+    }
+  }
+}
+```
+
+`lcars work ask --file` takes either shape. `prompt` stays required: it is the
+`Human ask:`, the notification text and the accessible name of the screen.
+
+### The question catalog
+
+LCARS renders one catalog, `lcars.jlapenna.net:question/v1`, and refuses a
+screen that names another or uses a component outside it.
+
+| Component       | Use                                                                 |
+| --------------- | ------------------------------------------------------------------- |
+| `Column`, `Row` | Layout. A row stacks on a phone                                     |
+| `Text`          | Plain text, shown literally                                         |
+| `Code`          | A copyable block. It never runs anything                            |
+| `Comparison`    | Two to eight labeled rows                                           |
+| `Link`          | An HTTPS link without credentials, showing its host                 |
+| `TextField`     | Text (`shortText`, `longText`) or a `number`. `obscured` is refused |
+| `DateTimeInput` | A date, with `enableDate` and without `enableTime`                  |
+| `ChoicePicker`  | One (`mutuallyExclusive`) or several (`multipleSelection`) options  |
+| `CheckBox`      | Yes or no                                                           |
+| `Button`        | Submits the screen with its event name                              |
+
+`Code`, `Comparison` and `Link` are LCARS components; the rest keep the names
+and properties of the A2UI basic catalog. An option's `value` equals its
+`label`, so the agent receives the words the person chose. The only function
+is `required`, in an input's `@checks`. There are no remote catalogs, images, markup, or styles beyond `variant`, and a
+label cannot be bound to data. Each input binds one distinct top-level path,
+which is its answer key. A screen has one to eight inputs or at least two
+buttons, one to four buttons, at most 40 components and 16 KiB. Every
+component is reachable from `root` exactly once.
+
+Only the single `createSurface` message is accepted. To change a question, ask
+a new one after the first is answered; the one-open-question rule and the
+immutable request ID apply unchanged. The renderer is LCARS's own, built from
+Console controls, so a screen looks and behaves like the rest of Console.
+
+### One answer path
+
+The server compiles a screen into the same typed fields a form has, plus its
+buttons, before storing it. Validation, the first-valid-answer rule, receipts,
+resuming the run and `lcars work inbox` therefore have one implementation. The
+answer carries `action`, the pressed button's event name, with `values`. The
+server rejects an action the screen did not offer. A `required` check applies
+to the `primary` button only, so a person can decline without filling in the
+rest.
+
+A button is a reply, never an authorization. Privileged approvals keep
+`Human approval:` and their existing channel, and a screen that asks for a
+credential is refused in review as a form is.
+
+### Where a screen appears
+
+- **Console:** in place in the Inbox detail and the task page, not behind a
+  dialog. When it is answered, the controls give way to who answered and which
+  button they pressed.
+- **Slack:** the thread shows the prompt with the existing Answer button. The
+  dialog lists the compiled fields and one choice of the screen's buttons.
+  Slack shows no `Comparison`, `Code` or `Link`; it links to the item.
+- **Inbox API and older clients:** the prompt and compiled fields.
+
+### Runs that work on a GitHub issue or pull request
+
+An implementation run anchored to a GitHub issue or pull request can ask with
+a form or a screen exactly as native coding Work can. The question is keyed by
+the task, and an answer to a parked run resumes that run through the same reply
+admission as a `Human option:` button. The answer is not posted to GitHub. The
+public park comment still carries the `Human ask:`, so a reader without Console
+access can see what is blocked. Review and report runs keep their existing
+handoff.
 
 ## Protocol
 
