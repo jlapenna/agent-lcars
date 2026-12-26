@@ -361,6 +361,10 @@ export function parseJobDefinition(
 ): JobDefinition {
   const manifest = yaml(jobText);
   const builtin = expandBuiltinJob(manifest);
+  // The runner's session-retention switch, the Spark deferral and the success
+  // metric all recognize this job by its name.
+  if (builtin?.name === 'hindsight-dream' && jobName !== builtin.name)
+    throw new Error('Built-in job "hindsight-dream" must keep that name');
   const job = repositoryJobSchema.parse(builtin?.job ?? manifest);
   const recipeText = builtin?.prompt ?? companionText;
   if (recipeText === undefined) throw new Error('Missing recipe or prompt');

@@ -15,11 +15,15 @@ const required: Record<string, Record<string, string>> = {
   'hindsight-dream': { claims: 'API routes' },
 };
 
-function use(uses: string, extra: Record<string, unknown> = {}): JobDefinition {
+function use(
+  uses: string,
+  extra: Record<string, unknown> = {},
+  name = uses,
+): JobDefinition {
   return parseJobDefinition(
     'octo/repo',
     'a'.repeat(40),
-    'weekly',
+    name,
     stringify({ version: 1, uses, with: required[uses] ?? {}, ...extra }),
     undefined,
   );
@@ -36,7 +40,7 @@ function prompt(definition: JobDefinition, values = {}): string {
 describe('built-in jobs', () => {
   it.each(builtinJobNames())('%s expands and renders completely', (name) => {
     const definition = use(name);
-    expect(definition).toMatchObject({ name: 'weekly', builtin: name });
+    expect(definition).toMatchObject({ name, builtin: name });
     const text = prompt(definition);
     expect(text).toContain('octo/repo');
     expect(text).not.toMatch(/\{\{|jlapenna\/agent-lcars|sprinkles/iu);
@@ -73,6 +77,16 @@ describe('built-in jobs', () => {
     expect(prompt(changed)).toContain('Skip nightlies.');
     // `with` sets defaults, so one manual run can still differ.
     expect(prompt(changed, { workflows: 'other.yml' })).toContain('other.yml');
+  });
+
+  it('may be renamed, except the job other code knows by name', () => {
+    expect(use('ci-times', {}, 'weekly')).toMatchObject({
+      name: 'weekly',
+      builtin: 'ci-times',
+    });
+    expect(() => use('hindsight-dream', {}, 'nightly')).toThrow(
+      /must keep that name/,
+    );
   });
 
   it.each([

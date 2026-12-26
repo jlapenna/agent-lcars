@@ -119,13 +119,13 @@ with:
   instructions: Never add `ci:run-e2e` to a PR.
 ```
 
-| Field         | Meaning                                                                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `uses`        | Required. The built-in's name. The job keeps its own name, the directory's.                                                                                              |
-| `with`        | String values for the parameters the built-in declares. Every required one must be set and an unknown one is an error.                                                   |
-| `description` | Replaces the built-in's description.                                                                                                                                     |
-| `triggers`    | Replaces the built-in's triggers whole; `triggers: { manual: true }` drops its schedule.                                                                                 |
-| `execution`   | Replaces any of `harness`, `fallbackHarnesses`, `profile`, `timeout` and `maxAttempts`. Changing only `harness` also removes that harness from the built-in's fallbacks. |
+| Field         | Meaning                                                                                                                                                                                        |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uses`        | Required. The built-in's name. The job keeps its own name, the directory's. `hindsight-dream` must be enabled under that name, because the runner and the success metric recognize it by name. |
+| `with`        | String values for the parameters the built-in declares. Every required one must be set and an unknown one is an error.                                                                         |
+| `description` | Replaces the built-in's description.                                                                                                                                                           |
+| `triggers`    | Replaces the built-in's triggers whole; `triggers: { manual: true }` drops its schedule.                                                                                                       |
+| `execution`   | Replaces any of `harness`, `fallbackHarnesses`, `profile`, `timeout` and `maxAttempts`. Changing only `harness` also removes that harness from the built-in's fallbacks.                       |
 
 No other field is accepted beside `uses`. The built-in keeps its resources,
 concurrency, state and result contract.
