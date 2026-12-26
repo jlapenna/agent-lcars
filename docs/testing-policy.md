@@ -59,10 +59,11 @@ than substitute for, real-work proof of the full development workflow.
 ## LCARS verification time
 
 Keep server unit tests in Node and give browser-dependent unit tests a DOM.
-CI runs the Console Node and DOM projects in parallel, including their
-process-isolated cases. Both jobs must pass. The default Console test target
-still runs both groups. Compare their combined wall time from the first
-test start through the last finish, including any gap between starts.
+One CI job runs the Console Node projects and then the DOM projects, each with
+its process-isolated cases. Both runs must pass, and a run that finds no tests
+fails, so dropping a group cannot leave `Verify` green. A failure in one does
+not skip the other. The default Console test target still runs both groups.
+Compare the wall time of the job's `Test Console` step, which covers both.
 Independent Firestore cases may overlap only with separate data and per-test
 invariant checks. The emulator and selected browser suites always execute.
 Nx can reuse successful Go vet and isolated runner fixture checks when their
