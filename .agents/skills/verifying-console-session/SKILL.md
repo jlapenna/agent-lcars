@@ -11,6 +11,10 @@ This complements the hermetic Playwright suite: emulator E2E proves application
 behavior, while a saved session can prove that the deployed auth and page path
 work together in production.
 
+To read what a page shows, rather than prove that it renders or that sign-in
+works, use the [Console API](../../../docs/console-api.md); it needs no browser
+session.
+
 The mandatory worktree, PR, deployment, Terraform, credential, and Firestore
 guardrails remain in
 [agent-lcars-dev](../agent-lcars-dev/SKILL.md#hard-guardrails). This workflow

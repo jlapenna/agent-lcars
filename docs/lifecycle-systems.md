@@ -630,9 +630,22 @@ its status line names):
 | anything else, ended, terminal gone   | `none`    | a session reported before |
 
 herdr-core decides what "seen" means: looking at the terminal in Herdr or
-Ovis turns `done` into `idle`, which clears the wait. A session outside a
-herdr-core terminal has no status to read and is never reported, and neither
-is a Claude Code subagent, which shares its parent's terminal. A session whose
+Ovis turns `done` into `idle`, which clears the wait. A Claude Code subagent is
+never reported, because it shares its parent's terminal.
+
+A session with no herdr-core terminal has no status to read. OpenCode 2 is
+usually one, even when its window is in a terminal: its plugins run in a
+background server, so the hook cannot tell which terminal shows the session.
+For such a session the agent reports the block its hooks recorded, from the time
+the prompt opened and without a `terminal`, and clears it when they record
+anything else. It does so only for a harness whose
+[capability record](hooks-telemetry-design.md#31-harness-capability-record) says
+an event reports every closed prompt (`attention.answered`): OpenCode and Pi. A
+declined Claude Code or Codex prompt can fire no hook, so a wait taken from
+their hooks alone could outlive the prompt. A block taken from hooks stands for
+twelve hours, as long as the Console shows it, since a server that was killed
+reports nothing more. `waiting` is never taken from hooks, because they cannot
+say whether anyone has read the turn. A session whose
 own last hook event came from a checkout outside the telemetry allowlist
 ([hooks-telemetry-design.md](hooks-telemetry-design.md#41-client-lcars-hook))
 reports `none`, so a wait it already had is cleared, until an admitted event of
@@ -649,7 +662,8 @@ fifteen minutes by sending the same report again.
 `POST /events/session/attention` (`reportSessionAttention`, `events.deliver`)
 takes `{ sessionId, attention, occurredAt, terminal? }`. The host comes from
 the caller's verified identity. `terminal` is the herdr-core terminal the
-agent just found the session in, sent with `blocked` and `waiting`; when the
+agent just found the session in, sent with `blocked` and `waiting` when there is
+one; when the
 session moves to another terminal while its wait stands, the agent sends the
 report again at once. `blocked` and `waiting` are accepted for a CLI
 session the telemetry attributes to that host and has not recorded as ended.
@@ -1048,9 +1062,9 @@ runner-variable ownership.
 
 Status: the Console side of the [control stream](#control-stream) exists for
 events and replies, and the worker has a driver for all five harnesses. The
-Console's own reply control for a live run is not yet implemented. Until a
-harness is armed (see [Rollout](#rollout)) its runs use the one-shot CLI
-described in the
+Console's own reply control for a live run is not yet implemented. Claude is
+armed, to be proven on real work. Until a harness is armed (see
+[Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
 The direct runner starts each provider round through a **driver**, a Node

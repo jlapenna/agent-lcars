@@ -1,12 +1,12 @@
-// Marks the internal work stored before `origin.internal` existed
-// (libs/orchestrator/README.md, "Backfill the internal-work marker").
+// Converts the internal work stored with the first marker (`true`) to its
+// kind (libs/orchestrator/README.md, "Backfill the internal-work kind").
 // Scans without writing unless --apply is given. Remove this tool with
-// `isLegacyInternalWork` once a scan from the beginning finds no candidates.
+// `legacyInternalKind` once a scan from the beginning finds no candidates.
 import { parseArgs } from 'node:util';
 
 import { FirestoreStore } from '../libs/orchestrator/src/firestore-store.ts';
 import {
-  isLegacyInternalWork,
+  legacyInternalKind,
   storedWorkPayloadSchema,
 } from '../libs/work/src/spec.ts';
 
@@ -31,19 +31,24 @@ let cursor = values['start-after'];
 let scanned = 0;
 let candidates = 0;
 let rewritten = 0;
+// Candidates by kind, with `unclassified` for a `true` that matches none.
+const kinds: Record<string, number> = {};
 for (;;) {
   const page = await store.rewriteWork({
     apply: values.apply,
     cursor,
     rewrite: (work) => {
       const stored = storedWorkPayloadSchema.safeParse(work);
-      if (
-        !stored.success ||
-        stored.data.origin.internal === true ||
-        !isLegacyInternalWork(stored.data)
-      )
+      if (!stored.success || stored.data.origin.internal !== true)
         return undefined;
-      return { ...work, origin: { ...stored.data.origin, internal: true } };
+      const kind = legacyInternalKind(stored.data);
+      // An apply reads each candidate twice, so only a scan counts.
+      if (!values.apply) {
+        const key = kind ?? 'unclassified';
+        kinds[key] = (kinds[key] ?? 0) + 1;
+      }
+      if (kind === undefined) return undefined;
+      return { ...work, origin: { ...stored.data.origin, internal: kind } };
     },
   });
   scanned += page.scanned;
@@ -56,6 +61,7 @@ for (;;) {
       scanned,
       candidates,
       rewritten,
+      ...(values.apply ? {} : { kinds }),
       nextCursor: cursor ?? null,
     }),
   );

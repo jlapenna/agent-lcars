@@ -127,7 +127,11 @@ describe('internal work', () => {
   // Marked at admission: nothing in the title or pipeline says so.
   const marked = {
     ...item,
-    origin: { principal: 'svc:job-scheduler', channel: 'cron', internal: true },
+    origin: {
+      principal: 'svc:job-scheduler',
+      channel: 'cron',
+      internal: 'verification',
+    },
   } as const;
   const summary = {
     ...item,
@@ -138,7 +142,7 @@ describe('internal work', () => {
     origin: {
       principal: 'svc:inbox-summary',
       channel: 'console',
-      internal: true,
+      internal: 'summary',
     },
     runs: [
       {
@@ -147,13 +151,13 @@ describe('internal work', () => {
       },
     ],
   } as const;
-  // Stored before the marker existed, so recognised by the legacy rule.
-  const legacy = {
+  // The first version of the marker, until the backfill converts it.
+  const flagged = {
     ...item,
     spec: { ...item.spec, title: 'Verify PR #7579' },
-    origin: { principal: 'svc:job-scheduler', channel: 'cron' },
-  };
-  const internal = [marked, summary, legacy];
+    origin: { principal: 'svc:job-scheduler', channel: 'cron', internal: true },
+  } as const;
+  const internal = [marked, summary, flagged];
   // What a developer defined or started, however it is scheduled or named.
   const developer = [
     item,
@@ -168,6 +172,12 @@ describe('internal work', () => {
       origin: { principal: 'user:jlapenna', channel: 'api' },
     },
     { ...item, spec: { ...item.spec, title: 'Verify PR #12' } },
+    // Unmarked work is listed whatever its title, pipeline or principal.
+    {
+      ...item,
+      spec: { ...item.spec, title: 'Verify PR #7579' },
+      origin: { principal: 'svc:job-scheduler', channel: 'cron' },
+    },
   ];
 
   it('is hidden and counted until an activity asks for it', () => {

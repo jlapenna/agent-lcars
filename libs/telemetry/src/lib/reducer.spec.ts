@@ -489,6 +489,40 @@ describe('reduceTranscript', () => {
   });
 });
 
+describe('Claude API request copies', () => {
+  it('counts no copied message and titles the session with its prompt', () => {
+    // Recorded from Claude Code 2.1.355 with its text replaced.
+    const [summary] = reduceTranscript(
+      readFixture('claude-request-copies.jsonl'),
+    );
+    expect(summary).toMatchObject({
+      title: 'Fix the login page.',
+      titleSource: 'inferred',
+      turns: 2,
+      toolCallCounts: { Bash: 1 },
+    });
+  });
+
+  it('does not title a session with text the CLI added', () => {
+    const user = (content: unknown, isMeta = false) =>
+      JSON.stringify({
+        type: 'user',
+        sessionId: 's1',
+        isMeta,
+        message: { role: 'user', content },
+      });
+    const [summary] = reduceTranscript(
+      [
+        user('A skill body.', true),
+        user('<command-name>/clear</command-name>'),
+        user([{ type: 'text', text: '<system-reminder>\nInstructions' }]),
+        user('Fix the login page.'),
+      ].join('\n'),
+    );
+    expect(summary?.title).toBe('Fix the login page.');
+  });
+});
+
 describe('Claude qualified PR publication invocation', () => {
   it.each([
     ['gh pr create --dry-run', false],

@@ -245,7 +245,7 @@ export async function seedInternalWork() {
       origin: {
         principal: 'svc:inbox-summary',
         channel: 'console',
-        internal: true,
+        internal: 'summary',
       },
       spec: {
         title: INTERNAL_WORK_TITLE,
@@ -269,8 +269,8 @@ export async function seedScheduledWork() {
     now: () => new Date(Date.UTC(2000, 0, 3)).toISOString(),
   });
   for (const [workId, title, internal] of [
-    ['00000000000000000000000FWP', FOLLOW_UP_WORK_TITLE, true],
-    ['00000000000000000000000SCH', SCHEDULED_JOB_TITLE, false],
+    ['00000000000000000000000FWP', FOLLOW_UP_WORK_TITLE, 'verification'],
+    ['00000000000000000000000SCH', SCHEDULED_JOB_TITLE, undefined],
   ] as const) {
     const result = await orchestrator.request({
       taskId: { workId },
@@ -280,7 +280,7 @@ export async function seedScheduledWork() {
         origin: {
           principal: 'svc:job-scheduler',
           channel: 'cron',
-          ...(internal ? { internal } : {}),
+          ...(internal === undefined ? {} : { internal }),
         },
         spec: {
           title,

@@ -1,6 +1,6 @@
 ---
 name: lcars-usage
-description: Operate Agent LCARS and check work ownership before implementing a GitHub issue in an LCARS-enrolled repository. Use for interactive Work or session operations, fleet ownership checks, determining whether a task is an explicit LCARS dispatch, diagnosing why an approved pull request is not merging, and waiting for something to happen - a pull request's review, checks or merge, an Actions run, another agent session finishing, LCARS Work changing state - instead of polling or looping on sleep. LCARS application development and control-plane internals have separate repository skills.
+description: Operate Agent LCARS and check work ownership before implementing a GitHub issue in an LCARS-enrolled repository. Use for interactive Work or session operations, reading what a Console page shows (Inbox, Bridge, Agents, Sessions, Shuttlebay, Costs, Performance, Settings, a task), listing, answering, snoozing or resolving Inbox items, fleet ownership checks, determining whether a task is an explicit LCARS dispatch, diagnosing why an approved pull request is not merging, and waiting for something to happen - a pull request's review, checks or merge, an Actions run, another agent session finishing, LCARS Work changing state - instead of polling or looping on sleep. LCARS application development and control-plane internals have separate repository skills.
 ---
 
 # Using Agent LCARS
@@ -258,6 +258,35 @@ the desired filter and remove the superseded subscription by ID with
   repository's documented watcher and say so.
 - Dispatched LCARS workers never wait (agent-protocol §9); this section is for
   interactive sessions.
+
+## Read the Console and manage the Inbox
+
+Every Console view has an HTTP interface under `/api/work/v1`, so read it
+there instead of opening a browser. The
+[Console API](https://github.com/jlapenna/agent-lcars/blob/main/docs/console-api.md)
+owns paths, filters and errors. It works from an interactive session on the
+maintainer's hosts; dispatched workers and GitHub Actions are refused.
+
+```bash
+token=$(gcloud auth print-identity-token \
+  --impersonate-service-account=work-reader@agent-lcars.iam.gserviceaccount.com \
+  --audiences=agent-lcars-work --include-email)
+api=https://lcars.jlapenna.net/api/work/v1
+curl -sS -H "Authorization: Bearer $token" "$api/views"  # every view and its path
+curl -sS -H "Authorization: Bearer $token" "$api/inbox"  # decisions waiting now
+```
+
+- Read `warnings`, and `complete` on the Inbox list, before concluding that
+  something is empty. A 503 means unknown, not gone.
+- `/inbox` lists decisions; add `?reason=all` for finished reports too.
+- Read `GET /inbox/item?item=<key>` before acting. Send back its `signature`
+  or `runId`, and use only what its `actions` offers. After a 409, read the
+  item again instead of retrying.
+- An answer, snooze or resolve acts on the maintainer's own Inbox, and an
+  answer starts a run. Make one only when your user asked for it, and never
+  choose an answer for them.
+- Views include transcripts and spend. Do not copy them into issues, pull
+  requests or other services.
 
 ## Operate within the requested scope
 
