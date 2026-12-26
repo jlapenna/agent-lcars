@@ -47,6 +47,7 @@ import {
   readEffectiveReviewPolicy,
 } from './review-policy';
 import { hashRunToken, mintRunToken } from './run-token';
+import { isRunDriven } from './runner-drive';
 import { createRunsHandler, type RunsContext } from './runs-router';
 import { ConditionalCodexBucket, deferred } from './testing/codex-auth-bucket';
 import { truncatedDescription } from './work-from-github';
@@ -2644,10 +2645,8 @@ describe('run-token gate', () => {
 });
 
 describe('provider drive', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
   it('briefs an armed harness, records its drive and accepts its messages', async () => {
-    vi.stubEnv('AGENT_LCARS_RUNNER_DRIVE_CLAUDE_ARMED', 'true');
+    vi.mocked(isRunDriven).mockResolvedValueOnce(true);
     const { store, orchestrator, now } = fixture();
     const workId = wid('work-drive');
     const runId = await seedQueuedRun(store, orchestrator, {
@@ -2671,6 +2670,7 @@ describe('provider drive', () => {
     };
     const brief = await call(ctx, 'GET', runPath(runId, '/brief'));
     expect(brief.json).toMatchObject({ drive: 'driver' });
+    expect(isRunDriven).toHaveBeenLastCalledWith('claude', 'implement');
 
     await call(ctx, 'POST', runPath(runId, '/heartbeat'), {
       providerProcessStarted: true,

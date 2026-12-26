@@ -227,8 +227,9 @@ its next turn instead of starting fresh -- see
 `apps/console/src/lib/tagged-reply-resume.ts`. The outcome comment on a
 parked run carries the agent's own question when the runner reported one,
 so the thread shows what to answer before the maintainer replies. A tagged
-comment while a run is still live is refused as busy, exactly like any
-other trigger; a tagged comment on an anchor with no task yet still starts
+comment while a run is still live reaches that run when it is driven and can
+take a message (see [Provider drive](lifecycle-systems.md#provider-drive));
+otherwise it is refused as busy, like any other trigger. A tagged comment on an anchor with no task yet still starts
 work normally -- that is how work is started by comment in the first
 place, and this resume path never gets in front of it.
 

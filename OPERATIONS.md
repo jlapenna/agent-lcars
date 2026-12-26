@@ -213,6 +213,13 @@ Sessions can recur between observations. Token totals cannot be summed across
 observations or converted into account quota. Missing measurements and zero
 measurements have distinct coverage.
 
+### Turn off a runner driver
+
+On Console Settings, set the coding agent to **Off** under **Runner drivers** and
+save. The next run to start uses the one-shot CLI. Runs already started keep
+their driver; cancel one with `lcars work cancel` if it is stuck. Read a run's
+`queue.drive` from the Work API to confirm its path.
+
 ### Verify a code-review pause
 
 Use the Console Review policy setting and reload it to confirm the saved revision

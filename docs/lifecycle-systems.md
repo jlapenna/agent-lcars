@@ -1062,7 +1062,8 @@ runner-variable ownership.
 
 Status: the Console side of the [control stream](#control-stream) exists for
 events and replies, and the worker has a driver for all five harnesses. Claude
-is armed, to be proven on real work. Until a harness is armed (see
+runs use its driver, which has shown everything its proof needs except a live
+provider limit. Until a harness is turned on (see
 [Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
@@ -1262,10 +1263,31 @@ limit.
 
 ### Rollout
 
-`AGENT_LCARS_RUNNER_DRIVE_<PIPELINE>_ARMED` in the Console's configuration
-arms one harness: missing means disarmed, and only `true` arms it. The Console
-puts the decision in the run brief, so a run never changes path midway, and an
-older worker image ignores the field and uses the CLI. The worker reports the
+An operator chooses which runs use a driver on Console Settings, under
+**Runner drivers**. Each harness has one of three values:
+
+| Value            | Runs that use the driver              |
+| ---------------- | ------------------------------------- |
+| `off`            | None                                  |
+| `except-reviews` | Every run except pull request reviews |
+| `all`            | Every run                             |
+
+The setting is `console-settings/runner-drive` in the application dispatch
+database, and its `revisions` subcollection holds each edit. The Console reads
+it for every run brief, so a save applies to the next run to start, without a
+deploy. That is how a misbehaving driver is turned off. A run already started
+keeps its path.
+
+- Until the first save, Claude is `all` and every other harness is `off`.
+- After a save, a harness missing from the setting is `off`.
+- If the setting cannot be read within two seconds, or is invalid, the run uses
+  the CLI.
+- Each edit compares the displayed revision and writes the new revision, actor,
+  time and before and after values atomically, as the
+  [review policy](code-review-qualification.md#emergency-code-review-stop) does.
+
+The Console puts the decision in the run brief, so a run never changes path
+midway, and an older worker image ignores the field and uses the CLI. The worker reports the
 path it used with its provider-start heartbeat, and the Work API's item read
 shows it as the run's `queue.drive`.
 
@@ -1274,7 +1296,8 @@ A harness is proven when real work, chosen under the
 has shown on the deployed image a verified deliverable, a steer that reached
 the running session, a cancel with a finalized archive, a same-provider resume,
 and correct classification of a provider limit from the harness's recorded
-error. Then its CLI path and its flag are deleted together. The driver never
+error. Reviews move last: a harness stays at `except-reviews` until its
+implementation runs have shown the first four. Then its CLI path and its entry in the setting are deleted together. The driver never
 falls back to the CLI within a run.
 
 ## Related documentation

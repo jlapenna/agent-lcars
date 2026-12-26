@@ -27,6 +27,11 @@ vi.mock('./src/lib/review-policy', async (importOriginal) => {
   };
 });
 
+vi.mock('./src/lib/runner-drive', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./src/lib/runner-drive')>()),
+  isRunDriven: vi.fn(async () => false),
+}));
+
 const TEST_HOME_REPOSITORY = 'jlapenna/agent-lcars';
 const TEST_WATCHED_REPOS = JSON.stringify([
   { owner: 'jlapenna', name: 'agent-lcars' },
