@@ -23,6 +23,14 @@ test('compares acceptance coverage and traces a regression to its Work', async (
       page.getByRole('link', { name: 'Regression', exact: true }),
     ).toHaveAttribute('href', '/work/' + NATIVE_WORK_ID);
 
+    const panel = (name: string) =>
+      page.locator('section.ops-panel').filter({
+        has: page.getByRole('heading', { name, exact: true }),
+      });
+    await expect(panel('Unfinished follow-ups')).toContainText('#4256');
+    await expect(panel('Unfinished follow-ups')).not.toContainText('#4255');
+    await expect(panel('Verified and recovered')).toContainText('#4255');
+
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 720 });
       const tabs = page.getByRole('navigation', { name: 'Work pages' });

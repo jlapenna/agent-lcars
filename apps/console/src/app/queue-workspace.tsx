@@ -849,6 +849,7 @@ export function QueueWorkspace({
                 <Button
                   size="compact-xs"
                   variant="subtle"
+                  flex="none"
                   disabled={pending}
                   onClick={() => setSnoozeCard(selectedCard)}
                 >

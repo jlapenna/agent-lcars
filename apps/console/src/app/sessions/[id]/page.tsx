@@ -1,10 +1,11 @@
 import { logger } from '@agent-lcars/logging';
 import type { SessionDoc } from '@agent-lcars/telemetry';
-import type { HandoffRecord } from '@agent-lcars/work';
+import type { ArtifactSummary, HandoffRecord } from '@agent-lcars/work';
 import { Code, Stack, Text } from '@mantine/core';
 import { notFound } from 'next/navigation';
 
 import { anchorSessionReads } from '../../../lib/anchor-sessions';
+import { artifactStore } from '../../../lib/artifacts-store';
 import { readSessionHandoffs } from '../../../lib/handoffs';
 import type { QuickTaskSourceIdentity } from '../../../lib/quick-task-evidence';
 import { getSessionDetail } from '../../../lib/session-detail';
@@ -130,6 +131,7 @@ interface SessionDetailViewProps {
   messages?: SessionMessagePanel;
   handoffs?: HandoffRecord[];
   latest?: SessionLatestMessage[];
+  artifacts?: ArtifactSummary[];
 }
 
 /** The session's repository: the quick task's initial repository and the
@@ -169,12 +171,30 @@ function sessionSourceIdentities(
   ];
 }
 
+/** A failed read never takes the page down: the list then loads itself. */
+async function readSessionArtifacts(
+  doc: SessionDoc,
+): Promise<ArtifactSummary[] | undefined> {
+  if (doc.source !== 'cli' || !doc.host) return undefined;
+  try {
+    return await artifactStore.listBySession(doc.host, doc.sessionId);
+  } catch (error) {
+    logger.error(
+      'agent-lcars: artifacts unreadable for session %s: %s',
+      doc.sessionId,
+      String(error),
+    );
+    return undefined;
+  }
+}
+
 function SessionDetailViewContent({
   detail,
   generatedAt,
   messages,
   handoffs = [],
   latest = [],
+  artifacts,
 }: SessionDetailViewProps) {
   const latestPanel = detail.status === 'ok' && (
     <OpsPanel title="Latest" data-testid="session-latest">
@@ -218,7 +238,7 @@ function SessionDetailViewContent({
               latestPanel
             ))}
 
-          <SessionResults doc={detail.doc}>
+          <SessionResults doc={detail.doc} artifacts={artifacts}>
             {handoffs.length > 0 && <SessionHandoffs handoffs={handoffs} />}
           </SessionResults>
 
@@ -279,7 +299,7 @@ export default consolePage<PageProps>({
 
     const repoFilter = sessionRepoKey(detail);
     const now = new Date();
-    const [messages, handoffs, latest] =
+    const [messages, handoffs, latest, artifacts] =
       detail.status === 'ok'
         ? await Promise.all([
             sessionMessagePanel(detail.doc, now),
@@ -296,6 +316,7 @@ export default consolePage<PageProps>({
                 )
               : [],
             sessionLatest(detail),
+            readSessionArtifacts(detail.doc),
           ])
         : [undefined, [], []];
     return {
@@ -319,6 +340,7 @@ export default consolePage<PageProps>({
           messages={messages}
           handoffs={handoffs}
           latest={latest}
+          artifacts={artifacts}
         />
       ),
     };

@@ -1,4 +1,5 @@
 import type { SessionDoc } from '@agent-lcars/telemetry';
+import type { ArtifactSummary } from '@agent-lcars/work';
 import {
   displayLiveness,
   isClaudeSubagentSessionId,
@@ -217,9 +218,13 @@ export function SessionStanding({
  */
 export function SessionResults({
   doc,
+  artifacts,
   children,
 }: {
   doc: SessionDoc;
+  /** The session's registered artifacts; undefined when they could not be
+   * read, which leaves the list to load and report them itself. */
+  artifacts?: readonly ArtifactSummary[];
   children?: ReactNode;
 }) {
   const cliHost = doc.source === 'cli' ? doc.host : undefined;
@@ -229,7 +234,9 @@ export function SessionResults({
     doc.deliverables.prNumbers.length > 0 ||
     doc.deliverables.commitShas.length > 0 ||
     Boolean(doc.deliverables.branch);
-  if (!hasDeliverables && !cliHost && !children) return null;
+  const artifactHost =
+    artifacts?.length === 0 && cliArtifacts.length === 0 ? undefined : cliHost;
+  if (!hasDeliverables && !artifactHost && !children) return null;
 
   return (
     <OpsPanel title="Results">
@@ -262,18 +269,19 @@ export function SessionResults({
           </Stack>
         )}
 
-        {cliHost && (
+        {artifactHost && (
           <Stack gap={4}>
             <Eyebrow>Artifacts</Eyebrow>
             <ArtifactList
               filter={{
                 kind: 'session',
-                host: cliHost,
+                host: artifactHost,
                 sessionId: doc.sessionId,
               }}
+              initialArtifacts={artifacts}
               legacyFiles={cliArtifacts.map((filename) => ({
                 name: filename,
-                href: shareArtifactUrl(cliHost, doc.sessionId, filename),
+                href: shareArtifactUrl(artifactHost, doc.sessionId, filename),
               }))}
             />
           </Stack>

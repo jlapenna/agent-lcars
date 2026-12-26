@@ -57,12 +57,14 @@ function values(s: Summary) {
   ] as const;
 }
 
+const succeeded = (row: Outcome) =>
+  row.state === 'recovered' || row.state === 'verified';
+
 function Receipt({ row }: { row: Outcome }) {
-  const done = row.state === 'recovered' || row.state === 'verified';
   return (
     <Stack gap={4} className="ops-wrap">
       <Group gap="xs">
-        <StateMark tone={done ? 'ok' : row.due ? 'busy' : 'warn'}>
+        <StateMark tone={succeeded(row) ? 'ok' : row.due ? 'busy' : 'warn'}>
           {row.state}
         </StateMark>
         <Text size="sm" c="dimmed">
@@ -115,6 +117,26 @@ function Receipt({ row }: { row: Outcome }) {
         <Text size="sm">{row.diagnosis.recommendation}</Text>
       )}
     </Stack>
+  );
+}
+
+function Receipts({ title, rows }: { title: string; rows: Outcome[] }) {
+  if (!rows.length) return null;
+  return (
+    <OpsPanel title={title} count={rows.length} meta="Last 14 days">
+      <Stack>
+        {rows.map((row) => (
+          <Receipt
+            key={
+              row.kind === 'delivery'
+                ? row.repo + row.number + row.head
+                : row.signature + row.at
+            }
+            row={row}
+          />
+        ))}
+      </Stack>
+    </OpsPanel>
   );
 }
 
@@ -192,20 +214,11 @@ async function Performance() {
           </Text>
         </Stack>
       </OpsPanel>
-      <OpsPanel title="Follow-ups" count={rows.length} meta="Last 14 days">
-        <Stack>
-          {rows.map((row) => (
-            <Receipt
-              key={
-                row.kind === 'delivery'
-                  ? row.repo + row.number + row.head
-                  : row.signature + row.at
-              }
-              row={row}
-            />
-          ))}
-        </Stack>
-      </OpsPanel>
+      <Receipts
+        title="Unfinished follow-ups"
+        rows={rows.filter((row) => !succeeded(row))}
+      />
+      <Receipts title="Verified and recovered" rows={rows.filter(succeeded)} />
     </div>
   );
 }
