@@ -122,7 +122,7 @@ placed. A capacity wait requeues the run without charging the lost-run budget,
 bounded by `MAX_PLACEMENT_WAITS` (6) per streak. Callers that do not send
 placement observations keep the claim-time fifteen-minute window, which must
 cover placement, image pull, bootstrap and the first heartbeat.
-[`docs/lifecycle-systems.md`](../../docs/lifecycle-systems.md#queue-placement-and-startup-clocks)
+[`docs/lifecycle-systems.md`](../../docs/lifecycle/placement.md#queue-placement-and-startup-clocks)
 owns the full placement contract. The first accepted heartbeat records
 `queue.firstHeartbeatAt`; later heartbeats renew the ordinary execution lease
 without moving the startup deadline. A short worker may complete before its

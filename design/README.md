@@ -33,7 +33,7 @@ The list has two weights. Needs you is the lead: a gold spine, the question
 or failure as the headline, the task title beneath it and the only action
 controls on the page. In progress and Results are quiet one-line entries that
 start with their state and open the task. Overview shows five of each with a
-link to the rest. The [reading order](../docs/console-information-architecture.md#developer-journeys)
+link to the rest. The [reading order](../docs/console-ia/journeys.md#developer-journeys)
 owns the rule.
 
 Lead a focused task with the current decision and its actions. Only the
@@ -41,7 +41,7 @@ Needs you queue moves to the next task after a successful resolution.
 Keep its position and previous/next controls together. Contextual starts
 open the New work dialog with an editable reference. In the Progress section, follow
 each pull request through review, checks and merge to dated deployment
-evidence. Keep missing verification visible. The [developer journeys](../docs/console-information-architecture.md#developer-journeys)
+evidence. Keep missing verification visible. The [developer journeys](../docs/console-ia/journeys.md#developer-journeys)
 define when these controls are available.
 
 Completed tasks have one **Follow up** action. Its dialog keeps one instruction
@@ -105,7 +105,7 @@ Decisions the prototype already carries:
   offers "Hide internal work", "Event-driven work" and "All work", and the
   line under the list counts what is hidden and links to all work. Stopped
   work follows the same rule
-  ([internal work](../docs/console-information-architecture.md#developer-journeys)).
+  ([internal work](../docs/console-ia/journeys.md#developer-journeys)).
 
 - Work detail folds earlier rounds and technical evidence. Actions and
   deliverables follow the latest exchange, ahead of source and run history.
@@ -204,7 +204,7 @@ Decisions the prototype already carries:
   message open, earlier ones folded), **Results** (pull requests, branch,
   commits, artifacts, handoffs), **Plan**, **Transcript**, then **Session
   details**, a closed disclosure holding identity, usage and environment.
-  The [session page](../docs/console-information-architecture.md#session-page)
+  The [session page](../docs/console-ia/lists-and-pages.md#session-page)
   owns the order and the sentences.
 - Sessions renders its newest ~200 sessions (whole issue groups, each
   capped at its 50 newest with the rest counted) and links **Show all** to

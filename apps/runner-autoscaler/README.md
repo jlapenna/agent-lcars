@@ -205,7 +205,7 @@ terminal Work records and missing session identity never earn a correction.
 Claude resumes its preallocated session ID, Codex the CLI's `thread.started`
 thread, and OpenCode and Antigravity their discovered session.
 
-The [provider drive](../../docs/lifecycle-systems.md#provider-drive) moves a
+The [provider drive](../../docs/lifecycle/provider-drive.md#provider-drive) moves a
 round from the one-shot CLI to the harness's programmatic mode, one harness at a
 time. When the brief says `drive: driver`, `runtime/provider-drive.mjs` runs the
 round with the harness's module in `runtime/drive/`; all five harnesses
