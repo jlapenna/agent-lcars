@@ -334,6 +334,7 @@ it('projects known queue clocks without claim credentials or invented historical
       claimedAt: T,
       firstHeartbeatAt: T,
       providerProcessStartedAt: observed,
+      drive: 'driver',
       tokenHash: 'a'.repeat(64),
     },
   });
@@ -349,6 +350,7 @@ it('projects known queue clocks without claim credentials or invented historical
       claimedAt: T,
       firstHeartbeatAt: T,
       providerProcessStartedAt: observed,
+      drive: 'driver',
     });
     const legacy = makeView({
       workId: WORK_ID,

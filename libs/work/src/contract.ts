@@ -230,6 +230,7 @@ export const itemRunViewSchema = z.strictObject({
       claimedAt: z.string().optional(),
       firstHeartbeatAt: z.string().optional(),
       providerProcessStartedAt: z.string().optional(),
+      drive: z.enum(['driver', 'cli']).optional(),
       startDeadlineAt: z.string().optional(),
       placement: runPlacementSchema.optional(),
     })

@@ -56,6 +56,8 @@ export interface ItemRunView {
     claimedAt?: string;
     firstHeartbeatAt?: string;
     providerProcessStartedAt?: string;
+    /** How the worker ran the harness: its driver or the one-shot CLI. */
+    drive?: 'driver' | 'cli';
     startDeadlineAt?: string;
     placement?: NonNullable<Run['queue']>['placement'];
   };
@@ -182,6 +184,7 @@ function toItemRunView(r: Run): ItemRunView {
             ...(r.queue.firstHeartbeatAt === undefined
               ? {}
               : { firstHeartbeatAt: r.queue.firstHeartbeatAt }),
+            ...(r.queue.drive === undefined ? {} : { drive: r.queue.drive }),
             ...(r.queue.providerProcessStartedAt === undefined
               ? {}
               : {
