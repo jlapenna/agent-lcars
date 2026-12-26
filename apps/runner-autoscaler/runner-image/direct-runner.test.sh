@@ -355,11 +355,15 @@ JSON
     if printf '%s\n' "$config_body" | grep -qF 'request = "PUT"'; then
       [ -n "$data_binary_file" ] && cat "$data_binary_file" >> "$CODEX_AUTH_PERSIST_LOG"
       [ "${FAKE_CODEX_PERSIST_FAIL:-0}" != 1 ] || exit 22
+      if [ "$(grep -c '"generation"' "$CODEX_AUTH_PERSIST_LOG")" -le "${FAKE_CODEX_PERSIST_REFUSED_COUNT:-0}" ]; then
+        printf '{"message":"%s","private":"private-body-must-not-be-logged"}\n409' "$FAKE_CODEX_PERSIST_REFUSAL"
+        exit 0
+      fi
       if [ -n "${FAKE_CODEX_PERSIST_ELAPSED:-}" ]; then
         read -r uptime _ < "$DIRECT_RUNNER_UPTIME_FILE"
         printf '%s.00 0.00\n' "$(( ${uptime%%.*} + FAKE_CODEX_PERSIST_ELAPSED ))" > "$DIRECT_RUNNER_UPTIME_FILE"
       fi
-      echo '{"status":"updated"}'
+      printf '{"status":"updated"}\n200'
     else
       attempt=1
       [ ! -f "$CODEX_AUTH_REQUEST_LOG" ] || attempt=$(( $(cat "$CODEX_AUTH_REQUEST_LOG") + 1 ))
@@ -3614,6 +3618,27 @@ grep -q 'GitHub checkout credential request failed (attempt 2 of 4)' "$scenario_
   fail "checkout-token-transient: retry was not logged ($(cat "$scenario_log"))"
 
 echo "scenario checkout-token-transient: OK"
+
+# A heartbeat's reservation refuses the save without changing anything, so the
+# same login is sent again. Any other conflict is final.
+export FAKE_BRIEF_NO_RESUME=1 FAKE_CODEX_PERSIST_REFUSED_COUNT=1
+export FAKE_CODEX_PERSIST_REFUSAL='Credential operation pending recovery'
+run_scenario codex-login-save-busy codex
+[ "$rc" = 0 ] || fail "codex-login-save-busy: exit $rc ($(cat "$scenario_log"))"
+jq -se 'length == 2 and .[0] == .[1]' "$CODEX_AUTH_PERSIST_LOG" >/dev/null ||
+  fail 'codex-login-save-busy: the same login was not sent exactly twice'
+! grep -q 'private-body-must-not-be-logged' "$scenario_log" || fail 'login save response body leaked'
+echo 'scenario codex-login-save-busy: OK'
+
+export FAKE_CODEX_PERSIST_REFUSAL='Conflict'
+run_scenario codex-login-save-refused codex
+[ "$rc" -ne 0 ] || fail 'codex-login-save-refused: a refused login save reported success'
+jq -se 'length == 1' "$CODEX_AUTH_PERSIST_LOG" >/dev/null || fail 'codex-login-save-refused: a final refusal was retried'
+grep -Fq 'treat the new login as lost (restored generation 7)' "$scenario_log" || fail 'codex-login-save-refused: the lost login was not logged'
+grep -Fq 'Codex login save refused (HTTP 409)' "$scenario_log" || fail 'codex-login-save-refused: the status was not logged'
+! grep -q 'private-body-must-not-be-logged' "$scenario_log" || fail 'login save response body leaked'
+echo 'scenario codex-login-save-refused: OK'
+unset FAKE_CODEX_PERSIST_REFUSED_COUNT FAKE_CODEX_PERSIST_REFUSAL
 
 # Credential contention is capacity: wait with a live heartbeat, then start
 # exactly once after release. The credential payload must never reach logs.
