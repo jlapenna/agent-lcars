@@ -2,16 +2,16 @@ import { REVIEW_LABELS } from '@agent-lcars/dispatch-contracts';
 import { REVIEW_ROUNDS_PER_CLAIM } from '@agent-lcars/orchestrator';
 import { Text } from '@mantine/core';
 
+import {
+  type AgentDispatchSetting,
+  readAgentDispatchSetting,
+} from '@/lib/agent-dispatch';
 import { createOrchestratorRuntime } from '@/lib/orchestrator-runtime';
 import { UNIFIED_REVIEW_LABEL } from '@/lib/pr-review-routing';
 import {
   type EffectiveReviewPolicy,
   readEffectiveReviewPolicy,
 } from '@/lib/review-policy';
-import {
-  readRunnerDriveSetting,
-  type RunnerDriveSetting,
-} from '@/lib/runner-drive';
 
 import { AccountIdentity } from '../console-frame-readouts';
 import { consolePage } from '../console-page';
@@ -20,13 +20,13 @@ import { DensityToggle } from '../density-toggle';
 import { InboxNotificationsToggle } from '../inbox-notifications';
 import { OpsPanel } from '../ops-primitives';
 import { ThemeToggle } from '../theme-toggle';
+import { AgentDispatchForm } from './agent-dispatch-form';
 import { ReviewPolicyForm } from './review-policy-form';
-import { RunnerDriveForm } from './runner-drive-form';
 
 interface SettingsViewProps {
   policy?: EffectiveReviewPolicy;
   budget?: { limit: number; remaining: number | null };
-  drive?: RunnerDriveSetting;
+  dispatch?: AgentDispatchSetting;
   isAdmin: boolean;
 }
 
@@ -37,7 +37,7 @@ function SettingsContent({
   isAdmin,
   policy,
   budget,
-  drive,
+  dispatch,
 }: SettingsViewProps) {
   return (
     <ConsoleWorkspace variant="detail" ariaLabel="Settings">
@@ -72,8 +72,8 @@ function SettingsContent({
         </OpsPanel>
       )}
       {isAdmin && (
-        <OpsPanel title="Runner drivers" className="ops-panel--stacked">
-          <RunnerDriveForm initial={drive} />
+        <OpsPanel title="Coding agents" className="ops-panel--stacked">
+          <AgentDispatchForm initial={dispatch} />
         </OpsPanel>
       )}
       <OpsPanel title="Account" className="ops-panel--stacked">
@@ -89,13 +89,13 @@ export default consolePage({
   access: 'login',
   async render({ session }) {
     const isAdmin = session.user?.isAdmin === true;
-    const [policy, budget, drive] = isAdmin
+    const [policy, budget, dispatch] = isAdmin
       ? await Promise.all([
           readEffectiveReviewPolicy(),
           createOrchestratorRuntime().store.readReviewBudget?.(
             new Date().toISOString(),
           ),
-          readRunnerDriveSetting(),
+          readAgentDispatchSetting(),
         ])
       : [];
     return {
@@ -106,7 +106,7 @@ export default consolePage({
           isAdmin={isAdmin}
           policy={policy}
           budget={budget}
-          drive={drive}
+          dispatch={dispatch}
         />
       ),
     };

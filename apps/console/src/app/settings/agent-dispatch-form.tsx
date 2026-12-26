@@ -7,29 +7,23 @@ import {
 import { Button, NativeSelect, Stack, Text } from '@mantine/core';
 import { useState, useTransition } from 'react';
 
-import type { DriveScope, RunnerDriveSetting } from '@/lib/runner-drive';
+import type { AgentDispatchSetting } from '@/lib/agent-dispatch';
 
-import { saveRunnerDrive } from './runner-drive-actions';
+import { saveAgentDispatch } from './agent-dispatch-actions';
 
-const SCOPES: { value: DriveScope; label: string }[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'except-reviews', label: 'All except reviews' },
-  { value: 'all', label: 'All runs' },
-];
-
-export function RunnerDriveForm({
+export function AgentDispatchForm({
   initial,
 }: {
-  initial: RunnerDriveSetting | undefined;
+  initial: AgentDispatchSetting | undefined;
 }) {
   const [setting, setSetting] = useState(initial);
-  const [scopes, setScopes] = useState(initial?.scopes ?? {});
+  const [off, setOff] = useState(initial?.off ?? []);
   const [message, setMessage] = useState('');
   const [pending, start] = useTransition();
   if (!setting)
     return (
       <Text role="status">
-        Setting unavailable. New runs use the one-shot CLI. Reload to retry.
+        Setting unavailable. No new runs start. Reload to retry.
       </Text>
     );
   return (
@@ -38,21 +32,21 @@ export function RunnerDriveForm({
         event.preventDefault();
         start(async () => {
           try {
-            const result = await saveRunnerDrive({
+            const result = await saveAgentDispatch({
               revision: setting.revision,
-              scopes,
+              off,
             });
             if ('setting' in result) {
               setSetting(result.setting);
-              setScopes(result.setting.scopes);
+              setOff(result.setting.off);
               setMessage(
                 result.kind === 'conflict'
                   ? 'Another operator saved changes. Review the current settings before saving again.'
-                  : 'Runner drivers saved.',
+                  : 'Coding agents saved.',
               );
             } else
               setMessage(
-                'Could not save runner drivers. Reload to check the current settings.',
+                'Could not save coding agents. Reload to check the current settings.',
               );
           } catch {
             setMessage(
@@ -64,8 +58,8 @@ export function RunnerDriveForm({
     >
       <Stack gap="sm">
         <Text size="sm">
-          A driven run can take messages while it works. Changes apply to the
-          next run to start.
+          Off stops starting an agent&apos;s runs. They wait until it is on
+          again. Runs already started go on.
         </Text>
         <Text size="sm">
           {setting.updatedBy
@@ -76,14 +70,17 @@ export function RunnerDriveForm({
           <NativeSelect
             key={pipeline}
             label={PIPELINE_CONTRACTS[pipeline].displayName}
-            data={SCOPES}
-            value={scopes[pipeline] ?? 'off'}
+            data={['On', 'Off']}
+            value={off.includes(pipeline) ? 'Off' : 'On'}
             disabled={pending}
             onChange={(event) =>
-              setScopes({
-                ...scopes,
-                [pipeline]: event.currentTarget.value as DriveScope,
-              })
+              setOff(
+                DISPATCH_PIPELINES.filter((other) =>
+                  other === pipeline
+                    ? event.currentTarget.value === 'Off'
+                    : off.includes(other),
+                ),
+              )
             }
           />
         ))}
@@ -92,11 +89,10 @@ export function RunnerDriveForm({
           loading={pending}
           disabled={DISPATCH_PIPELINES.every(
             (pipeline) =>
-              (scopes[pipeline] ?? 'off') ===
-              (setting.scopes[pipeline] ?? 'off'),
+              off.includes(pipeline) === setting.off.includes(pipeline),
           )}
         >
-          Save runner drivers
+          Save coding agents
         </Button>
         <Text size="sm" role="status">
           {message}

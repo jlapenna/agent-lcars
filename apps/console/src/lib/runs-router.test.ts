@@ -27,6 +27,7 @@ import { itemViewSchema } from '@agent-lcars/work';
 import { deriveItemState, toItemView } from '@agent-lcars/work/derive';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { readAgentDispatchSetting } from './agent-dispatch';
 import {
   CODEX_GLOBAL_LEASE_OBJECT,
   CodexAuthStoreError,
@@ -48,7 +49,6 @@ import {
   readEffectiveReviewPolicy,
 } from './review-policy';
 import { hashRunToken, mintRunToken } from './run-token';
-import { isRunDriven } from './runner-drive';
 import { createRunsHandler, type RunsContext } from './runs-router';
 import { ConditionalCodexBucket, deferred } from './testing/codex-auth-bucket';
 import { truncatedDescription } from './work-from-github';
@@ -720,6 +720,38 @@ describe('placement observations', () => {
 });
 
 describe('claim', () => {
+  it('leaves an agent that is off, or an unreadable setting, unclaimed', async () => {
+    const { store, orchestrator, now } = fixture();
+    const runId = await seedQueuedRun(store, orchestrator, {
+      workId: wid('agent-off'),
+      now: NOW,
+    });
+    const setting = { revision: 1, updatedAt: NOW, updatedBy: 'operator' };
+    const claim = () =>
+      call(
+        {
+          store,
+          orchestrator,
+          now,
+          ...context,
+          principal: executorPrincipal(['claude', 'codex']),
+        },
+        'POST',
+        '/runs/claim',
+        { runner: 'runner-1' },
+      );
+    for (const value of [undefined, { ...setting, off: ['claude' as const] }]) {
+      vi.mocked(readAgentDispatchSetting).mockResolvedValueOnce(value);
+      expect((await claim()).json).toBeUndefined();
+      expect((await store.readRun(runId))?.queue?.state).toBe('queued');
+    }
+    vi.mocked(readAgentDispatchSetting).mockResolvedValueOnce({
+      ...setting,
+      off: ['codex'],
+    });
+    expect((await claim()).json).toMatchObject({ runId });
+  });
+
   it('starts the execution lease atomically after a long queue wait', async () => {
     const { store, orchestrator, now, setNow } = fixture();
     await seedQueuedRun(store, orchestrator, {
@@ -2646,8 +2678,7 @@ describe('run-token gate', () => {
 });
 
 describe('provider drive', () => {
-  it('briefs an armed harness, records its drive and accepts its messages', async () => {
-    vi.mocked(isRunDriven).mockResolvedValueOnce(true);
+  it('briefs a driven run, records its drive and accepts its messages', async () => {
     const { store, orchestrator, now } = fixture();
     const workId = wid('work-drive');
     const runId = await seedQueuedRun(store, orchestrator, {
@@ -2671,7 +2702,6 @@ describe('provider drive', () => {
     };
     const brief = await call(ctx, 'GET', runPath(runId, '/brief'));
     expect(brief.json).toMatchObject({ drive: 'driver' });
-    expect(isRunDriven).toHaveBeenLastCalledWith('claude', 'implement');
 
     await call(ctx, 'POST', runPath(runId, '/heartbeat'), {
       providerProcessStarted: true,

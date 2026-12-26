@@ -60,6 +60,14 @@ describe('priority inside provider-fair selection', () => {
         { deferScheduledDreams: true },
       ).find((row) => row.pipeline === 'opencode'),
     ).toMatchObject({ providerWaitRuns: 1, oldestQueuedSeconds: 3597 });
+    expect(
+      projectQueuedBacklog(
+        [manual],
+        '2026-10-10T01:00:00.000Z',
+        {},
+        { offPipelines: ['opencode'] },
+      ).find((row) => row.pipeline === 'opencode'),
+    ).toMatchObject({ providerWaitRuns: 1, oldestQueuedSeconds: 0 });
     expect(select([dream, review])).toBe(review);
     expect(select([dream, manual])).toBe(manual);
     expect(select([dream], false)).toBe(dream);

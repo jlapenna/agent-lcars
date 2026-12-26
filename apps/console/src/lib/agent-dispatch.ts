@@ -3,7 +3,6 @@ import 'server-only';
 import {
   type AgentPipeline,
   DISPATCH_PIPELINES,
-  isDispatchPipeline,
 } from '@agent-lcars/dispatch-contracts';
 import { logger } from '@agent-lcars/logging';
 import { required } from '@agent-lcars/util-server';
@@ -12,28 +11,24 @@ import { z } from 'zod';
 
 import { withinDeadline } from './within-deadline';
 
-// Which runs use their harness's driver instead of the one-shot CLI
-// (docs/lifecycle-systems.md#rollout).
-const DRIVE_SCOPES = ['off', 'except-reviews', 'all'] as const;
-export type DriveScope = (typeof DRIVE_SCOPES)[number];
-
-const scopes = z.partialRecord(
+// Coding agents whose runs an operator stopped starting
+// (docs/lifecycle-systems.md#turning-a-coding-agent-off).
+const off = z.array(
   z.enum(DISPATCH_PIPELINES as [AgentPipeline, ...AgentPipeline[]]),
-  z.enum(DRIVE_SCOPES),
 );
 const storedSetting = z.strictObject({
-  scopes,
+  off,
   revision: z.number().int().positive(),
   updatedAt: z.iso.datetime(),
   updatedBy: z.string().min(1),
 });
-export const runnerDriveEdit = z.strictObject({
-  scopes,
+export const agentDispatchEdit = z.strictObject({
+  off,
   revision: z.number().int().nonnegative(),
 });
 
-export interface RunnerDriveSetting {
-  scopes: z.infer<typeof scopes>;
+export interface AgentDispatchSetting {
+  off: AgentPipeline[];
   revision: number;
   updatedAt: string | null;
   updatedBy: string | null;
@@ -45,51 +40,37 @@ function document() {
     projectId: required('PROJECT_ID'),
     databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
   });
-  return database.collection('console-settings').doc('runner-drive');
+  return database.collection('console-settings').doc('agent-dispatch');
 }
 
-function decode(data: unknown): RunnerDriveSetting {
+function decode(data: unknown): AgentDispatchSetting {
   return data === undefined
-    ? {
-        scopes: { claude: 'all' },
-        revision: 0,
-        updatedAt: null,
-        updatedBy: null,
-      }
+    ? { off: [], revision: 0, updatedAt: null, updatedBy: null }
     : storedSetting.parse(data);
 }
 
 /** Undefined when the setting cannot be read or is invalid. */
-export async function readRunnerDriveSetting(): Promise<
-  RunnerDriveSetting | undefined
+export async function readAgentDispatchSetting(): Promise<
+  AgentDispatchSetting | undefined
 > {
   try {
     const snapshot = await withinDeadline(
       document().get(),
       2000,
-      'Runner driver setting read timed out',
+      'Coding agent setting read timed out',
     );
     return decode(snapshot.data());
   } catch (error) {
     logger.warn(
-      'agent-lcars: runner driver setting unavailable; runs use the one-shot CLI:',
+      'agent-lcars: coding agent setting unavailable; no runs start:',
       error,
     );
     return undefined;
   }
 }
 
-export async function isRunDriven(
-  pipeline: string,
-  mode: string,
-): Promise<boolean> {
-  if (!isDispatchPipeline(pipeline)) return false;
-  const scope = (await readRunnerDriveSetting())?.scopes[pipeline];
-  return scope === 'all' || (scope === 'except-reviews' && mode !== 'review');
-}
-
-export async function writeRunnerDriveSetting(
-  edit: z.infer<typeof runnerDriveEdit>,
+export async function writeAgentDispatchSetting(
+  edit: z.infer<typeof agentDispatchEdit>,
   actor: string,
 ) {
   const ref = document();
@@ -98,7 +79,7 @@ export async function writeRunnerDriveSetting(
     if (before.revision !== edit.revision)
       return { kind: 'conflict' as const, setting: before };
     const after = storedSetting.parse({
-      scopes: edit.scopes,
+      off: edit.off,
       revision: before.revision + 1,
       updatedAt: new Date().toISOString(),
       updatedBy: actor,

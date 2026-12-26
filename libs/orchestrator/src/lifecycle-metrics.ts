@@ -32,6 +32,8 @@ export interface ReviewQueueHolds {
   /** The current hourly review budget window; omitted when no budget is
    * configured or it cannot be read. */
   reviewBudgetWindow?: ReviewBudgetWindow;
+  /** Pipelines an operator turned off. */
+  offPipelines?: readonly string[];
 }
 
 /** Project the durable backlog without counting intentional sleep as a
@@ -39,7 +41,7 @@ export interface ReviewQueueHolds {
  * model endpoint is unavailable), or a recorded provider cooldown that
  * claims skip (#3822). Once either ends, age counts from its end. A review
  * waiting on the hourly review budget is the same kind of deliberate wait
- * (#4069), judged as the stall reroute judges it, so a review the reroute
+ * (#4069), and so is a run of an agent an operator turned off. The budget wait is judged as the stall reroute judges it, so a review the reroute
  * leaves alone never reads as stale and a silent provider still does. An automatic review the code-review policy holds is not
  * backlog at all; maintenance settles it (#4070). */
 export function projectQueuedBacklog(
@@ -73,7 +75,10 @@ export function projectQueuedBacklog(
         providerWaitRuns++;
         continue;
       }
-      if (holds.deferScheduledDreams && isScheduledDream(run)) {
+      if (
+        holds.offPipelines?.includes(run.pipeline) ||
+        (holds.deferScheduledDreams && isScheduledDream(run))
+      ) {
         providerWaitRuns++;
         continue;
       }
