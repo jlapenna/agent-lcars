@@ -192,6 +192,19 @@ function FormFields({
             ? submitter.value
             : undefined;
         if (!offersAction(form, action)) return;
+        // FormData reads a mistyped number or date as blank, which would
+        // drop it from the answer without a word.
+        const mistyped = Array.from(target.querySelectorAll('input')).find(
+          (input) => input.validity.badInput,
+        );
+        if (mistyped) {
+          const field = form.fields.find(
+            ({ id }) => mistyped.name === 'field-' + id,
+          );
+          setError('Check ' + field?.label + '.');
+          mistyped.focus();
+          return;
+        }
         const raw = new FormData(target);
         const values: FormValues = {};
         for (const field of form.fields) {

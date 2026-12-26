@@ -1013,6 +1013,13 @@ it('offers a screen as its fields plus one choice of its buttons', () => {
   expect(slackValues(screen, pick('0'))).toEqual({ error: 'path' });
   expect(slackValues(screen, pick('7'))).toEqual({ error: '_action' });
   expect(slackValues(screen, {})).toEqual({ error: '_action' });
+  // A lone button is shown and chosen too, never submitted unseen.
+  const lone = { ...screen, fields: [], actions: screen.actions?.slice(0, 1) };
+  expect(JSON.stringify(slackModal(lone, 'key').blocks)).toContain(
+    'Use this path',
+  );
+  expect(slackValues(lone, {})).toEqual({ error: '_action' });
+  expect(slackValues(lone, pick('0'))).toEqual({ values: {}, action: 'go' });
   expect(
     JSON.stringify(slackCard({ ...view, form: screen }, 'https://lcars.test')),
   ).toContain('See the full question in LCARS');

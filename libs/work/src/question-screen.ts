@@ -225,7 +225,10 @@ function compile({ components, dataModel }: Surface): {
     const field = fields.find((f) => f.id === id);
     if (!field) throw new Error(`No input binds /${id}.`);
     // A2UI holds a single choice as a one-item list.
-    const value = field.kind === 'choice' && Array.isArray(raw) ? raw[0] : raw;
+    const value =
+      field.kind === 'choice' && Array.isArray(raw) && raw.length < 2
+        ? raw[0]
+        : raw;
     if (value === undefined || value === '') continue;
     if (Array.isArray(value) && !value.length) continue;
     if (invalidValue(field, value))

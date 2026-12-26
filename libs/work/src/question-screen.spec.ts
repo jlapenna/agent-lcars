@@ -180,6 +180,11 @@ describe('agent question screens', () => {
       'initial value of /path',
     ],
     [
+      'two starting values for one choice',
+      screen(complete, { dataModel: { path: ['Step', 'Fresh'] } }),
+      'initial value of /path',
+    ],
+    [
       'a value nothing binds',
       screen(complete, { dataModel: { secret: 'x' } }),
       'No input binds',

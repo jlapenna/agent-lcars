@@ -44,7 +44,15 @@ function upgradeScreen(prompt: string) {
           {
             id: 'root',
             component: 'Column',
-            children: ['why', 'paths', 'command', 'path', 'notes', 'actions'],
+            children: [
+              'why',
+              'paths',
+              'command',
+              'path',
+              'hours',
+              'notes',
+              'actions',
+            ],
           },
           {
             id: 'why',
@@ -81,6 +89,13 @@ function upgradeScreen(prompt: string) {
                 },
               },
             ],
+          },
+          {
+            id: 'hours',
+            component: 'TextField',
+            variant: 'number',
+            label: 'Hours of downtime',
+            value: { '@path': '/hours' },
           },
           {
             id: 'notes',
@@ -184,6 +199,15 @@ test.describe('native and GitHub human decisions', () => {
         await form.getByLabel('Notes').fill('Do it on Sunday');
         await form.getByLabel('Notes').press('Enter');
         expect(await readNativeRuns()).toHaveLength(1);
+        // The browser reports a half-typed number as blank. Never drop it.
+        const hours = form.getByLabel('Hours of downtime');
+        await hours.pressSequentially('1e');
+        await form.getByRole('button', { name: 'Start fresh' }).click();
+        await expect(form.getByRole('alert')).toHaveText(
+          'Check Hours of downtime.',
+        );
+        expect(await readNativeRuns()).toHaveLength(1);
+        await hours.fill('2');
         await form.getByRole('button', { name: 'Start fresh' }).click();
         await expect.poll(async () => (await readNativeRuns()).length).toBe(2);
         const reply = (await readNativeRuns()).find(
@@ -192,7 +216,7 @@ test.describe('native and GitHub human decisions', () => {
         expect(JSON.parse(String(reply?.params?.['reply']))).toEqual({
           question: prompt,
           action: 'fresh',
-          values: { notes: 'Do it on Sunday' },
+          values: { hours: 2, notes: 'Do it on Sunday' },
         });
       } finally {
         await cleanup();

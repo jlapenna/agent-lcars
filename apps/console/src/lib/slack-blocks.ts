@@ -164,12 +164,14 @@ function control(f: WorkForm['fields'][number]) {
   }
 }
 
-// Block Kit has one submit button, so a screen's buttons become a choice.
+// Block Kit has one submit button with a fixed label, so a screen's buttons
+// become a choice. One button is still listed: the person must see what
+// submitting says.
 // The leading underscore keeps it apart from every field ID.
 const ACTION_BLOCK = '_action';
 
 function actionInput({ actions }: WorkForm) {
-  if (!actions || actions.length < 2) return [];
+  if (!actions) return [];
   return [
     {
       type: 'input',
@@ -259,10 +261,7 @@ export function slackValues(form: WorkForm, raw: unknown) {
     }
   }
   const chosen = data.data[ACTION_BLOCK]?.value.selected_option?.value;
-  const action =
-    form.actions?.length === 1
-      ? form.actions[0]?.name
-      : form.actions?.[Number(chosen ?? NaN)]?.name;
+  const action = form.actions?.[Number(chosen ?? NaN)]?.name;
   if (!offersAction(form, action)) return { error: ACTION_BLOCK };
   const error = invalidField(form, values, action);
   return error ? { error } : { values, action };
