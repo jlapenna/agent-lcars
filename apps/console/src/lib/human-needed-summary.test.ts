@@ -190,6 +190,35 @@ describe('human-needed summarization', () => {
     },
   );
 
+  it.each([
+    ['a comment marker', '  ```\n# rm -rf ./cache\n  ```', 'rm -rf ./cache'],
+    ['the first characters', '  ```\ngit status\n  ```', 't status'],
+  ])(
+    'never strips %s from an under-indented line',
+    async (_, message, command) => {
+      fetchMock.mockResolvedValue(
+        response({ actions: [{ text: 'Run it.', command }, actions[0]] }),
+      );
+      expect(
+        (await summarizeHumanNeeded({ ...result, message })).humanNeededActions,
+      ).toEqual([{ text: 'Run it.' }, actions[0]]);
+    },
+  );
+
+  it.each([
+    ['an under-indented line', '  ```\ngit status\n  ```'],
+    ['CRLF line endings', '```\r\ncd /srv\r\ngit status\r\n```\r\n'],
+  ])('keeps a whole command from a block with %s', async (_, message) => {
+    const command = 'git status';
+    fetchMock.mockResolvedValue(
+      response({ actions: [{ text: 'Run it.', command }, actions[0]] }),
+    );
+    expect(
+      (await summarizeHumanNeeded({ ...result, message }))
+        .humanNeededActions?.[0],
+    ).toEqual({ text: 'Run it.', command });
+  });
+
   it('rejects content that is not JSON as an invalid summary', async () => {
     fetchMock.mockResolvedValue(
       new Response(

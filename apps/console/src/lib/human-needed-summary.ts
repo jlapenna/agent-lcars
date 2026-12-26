@@ -162,14 +162,18 @@ const ACTIONS_RESPONSE_FORMAT = {
  * dropping an argument can change what a command does. */
 function isHandoffCommand(message: string, command: string): boolean {
   const blocks: string[] = [];
-  const prose = message.replace(
-    /^([ \t]*)```[^\n]*\n([\s\S]*?)^[ \t]*```/gmu,
-    (_, indent: string, block: string) => {
-      // A fence nested in a list carries the list's indentation.
-      blocks.push(block.replaceAll(`\n${indent}`, '\n').slice(indent.length));
-      return '';
-    },
-  );
+  const prose = message
+    .replaceAll('\r\n', '\n')
+    .replace(
+      /^([ \t]*)```[^\n]*\n([\s\S]*?)^[ \t]*```/gmu,
+      (_, indent: string, block: string) => {
+        // A fence nested in a list carries the list's indentation. A line may
+        // have less of it, so remove only the whitespace that is there.
+        const nesting = new RegExp(`^[ \\t]{0,${indent.length}}`, 'gmu');
+        blocks.push(block.replace(nesting, ''));
+        return '';
+      },
+    );
   return (
     blocks.some((block) => `\n${block}\n`.includes(`\n${command}\n`)) ||
     [...prose.matchAll(/`([^`\n]+)`/gu)].some(
