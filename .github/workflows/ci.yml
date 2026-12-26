@@ -467,6 +467,42 @@ jobs:
             exit 1
           fi
 
+  # Build the production image while Verify runs, so an admitted deployment
+  # only has to import it. deploy-console.yml checks it and builds from source
+  # when it is missing, so this job never decides CI's result.
+  console-image:
+    name: Build Console image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    env:
+      CI: 'true'
+      NX_DAEMON: 'false'
+      NX_PARALLEL: '1'
+      LCARS_CONSOLE_BUILD_CPUS: '1'
+      NODE_OPTIONS: --max-old-space-size=3072
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-pnpm
+      - name: Install pinned OCI tooling
+        run: |
+          image=apps/runner-autoscaler/runner-image
+          version="$(jq -r '[.releases[] | select(.repository == "google/go-containerregistry")][0].version' "$image/runtime-releases.json")"
+          TARGETARCH=amd64 bash "$image/install-github-release.sh" google/go-containerregistry "$version" crane "$RUNNER_TEMP/console-bin"
+          echo "$RUNNER_TEMP/console-bin" >> "$GITHUB_PATH"
+      - name: Build and verify the Console image
+        run: node tools/build-console-container.mjs .console-deploy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-image-${{ github.sha }}
+          path: .console-deploy
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   manual-browser:
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/console-browser-ci.yml
