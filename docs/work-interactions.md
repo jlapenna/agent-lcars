@@ -309,6 +309,9 @@ the text and request ID in `lcars work say`. Use summaries, checklists,
 comparisons, screenshots and linked deliverables. The Work page and Slack
 render the same validated data, with plain text as the fallback. No arbitrary
 HTML, Block Kit, actions or scripts. Require HTTPS links without credentials.
+LCARS never copies a run's final response into a thread, so an agent that
+finishes native Work a person asked for or answered publishes the result this
+way first. Without it the thread ends with only the final status.
 Keep private screenshots behind authenticated links. An update ID cannot be
 reused with different content.
 
