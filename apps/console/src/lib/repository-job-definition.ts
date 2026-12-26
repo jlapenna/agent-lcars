@@ -139,7 +139,8 @@ export const repositoryJobSchema = z
               } catch {
                 return false;
               }
-            }),
+            })
+            .default('UTC'),
         })
         .optional(),
     }),

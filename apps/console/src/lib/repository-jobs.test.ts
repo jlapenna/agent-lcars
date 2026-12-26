@@ -24,6 +24,7 @@ import {
   parseJobDefinition,
   renderHarnessJobPrompt,
   renderJobArtifactInstructions,
+  repositoryJobSchema,
 } from './repository-job-definition';
 import {
   appendRecipeInstructions,
@@ -616,6 +617,28 @@ describe('production repository job admission', () => {
     expect(jobDueAt(f.definition, new Date('2026-03-08T10:00:00Z'))).toBe(
       false,
     );
+  });
+  it('runs a schedule in UTC unless it names a zone', () => {
+    const { job } = fixture().definition;
+    const withSchedule = (schedule: object) => ({
+      ...job,
+      triggers: { ...job.triggers, schedule },
+    });
+    const parsed = repositoryJobSchema.parse(
+      withSchedule({ cron: '0 6 * * *' }),
+    );
+    expect(parsed.triggers.schedule?.timezone).toBe('UTC');
+    const definition = { ...fixture().definition, job: parsed };
+    expect(jobDueAt(definition, new Date('2026-10-27T06:00:00Z'))).toBe(true);
+    expect(jobDueAt(definition, new Date('2026-10-27T13:00:00Z'))).toBe(false);
+    // A zone that is present but wrong is an error, never a silent UTC.
+    for (const timezone of ['', null, 'Mars/Olympus']) {
+      expect(
+        repositoryJobSchema.safeParse(
+          withSchedule({ cron: '0 6 * * *', timezone }),
+        ).success,
+      ).toBe(false);
+    }
   });
   it('settles a lost recipe without creating an automatic successor', async () => {
     const f = fixture();
