@@ -4,9 +4,7 @@ Part of [Agent dispatch](../lifecycle-systems.md). Driven runs: modes, rounds, c
 
 ## Provider drive
 
-Every run of the five harnesses uses its driver. The Console says so in each run
-brief for as long as a worker image that still has the one-shot CLI path can be
-running.
+Every run of the five harnesses uses its driver.
 
 The direct runner starts each provider round through a **driver**, a Node
 process that speaks the harness's own programmatic protocol. The driver
@@ -227,4 +225,6 @@ it, so a save applies to the next claim, without a deploy.
   [review policy](../code-review-qualification.md#emergency-code-review-stop) does.
 
 The worker reports that it used a driver with its provider-start heartbeat, and
-the Work API's item read shows it as the run's `queue.drive`.
+the Work API's item read shows it as the run's `queue.drive`. The Console sends
+messages only to a run that reported one: Goose and claw jobs start a provider
+without a driver. Runs from before 2026-12-27 can show `cli`.
