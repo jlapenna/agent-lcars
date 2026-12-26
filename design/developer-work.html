@@ -568,7 +568,8 @@ function resultLink(t){
 // A queued or restarting run has no agent to read a message yet.
 const takesReplies = t => t.kind==='running'&&!['Queued','Retrying','Resuming'].includes(t.stage);
 function actionButton(t,detail=false){
-  if(t.kind==='cancelled'||t.kind==='done')return '';
+  if(t.kind==='done')return detail?`<button class="btn btn-primary" data-action="follow-up" data-id="${t.id}" aria-haspopup="dialog">${icon('reply')}Follow up</button>`:'';
+  if(t.kind==='cancelled')return '';
   if(t.kind==='running')return (detail&&takesReplies(t)?`<button class="btn btn-secondary" data-od-id="reply-running" data-action="reply" data-id="${t.id}" aria-haspopup="dialog">${icon('reply')}Reply</button>`:'')+`<button class="btn stop" data-od-id="cancel-work" data-action="stop" data-id="${t.id}" aria-haspopup="dialog">${icon('close')}Cancel work</button>`;
   const name=t.kind==='review'?'review':t.kind==='failed'?'retry':'reply';
   return `<button class="btn ${detail?'btn-primary':'pull btn-secondary'}" data-od-id="act-${t.id}" data-action="${name}" data-id="${t.id}" aria-label="${labelOf(t)} · ${escapeText(t.title)}">${icon(name)}${labelOf(t)}</button>`;
@@ -644,9 +645,10 @@ function sourceOptions(t){
   return choices;
 }
 function origins(t){
-  const buttons=Object.entries(sourceOptions(t)).filter(([key])=>key!=='fix').map(([key,item])=>
+  const follow=t.kind==='done'?'':`<button class="btn" data-action="follow-up" data-id="${t.id}" aria-haspopup="dialog">Follow up</button>`;
+  const buttons=Object.entries(sourceOptions(t)).filter(([key])=>key!=='fix'&&key!=='task').map(([key,item])=>
     `<button class="btn" aria-haspopup="dialog" data-action="derive" data-from="${key}" data-od-id="from-${key}" aria-label="New work from ${item.label}">${icon(key==='pr'?'pull':key==='issue'?'source':'file')}${item.label}</button>`);
-  return `<div class="origins" data-od-id="new-work-from"><span class="meta">New work from</span>${buttons.join('')}</div>`;
+  return `<div class="origins" data-od-id="new-work-from">${follow}<span class="meta">New work from</span>${buttons.join('')}</div>`;
 }
 function deliveryStrip(t){
   if(!t.pr)return '';
@@ -674,7 +676,8 @@ function nextActions(t){
   if(info?.failedCheck)primary='<button class="btn btn-primary" data-od-id="request-fix" data-action="derive" data-from="fix" aria-haspopup="dialog">Request a fix</button>';
   if(info?.merge==='Merged'&&!t.verified)primary='<button class="btn btn-primary" data-od-id="verify-deployment" data-action="verify">Verify deployment</button>';
   const link=t.kind==='done'&&!output?resultLink(t):'';
-  return primary||link?`<div class="actions">${primary}${link}</div>`:'';
+  const follow=t.kind==='done'&&(info?.failedCheck||(info?.merge==='Merged'&&!t.verified))?`<button class="btn btn-secondary" data-action="follow-up" data-id="${t.id}" aria-haspopup="dialog">Follow up</button>`:'';
+  return primary||link?`<div class="actions">${primary}${follow}${link}</div>`:'';
 }
 function changed(t){
   const info=deliveries[t.pr];
@@ -872,6 +875,28 @@ function steer(t){
     notify('Reply sent. The agent reads it while it works; if this run finishes first, it starts the next one.');
   },key);
 }
+function followUp(t){
+  const key='follow-up-'+t.id, canContinue=t.kind==='done';
+  const draft=state.drafts[key]||{text:'',outcome:canContinue?'continue':'separate'};
+  const body=`<p>${escapeText(t.title)}</p><p>${escapeText(t.message||t.request)}</p>
+    ${canContinue?`<fieldset class="field"><legend>Follow-up outcome</legend>
+      <label><input type="radio" name="outcome" value="continue" ${draft.outcome==='continue'?'checked':''}> Continue this task</label>
+      <label><input type="radio" name="outcome" value="separate" ${draft.outcome==='separate'?'checked':''}> Create a separate task</label></fieldset>`:'<p>Create a separate task linked to the original.</p><input type="hidden" name="outcome" value="separate">'}
+    ${messageField('What should happen next?',draft.text)}
+    <label id="follow-session" ${draft.outcome==='separate'?'hidden':''}><input type="checkbox" name="fresh" ${draft.fresh?'checked':''}> Start a new session</label>`;
+  showDialog('Follow up',body,draft.outcome==='continue'?'Continue task':'Create task',data=>{
+    if(data.outcome==='continue'){
+      resume(t,data.text.trim(),data.fresh?'Queued':'Resuming');return;
+    }
+    const text=data.text.trim(), task={id:Math.max(...state.items.map(item=>item.id))+1,repo:t.repo,kind:'running',stage:'Queued',type:'Change',title:text.split('\n')[0],request:text+'\n\nFollow-up to Task W-'+t.id,origin:'Task W-'+t.id,updated:Date.now()};
+    state.items.unshift(task);save();collapsed.delete('progress');go(url('overview',repo,task.id));notify('Separate task queued');
+  },key);
+  modal.querySelector('form').addEventListener('change',()=>{
+    const separate=modal.querySelector('[name=outcome]:checked')?.value==='separate'||!canContinue;
+    modal.querySelector('[type=submit]').textContent=separate?'Create task':'Continue task';
+    $('#follow-session').hidden=separate;
+  });
+}
 function respond(t,review=false){
   if(takesReplies(t)){steer(t);return}
   if(!['ask','review'].includes(t.kind))return;
@@ -933,6 +958,7 @@ document.addEventListener('click',e=>{
       $('[data-od-id="evidence"]').focus();notify('Deployment verified from sample evidence');break;
     }
     case 'derive':newWork(el.dataset.from);break;
+    case 'follow-up':followUp(t);break;
     case 'previous':stepTask(-1);break;
     case 'next':stepTask(1);break;
     case 'stop':cancelWork(t);break;

@@ -6,7 +6,10 @@ import { useLayoutEffect, useState } from 'react';
 
 import type { QuickTaskSourceIdentity } from '../lib/quick-task-evidence';
 import type { WatchedRepo } from '../lib/watched-repo';
-import type { QuickTaskActivation } from './quick-task-dialog';
+import type {
+  QuickTaskActivation,
+  QuickTaskFollowUp,
+} from './quick-task-dialog';
 
 const QuickTaskDialog = dynamic(
   // eslint-disable-next-line no-restricted-syntax -- #2201 intentional browser-only on-demand chunk; a static import downloads creation/evidence code before any decision can be used.
@@ -28,6 +31,7 @@ export function QuickTaskButton({
   size = 'compact-sm',
   primary = false,
   openInWorkspace = false,
+  followUp,
 }: {
   watchedRepos: WatchedRepo[];
   initialRepoKey?: string;
@@ -40,6 +44,7 @@ export function QuickTaskButton({
   primary?: boolean;
   /** Open the admitted task in the developer workspace. */
   openInWorkspace?: boolean;
+  followUp?: QuickTaskFollowUp;
 }) {
   const [hydrated, setHydrated] = useState(false);
   const [activation, setActivation] = useState<QuickTaskActivation | null>(
@@ -75,6 +80,7 @@ export function QuickTaskButton({
           initialRepoKey={initialRepoKey}
           initialDescription={initialDescription}
           openInWorkspace={openInWorkspace}
+          followUp={followUp}
           activation={activation}
           onReady={() => setReady(true)}
         />

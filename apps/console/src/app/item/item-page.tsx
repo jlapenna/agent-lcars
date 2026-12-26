@@ -3,6 +3,7 @@ import {
   type HandoffView,
   isSourceManagedWork,
   type ItemTimelineEvent,
+  workRepository,
 } from '@agent-lcars/work';
 import { type ItemView, latestRun } from '@agent-lcars/work/derive';
 import { Alert, Badge, Stack, Text } from '@mantine/core';
@@ -14,7 +15,11 @@ import type { ItemAnchor } from '../../lib/item-href';
 import { itemTimeline } from '../../lib/item-timeline';
 import type { LogicalWork, LogicalWorkState } from '../../lib/logical-work';
 import type { TaskDetailResult } from '../../lib/task-detail';
-import { replyOptions } from '../../lib/watched-repo';
+import {
+  replyOptions,
+  repoKey,
+  type WatchedRepo,
+} from '../../lib/watched-repo';
 import { PipelineBadge } from '../agent-activity-panel';
 import { ConsoleWorkspace } from '../console-workspace';
 import { IssueSourcePanel } from '../issue-source';
@@ -33,6 +38,7 @@ import {
 import { DeployStatus } from '../work/deploy-status';
 import { EditWork } from '../work/edit-work';
 import { WorkSourceEvents } from '../work/event-work-activity';
+import { RelatedWork } from '../work/related-work';
 import { WorkActions } from '../work/work-actions';
 import { AcceptancePanel } from './acceptance-panel';
 import { ItemHandoff, takeoverAnchor } from './item-handoff';
@@ -95,6 +101,7 @@ export interface ItemPageProps {
   handoff?: HandoffView;
   /** The admin gate covers both session links and GitHub deployment evidence. */
   canViewSessions: boolean;
+  watchedRepos?: WatchedRepo[];
 }
 
 /** Both item routes declare the same frame, so the Work destination stays
@@ -115,10 +122,31 @@ interface Sections {
   runs?: ReactNode;
 }
 
-export function nativeItemActions(item: ItemView, workspace = false) {
-  return isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
+export function nativeItemActions(
+  item: ItemView,
+  workspace = false,
+  watchedRepos: WatchedRepo[] = [],
+) {
+  if (
+    isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
     item.state === 'canceled' ||
-    (item.spec.pipeline === 'goose' && item.state === 'done') ? undefined : (
+    (item.spec.pipeline === 'goose' && item.state === 'done')
+  ) {
+    return item.state === 'done' &&
+      watchedRepos.some(
+        (repo) => repoKey(repo) === workRepository(item.spec),
+      ) ? (
+      <RelatedWork
+        repos={watchedRepos}
+        repository={workRepository(item.spec)}
+        kind="task"
+        id={item.id}
+        title={item.spec.title}
+        message={latestRun(item.runs)?.result?.message}
+      />
+    ) : undefined;
+  }
+  return (
     <WorkActions
       key={item.id}
       workspace={workspace}
@@ -135,11 +163,20 @@ export function nativeItemActions(item: ItemView, workspace = false) {
       cancel={cancelItem}
       redispatch={redispatchItem}
       reply={replyToWorkItem}
+      watchedRepos={
+        watchedRepos.some((repo) => repoKey(repo) === workRepository(item.spec))
+          ? watchedRepos
+          : []
+      }
+      repository={workRepository(item.spec)}
     />
   );
 }
 
-function nativeSections(item: NativeItemDetail): Sections {
+function nativeSections(
+  item: NativeItemDetail,
+  watchedRepos: WatchedRepo[],
+): Sections {
   const sourceManaged = isSourceManagedWork({
     origin: item.origin,
     spec: item.spec,
@@ -165,7 +202,7 @@ function nativeSections(item: NativeItemDetail): Sections {
         update={updateItem}
       />
     ),
-    actions: nativeItemActions(item),
+    actions: nativeItemActions(item, false, watchedRepos),
     timeline: item.timeline ?? [],
     history: item,
   };
@@ -308,6 +345,7 @@ export function ItemPageContent({
   detail,
   handoff,
   canViewSessions,
+  watchedRepos = [],
 }: ItemPageProps) {
   if (detail.status === 'error') {
     return (
@@ -322,7 +360,7 @@ export function ItemPageContent({
   }
   const sections = detail.task
     ? githubSections(detail.task, canViewSessions)
-    : nativeSections(detail.item);
+    : nativeSections(detail.item, watchedRepos);
   const artifactFilter = detail.task
     ? {
         kind: 'github' as const,

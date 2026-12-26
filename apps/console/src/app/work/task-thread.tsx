@@ -460,15 +460,17 @@ async function Conversation({
         </section>
       )}
       <div className="desk-context">
-        {origin.kind !== 'PR' && (
-          <RelatedWork
-            repos={watchedRepos}
-            repository={repository}
-            kind={origin.kind}
-            id={origin.id}
-            title={title}
-          />
-        )}
+        {origin.kind !== 'PR' &&
+          !(origin.kind === 'task' && item?.state === 'done' && actions) && (
+            <RelatedWork
+              repos={watchedRepos}
+              repository={repository}
+              kind={origin.kind}
+              id={origin.id}
+              title={title}
+              message={item?.runs.at(-1)?.result?.message}
+            />
+          )}
       </div>
       {!question && conversation}
     </section>
@@ -591,7 +593,7 @@ export async function TaskThread({
   return (
     <Conversation
       admin={isAdmin}
-      watchedRepos={watchedRepos}
+      watchedRepos={operatorLogin ? watchedRepos : []}
       origin={{ kind: 'task', id: focus }}
       eventWait={wait?.kind}
       item={item}
@@ -599,7 +601,7 @@ export async function TaskThread({
       repository={workRepository(item.spec)}
       details={itemHref({ workId: item.id })}
       label={wait ? 'Waiting for ' + wait.kind : label}
-      actions={nativeItemActions(item, true)}
+      actions={nativeItemActions(item, true, operatorLogin ? watchedRepos : [])}
     />
   );
 }

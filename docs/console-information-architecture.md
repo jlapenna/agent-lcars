@@ -257,6 +257,24 @@ conversation.
 Let the developer start a separate task from a previous task, issue, pull
 request or failing check. Prefill the repository and source reference in
 an editable New work draft. Only submission starts work.
+For a completed native task, offer one **Follow up** action in its workspace
+and full detail page. Its common dialog shows the latest agent response and
+asks **What should happen next?** Keep **Continue this task** selected by
+default: it submits a reply through the existing admission path and retains
+the task's conversation and history. **Create a separate task** uses the
+existing New work admission with the repository preselected and a source
+reference linking the original task. Show it only when creation is available.
+Keep one instruction draft when switching outcomes or dismissing the dialog;
+label submission **Continue task** or **Create task** to name its outcome.
+If another round arrives while drafting, dismiss the stale dialog and retain
+the instruction text for the next reply or follow-up. Screenshots belong to
+separate-task creation; require removing an attached screenshot before
+continuing, with a visible explanation rather than silently dropping it.
+Use an absolute Console link when including the original task in a new
+request, so copies filed on GitHub keep a working source reference.
+Session choice applies only to continuing the existing task. Source-managed,
+recipe and canceled tasks retain their existing continuation restrictions;
+when they only support separate work, explain that outcome in the dialog.
 Include the latest message when replying. Keep dismissed drafts on the same
 page and the dialog open on refusal. Keep session choice in the reply or
 issue retry dialog. Use existing action permissions for decisions, retries,

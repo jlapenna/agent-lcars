@@ -46,6 +46,7 @@ import {
   supportedAgentPipelines,
   type WatchedRepo,
 } from '../lib/watched-repo';
+import { NewSessionCheckbox } from './new-session-checkbox';
 import {
   readQuickTaskPreferences,
   writeQuickTaskPreferences,
@@ -90,6 +91,15 @@ export interface QuickTaskActivation {
   capturedAt: string;
 }
 
+export interface QuickTaskFollowUp {
+  context: { title: string; message?: string };
+  sourceHref: string;
+  /** Reuse the owning reply path; false keeps the draft open on refusal. */
+  continueTask?: (text: string, fresh: boolean) => Promise<boolean>;
+  /** Owned above a round's dialog so a live round update cannot discard it. */
+  draft?: { text: string; onChange: (text: string) => void };
+}
+
 /**
  * Creates a native Work item from Developer and dispatches it through
  * the canonical Work API.
@@ -107,6 +117,7 @@ export function QuickTaskDialog({
   activation,
   openInWorkspace,
   onReady,
+  followUp,
 }: {
   /** Passed down from the server component that already resolved
    * getWatchedRepos() - this is a client component, and AGENT_LCARS_
@@ -120,10 +131,13 @@ export function QuickTaskDialog({
   activation: QuickTaskActivation;
   openInWorkspace?: boolean;
   onReady?: () => void;
+  followUp?: QuickTaskFollowUp;
 }) {
   const router = useRouter();
   const [opened, setOpened] = useState(false);
-  const [description, setDescription] = useState('');
+  const [localDescription, setLocalDescription] = useState('');
+  const description = followUp?.draft?.text ?? localDescription;
+  const setDescription = followUp?.draft?.onChange ?? setLocalDescription;
   const [screenshot, setScreenshot] = useState<File | null>(null);
   const [source, setSource] =
     useState<QuickTaskSourceContext>(emptySourceContext);
@@ -138,7 +152,18 @@ export function QuickTaskDialog({
   );
   const [fileGithubIssue, setFileGithubIssue] = useState(false);
   const [readOnlyReport, setReadOnlyReport] = useState(false);
+  const [separateTask, setSeparateTask] = useState(!followUp?.continueTask);
+  const [fresh, setFresh] = useState(false);
+  const [continuing, setContinuing] = useState(false);
   const submitInFlightRef = useRef(false);
+  const continueInFlightRef = useRef(false);
+  const continuingTask = !!followUp?.continueTask && !separateTask;
+  const requestDescription = followUp
+    ? description.trim() +
+      '\n\nFollow-up to [original task](' +
+      new URL(followUp.sourceHref, window.location.origin).href +
+      ')'
+    : description;
 
   // Live updates replace the watched list. Apply URL and browser defaults
   // only on entry to a scope, never over a draft's explicit target or agent.
@@ -174,7 +199,7 @@ export function QuickTaskDialog({
 
   const issueBody = selectedRepo
     ? composeQuickTaskIssueBody(
-        { description, screenshot: '', source },
+        { description: requestDescription, screenshot: '', source },
         {
           owner: selectedRepo.owner,
           name: selectedRepo.name,
@@ -184,9 +209,12 @@ export function QuickTaskDialog({
   const issueTitle = deriveQuickTaskTitle(description);
   const lowInformationGuidance = lowInformationQuickTaskGuidance(description);
 
-  const close = () => setOpened(false);
+  const close = () => {
+    if (!continueInFlightRef.current) setOpened(false);
+  };
 
   const open = () => {
+    if (continueInFlightRef.current) return;
     submitInFlightRef.current = false;
     // Preserve a draft when the modal is merely closed and reopened. A new
     // source snapshot is captured after each successful submission, when
@@ -386,8 +414,55 @@ export function QuickTaskDialog({
   const handleSubmitShortcut = (event: React.KeyboardEvent) => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      handleCreate();
+      handleSubmit();
     }
+  };
+
+  const handleSubmit = () => {
+    if (!continuingTask) {
+      handleCreate();
+      return;
+    }
+    const text = description.trim();
+    if (
+      !text ||
+      screenshot ||
+      continueInFlightRef.current ||
+      !followUp?.continueTask
+    )
+      return;
+    continueInFlightRef.current = true;
+    setContinuing(true);
+    const continueTask = followUp.continueTask;
+    startTransition(async () => {
+      try {
+        if (await continueTask(text, fresh)) {
+          resetDraft();
+          setOpened(false);
+        }
+      } catch (error) {
+        showErrorToast(
+          error instanceof Error
+            ? error.message
+            : 'Could not continue this task',
+        );
+      } finally {
+        continueInFlightRef.current = false;
+        setContinuing(false);
+      }
+    });
+  };
+
+  const resetDraft = () => {
+    setDescription('');
+    setPriority('normal');
+    setFallbackPipelines([]);
+    setReadOnlyReport(false);
+    setFresh(false);
+    setSeparateTask(!followUp?.continueTask);
+    setScreenshot(null);
+    setFileGithubIssue(false);
+    setSource(emptySourceContext());
   };
 
   const handleCreate = () => {
@@ -438,18 +513,12 @@ export function QuickTaskDialog({
             ),
           }),
       ...(readOnlyReport ? { deliverable: 'report' } : {}),
-      description,
+      description: requestDescription,
       source,
       ...(screenshot ? { file: screenshot } : {}),
       ...(fileGithubIssue && !readOnlyReport ? { fileGithubIssue: true } : {}),
     };
-    setDescription('');
-    setPriority('normal');
-    setFallbackPipelines([]);
-    setReadOnlyReport(false);
-    setScreenshot(null);
-    setFileGithubIssue(false);
-    setSource(emptySourceContext());
+    resetDraft();
     close();
     notifications.show(pendingNotification(request));
     launchSubmission(request);
@@ -521,13 +590,62 @@ export function QuickTaskDialog({
     <Modal
       opened={opened}
       onClose={close}
-      title="Create work item"
+      title={followUp ? 'Follow up' : 'Create work item'}
       size="lg"
       closeButtonProps={{ 'aria-label': 'Close' }}
     >
       <Stack gap="sm">
+        {followUp && (
+          <>
+            <Text component="a" href={followUp.sourceHref} fw={600}>
+              {followUp.context.title}
+            </Text>
+            {followUp.context.message && (
+              <Text
+                size="sm"
+                style={{
+                  maxHeight: '25dvh',
+                  overflow: 'auto',
+                  whiteSpace: 'pre-wrap',
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {followUp.context.message}
+              </Text>
+            )}
+            {followUp.continueTask && watchedRepos.length > 0 ? (
+              <Radio.Group
+                aria-label="Follow-up outcome"
+                value={separateTask ? 'separate' : 'continue'}
+                onChange={(value) => setSeparateTask(value === 'separate')}
+              >
+                <Stack gap="xs">
+                  <Radio
+                    value="continue"
+                    label="Continue this task"
+                    description="Keep the conversation and history in this task."
+                    disabled={continuing}
+                  />
+                  <Radio
+                    value="separate"
+                    label="Create a separate task"
+                    description="Start a distinct goal linked to this task."
+                    disabled={continuing}
+                  />
+                </Stack>
+              </Radio.Group>
+            ) : (
+              <Text size="sm">
+                {followUp.continueTask
+                  ? 'Continue this task with its conversation and history.'
+                  : 'Create a separate task linked to the original.'}
+              </Text>
+            )}
+          </>
+        )}
         <Textarea
-          label="Description"
+          label={followUp ? 'What should happen next?' : 'Description'}
+          disabled={continuing}
           data-autofocus
           value={description}
           onChange={(e) => {
@@ -543,153 +661,191 @@ export function QuickTaskDialog({
           minRows={4}
           maxRows={10}
         />
-        {lowInformationGuidance && (
-          <Text size="xs" c="orange" role="status">
-            {lowInformationGuidance} You can still file this task as-is.
-          </Text>
-        )}
-        <Radio.Group
-          aria-label="Outcome"
-          value={readOnlyReport ? 'report' : 'change'}
-          onChange={(value) => {
-            setReadOnlyReport(value === 'report');
-            if (value === 'report') setFileGithubIssue(false);
-          }}
-        >
-          <div className="dialog-outcome">
-            <Radio
-              value="change"
-              label="Make a change"
-              description="Implement and verify the change."
-            />
-            <Radio
-              value="report"
-              label="Read-only report"
-              description="Return findings here without edits."
-            />
-          </div>
-        </Radio.Group>
-        <div className="dialog-settings">
-          {watchedRepos.length === 1 && selectedRepo && (
-            <Text size="sm">Repo · {repoKey(selectedRepo)}</Text>
-          )}
-          {(watchedRepos.length > 1 || !selectedRepo) && (
-            <Select
-              label="Repo"
-              data={watchedRepos.map((repo) => ({
-                value: repoKey(repo),
-                label: repoDisplayName(repo),
-              }))}
-              value={selectedRepo ? targetKey : null}
-              placeholder="Choose a repository"
-              onChange={(value) => {
-                const nextRepo = watchedRepos.find(
-                  (repo) => repoKey(repo) === value,
-                );
-                if (!nextRepo) return;
-                const nextPipelines = supportedAgentPipelines(nextRepo);
-                const nextPipeline = nextPipelines.includes(pipeline)
-                  ? pipeline
-                  : nextPipelines[0];
-                setTargetKey(repoKey(nextRepo));
-                if (nextPipeline) {
-                  setPipeline(nextPipeline);
-                  writeQuickTaskPreferences({
-                    repoKey: repoKey(nextRepo),
-                    pipeline: nextPipeline,
-                  });
-                }
-              }}
-              allowDeselect={false}
-            />
-          )}
-        </div>
-        <details
-          className="lcars-disclosure"
-          open={openInWorkspace ? undefined : true}
-        >
-          <summary className="lcars-disclosure__summary">
-            Options · {effectivePipeline} · {priority}
-          </summary>
-          <Stack gap="sm">
-            <Select
-              label="Agent"
-              data={pipelineOptions}
-              value={effectivePipeline ?? null}
-              onChange={(value) => {
-                const nextPipeline = (value as AgentPipeline) ?? 'claude';
-                setPipeline(nextPipeline);
-                if (selectedRepo) {
-                  writeQuickTaskPreferences({
-                    repoKey: repoKey(selectedRepo),
-                    pipeline: nextPipeline,
-                  });
-                }
-              }}
-              allowDeselect={false}
-              disabled={pipelineOptions.length === 0}
-            />
-            <NativeSelect
-              label="Priority"
-              data={QUEUE_PRIORITIES.map((value) => ({ value, label: value }))}
-              value={priority}
-              onChange={(event) =>
-                setPriority(event.currentTarget.value as QueuePriority)
-              }
-            />
-            {options}
-          </Stack>
-        </details>
-        {description.trim() && (
-          <details className="lcars-disclosure">
-            <summary className="lcars-disclosure__summary">
-              Preview request
-            </summary>
-            <Paper withBorder p="sm" data-testid="quick-task-preview">
+        {continuingTask && (
+          <>
+            {screenshot && (
               <Stack gap="xs">
-                <Group gap="xs" align="flex-start" wrap="nowrap">
-                  <Text fw={600} size="xs">
-                    Title
-                  </Text>
-                  <Text size="xs" data-testid="quick-task-preview-title">
-                    {issueTitle}
-                  </Text>
-                </Group>
-                <Text fw={600} size="xs">
-                  Body
+                <Text role="alert" size="sm">
+                  Screenshots can only be sent with a separate task. Remove the
+                  screenshot to continue this task.
                 </Text>
-                <Box
-                  component="pre"
-                  data-testid="quick-task-preview-body"
-                  m={0}
-                  p="xs"
-                  style={{
-                    fontFamily: 'monospace',
-                    fontSize: 'var(--mantine-font-size-xs)',
-                    overflowX: 'auto',
-                    whiteSpace: 'pre-wrap',
-                  }}
+                <Button
+                  variant="default"
+                  disabled={continuing}
+                  onClick={() => setScreenshot(null)}
                 >
-                  {issueBody}
-                </Box>
-                <Text size="xs" c="dimmed">
-                  Source context and attached evidence are delivered with the
-                  work item so the assigned agent can inspect them.
-                </Text>
+                  Remove screenshot
+                </Button>
               </Stack>
-            </Paper>
-          </details>
+            )}
+            <NewSessionCheckbox
+              checked={fresh}
+              onChange={setFresh}
+              disabled={continuing}
+            />
+          </>
+        )}
+        {!continuingTask && (
+          <>
+            {lowInformationGuidance && (
+              <Text size="xs" c="orange" role="status">
+                {lowInformationGuidance} You can still file this task as-is.
+              </Text>
+            )}
+            <Radio.Group
+              aria-label="Outcome"
+              value={readOnlyReport ? 'report' : 'change'}
+              onChange={(value) => {
+                setReadOnlyReport(value === 'report');
+                if (value === 'report') setFileGithubIssue(false);
+              }}
+            >
+              <div className="dialog-outcome">
+                <Radio
+                  value="change"
+                  label="Make a change"
+                  description="Implement and verify the change."
+                />
+                <Radio
+                  value="report"
+                  label="Read-only report"
+                  description="Return findings here without edits."
+                />
+              </div>
+            </Radio.Group>
+            <div className="dialog-settings">
+              {watchedRepos.length === 1 && selectedRepo && (
+                <Text size="sm">Repo · {repoKey(selectedRepo)}</Text>
+              )}
+              {(watchedRepos.length > 1 || !selectedRepo) && (
+                <Select
+                  label="Repo"
+                  data={watchedRepos.map((repo) => ({
+                    value: repoKey(repo),
+                    label: repoDisplayName(repo),
+                  }))}
+                  value={selectedRepo ? targetKey : null}
+                  placeholder="Choose a repository"
+                  onChange={(value) => {
+                    const nextRepo = watchedRepos.find(
+                      (repo) => repoKey(repo) === value,
+                    );
+                    if (!nextRepo) return;
+                    const nextPipelines = supportedAgentPipelines(nextRepo);
+                    const nextPipeline = nextPipelines.includes(pipeline)
+                      ? pipeline
+                      : nextPipelines[0];
+                    setTargetKey(repoKey(nextRepo));
+                    if (nextPipeline) {
+                      setPipeline(nextPipeline);
+                      writeQuickTaskPreferences({
+                        repoKey: repoKey(nextRepo),
+                        pipeline: nextPipeline,
+                      });
+                    }
+                  }}
+                  allowDeselect={false}
+                />
+              )}
+            </div>
+            <details
+              className="lcars-disclosure"
+              open={openInWorkspace ? undefined : true}
+            >
+              <summary className="lcars-disclosure__summary">
+                Options · {effectivePipeline} · {priority}
+              </summary>
+              <Stack gap="sm">
+                <Select
+                  label="Agent"
+                  data={pipelineOptions}
+                  value={effectivePipeline ?? null}
+                  onChange={(value) => {
+                    const nextPipeline = (value as AgentPipeline) ?? 'claude';
+                    setPipeline(nextPipeline);
+                    if (selectedRepo) {
+                      writeQuickTaskPreferences({
+                        repoKey: repoKey(selectedRepo),
+                        pipeline: nextPipeline,
+                      });
+                    }
+                  }}
+                  allowDeselect={false}
+                  disabled={pipelineOptions.length === 0}
+                />
+                <NativeSelect
+                  label="Priority"
+                  data={QUEUE_PRIORITIES.map((value) => ({
+                    value,
+                    label: value,
+                  }))}
+                  value={priority}
+                  onChange={(event) =>
+                    setPriority(event.currentTarget.value as QueuePriority)
+                  }
+                />
+                {options}
+              </Stack>
+            </details>
+            {description.trim() && (
+              <details className="lcars-disclosure">
+                <summary className="lcars-disclosure__summary">
+                  Preview request
+                </summary>
+                <Paper withBorder p="sm" data-testid="quick-task-preview">
+                  <Stack gap="xs">
+                    <Group gap="xs" align="flex-start" wrap="nowrap">
+                      <Text fw={600} size="xs">
+                        Title
+                      </Text>
+                      <Text size="xs" data-testid="quick-task-preview-title">
+                        {issueTitle}
+                      </Text>
+                    </Group>
+                    <Text fw={600} size="xs">
+                      Body
+                    </Text>
+                    <Box
+                      component="pre"
+                      data-testid="quick-task-preview-body"
+                      m={0}
+                      p="xs"
+                      style={{
+                        fontFamily: 'monospace',
+                        fontSize: 'var(--mantine-font-size-xs)',
+                        overflowX: 'auto',
+                        whiteSpace: 'pre-wrap',
+                      }}
+                    >
+                      {issueBody}
+                    </Box>
+                    <Text size="xs" c="dimmed">
+                      Source context and attached evidence are delivered with
+                      the work item so the assigned agent can inspect them.
+                    </Text>
+                  </Stack>
+                </Paper>
+              </details>
+            )}
+          </>
         )}
         <Group justify="flex-end">
           <Button
             disabled={
+              continuing ||
+              (continuingTask && screenshot !== null) ||
               !description.trim() ||
-              !selectedRepo ||
-              pipelineOptions.length === 0
+              (!continuingTask &&
+                (!selectedRepo || pipelineOptions.length === 0))
             }
-            onClick={handleCreate}
+            loading={continuing}
+            onClick={handleSubmit}
           >
-            Create work item
+            {followUp
+              ? continuingTask
+                ? 'Continue task'
+                : 'Create task'
+              : 'Create work item'}
           </Button>
         </Group>
       </Stack>

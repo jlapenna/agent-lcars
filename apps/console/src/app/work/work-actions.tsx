@@ -6,8 +6,11 @@ import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { itemHref } from '../../lib/item-href';
+import type { WatchedRepo } from '../../lib/watched-repo';
 import { ReplyDialog } from '../item/reply-dialog';
 import { NewSessionCheckbox } from '../new-session-checkbox';
+import { QuickTaskButton } from '../quick-task-button';
 import { replyAdmissionMessage } from '../reply-admission-message';
 import { showErrorToast } from '../show-error-toast';
 import { useResolution } from '../work/triage';
@@ -76,6 +79,8 @@ export function WorkActions({
   issueBacked = false,
   workspace = false,
   takesReplies = false,
+  watchedRepos = [],
+  repository,
 }: {
   id: string;
   state: ItemState;
@@ -101,6 +106,8 @@ export function WorkActions({
   workspace?: boolean;
   /** The agent at work reads a reply during its current run. */
   takesReplies?: boolean;
+  watchedRepos?: WatchedRepo[];
+  repository?: string;
 }) {
   const router = useRouter();
   const resolve = useResolution();
@@ -177,37 +184,40 @@ export function WorkActions({
     });
   };
 
+  const continueTask = async (text: string, fresh: boolean) => {
+    if (!text || reply === undefined) return false;
+    const [err, result] = await reply({
+      id,
+      text,
+      ...(fresh && !live ? { resume: false } : {}),
+    });
+    if (err) {
+      showErrorToast(err.message);
+      return false;
+    }
+    setAdmission(
+      result
+        ? {
+            id: result.id,
+            runId: result.admittedRunId,
+            title: result.spec.title,
+            resumed: result.resumed,
+            fresh,
+            steered: result.steered === true,
+          }
+        : undefined,
+    );
+    setReplyFor(undefined);
+    setFresh(false);
+    setReplyText('');
+    notifications.show({ message: 'Replied', color: 'green' });
+    // A steer leaves the item at work, so it resolves nothing.
+    if (result?.steered || !resolve(id)) router.refresh();
+    return true;
+  };
   const runReply = () => {
-    const text = replyText.trim();
-    if (!text || reply === undefined) return;
     startTransition(async () => {
-      const [err, result] = await reply({
-        id,
-        text,
-        ...(fresh && !live ? { resume: false } : {}),
-      });
-      if (err) {
-        showErrorToast(err.message);
-        return;
-      }
-      setAdmission(
-        result
-          ? {
-              id: result.id,
-              runId: result.admittedRunId,
-              title: result.spec.title,
-              resumed: result.resumed,
-              fresh,
-              steered: result.steered === true,
-            }
-          : undefined,
-      );
-      setReplyFor(undefined);
-      setFresh(false);
-      setReplyText('');
-      notifications.show({ message: 'Replied', color: 'green' });
-      // A steer leaves the item at work, so it resolves nothing.
-      if (result?.steered || !resolve(id)) router.refresh();
+      await continueTask(replyText.trim(), fresh);
     });
   };
 
@@ -242,11 +252,10 @@ export function WorkActions({
           </Text>
         </Stack>
       )}
-      {canReply && (
+      {canReply && state !== 'done' && (
         <ReplyDialog
           context={context}
           opened={replyFor === round}
-          followUp={state === 'done'}
           pending={isPending}
           text={replyText}
           onChange={setReplyText}
@@ -308,18 +317,35 @@ export function WorkActions({
       )}
       <Group gap="xs">
         {retryFirst && retryButton}
-        {canReply && (
-          <Button
-            size="compact-sm"
-            variant={retryFirst || live ? 'default' : 'filled'}
-            aria-label={named('Reply to')}
-            aria-haspopup="dialog"
-            disabled={isPending}
-            onClick={() => setReplyFor(round)}
-          >
-            {state === 'done' ? 'Follow up' : 'Reply'}
-          </Button>
-        )}
+        {canReply &&
+          (state === 'done' ? (
+            <QuickTaskButton
+              key={round}
+              primary
+              watchedRepos={watchedRepos}
+              initialRepoKey={repository}
+              label="Follow up"
+              sourceIdentities={[{ label: 'Task', value: id }]}
+              openInWorkspace={workspace}
+              followUp={{
+                context: context ?? { title: label ?? id },
+                sourceHref: itemHref({ workId: id }),
+                continueTask,
+                draft: { text: replyText, onChange: setReplyText },
+              }}
+            />
+          ) : (
+            <Button
+              size="compact-sm"
+              variant={retryFirst || live ? 'default' : 'filled'}
+              aria-label={named('Reply to')}
+              aria-haspopup="dialog"
+              disabled={isPending}
+              onClick={() => setReplyFor(round)}
+            >
+              Reply
+            </Button>
+          ))}
         {!retryFirst && retryButton}
         {canCancel && (
           <Button

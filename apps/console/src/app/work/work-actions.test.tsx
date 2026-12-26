@@ -20,10 +20,40 @@ vi.mock('next/navigation', () => ({
 async function draftReply(value: string) {
   expect(screen.queryByRole('textbox')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /^(Reply|Follow up)$/ }));
+  await screen.findByRole('dialog', undefined, { timeout: 5_000 });
   fireEvent.change(await screen.findByRole('textbox'), { target: { value } });
 }
 
 describe('WorkActions', () => {
+  it('keeps a follow-up instruction when another round arrives before submission', async () => {
+    const props = {
+      id: 'ID1',
+      cancel: vi.fn(),
+      redispatch: vi.fn(),
+      reply: vi.fn(),
+    };
+    const view = (state: 'done' | 'running', round: number) => (
+      <MantineProvider>
+        <WorkActions
+          {...props}
+          state={state}
+          latestRunId={'work:ID1/r' + round}
+        />
+      </MantineProvider>
+    );
+    const { rerender } = render(view('done', 1));
+    await draftReply('Check snapshots too.');
+    rerender(view('running', 2));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    rerender(view('done', 2));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Follow up', exact: true }),
+    );
+    expect(await screen.findByRole('textbox')).toHaveValue(
+      'Check snapshots too.',
+    );
+    expect(props.reply).not.toHaveBeenCalled();
+  });
   it('does not open a stale reply when a new question arrives', async () => {
     const props = {
       id: 'ID1',
@@ -282,7 +312,9 @@ describe('WorkActions', () => {
       // Reply starts an async transition; finish its act scope before
       // applying the refresh, even if the draft has already cleared.
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+        fireEvent.click(
+          screen.getByRole('button', { name: /^(Send reply|Continue task)$/ }),
+        );
       });
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       // Apply the real refresh's new state; a permanently parked test would
