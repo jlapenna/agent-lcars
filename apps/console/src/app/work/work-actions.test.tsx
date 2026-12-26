@@ -88,11 +88,11 @@ describe('WorkActions', () => {
       </MantineProvider>,
     );
     expect(screen.getByRole('button', { name: /Cancel/ })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: /Redispatch/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
   });
   it.each(['parked', 'failed'] as const)(
-    'offers redispatch for %s and cancel unless settled',
+    'offers retry for %s and cancel unless settled',
     (state) => {
       const noop = vi.fn(async () => [null, undefined] as const);
       const { rerender } = render(
@@ -106,7 +106,7 @@ describe('WorkActions', () => {
           />
         </MantineProvider>,
       );
-      expect(screen.getByRole('button', { name: /Redispatch/ })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /Retry/ })).toBeEnabled();
       expect(screen.getByRole('button', { name: /Cancel/ })).toBeEnabled();
       rerender(
         <MantineProvider>
@@ -119,12 +119,12 @@ describe('WorkActions', () => {
           />
         </MantineProvider>,
       );
-      expect(screen.queryByRole('button', { name: /Redispatch/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull();
       expect(screen.queryByRole('button', { name: /Cancel/ })).toBeNull();
     },
   );
 
-  it.each(['Reply', 'Redispatch'])(
+  it.each(['Reply', 'Retry'])(
     'starts fresh for a single %s on an issue',
     async (action) => {
       const submit = vi.fn().mockResolvedValue([null, undefined]);

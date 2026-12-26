@@ -198,10 +198,10 @@ test.describe('native Work mutation journeys', () => {
       if (route.request().headers()['next-action']) await held;
       await route.fallback();
     });
-    await page.getByRole('button', { name: 'Redispatch', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
     try {
       await expect(
-        page.getByRole('button', { name: 'Redispatch', exact: true }),
+        page.getByRole('button', { name: 'Retry', exact: true }),
       ).toBeDisabled();
       await expect(
         page.getByRole('button', { name: 'Cancel', exact: true }),
@@ -322,13 +322,13 @@ test.describe('native Work mutation journeys', () => {
   }) => {
     await page.goto(DETAIL);
     await expect(
-      page.getByRole('button', { name: 'Redispatch', exact: true }),
+      page.getByRole('button', { name: 'Retry', exact: true }),
     ).toBeVisible();
     const canceled = await request.post(`${API}/cancel`, {
       headers: workAdminHeaders(baseURL),
     });
     expect(canceled.ok()).toBe(true);
-    await page.getByRole('button', { name: 'Redispatch', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(
       page.getByText('only a parked or failed item can be redispatched'),
     ).toBeVisible();
@@ -436,7 +436,7 @@ test('Developer workspace starts a request in a dialog and opens the admitted co
   await page.goto('/work');
   const start = page.getByRole('button', { name: 'New work' });
   await start.click();
-  const compose = page.getByRole('dialog', { name: 'Create work item' });
+  const compose = page.getByRole('dialog', { name: 'New work' });
   await expect(compose.getByLabel('Description')).toBeFocused();
   await compose
     .getByLabel('Description', { exact: true })
@@ -456,7 +456,7 @@ test('Developer workspace starts a request in a dialog and opens the admitted co
   await expect(
     compose.getByRole('radio', { name: 'Read-only report' }),
   ).toBeChecked();
-  await compose.getByRole('button', { name: 'Create work item' }).click();
+  await compose.getByRole('button', { name: 'Start report' }).click();
   await expect(page).toHaveURL(/\/work\?focus=/);
   const selected = page.getByRole('region', { name: 'Selected work' });
   await expect(
@@ -741,7 +741,15 @@ test('Developer workspace opens a failed check in a fix draft on a phone', async
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
-  await page.getByRole('button', { name: 'Request a fix' }).click();
+  const requestFix = page.getByRole('button', {
+    name: 'Request a fix',
+    exact: true,
+  });
+  await expect(requestFix).toHaveCount(1);
+  await expect(
+    page.getByRole('button', { name: 'Start from PR', exact: true }),
+  ).toHaveCount(0);
+  await requestFix.click();
   await expect(
     page.getByRole('dialog').getByLabel('Description', { exact: true }),
   ).toHaveValue(/sprinkles#9420[\s\S]*Storage tests/);

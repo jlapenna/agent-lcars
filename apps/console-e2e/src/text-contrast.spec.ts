@@ -246,9 +246,7 @@ async function prepareContrastState(page: Page, name: string) {
   } else if (name === 'Work create') {
     await page.getByRole('button', { name: 'New work' }).click();
     await expect(
-      page
-        .getByRole('dialog')
-        .getByRole('heading', { name: 'Create work item' }),
+      page.getByRole('dialog').getByRole('heading', { name: 'New work' }),
     ).toBeVisible();
     await page
       .getByRole('dialog')
