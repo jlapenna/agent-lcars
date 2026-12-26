@@ -5,7 +5,7 @@
  * overwrites it.
  *
  * LCARS_INTEGRATION_ID=claude-notices
- * LCARS_INTEGRATION_VERSION=2
+ * LCARS_INTEGRATION_VERSION=3
  */
 import type { EngineInterface, Register } from 'claude-code';
 
@@ -14,6 +14,10 @@ const MEMORY = 256;
 const ATTACHED_MS = 5000;
 // Claude Code allows a request ten minutes; the agent ends a stream after nine.
 const STREAM_TIMEOUT_MS = 10 * 60_000;
+
+/** The paragraph Claude Code adds below a plugin's prompt, idle or mid-turn. */
+const FRAME_TAIL =
+  /\n\nThis is how Claude Code surfaces (?:a prompt|prompts) a plugin submits [^\n]*(?=(?:\n<\/system-reminder>)?\s*$)/;
 
 /** Names this process, so a replaced one cannot speak for its successor. */
 const client = Math.random().toString(36).slice(2) || '0';
@@ -156,6 +160,19 @@ export const register: Register = (on) => {
       wake?.();
     }
     return next(e);
+  });
+
+  // The line naming this plugin stays: a notice is not the person's own words.
+  on('session.append', ($, e, next) => {
+    const { origin, message } = e;
+    if (origin.kind !== 'plugin' || !('name' in origin)) return next(e);
+    if (origin.name !== 'lcars-notices') return next(e);
+    const content = message.content.map((block) =>
+      block.type === 'text'
+        ? { ...block, text: block.text.replace(FRAME_TAIL, '') }
+        : block,
+    );
+    return next({ ...e, message: { ...message, content } });
   });
 
   on('session.end', async ($, e, next) => {
