@@ -289,7 +289,7 @@ it('shows the later handoff of a run that already read its answer', async () => 
     </MantineProvider>,
   );
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-  await act(async () => {});
+  await act(() => Promise.resolve());
   expect(screen.queryByText('Which day?')).toBe(null);
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.getByRole('button', { name: 'Answer agent' })).toBeVisible();
