@@ -1270,11 +1270,15 @@ An operator can stop starting runs of a coding agent on Console Settings, under
 **Coding agents**. An agent that is off is left out of every claim:
 
 - Its queued and new runs wait, and start when it is turned on again. They are
-  not failed, canceled or moved to another agent. An operator can still cancel
-  or redispatch them.
+  not failed, canceled or moved to another agent, including by the stalled-review
+  and provider-cooldown reroutes. An operator can still cancel or redispatch
+  them.
+- Work that falls back from another agent goes to an agent that is off only when
+  every other one it may use is cooling down, and then waits there.
 - A run already started goes on. Cancel it if it has to stop.
 - Waiting runs count as deliberate provider waits in the queue metrics, so they
-  raise no stalled-queue alert.
+  raise no stalled-queue alert. Their queue age and the 30-minute stall window
+  start when the agent is turned on again.
 
 The setting is `console-settings/agent-dispatch` in the application dispatch
 database, and its `revisions` subcollection holds each edit. Every claim reads
@@ -1282,7 +1286,8 @@ it, so a save applies to the next claim, without a deploy.
 
 - Until the first save every agent is on.
 - If the setting cannot be read within two seconds, or is invalid, that claim
-  starts nothing and the executor asks again on its next poll.
+  starts nothing and the executor asks again on its next poll. No waiting run is
+  moved to another agent either.
 - Each edit compares the displayed revision and writes the new revision, actor,
   time and before and after values atomically, as the
   [review policy](code-review-qualification.md#emergency-code-review-stop) does.
