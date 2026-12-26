@@ -40,7 +40,9 @@ packages it with the pinned distroless `nonroot` base of the node base image's
 major using Crane, without a Docker daemon or
 Cloud Build. Its construction job stays on GitHub-hosted `ubuntu-slim` within
 that lane's 1 CPU / 5 GiB / 14 GiB / 15-minute ceiling; the architecture-neutral
-import job runs on `agent-lcars-ci`. The private-LAN L2
+import job runs on `agent-lcars-ci-light`. CI's `Build Console image` job runs the
+same build ahead of time on that lane, as
+[deployment boundary](deployment-boundary.md) describes. The private-LAN L2
 is not a production prerequisite; dependencies and the complete bundle are
 prepared inside the construction job.
 
