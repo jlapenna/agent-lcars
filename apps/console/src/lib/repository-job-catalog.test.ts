@@ -537,6 +537,54 @@ it('refreshes oldest repositories first within a bounded batch and advances on t
   ]);
 });
 
+it('reads and writes the jobs of one repository side by side, eight at most', async () => {
+  let active = 0;
+  let peak = 0;
+  const together = async <T>(work: () => Promise<T>): Promise<T> => {
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    return work().finally(() => active--);
+  };
+  class SlowStore extends MemoryJobStore {
+    override mutate(...args: Parameters<MemoryJobStore['mutate']>) {
+      return together(() => super.mutate(...args));
+    }
+  }
+  const names = Array.from({ length: 12 }, (_, i) => `job-${i}`);
+  const fetchStub = github({
+    'owner/repo': Object.fromEntries(
+      names.map((name) => [name, catalogFiles()]),
+    ),
+  });
+  vi.stubGlobal('fetch', (url: string) => together(() => fetchStub(url)));
+  const store = new SlowStore();
+  const refresh = () =>
+    refreshJobCatalog(
+      store,
+      'owner/repo',
+      tokens(),
+      new Date(),
+      () => undefined,
+    );
+  await refresh();
+  expect(peak).toBe(8);
+  expect([...store.rows.values()].map((row) => row.name).sort()).toEqual(
+    [...names].sort(),
+  );
+  // One failed write still lets the others settle before the refresh fails.
+  const mutate = vi
+    .spyOn(store, 'mutate')
+    .mockRejectedValueOnce(new Error('store unavailable'));
+  await expect(refresh()).rejects.toThrow('store unavailable');
+  expect(active).toBe(0);
+  expect(mutate).toHaveBeenCalledTimes(names.length * 2);
+  expect(
+    [...store.rows.values()].every(
+      (row) => !row.enabled && row.error === 'Source refresh failed',
+    ),
+  ).toBe(true);
+});
+
 it('names the enabled repositories a tick had no time to refresh', async () => {
   const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
   const store = new MemoryJobStore();

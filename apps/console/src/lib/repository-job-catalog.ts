@@ -22,6 +22,28 @@ export type JobAuthorization = (
   definition: JobDefinition,
 ) => boolean;
 
+/** Jobs of one repository read or written at once. */
+const JOBS_AT_ONCE = 8;
+
+/** Runs `work` for every item, at most `JOBS_AT_ONCE` at a time. Every item
+ * settles before the first failure is thrown, so none runs on afterwards. */
+async function forEachJob<T>(
+  items: readonly T[],
+  work: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  const failures: unknown[] = [];
+  const queue = items.entries();
+  await Promise.all(
+    Array.from({ length: JOBS_AT_ONCE }, async () => {
+      for (const [index, item] of queue)
+        await work(item, index).catch((error: unknown) => {
+          failures.push(error);
+        });
+    }),
+  );
+  if (failures.length > 0) throw failures[0];
+}
+
 /** Fetch only committed regular blobs. One deadline covers the repository. */
 export async function refreshJobCatalog(
   store: JobStore,
@@ -53,7 +75,7 @@ export async function refreshJobCatalog(
       /^[^/]+\/job\.yaml$/u.test(entry.path),
     );
     const rows: CatalogJob[] = [];
-    for (const manifest of manifests) {
+    await forEachJob(manifests, async (manifest, index) => {
       const jobName = manifest.path.split('/')[0]!;
       const id = jobKey(repository, jobName);
       const row: CatalogJob = {
@@ -106,11 +128,11 @@ export async function refreshJobCatalog(
             ? error.message.slice(0, 2048)
             : 'Invalid definition';
       }
-      rows.push(row);
-    }
+      rows[index] = row;
+    });
     // Publish after the complete read so a partial fetch cannot remove jobs.
     // A slow older refresh must not replace a newer source observation.
-    for (const row of rows)
+    await forEachJob(rows, async (row) => {
       await store.mutate(row.id, undefined, (current) => {
         if (current && Date.parse(current.refreshedAt) > now.getTime())
           return {};
@@ -157,6 +179,7 @@ export async function refreshJobCatalog(
           },
         };
       });
+    });
     for (const removed of existing.filter(
       (job) => !rows.some((row) => row.id === job.id),
     ))
@@ -204,7 +227,7 @@ export async function refreshJobCatalog(
 }
 
 /** Refresh every configured repository's catalog, oldest refresh first, at
- * most four network reads at once. Start a batch only with room for its
+ * most four repositories at once. Start a batch only with room for its
  * 20-second source fetch budget plus headroom; shared token/store operations
  * retain their own timeouts. Recorded refresh attempts persist fairness across
  * processes and ticks; a never-refreshed repository goes first. */
