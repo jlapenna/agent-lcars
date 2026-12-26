@@ -213,6 +213,9 @@ describe('console frame readouts', () => {
     const { container, rerender } = render(<ReadoutStrip area="Diagnostics" />);
     // Outside a limited navigation (a maintainer): figures to reserve.
     expect(container.firstElementChild).toHaveAttribute('data-figures', '');
+    // Developer's two figures share the date's line: no second line to hold.
+    rerender(<ReadoutStrip area="Developer" />);
+    expect(container.firstElementChild).not.toHaveAttribute('data-figures');
     rerender(
       <ConsoleNavigationProvider navigationKeys={['work']}>
         <ReadoutStrip area="Diagnostics" />
