@@ -78,6 +78,7 @@
         "{projectRoot}/runner-image/**/*",
         "{workspaceRoot}/agents/shared/skills/**/*",
         "{workspaceRoot}/agents/opencode/**/*",
+        "{workspaceRoot}/libs/orchestrator/src/provider-cooldown.ts",
         "{workspaceRoot}/apps/telemetry-watcher/bin/sidecar-lifecycle.sh"
       ],
       "options": {
