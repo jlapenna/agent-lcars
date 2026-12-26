@@ -142,7 +142,7 @@ describe('BridgeDetail', () => {
     expect(screen.getByTestId('live-run-detail')).toBeInTheDocument();
   });
 
-  it('previews native stopped work with its cancel and redispatch controls', () => {
+  it('previews native stopped work with its cancel and retry controls', () => {
     const cancel = vi.fn(async () => [null, undefined] as const);
     const redispatch = vi.fn(async () => [null, undefined] as const);
     render(
@@ -165,9 +165,7 @@ describe('BridgeDetail', () => {
       'href',
       '/work/01M107KR3X6VDH7NZ4JDXZNSS2',
     );
-    expect(
-      screen.getByRole('button', { name: /redispatch/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
   });
 
@@ -215,7 +213,7 @@ describe('BridgeDetail', () => {
         />
       </MantineProvider>,
     );
-    expect(screen.queryByRole('button', { name: /redispatch/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
     expect(
       screen.getByRole('link', { name: /redispatch on github/i }),
     ).toHaveAttribute('href', 'https://github.com/octo/example/issues/1502');

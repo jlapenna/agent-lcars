@@ -37,7 +37,7 @@ run_nx() {
 
 mkdir -p "$FIXTURE"/libs/{up,down}/src
 mkdir "$FIXTURE/tools"
-cp "$REPO/tools/nx" "$REPO/tools/nx-native-file-cache.sh" "$FIXTURE/tools/"
+cp "$REPO"/tools/{nx,nx-native-file-cache.sh,nx-workstation-lock.sh} "$FIXTURE/tools/"
 # Link each package, and allow pnpm only to start repo-nx. A real pnpm would
 # treat the fixture as an outdated install and could delete packages from this
 # checkout through a linked node_modules.

@@ -17,7 +17,6 @@ See [Work questions and Slack threads](work-interactions.md) for the shared agen
 | Application/deployment/Homelab boundary                                | [`deployment-boundary.md`](deployment-boundary.md)             |
 | Event subscription URIs and exact self-exclusion                       | [Event subscriptions](event-subscriptions.md)                  |
 | Artifact pass-through interface, plugin contract, and harness hooks    | [`artifacts.md`](artifacts.md)                                 |
-| LCARS MCP server tools and caller identity                             | [`mcp-server.md`](mcp-server.md)                               |
 | Console views and Inbox HTTP API                                       | [`console-api.md`](console-api.md)                             |
 | Work API access and parked-item cleanup                                | [`../OPERATIONS.md`](../OPERATIONS.md)                         |
 | Product lifecycle measurement, provider-process event, and SLO handoff | [`product-lifecycle-metrics.md`](product-lifecycle-metrics.md) |
@@ -63,7 +62,7 @@ with the [local console/control-plane SUT](playbooks/local-console-sut.md).
 | Fleet testing policy             | [`testing-policy.md`](testing-policy.md)                                     |
 | E2E reliability and triage       | [`e2e-reliability.md`](e2e-reliability.md)                                   |
 | Native code review qualification | [`code-review-qualification.md`](code-review-qualification.md)               |
-| OpenCode context limits          | [`opencode-context-limit.md`](opencode-context-limit.md)                     |
+| OpenCode and Pi model limits     | [`opencode-context-limit.md`](opencode-context-limit.md)                     |
 | Hooks-based session telemetry    | [`hooks-telemetry-design.md`](hooks-telemetry-design.md)                     |
 | Session plans and EGM proofs     | [`session-plans.md`](session-plans.md)                                       |
 

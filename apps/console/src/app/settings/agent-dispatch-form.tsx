@@ -9,6 +9,7 @@ import { useState, useTransition } from 'react';
 
 import type { AgentDispatchSetting } from '@/lib/agent-dispatch';
 
+import { useHydrated } from '../use-hydrated';
 import { saveAgentDispatch } from './agent-dispatch-actions';
 
 export function AgentDispatchForm({
@@ -20,6 +21,7 @@ export function AgentDispatchForm({
   const [off, setOff] = useState(initial?.off ?? []);
   const [message, setMessage] = useState('');
   const [pending, start] = useTransition();
+  const hydrated = useHydrated();
   if (!setting)
     return (
       <Text role="status">
@@ -72,7 +74,7 @@ export function AgentDispatchForm({
             label={PIPELINE_CONTRACTS[pipeline].displayName}
             data={['On', 'Off']}
             value={off.includes(pipeline) ? 'Off' : 'On'}
-            disabled={pending}
+            disabled={pending || !hydrated}
             onChange={(event) =>
               setOff(
                 DISPATCH_PIPELINES.filter((other) =>

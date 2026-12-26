@@ -6,6 +6,9 @@ import { expect, it } from 'vitest';
 // Exercise the production reader through real OS pipes. Runtime plugins can
 // hand the hook client a nonblocking descriptor before any bytes are ready.
 // A synchronous read then returns EAGAIN, which used to discard a valid event.
+// Import only the production reader in the timed child; the hook client's
+// dependency wiring is covered by hook-command.spec.ts. Loading its whole
+// telemetry graph here can consume the readiness deadline before any read.
 const fixture = String.raw`
 import json,os,select,subprocess,sys,threading,time
 from pathlib import Path
@@ -13,10 +16,9 @@ from pathlib import Path
 payload='{"hook_event_name":"Stop","session_id":"owned-µ"}'.encode()
 source=Path(sys.argv[2]).as_uri()
 script=(
- 'const {defaultHookCommandDependencies}=await import('+json.dumps(source)+');'
- 'const deps=defaultHookCommandDependencies();'
+ 'const {readHookStdin}=await import('+json.dumps(source)+');'
  'process.stderr.write("reader-ready\\n");'
- 'const text=await deps.readStdin();'
+ 'const text=await readHookStdin();'
  'process.stdout.write(JSON.stringify({text}));'
 )
 reader,writer=os.pipe()
@@ -61,7 +63,7 @@ it.each(['blocking', 'nonblocking'])(
         '-c',
         fixture,
         process.execPath,
-        resolve('apps/telemetry-watcher/src/lib/hook/hook-command.ts'),
+        resolve('apps/telemetry-watcher/src/lib/hook/hook-stdin.ts'),
         mode,
       ],
       { encoding: 'utf8', timeout: 12_000 },

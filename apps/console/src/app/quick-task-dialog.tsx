@@ -407,7 +407,7 @@ export function QuickTaskDialog({
   }
 
   /** Ctrl+Enter (Cmd+Enter on Mac) submits from the description, mirroring
-   * the "Create work item" button click. `handleCreate` already guards
+   * the primary submit button click. `handleCreate` already guards
    * against an empty description, a missing repo/pipeline, and a submission
    * already in flight, so this reuses that same guard rather than
    * duplicating the button's `disabled` logic. */
@@ -590,7 +590,7 @@ export function QuickTaskDialog({
     <Modal
       opened={opened}
       onClose={close}
-      title={followUp ? 'Follow up' : 'Create work item'}
+      title={followUp ? 'Follow up' : 'New work'}
       size="lg"
       closeButtonProps={{ 'aria-label': 'Close' }}
     >
@@ -845,7 +845,9 @@ export function QuickTaskDialog({
               ? continuingTask
                 ? 'Continue task'
                 : 'Create task'
-              : 'Create work item'}
+              : readOnlyReport
+                ? 'Start report'
+                : 'Start work'}
           </Button>
         </Group>
       </Stack>
