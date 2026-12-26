@@ -7,6 +7,7 @@ import {
   setE2eAdminUser,
   useE2eAdminBeforeEach,
 } from './util/e2e-test-utils';
+import { seedQuestion } from './util/native-work';
 import {
   readTaskAdmission,
   seedGithubPark,
@@ -879,4 +880,104 @@ test.describe('Inbox authorized action journeys', () => {
         .getByTestId('run-state'),
     ).toHaveText('pending');
   });
+});
+
+test('answers an interactive screen on an issue without posting to GitHub', async ({
+  page,
+  request,
+}, testInfo) => {
+  const issue = E2E_ITEM_NUMBERS.humanNeeded;
+  const prompt = 'Which retention window should I use?';
+  const runId = await seedGithubPark(
+    issue,
+    `I posted the question.\n\nHuman ask: ${prompt}`,
+  );
+  await updateDashboardAnchor({ issue, labels: ['status:needs-human'] });
+  const button = (id: string, label: string, variant?: string) => [
+    { id: `${id}-label`, component: 'Text', text: label },
+    {
+      id,
+      component: 'Button',
+      ...(variant && { variant }),
+      child: `${id}-label`,
+      action: { event: { name: id } },
+    },
+  ];
+  const cleanup = await seedQuestion(
+    {
+      requestId: 'retention',
+      prompt,
+      surface: {
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'retention',
+          catalogId: 'lcars.jlapenna.net:question/v1',
+          components: [
+            {
+              id: 'root',
+              component: 'Column',
+              children: ['why', 'notes', 'actions'],
+            },
+            {
+              id: 'why',
+              component: 'Text',
+              text: 'Longer windows cost more storage.',
+            },
+            {
+              id: 'notes',
+              component: 'TextField',
+              label: 'Notes',
+              value: { '@path': '/notes' },
+            },
+            { id: 'actions', component: 'Row', children: ['keep30', 'keep90'] },
+            ...button('keep30', 'Keep 30 days', 'primary'),
+            ...button('keep90', 'Keep 90 days'),
+          ],
+        },
+      },
+    },
+    runId,
+  );
+  try {
+    await page.setViewportSize({ width: 390, height: 900 });
+    // The task page shows the question in place of the plain answer.
+    await page.goto(`/work?focus=${REPO_QUERY}%23${issue}`);
+    await expect(page.getByRole('form', { name: prompt })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Answer agent' }),
+    ).toHaveCount(0);
+    // The recommended answer stands out from the other one.
+    const paint = (name: string) =>
+      page
+        .getByRole('button', { name })
+        .evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(await paint('Keep 30 days')).not.toBe(await paint('Keep 90 days'));
+    await testInfo.attach('issue-question-task', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
+    await page.goto(`/inbox?item=${REPO_QUERY}%23${issue}`);
+    const form = page.getByRole('form', { name: prompt });
+    await expect(form).toBeVisible();
+    await testInfo.attach('issue-question-inbox', {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: 'image/png',
+    });
+    await form.getByLabel('Notes').fill('Storage is cheap');
+    await form.getByRole('button', { name: 'Keep 90 days' }).click();
+    await expect
+      .poll(async () => (await readTaskAdmission(issue)).run?.params)
+      .toMatchObject({ mode: 'reply', replyExpectedParkedRunId: runId });
+    const { run } = await readTaskAdmission(issue);
+    expect(JSON.parse(String(run?.params?.['reply']))).toEqual({
+      question: prompt,
+      action: 'keep90',
+      values: { notes: 'Storage is cheap' },
+    });
+    expect(
+      (await journal(request)).filter(({ path }) => path.endsWith('/comments')),
+    ).toEqual([]);
+  } finally {
+    await cleanup();
+  }
 });

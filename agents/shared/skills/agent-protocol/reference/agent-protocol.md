@@ -161,9 +161,10 @@ is that its acceptance is met, and say which: on an issue anchor use
 `Tracks #N` instead of `Fixes #N`; on a native Work anchor keep the
 `Work: work:<id>` reference (§5) and state what remains.
 
-On **native coding Work**, if the requester reserved a decision and there
-are concrete options, use [Native Work questions](implement.md#native-work-questions)
-to offer them in the Inbox. Keep the same `Human ask:` when parking. An
+In an implementation, reply or event run, if the requester reserved a decision
+and there are concrete options, use
+[Questions for a person](implement.md#questions-for-a-person) to offer them in
+the Inbox. Keep the same `Human ask:` when parking. An
 active form supplies the choices, so omit the `Human option:` lines for it.
 Keep privileged approvals on the existing approval path.
 

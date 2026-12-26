@@ -6,14 +6,18 @@ import { logger } from '@agent-lcars/logging';
 import {
   deriveItemState,
   isLive,
+  isWorkAnchor,
   runRecoveryDeadline,
   runSchema,
   taskDocumentSchema,
+  type TaskId,
   taskKey,
 } from '@agent-lcars/orchestrator';
 import {
   type Interaction,
   interactionsContract,
+  interactionTask,
+  runInteractionId,
   workPayloadSchema,
 } from '@agent-lcars/work';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
@@ -49,6 +53,11 @@ type Context = WorkContext & {
 };
 const os = implement(interactionsContract).$context<Context>();
 const records = () => interactionDb().collection('work-interactions');
+// Reviews and reports hand off without a question.
+const ASKING_MODES = new Set(['implement', 'reply', 'event']);
+// GitHub reports the label a park adds a little later. After this long, an
+// item that is closed or has no label was taken off the queue.
+const LABEL_WAIT_MS = 60 * 60 * 1000;
 
 function answerDigest(input: Extract<Interaction, { values: unknown }>) {
   return createHash('sha256')
@@ -97,13 +106,14 @@ export async function interact(input: Interaction, context: Context) {
     ('id' in input
       ? input.id
       : 'runId' in input
-        ? input.runId.split('/')[0]?.slice(5)
+        ? runInteractionId(input.runId)
         : undefined);
   if (!id) denied();
   const actor = slack?.actor ?? context.principal?.principal ?? 'run';
   const db = interactionDb();
-  const task = taskKey({ workId: id });
-  const ref = records().doc(id);
+  const anchor = interactionTask(id);
+  const task = taskKey(anchor);
+  const ref = records().doc(encodeURIComponent(id));
   const result = await db.runTransaction(async (tx) => {
     const snap = await tx.get(
       db.collection('orchestrator-tasks').doc(encodeURIComponent(task)),
@@ -136,6 +146,8 @@ export async function interact(input: Interaction, context: Context) {
         input.runId !== runId ||
         owner.activeRunId !== runId ||
         !isLive(run.state) ||
+        (!isWorkAnchor(anchor) &&
+          !ASKING_MODES.has(run.params?.['mode'] ?? '')) ||
         !run.queue?.tokenHash ||
         !context.bearerToken ||
         !runTokenMatches(context.bearerToken, run.queue.tokenHash) ||
@@ -186,6 +198,18 @@ export async function interact(input: Interaction, context: Context) {
           thread: undefined,
         };
       conflict();
+    }
+    // Refuse before saving an answer that could not resume the run.
+    if (
+      input.op === 'answer' &&
+      state === 'parked' &&
+      !isWorkAnchor(anchor) &&
+      !baseline.answer
+    ) {
+      const item =
+        await context.runtime.store.readGithubAnchorProjection(anchor);
+      if (item?.state !== 'open' || !item.labels.includes('status:needs-human'))
+        conflict();
     }
     // Fence Slack retries to the first run that accepted this message,
     // even if the caller lost a response and a later round has parked.
@@ -302,7 +326,7 @@ export async function interact(input: Interaction, context: Context) {
       );
     if (result.parkedNote && input.op === 'slack-reply') {
       const reply = await requestReply(context, {
-        task: { workId: id },
+        task: anchor,
         channel: 'slack',
         principal: actor,
         text: input.text,
@@ -330,7 +354,7 @@ export async function interact(input: Interaction, context: Context) {
 }
 
 async function flushNotice(id: string) {
-  const ref = records().doc(id);
+  const ref = records().doc(encodeURIComponent(id));
   const snap = await ref.get();
   const thread = snap.get('notify');
   if (typeof thread !== 'string') return;
@@ -348,7 +372,7 @@ async function resumeAnswer(
   const grant = grantForPrincipal(answer.actor, context.grants());
   if (!grant?.scopes.includes('work.operator')) denied();
   if (answer.channel === 'slack') {
-    const task = await context.runtime.store.readTask({ workId: id });
+    const task = await context.runtime.store.readTask(interactionTask(id));
     const payload = workPayloadSchema.parse(task?.task.work);
     const policy = await resolveRoute(
       payload.origin.thread?.split('/')[1] ?? '',
@@ -375,7 +399,7 @@ async function resumeAnswer(
   const outcome = await requestReply(
     { ...context, principal },
     {
-      task: { workId: id },
+      task: interactionTask(id),
       validatedAnswer: true,
       channel: answer.channel,
       principal: answer.actor,
@@ -392,23 +416,39 @@ async function resumeAnswer(
   return outcome.runId;
 }
 
+async function takenOffQueue(
+  context: WorkContext,
+  task: TaskId,
+  parkedAt: string,
+) {
+  if (
+    isWorkAnchor(task) ||
+    context.now().getTime() - Date.parse(parkedAt) < LABEL_WAIT_MS
+  )
+    return false;
+  const item = await context.runtime.store.readGithubAnchorProjection(task);
+  return item?.state !== 'open' || !item.labels.includes('status:needs-human');
+}
+
 // A live answer may commit just before the runner parks. Reconcile only
 // unconsumed answers and let requestReply fence admission to that exact park.
 export async function reconcileInteractions(context: WorkContext) {
   const db = interactionDb();
   const due = await records().where('pending', '==', true).limit(32).get();
   for (const doc of due.docs) {
+    const id = decodeURIComponent(doc.id);
+    const task = interactionTask(id);
     try {
       const record: ConversationState = doc.get('record');
-      const owner = await context.runtime.store.readTask({ workId: doc.id });
+      const owner = await context.runtime.store.readTask(task);
       const run = await context.runtime.store.readRun(record.runId);
       if (!owner || !run || isLive(run.state)) continue;
       if (
         deriveItemState(owner.task, [run]) === 'parked' &&
-        record.runId ===
-          taskKey({ workId: doc.id }) + '/r' + owner.task.runCount
+        record.runId === taskKey(task) + '/r' + owner.task.runCount &&
+        !(await takenOffQueue(context, task, run.updatedAt))
       )
-        await resumeAnswer(context, doc.id, record);
+        await resumeAnswer(context, id, record);
       await doc.ref.update(
         { pending: false },
         { lastUpdateTime: doc.updateTime },
@@ -423,7 +463,7 @@ export async function reconcileInteractions(context: WorkContext) {
     .limit(32)
     .get();
   for (const doc of notices.docs)
-    await flushNotice(doc.id).catch(() =>
+    await flushNotice(decodeURIComponent(doc.id)).catch(() =>
       logger.warn('Slack delivery deferred for %s', doc.id),
     );
 }

@@ -66,7 +66,7 @@ export const WORK_CLI_USAGE =
   "       work release <owner/repo#n|id> [--force] (remove this session's handoff record; --force removes another session's)\n" +
   '       work issues [refresh] --tracker <github|linear> [--repo <owner/name>] [--team <uuid>] [--cursor <cursor>]\n' +
   '       work dispatch <owner/repo#n|linear:identifier> --pipeline <claude|codex|opencode|agy|pi> --request-id <key> [--repo <owner/name>]\n' +
-  '       work ask --file <question.json> | work say --file <update.json> | work inbox [--ack <questionId>] (native runs only)\n' +
+  '       work ask --file <question.json> | work say --file <update.json> | work inbox [--ack <questionId>] (from a coding run)\n' +
   '       work source [--cursor <cursor>] (inside an LCARS run: read its issue and comments without tracker credentials)\n' +
   '       work review submit --commit <sha> --event <APPROVE|REQUEST_CHANGES> --body-file <path> [--comments-file <path>]\n' +
   '       work review park --body-file <path> | work review resolve-threads <thread-id>... (inside an LCARS review run: publish through Console)\n' +
@@ -431,7 +431,7 @@ export async function executeWorkCommand(
       case 'say':
       case 'inbox': {
         if (!deps.runId || !deps.runToken)
-          throw new Error('This operation requires an active native Work run.');
+          throw new Error('This operation requires an active coding run.');
         const { values } = parseArgs({
           args: rest,
           strict: true,

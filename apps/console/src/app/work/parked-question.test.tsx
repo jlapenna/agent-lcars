@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import type { ActionItem } from '../../lib/action-items';
 import { withConsoleReplyMarker } from '../../lib/console-reply-marker';
@@ -39,12 +39,17 @@ const run = {
       'The work is finished.\n\nHuman ask: Which upgrade path? The new release cannot read the old data.\n\nHuman option: Upgrade in stages\nHuman option: Start fresh\nHuman option: Wait\n\nMore details.',
   },
 };
+afterEach(() => vi.unstubAllGlobals());
 const history = { state: 'parked', runs: [run] } as ItemView;
 
 it('leads with the full question, plain options and a separate posted comment', () => {
   const question = parkedQuestion(item, history, 'joe')!;
   render(
-    <ParkedQuestion question={question} label="Pull request #12 · draft" />,
+    <ParkedQuestion
+      id="org/repo#12"
+      question={question}
+      label="Pull request #12 · draft"
+    />,
   );
   expect(
     screen.getByText(
@@ -200,4 +205,92 @@ it('refreshes an untouched answer only on reopen and keeps local edits', async (
   fireEvent.change(text, { target: { value: 'Keep a backup.' } });
   await close();
   expect(await open()).toHaveValue('Keep a backup.');
+});
+
+it('answers an open question where it is shown, in place of the plain reply', async () => {
+  const question = parkedQuestion(item, history, 'joe')!;
+  const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+    const { op } = JSON.parse(String(init.body));
+    return Response.json({
+      id: 'org/repo#12',
+      runId: 'org/repo#12/r1',
+      state: 'parked',
+      form: {
+        requestId: 'path',
+        prompt: 'Which upgrade path?',
+        fields: [
+          {
+            id: 'path',
+            label: 'Path',
+            kind: 'choice',
+            options: ['In stages', 'Start fresh'],
+            required: true,
+          },
+        ],
+      },
+      ...(op === 'answer' && { continuation: 'org/repo#12/r2' }),
+    });
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(
+    <MantineProvider>
+      <ParkedQuestion id="org/repo#12" question={question} label="PR #12" />
+      <AnswerAgent item={item} question={question} />
+    </MantineProvider>,
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Answer question' }),
+  );
+  expect(screen.queryByRole('list', { name: 'Options from the agent' })).toBe(
+    null,
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Answer agent' })).toBe(null),
+  );
+  fireEvent.change(await screen.findByRole('combobox'), {
+    target: { value: 'In stages' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }));
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body))),
+    ).toContainEqual(
+      expect.objectContaining({
+        op: 'answer',
+        id: 'org/repo#12',
+        runId: 'org/repo#12/r1',
+        values: { path: 'In stages' },
+      }),
+    ),
+  );
+});
+
+it('shows the later handoff of a run that already read its answer', async () => {
+  const question = parkedQuestion(item, history, 'joe')!;
+  const fetch = vi.fn(async () =>
+    Response.json({
+      id: 'org/repo#12',
+      runId: 'org/repo#12/r1',
+      state: 'parked',
+      form: {
+        requestId: 'day',
+        prompt: 'Which day?',
+        fields: [{ id: 'day', label: 'Day', kind: 'date', required: true }],
+      },
+      answeredBy: 'user:joe',
+      values: { day: '2027-01-04' },
+    }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  render(
+    <MantineProvider>
+      <ParkedQuestion id="org/repo#12" question={question} label="PR #12" />
+      <AnswerAgent item={item} question={question} />
+    </MantineProvider>,
+  );
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  await act(() => Promise.resolve());
+  expect(screen.queryByText('Which day?')).toBe(null);
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  expect(screen.getByRole('button', { name: 'Answer agent' })).toBeVisible();
 });

@@ -1,6 +1,10 @@
 import 'server-only';
 
-import { type InboxItem, workRepository } from '@agent-lcars/work';
+import {
+  type InboxItem,
+  runInteractionId,
+  workRepository,
+} from '@agent-lcars/work';
 import { workTitle } from '@agent-lcars/work/derive';
 
 import {
@@ -40,11 +44,13 @@ export async function inboxItem(
   });
   const queued = queuedKeys.has(described.item);
   const awaitingForm =
-    'work' in card &&
-    card.work.state === 'parked' &&
+    !('session' in card) &&
+    !('work' in card && card.work.state !== 'parked') &&
     described.runId !== undefined &&
-    (await work.awaitingForm?.(card.work.anchor.workId, described.runId)) ===
-      true;
+    (await work.awaitingForm?.(
+      runInteractionId(described.runId),
+      described.runId,
+    )) === true;
   return {
     item: {
       ...described,

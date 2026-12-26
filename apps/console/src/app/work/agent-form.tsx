@@ -37,7 +37,7 @@ async function interact(body: Interaction, signal?: AbortSignal) {
 export function useAgentQuestion(id: string, runId?: string) {
   const [view, setView] = useState<InteractionView>();
   useEffect(() => {
-    if (!runId || !runId.startsWith('work:')) return;
+    if (!runId) return;
     let request: AbortController | undefined;
     function load() {
       request?.abort();
@@ -59,6 +59,12 @@ export function useAgentQuestion(id: string, runId?: string) {
     };
   }, [id, runId]);
   return view?.id === id && view.runId === runId ? view : undefined;
+}
+
+/** The question while it still waits for its answer. An answered one stays on
+ * the run, which may since have stopped for another reason. */
+export function openQuestion(view: InteractionView | undefined) {
+  return view?.form && !view.answeredBy ? view : undefined;
 }
 
 function PublicUpdate({ view }: { view: InteractionView }) {

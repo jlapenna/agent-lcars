@@ -172,24 +172,31 @@ credential is refused in review as a form is.
 
 An implementation run anchored to a GitHub issue or pull request can ask with
 a form or a screen exactly as native coding Work can. The question is keyed by
-the task, and an answer to a parked run resumes that run through the same reply
-admission as a `Human option:` button. The answer is not posted to GitHub. The
-public park comment still carries the `Human ask:`, so a reader without Console
-access can see what is blocked. Review and report runs keep their existing
-handoff.
+the task: `owner/repo#number` stands where native Work uses its ID. An answer to
+a parked run resumes that run through the same reply admission as a
+`Human option:` button, so it needs the item open with `status:needs-human`.
+The answer is not posted to GitHub. The public park comment still carries the
+`Human ask:`, so a reader without Console access can see what is blocked.
+Review and report runs keep their existing handoff.
+
+While the question is open and unanswered, Console shows it in place of the offered choices
+and the Answer agent button, and refuses a plain Console or API answer. A new
+GitHub comment that would continue the parked run still does. It starts a new
+round, and the question closes unanswered. Slack threads belong to native Work,
+so these questions do not appear there.
 
 ## Protocol
 
 POST JSON to `/api/work/v1/interactions`. Use the Work bearer or same-origin
 session for operators and the active native run token for agent commands.
 The generated Work contract defines the wire shapes. A run can ask, send a
-short public update or read input only on its own current coding Work. The
-operator can read and answer by Work ID. Slack operations are internal to Console. Only verified Slack deliveries
+short public update or read input only on its own current coding task. The
+operator can read and answer by Work ID or `owner/repo#number`. Slack operations are internal to Console. Only verified Slack deliveries
 can enter the Slack handler. Resolve a permitted
 actor for the enrolled app, team and channel at the server. Recheck current
 Work grants, pipeline and repository on every write.
 
-One open question per Work. The run ID and request ID identify its immutable
+One open question per task. The run ID and request ID identify its immutable
 version. Only the first valid submission wins, recorded with channel and actor.
 Replaying its request ID with identical content is safe. Reject stale, changed,
 cross-item or unauthorized submissions. Concurrent submissions serialize with

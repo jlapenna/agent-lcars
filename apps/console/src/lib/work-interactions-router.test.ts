@@ -2,9 +2,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { hashRunToken } from './run-token';
-import { interactionsHandler } from './work-interactions-router';
+import {
+  interactionsHandler,
+  reconcileInteractions,
+} from './work-interactions-router';
 import type { WorkContext } from './work-mint';
+import { requestReply } from './work-reply';
 
+vi.mock('./work-reply', () => ({ requestReply: vi.fn() }));
 const docs = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 vi.mock('./work-slack', async (original) => {
   const actual = await original<typeof import('./work-slack')>();
@@ -14,6 +19,28 @@ vi.mock('./work-slack', async (original) => {
         path: name + '/' + key,
         collection: (child: string) =>
           collection(name + '/' + key + '/' + child),
+      }),
+      where: (field: string, op: string) => ({
+        limit: () => ({
+          get: async () => ({
+            docs: [...docs]
+              .filter(
+                ([path, data]) =>
+                  op === '==' &&
+                  path.startsWith(name + '/') &&
+                  path.split('/').length === 2 &&
+                  data[field] === true,
+              )
+              .map(([path, data]) => ({
+                id: path.slice(name.length + 1),
+                get: (key: string) => data[key],
+                ref: {
+                  update: async (change: object) =>
+                    docs.set(path, { ...data, ...change }),
+                },
+              })),
+          }),
+        }),
       }),
     };
   }
@@ -40,6 +67,7 @@ vi.mock('./work-slack', async (original) => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.mocked(requestReply).mockReset();
   docs.clear();
 });
 const id = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
@@ -202,4 +230,135 @@ it('denies a mismatched repository before allocating a Slack binding', async () 
     ).status,
   ).toBe(403);
   expect(docs.size).toBe(0);
+});
+
+it('keys a question on a GitHub issue by its task and resumes only a queued park', async () => {
+  vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', repo);
+  const issue = repo + '#12';
+  const issueRun = issue + '/r1';
+  const task = { repo, issue: 12 };
+  const runPath = 'orchestrator-runs/' + encodeURIComponent(issueRun);
+  const taskPath = 'orchestrator-tasks/' + encodeURIComponent(issue);
+  const record = 'work-interactions/' + encodeURIComponent(issue);
+  const work = {
+    origin: { principal: 'github:jlapenna', channel: 'github' },
+    spec: {
+      target: { repo },
+      title: 'Task',
+      description: 'Request',
+      pipeline: 'codex',
+    },
+  };
+  const owner = { task, runCount: 1, consecutiveLost: 0, updatedAt: now, work };
+  const run = {
+    task,
+    runId: issueRun,
+    requestId: 'one',
+    requestSource: 'caller',
+    events: [],
+    state: 'running',
+    pipeline: 'codex',
+    createdAt: now,
+    updatedAt: now,
+    leaseExpiresAt: '2026-12-01T01:00:00Z',
+    params: { mode: 'review' },
+    queue: { state: 'claimed', tokenHash: hashRunToken('active') },
+  };
+  docs.set(taskPath, {
+    revision: 1,
+    task: { ...owner, activeRunId: issueRun },
+  });
+  docs.set(runPath, run);
+  const form = {
+    requestId: 'test',
+    prompt: 'Which day?',
+    fields: [{ id: 'day', kind: 'date', label: 'Day', required: true }],
+  };
+  const agent = { bearerToken: 'active' };
+  const ask = { op: 'ask', runId: issueRun, form };
+  expect((await send(ask, agent)).status).toBe(403);
+  docs.set(runPath, { ...run, params: { mode: 'implement' } });
+  expect((await send(ask, agent)).status).toBe(200);
+
+  docs.set(taskPath, { revision: 2, task: owner });
+  const parked = {
+    ...run,
+    state: 'finished',
+    result: { ok: true, summary: 'park' },
+  };
+  docs.set(runPath, parked);
+  let labels: string[] = [];
+  let anchorState = 'open';
+  const grant = {
+    principal: operator.principal,
+    pipelines: ['codex'],
+    scopes: ['work.operator'],
+  };
+  const person = {
+    principal: operator,
+    grants: () => [grant],
+    runtime: {
+      store: {
+        readTask: async () => ({ task: owner }),
+        readRun: async () => parked,
+        readGithubAnchorProjection: async () => ({
+          state: anchorState,
+          labels,
+        }),
+      },
+    },
+  };
+  const read = await send({ op: 'read', id: issue }, person);
+  expect(read.data).toMatchObject({ id: issue, runId: issueRun, form });
+  const answer = {
+    op: 'answer',
+    runId: issueRun,
+    id: issue,
+    questionId: 'test',
+    requestId: 'one',
+    values: { day: '2027-01-04' },
+  };
+  // Off the queue: refused before anything is saved.
+  expect((await send(answer, person)).status).toBe(409);
+  expect(docs.get(record)?.['record']).not.toHaveProperty('answer');
+  labels = ['status:needs-human'];
+  vi.mocked(requestReply).mockResolvedValue({
+    ok: true,
+    runId: issue + '/r2',
+    resumed: true,
+  });
+  expect((await send(answer, person)).data).toMatchObject({
+    continuation: issue + '/r2',
+  });
+  expect(vi.mocked(requestReply).mock.lastCall?.[1]).toMatchObject({
+    task,
+    expectedParkedRunId: issueRun,
+    validatedAnswer: true,
+  });
+
+  // An answer given just before the park waits for the label, not forever.
+  const reconcile = (at: string) =>
+    reconcileInteractions({
+      ...person,
+      now: () => new Date(at),
+    } as unknown as WorkContext);
+  labels = [];
+  vi.mocked(requestReply).mockResolvedValue({
+    ok: false,
+    code: 'CONFLICT',
+    message: 'stale',
+  });
+  await reconcile('2026-12-01T00:10:00Z');
+  expect(docs.get(record)?.['pending']).toBe(true);
+  await reconcile('2026-12-01T02:00:00Z');
+  expect(docs.get(record)?.['pending']).toBe(false);
+
+  // A closed item can keep its label, and its answer still stops retrying.
+  docs.set(record, { ...docs.get(record), pending: true });
+  labels = ['status:needs-human'];
+  await reconcile('2026-12-01T02:00:00Z');
+  expect(docs.get(record)?.['pending']).toBe(true);
+  anchorState = 'closed';
+  await reconcile('2026-12-01T02:00:00Z');
+  expect(docs.get(record)?.['pending']).toBe(false);
 });

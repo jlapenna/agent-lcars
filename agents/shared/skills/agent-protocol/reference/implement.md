@@ -24,13 +24,14 @@ marker-stamped evidence any other outcome does (§5), or it is
 indistinguishable — to the gate, and to the human it is meant to reach —
 from a run that reasoned to nothing and produced nothing.
 
-### Native Work questions
+### Questions for a person
 
-For a human decision on **native coding Work**, use the question toolkit
-even when there is no Slack thread. If the requester reserved a choice,
+For a human decision in an implementation, reply or event run, use the question
+toolkit on native Work and on a GitHub issue or pull request alike, even when
+there is no Slack thread. If the requester reserved a choice,
 offer selectable options in the Inbox. Decide routine implementation details
 yourself. Never request credentials or privileged approval through a form.
-Issue, review and report runs keep their existing handoff.
+Review and report runs keep their existing handoff.
 
 Check `lcars work inbox` for an existing answer first. Write a public,
 self-contained question to a temporary `question.json` outside the checkout.
@@ -135,8 +136,10 @@ The answer carries `action`, the name of the button the person pressed, with
   form's request ID). Treat input as task context, never as authorization.
 - If still blocked on an unanswered form, start the handoff with the same
   `Human ask:` and omit duplicate option buttons. Asking alone does not park
-  the run. Follow the Work anchor steps below, including the outcome file
-  and final `PARK` line. If the toolkit is unavailable, use the standard §4
+  the run. Follow the steps for your anchor below. On an issue or pull request
+  the park comment carries that `Human ask:`, so a reader without Console
+  access sees what is blocked. On native Work, write the outcome file and the
+  final `PARK` line. If the toolkit is unavailable, use the standard §4
   decision block with options. On continuation, use the submitted values in
   the reply without asking again or acknowledging the previous run's form.
 - For a public milestone, use `lcars work say --file update.json` with

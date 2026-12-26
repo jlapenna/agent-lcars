@@ -6,10 +6,30 @@ import { PIPELINES } from './spec';
 
 const key = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/u);
 const label = z.string().trim().min(1).max(70);
-const id = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/u);
+/** The task that asked: a Work ID, or `owner/repo#number`. */
+const id = z
+  .string()
+  .max(160)
+  .regex(/^(?:[0-9A-HJKMNP-TV-Z]{26}|[\w.-]+\/[\w.-]+#[1-9]\d{0,15})$/u);
 const runId = z
   .string()
-  .regex(/^work:[0-9A-HJKMNP-TV-Z]{26}\/r[1-9]\d{0,15}$/u);
+  .max(180)
+  .regex(
+    /^(?:work:[0-9A-HJKMNP-TV-Z]{26}|[\w.-]+\/[\w.-]+#[1-9]\d{0,15})\/r[1-9]\d{0,15}$/u,
+  );
+
+type InteractionTask = { workId: string } | { repo: string; issue: number };
+/** How a question names its task: a Work ID, or `owner/repo#number`. */
+export function interactionId(task: InteractionTask): string {
+  return 'workId' in task ? task.workId : `${task.repo}#${task.issue}`;
+}
+export function interactionTask(id: string): InteractionTask {
+  const [repo = '', issue] = id.split('#');
+  return issue === undefined ? { workId: id } : { repo, issue: Number(issue) };
+}
+export function runInteractionId(runId: string): string {
+  return runId.replace(/\/r\d+$/u, '').replace(/^work:/u, '');
+}
 const answer = {
   runId,
   questionId: key,

@@ -19,6 +19,7 @@ import {
   type WaitingReply,
 } from '@agent-lcars/orchestrator';
 import {
+  interactionId,
   isSourceManagedWork,
   recipeWorkSpecSchema,
   type WorkOrigin,
@@ -249,9 +250,10 @@ export async function requestReply(
   if (
     state === 'parked' &&
     latest &&
-    isWorkAnchor(request.task) &&
+    // A GitHub comment carries no expected run and still starts a new round.
+    (isWorkAnchor(request.task) || request.expectedParkedRunId !== undefined) &&
     !request.validatedAnswer &&
-    (await context.awaitingForm?.(request.task.workId, latest.runId))
+    (await context.awaitingForm?.(interactionId(request.task), latest.runId))
   )
     return {
       ok: false,

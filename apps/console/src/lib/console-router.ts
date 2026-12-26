@@ -255,6 +255,7 @@ const inbox = {
       const { body, lastCommentBody, humanNeededActions } = card.item;
       return {
         ...detail,
+        ...(awaitingForm && { awaitingForm }),
         ...(lastCommentBody && { text: lastCommentBody }),
         ...(body && { body }),
         ...(humanNeededActions && { humanNeededActions }),

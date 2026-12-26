@@ -927,6 +927,22 @@ describe('replies while a driven run works', () => {
     expect(await f.store.readActiveRun(native)).toBeUndefined();
   });
 
+  it('keeps a question on an issue open to its answer and to a GitHub comment', async () => {
+    const f = await working({ awaitingForm: async () => true });
+    await f.reply({ ref: 'comment-1' });
+    await f.orchestrator.report(f.runId, { ok: true, summary: 'park' });
+    // Written before the question, so it waits for the round the answer starts.
+    expect(
+      await admitWaitingReply({ ...f, awaitingForm: async () => true }, ANCHOR),
+    ).toBe('awaiting-form');
+    expect(await f.reply({ expectedParkedRunId: f.runId })).toMatchObject({
+      ok: false,
+      message: 'Submit the open form before continuing this item.',
+    });
+    expect(await f.reply({ ref: 'comment-2' })).toMatchObject({ ok: true });
+    expect((await f.store.readActiveRun(ANCHOR))?.runId).not.toBe(f.runId);
+  });
+
   it('stays busy for a dispatch request, which nobody wrote to the agent', async () => {
     const f = await working();
     expect(await f.reply({ steer: undefined })).toMatchObject({

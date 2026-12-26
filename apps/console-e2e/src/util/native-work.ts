@@ -5,7 +5,11 @@ import {
   type Run,
   type Task,
 } from '@agent-lcars/orchestrator';
-import { compileScreen, screenQuestionSchema } from '@agent-lcars/work';
+import {
+  compileScreen,
+  runInteractionId,
+  screenQuestionSchema,
+} from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 
 export const NATIVE_WORK_ID = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
@@ -48,12 +52,17 @@ export async function seedNativeHandoff(message: string) {
 
 /** Leaves the parked fixture's question open, as `lcars work ask` stores it.
  * Returns the cleanup, since the shared seed does not own this record. */
-export async function seedNativeQuestion(question: unknown) {
+export async function seedQuestion(
+  question: unknown,
+  runId = `work:${NATIVE_WORK_ID}/r1`,
+) {
   const db = new Firestore(emulatorOptions());
-  const ref = db.collection('work-interactions').doc(NATIVE_WORK_ID);
+  const ref = db
+    .collection('work-interactions')
+    .doc(encodeURIComponent(runInteractionId(runId)));
   await ref.set({
     record: {
-      runId: `work:${NATIVE_WORK_ID}/r1`,
+      runId,
       form: compileScreen(screenQuestionSchema.parse(question)),
     },
   });
