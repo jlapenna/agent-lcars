@@ -50,32 +50,10 @@ const testResult = z
   .refine((t) => (t.source === 'ci' ? Boolean(t.checkId) : !t.checkId));
 const results = z.array(testResult).max(12);
 const receipt = z.strictObject({ head: sha, review: id, tests: results });
-export type TestResult = z.infer<typeof testResult>;
-
-export function evidence(
-  message: string,
-  head: string,
-  review: number,
-  count: number,
-) {
-  try {
-    const result = receipt.parse(JSON.parse(message));
-    if (
-      result.head !== head ||
-      result.review !== review ||
-      result.tests.some((t) => t.index > count) ||
-      new Set(result.tests.map((t) => t.index)).size !== result.tests.length
-    )
-      return;
-    return result.tests;
-  } catch {
-    return;
-  }
-}
-
 /** Whether a message is a verification's report, in the one form LCARS reads,
  * that names no failed test. A report that names no test at all qualifies: it
- * found no defect. */
+ * found no defect. LCARS no longer starts verifications; this keeps their last
+ * reports out of the Inbox until they age out of it. */
 export function reportsNoFailure(message: string): boolean {
   try {
     const { tests } = receipt.parse(JSON.parse(message));
@@ -86,21 +64,6 @@ export function reportsNoFailure(message: string): boolean {
   } catch {
     return false;
   }
-}
-
-export function overlay<T extends { status: string; check?: string }>(
-  rows: T[],
-  tests: TestResult[],
-) {
-  return rows.map((row, i) => {
-    const observed = tests.find((t) => t.index === i + 1);
-    return {
-      ...row,
-      ...(row.status === 'unknown' && !row.check && observed
-        ? { status: observed.status, observed }
-        : { observed: undefined }),
-    };
-  });
 }
 
 export const diagnosis = z.strictObject({
@@ -142,10 +105,7 @@ export const deliverySchema = z.object({
   interventions: z.number().optional(),
   passed: z.number().optional(),
   total: z.number().optional(),
-  verification: z.string().optional(),
-  correction: z.string().optional(),
   regression: z.string().optional(),
-  tests: results.optional(),
 });
 export const groupSchema = z.object({
   ...base,

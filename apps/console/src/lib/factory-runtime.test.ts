@@ -1,10 +1,9 @@
 import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
-import { slotItemId, storedWorkPayloadSchema } from '@agent-lcars/work';
+import { slotItemId } from '@agent-lcars/work';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { Delivery, FailureGroup, Outcome } from './factory';
 import { maintainFactory } from './factory-runtime';
-import { verificationSpec } from './factory-work';
 import { jobDigest } from './repository-job-definition';
 
 const data = vi.hoisted(() => ({
@@ -75,7 +74,6 @@ function setup(check?: string) {
     corrected: !check,
     fingerprint: 'review',
     history: [{ id: 123, stale: false, rows: [{ status: 'unknown', check }] }],
-    applicable: (tests: unknown) => tests,
   });
   const store = new MemoryStore();
   const orchestrator = new Orchestrator(store, {
@@ -90,51 +88,22 @@ function setup(check?: string) {
       },
       Date.now() + 30000,
     );
-  return { tick, row, store, orchestrator };
+  return { tick, row, store };
 }
 
-it.each(['passed', 'failed'])(
-  'binds a %s private report, shares the manual regression id and deduplicates next steps',
-  async (status) => {
-    const { tick, row, store, orchestrator } = setup();
-    await tick();
-    expect(row.state).toBe('verifying');
-    expect(row.regression).toBe(
-      await slotItemId(
-        'regression:' + row.repo + '#7@' + row.head,
-        new Date(row.at),
-      ),
-    );
-    if (!row.verification) throw new Error('Missing verification');
-    const [run] = await store.listRuns({ workId: row.verification });
-    if (!run) throw new Error('Missing run');
-    await orchestrator.report(run.runId, {
-      ok: true,
-      summary: 'report',
-      message: JSON.stringify({
-        head: row.head,
-        review: 123,
-        tests: [
-          {
-            index: 1,
-            source: 'isolated',
-            test: 'cart.test.ts > rejects empty cart',
-            status,
-          },
-        ],
-      }),
-    });
-    await tick();
-    await tick();
-    expect(row.state).toBe(
-      status === 'passed' ? 'verified' : 'correction requested',
-    );
-    expect(row.passed).toBe(status === 'passed' ? 1 : 0);
-    expect(await store.listRecentRuns(10)).toHaveLength(
-      status === 'passed' ? 2 : 3,
-    );
-  },
-);
+it('captures a regression once and starts nothing for an unproven criterion', async () => {
+  const { tick, row, store } = setup();
+  await tick();
+  await tick();
+  expect(row.state).toBe('incomplete');
+  expect(row.regression).toBe(
+    await slotItemId(
+      'regression:' + row.repo + '#7@' + row.head,
+      new Date(row.at),
+    ),
+  );
+  expect(await store.listRecentRuns(10)).toHaveLength(1);
+});
 
 it('waits for named checks without minting paid reports', async () => {
   const { row, tick, store } = setup('E2E');
@@ -211,44 +180,3 @@ it('releases exactly one canary, then requires validated settlement for each rem
   expect(admit).toHaveBeenCalledTimes(2);
   expect(group.succeeded).toBe(2);
 });
-
-it('requests one observation per criterion even when multiple tests exercise it', async () => {
-  const { tick, row, store } = setup();
-  await tick();
-  if (!row.verification) throw new Error('Missing report');
-  const task = await store.readTask({ workId: row.verification });
-  const stored = storedWorkPayloadSchema.parse(task?.task.work);
-  // The factory marks its own follow-ups as internal work at admission.
-  expect(stored.origin).toMatchObject({
-    channel: 'cron',
-    internal: 'verification',
-  });
-  const request = stored.spec.description;
-  expect(request).toContain('at most one test per criterion index');
-  expect(request).toContain('a reproducible failure takes precedence');
-});
-
-it.each([false, true])(
-  'keeps the original request across rollout and rejects a mismatched review (changed=%s)',
-  async (changed) => {
-    const { tick, row, store, orchestrator } = setup();
-    const workId = await slotItemId(
-      'verification:' + row.repo + '#' + row.number + '@' + row.head,
-      new Date(row.at),
-    );
-    const spec = verificationSpec(
-      { ...row, review: changed ? 122 : 123 },
-      'original',
-    );
-    await orchestrator.request({
-      taskId: { workId },
-      requestId: workId,
-      pipeline: 'codex',
-      work: { spec, origin: { principal: 'svc:scheduler', channel: 'cron' } },
-    });
-    await tick();
-    expect(row.state).toBe(changed ? 'withheld' : 'verifying');
-    expect(row.verification).toBe(changed ? undefined : workId);
-    expect(await store.listRuns({ workId })).toHaveLength(1);
-  },
-);

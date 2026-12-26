@@ -101,11 +101,6 @@ export function AcceptancePanel({
                   ? verified + ' of ' + current.rows.length + ' verified'
                   : 'No current acceptance evidence'}
               </Text>
-              {result.verification && (
-                <Link href={'/work/' + result.verification}>
-                  Automatic verification report
-                </Link>
-              )}
               {result.history.map((review) => (
                 <details key={review.id} open={!review.stale}>
                   <summary>
@@ -119,19 +114,6 @@ export function AcceptancePanel({
                           {row.status} · {row.criterion}
                         </Text>
                         <Text size="sm">Reviewer · {row.evidence}</Text>
-                        {row.observed && (
-                          <Text size="sm">
-                            Agent-reported test ·{' '}
-                            {row.observed.checkId ? (
-                              <a href={base + '/runs/' + row.observed.checkId}>
-                                CI
-                              </a>
-                            ) : (
-                              'Isolated'
-                            )}{' '}
-                            · {row.observed.test}
-                          </Text>
-                        )}
                         {row.check && (
                           <Text size="sm">
                             {row.checkId ? (

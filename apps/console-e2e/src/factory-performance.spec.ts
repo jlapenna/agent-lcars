@@ -5,7 +5,7 @@ import { NATIVE_WORK_ID, seedFactoryReceipt } from './util/native-work';
 
 useE2eAdminBeforeEach();
 
-test('compares acceptance coverage and traces a verification to its Work', async ({
+test('compares acceptance coverage and traces a regression to its Work', async ({
   page,
 }) => {
   const clear = await seedFactoryReceipt();
@@ -20,14 +20,8 @@ test('compares acceptance coverage and traces a verification to its Work', async
       table.getByRole('columnheader', { name: 'Previous 7 days' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Verification', exact: true }),
+      page.getByRole('link', { name: 'Regression', exact: true }),
     ).toHaveAttribute('href', '/work/' + NATIVE_WORK_ID);
-    await page
-      .getByText('Agent-reported test results', { exact: true })
-      .click();
-    await expect(
-      page.getByText(/Work evidence appears on the delivered PR/),
-    ).toBeVisible();
 
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 720 });

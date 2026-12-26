@@ -3,7 +3,6 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 
 import { acceptanceHistory, assessAcceptance } from './acceptance';
-import type { TestResult } from './factory';
 import { REPO_HEADER } from './github-app-tokens';
 import { getGithubClient, parseRepoFilterParam } from './github-client';
 
@@ -88,17 +87,5 @@ export async function reviewSnapshot(
     interventions: reviews.filter(
       (r) => r.state === 'CHANGES_REQUESTED' && r.user?.type === 'User',
     ).length,
-    applicable: (tests: TestResult[]) =>
-      tests.filter(
-        (t) =>
-          t.source === 'isolated' ||
-          checks.some(
-            (c) =>
-              c.id === t.checkId &&
-              c.head_sha === head &&
-              c.app?.slug === 'github-actions' &&
-              c.conclusion === (t.status === 'passed' ? 'success' : 'failure'),
-          ),
-      ),
   };
 }
