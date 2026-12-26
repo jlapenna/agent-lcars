@@ -143,6 +143,8 @@ export const deliverySchema = z.object({
   passed: z.number().optional(),
   total: z.number().optional(),
   verification: z.string().optional(),
+  /** Merge verification was off, so no report starts for this receipt. */
+  skipped: z.boolean().optional(),
   correction: z.string().optional(),
   regression: z.string().optional(),
   tests: results.optional(),

@@ -61,7 +61,7 @@ export function MergeVerificationForm({
         </Text>
         <Checkbox
           label="Verify merged pull requests automatically"
-          description="Start a Codex run after a merge when the review left acceptance criteria unproven. Pull requests merged while this is off are not verified later."
+          description="Start a Codex run after a merge when the review left acceptance criteria unproven. Turning this on again covers only pull requests merged from then on."
           checked={enabled}
           disabled={pending}
           onChange={(event) => setEnabled(event.currentTarget.checked)}

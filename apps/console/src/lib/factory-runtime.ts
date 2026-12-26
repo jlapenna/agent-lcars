@@ -26,7 +26,7 @@ import {
   investigationSpec,
   verificationSpec,
 } from './factory-work';
-import { readMergeVerificationSetting } from './merge-verification';
+import { verifiesMergeAt } from './merge-verification';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import { regressionSpec } from './regression';
 import { jobDigest } from './repository-job-definition';
@@ -72,6 +72,16 @@ class Factory {
         : requested;
     if (!existing && Date.now() - Date.parse(item.at) > day) {
       item.state = 'expired';
+      return;
+    }
+    // An unreadable setting throws, which defers this receipt.
+    if (
+      !existing &&
+      kind === 'verification' &&
+      item.kind === 'delivery' &&
+      !(await verifiesMergeAt(item.at))
+    ) {
+      item.skipped = true;
       return;
     }
     if (Date.now() + 3000 >= this.deadline) return wait(item, 'queued', 1);
@@ -170,13 +180,9 @@ class Factory {
     }
     if (
       !d.tests &&
+      !d.skipped &&
       current.rows.some((row) => row.status === 'unknown' && !row.check)
     ) {
-      // An unreadable setting throws, which defers this receipt.
-      if (!d.verification && !(await readMergeVerificationSetting()).enabled) {
-        d.state = 'verification off';
-        return;
-      }
       const id = await this.start(
         d,
         'verification',
@@ -184,17 +190,19 @@ class Factory {
         verificationSpec(d),
         verificationSpec(d, 'original'),
       );
-      if (!id) return;
-      d.verification = id;
-      const message = await this.readReport(id);
-      if (message === undefined) return wait(d, 'verifying');
-      const tests = message && evidence(message, head, current.id, d.total);
-      if (!tests) {
-        d.state = 'no valid report';
-        return;
-      }
-      d.tests = data.applicable(tests);
+      if (id) {
+        d.verification = id;
+        const message = await this.readReport(id);
+        if (message === undefined) return wait(d, 'verifying');
+        const tests = message && evidence(message, head, current.id, d.total);
+        if (!tests) {
+          d.state = 'no valid report';
+          return;
+        }
+        d.tests = data.applicable(tests);
+      } else if (!d.skipped) return;
     }
+    const unproven = d.skipped ? 'verification off' : 'incomplete';
     const rows = overlay(current.rows, data.applicable(d.tests ?? []));
     d.passed = rows.filter((r) => r.status === 'passed').length;
     if (
@@ -214,8 +222,8 @@ class Factory {
     } else if (d.passed === d.total) d.state = 'verified';
     else if (rows.some((r) => r.check && r.status === 'unknown')) {
       if (Date.now() - Date.parse(d.at) < day) wait(d, 'awaiting checks', 30);
-      else d.state = 'incomplete';
-    } else d.state = 'incomplete';
+      else d.state = unproven;
+    } else d.state = unproven;
   }
 
   async group(g: FailureGroup) {

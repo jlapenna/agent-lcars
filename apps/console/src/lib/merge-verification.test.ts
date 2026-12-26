@@ -21,6 +21,7 @@ vi.mock('@google-cloud/firestore', () => ({
 }));
 import {
   readMergeVerificationSetting,
+  verifiesMergeAt,
   writeMergeVerificationSetting,
 } from './merge-verification';
 
@@ -54,4 +55,16 @@ it('records each edit with its actor and rejects a stale one', async () => {
     setting: result.setting,
   });
   expect(db.tx.set).toHaveBeenCalledTimes(1);
+});
+
+it('covers only pull requests merged since it was last turned on', async () => {
+  const early = '2026-12-01T00:00:00.000Z';
+  expect(await verifiesMergeAt(early)).toBe(true);
+  for (const [revision, enabled] of [false, true].entries()) {
+    await writeMergeVerificationSetting({ revision, enabled }, 'operator');
+    const saved = db.tx.set.mock.lastCall![1];
+    db.get.mockResolvedValue({ data: () => saved });
+    expect(await verifiesMergeAt(early)).toBe(false);
+    expect(await verifiesMergeAt(new Date().toISOString())).toBe(enabled);
+  }
 });

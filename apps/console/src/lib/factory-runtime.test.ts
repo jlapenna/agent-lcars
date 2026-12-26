@@ -29,7 +29,7 @@ vi.mock('./factory-store', () => ({
 }));
 vi.mock('./factory-github', () => ({ reviewSnapshot: data.review }));
 vi.mock('./merge-verification', () => ({
-  readMergeVerificationSetting: data.setting,
+  verifiesMergeAt: data.setting,
 }));
 vi.mock('./repository-jobs-runtime', () => ({
   repositoryJobs: data.jobs,
@@ -66,7 +66,7 @@ function setup(check?: string) {
   };
   data.queue = [row];
   data.budget.mockResolvedValue(true);
-  data.setting.mockResolvedValue({ enabled: true });
+  data.setting.mockResolvedValue(true);
   data.review.mockResolvedValue({
     pr: {
       merged: true,
@@ -152,22 +152,61 @@ it('starts no verification while it is off or its setting is unreadable', async 
   const { row, tick, store } = setup();
   data.setting.mockRejectedValueOnce(new Error('unavailable'));
   await expect(tick()).rejects.toThrow('unavailable');
-  data.setting.mockResolvedValue({ enabled: false });
+  data.setting.mockResolvedValue(false);
   await tick();
-  expect(row).toMatchObject({ state: 'verification off' });
+  expect(row).toMatchObject({ state: 'verification off', skipped: true });
   expect(row.due).toBeUndefined();
+  // Turning it on again does not revisit the decision.
+  data.setting.mockResolvedValue(true);
+  await tick();
   expect(row.verification).toBeUndefined();
   // Regression capture is separate and still starts.
   expect(row.regression).toBeDefined();
   expect(await store.listRecentRuns(10)).toHaveLength(1);
 });
 
-it('finishes a verification that started before it was turned off', async () => {
+it('keeps following named checks for a skipped pull request', async () => {
+  const { row, tick } = setup('E2E');
+  const snapshot = await data.review();
+  const rows = [{ status: 'unknown', check: 'E2E' }, { status: 'unknown' }];
+  const review = (current: object[]) =>
+    data.review.mockResolvedValue({
+      ...snapshot,
+      history: [{ id: 123, stale: false, rows: current }],
+    });
+  data.setting.mockResolvedValue(false);
+  review(rows);
+  await tick();
+  expect(row).toMatchObject({ state: 'awaiting checks', passed: 0 });
+  expect(row.due).toBeDefined();
+  review([{ status: 'passed', check: 'E2E' }, { status: 'unknown' }]);
+  await tick();
+  expect(row).toMatchObject({ state: 'verification off', passed: 1 });
+});
+
+it('finishes a started verification after it is turned off, even if its receipt was lost', async () => {
   const { row, tick } = setup();
   await tick();
-  data.setting.mockResolvedValue({ enabled: false });
+  const started = row.verification;
+  delete row.verification;
+  data.setting.mockResolvedValue(false);
   await tick();
-  expect(row.state).toBe('verifying');
+  expect(row).toMatchObject({ state: 'verifying', verification: started });
+});
+
+it('expires an old receipt without reading the setting', async () => {
+  const { row, tick } = setup('E2E');
+  const at = new Date(Date.now() - 2 * 86400000).toISOString();
+  const snapshot = await data.review();
+  row.at = at;
+  data.review.mockResolvedValue({
+    ...snapshot,
+    pr: { ...snapshot.pr, merged_at: at },
+    history: [{ id: 123, stale: false, rows: [{ status: 'unknown' }] }],
+  });
+  data.setting.mockRejectedValue(new Error('unavailable'));
+  await tick();
+  expect(row.state).toBe('expired');
 });
 
 it('withholds admissions on exhausted budget or revoked grant', async () => {
