@@ -181,7 +181,7 @@ func TestQueueBacklogMetricsFromMaintenanceReply(t *testing.T) {
 	now := time.Date(2026, 12, 2, 22, 0, 0, 0, time.UTC)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprint(w, `{"queueBacklog":{"observedAt":"2026-12-02T22:00:00Z","providers":[
-			{"pipeline":"claude","oldestQueuedSeconds":0,"providerWaitRuns":1},
+			{"pipeline":"claude","oldestQueuedSeconds":0,"providerWaitRuns":1,"reviewTurnWaitRuns":3},
 			{"pipeline":"codex","oldestQueuedSeconds":2400,"providerWaitRuns":0},
 			{"pipeline":"opencode","oldestQueuedSeconds":0,"providerWaitRuns":0},
 			{"pipeline":"agy","oldestQueuedSeconds":0,"providerWaitRuns":0},
@@ -212,6 +212,16 @@ lcars_product_oldest_queued_seconds{pipeline="opencode"} 0
 lcars_product_oldest_queued_seconds{pipeline="unknown"} 0
 `
 	if err := testutil.GatherAndCompare(registry, strings.NewReader(want), metric); err != nil {
+		t.Fatal(err)
+	}
+	// Only the provider that reported it: an older Console omits the field.
+	const turnMetric = "lcars_product_review_turn_wait_runs"
+	wantTurns := `
+# HELP lcars_product_review_turn_wait_runs Queued reviews held only because their provider already has its limit of active reviews.
+# TYPE lcars_product_review_turn_wait_runs gauge
+lcars_product_review_turn_wait_runs{pipeline="claude"} 3
+`
+	if err := testutil.GatherAndCompare(registry, strings.NewReader(wantTurns), turnMetric); err != nil {
 		t.Fatal(err)
 	}
 	collector.record(nil, now)

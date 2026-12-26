@@ -37,6 +37,7 @@ import {
   pipelineLiveClaimCeiling,
   type ProviderCredentialWindow,
   type QueueAdmissionStatus,
+  pipelinesAtReviewLimit,
 } from './queue-admission-status';
 import type { ReviewBudgetWindow } from './review-budget';
 
@@ -162,14 +163,13 @@ export function selectFairQueuedRun(
     [...granted].map((pipeline, index) => [pipeline, index]),
   );
   const occupancy = new Map([...granted].map((pipeline) => [pipeline, 0]));
-  const reviewing = new Set<string>();
+  const atReviewLimit = pipelinesAtReviewLimit(liveRuns);
   for (const run of liveRuns) {
     if (
       claimPeers(run.pipeline).some((pipeline) => granted.has(pipeline)) &&
       run.queue?.state === 'claimed' &&
       (run.state === 'pending' || run.state === 'running')
     ) {
-      if (run.params?.['mode'] === 'review') reviewing.add(run.pipeline);
       for (const peer of claimPeers(run.pipeline))
         occupancy.set(peer, (occupancy.get(peer) ?? 0) + 1);
     }
@@ -195,7 +195,7 @@ export function selectFairQueuedRun(
   for (const run of eligible) {
     if (
       run.params?.['mode'] === 'review' &&
-      (implementationWaiting || reviewing.has(run.pipeline))
+      (implementationWaiting || atReviewLimit.has(run.pipeline))
     )
       continue;
     if (reviewOnly && !fitsReviewSlot(run.pipeline, run.params?.['mode']))

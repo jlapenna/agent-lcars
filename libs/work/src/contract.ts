@@ -343,6 +343,7 @@ export const maintenanceTickOutputSchema = z.strictObject({
             pipeline: z.enum([...DISPATCH_PIPELINES, 'unknown']),
             oldestQueuedSeconds: z.number().nonnegative(),
             providerWaitRuns: z.number().int().nonnegative(),
+            reviewTurnWaitRuns: z.number().int().nonnegative(),
           }),
         )
         .length(DISPATCH_PIPELINES.length + 1),

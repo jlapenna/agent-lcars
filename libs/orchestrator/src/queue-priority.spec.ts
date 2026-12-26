@@ -210,6 +210,94 @@ describe('priority inside provider-fair selection', () => {
     ).toBe(implementation.runId);
   });
 
+  it('counts a review that only waits for its provider’s active review (#4443)', () => {
+    const review = (issue: number, pipeline = 'claude'): Run => ({
+      ...queued(issue, 'normal', pipeline),
+      params: { mode: 'review' },
+    });
+    const active = { ...review(1), queue: { state: 'claimed' as const } };
+    const waiting = review(2);
+    const at = '2026-10-10T00:10:00.000Z';
+    const window = {
+      startedAt: '2026-10-10T00:00:00.000Z',
+      claimedPipelines: ['claude'],
+      exhausted: false,
+    };
+    const row = (
+      runs: Run[],
+      holds: Parameters<typeof projectQueuedBacklog>[3] = {},
+      cooldowns = {},
+      now = at,
+    ) =>
+      projectQueuedBacklog(runs, now, cooldowns, holds).find(
+        ({ pipeline }) => pipeline === 'claude',
+      );
+
+    // The claim rule and the metric agree: nothing is claimable, one waits.
+    expect(
+      selectFairQueuedRun([waiting], [active], ['claude'], at),
+    ).toBeUndefined();
+    // Early in a budget window this is not reported as a budget wait.
+    expect(
+      row([active, waiting], { reviewBudgetWindow: window }),
+    ).toMatchObject({
+      reviewTurnWaitRuns: 1,
+      providerWaitRuns: 0,
+      oldestQueuedSeconds: 0,
+    });
+    // Later in the window it still counts, and it ages.
+    expect(
+      row(
+        [active, waiting],
+        { reviewBudgetWindow: window },
+        {},
+        '2026-10-10T00:40:00.000Z',
+      ),
+    ).toMatchObject({
+      reviewTurnWaitRuns: 1,
+      providerWaitRuns: 0,
+      oldestQueuedSeconds: 2398,
+    });
+
+    // Another provider's review, or an active implementation, holds nothing.
+    const implementation = {
+      ...queued(3),
+      params: { mode: 'implement' },
+      queue: { state: 'claimed' as const },
+    };
+    for (const other of [
+      { ...review(4, 'codex'), queue: { state: 'claimed' as const } },
+      implementation,
+    ])
+      expect(row([other, waiting])).toMatchObject({ reviewTurnWaitRuns: 0 });
+
+    // Any other hold is the reason instead.
+    expect(
+      row([active, waiting], {
+        reviewBudgetWindow: { ...window, exhausted: true },
+      }),
+    ).toMatchObject({ reviewTurnWaitRuns: 0, providerWaitRuns: 1 });
+    expect(
+      row([active, waiting], {
+        agentDispatch: { off: ['claude'], onSince: {} },
+      }),
+    ).toMatchObject({ reviewTurnWaitRuns: 0, providerWaitRuns: 1 });
+    expect(
+      row(
+        [active, waiting],
+        {},
+        {
+          claude: {
+            pipeline: 'claude',
+            runId: 'octo/example#1/r1',
+            observedAt: at,
+            expiresAt: '2026-10-10T01:00:00.000Z',
+          },
+        },
+      ),
+    ).toMatchObject({ reviewTurnWaitRuns: 0, providerWaitRuns: 1 });
+  });
+
   it('selects only direct reviews for a small slot and preserves provider occupancy', () => {
     const implement = queued(1, 'urgent', 'codex');
     const review = {

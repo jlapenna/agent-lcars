@@ -16,6 +16,8 @@ type queuePipelineBacklog struct {
 	Pipeline            string   `json:"pipeline"`
 	OldestQueuedSeconds *float64 `json:"oldestQueuedSeconds"`
 	ProviderWaitRuns    *uint64  `json:"providerWaitRuns"`
+	// Absent from a Console that predates it (#4443).
+	ReviewTurnWaitRuns *uint64 `json:"reviewTurnWaitRuns"`
 }
 
 // A single observation is published atomically. Missing data drops the
@@ -30,6 +32,7 @@ var (
 	queueBacklogTimestamp = prometheus.NewDesc("lcars_queue_backlog_observed_timestamp_seconds", "Console time of the durable queue backlog observation.", nil, nil)
 	queueOldestSeconds    = prometheus.NewDesc("lcars_product_oldest_queued_seconds", "Oldest queued run age in seconds, excluding time in provider waits.", []string{"pipeline"}, nil)
 	queueProviderWaitRuns = prometheus.NewDesc("lcars_product_provider_wait_runs", "Queued reviews deferred while every authorized provider is unavailable.", []string{"pipeline"}, nil)
+	queueReviewTurnWaits  = prometheus.NewDesc("lcars_product_review_turn_wait_runs", "Queued reviews held only because their provider already has its limit of active reviews.", []string{"pipeline"}, nil)
 )
 
 func (m *queueBacklogCollector) record(snapshot *queueBacklogObservation, now time.Time) bool {
@@ -69,6 +72,7 @@ func (m *queueBacklogCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- queueBacklogTimestamp
 	ch <- queueOldestSeconds
 	ch <- queueProviderWaitRuns
+	ch <- queueReviewTurnWaits
 }
 
 func (m *queueBacklogCollector) Collect(ch chan<- prometheus.Metric) {
@@ -83,5 +87,8 @@ func (m *queueBacklogCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, provider := range snapshot.Providers {
 		ch <- prometheus.MustNewConstMetric(queueOldestSeconds, prometheus.GaugeValue, *provider.OldestQueuedSeconds, provider.Pipeline)
 		ch <- prometheus.MustNewConstMetric(queueProviderWaitRuns, prometheus.GaugeValue, float64(*provider.ProviderWaitRuns), provider.Pipeline)
+		if provider.ReviewTurnWaitRuns != nil {
+			ch <- prometheus.MustNewConstMetric(queueReviewTurnWaits, prometheus.GaugeValue, float64(*provider.ReviewTurnWaitRuns), provider.Pipeline)
+		}
 	}
 }

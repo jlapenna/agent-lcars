@@ -94,6 +94,30 @@ export function pipelineLiveClaimCeiling(
   return QUEUE_PIPELINE_MAX_LIVE_CLAIMS[pipeline];
 }
 
+/** Code reviews one provider may run at a time
+ * (docs/code-review-qualification.md). The live-claim ceilings above still
+ * apply. */
+export const MAX_ACTIVE_REVIEWS_PER_PROVIDER = 1;
+
+/** Pipelines whose active code reviews already fill their allowance. Claims
+ * skip a queued review on one of these, and backlog metrics count it as
+ * waiting for its turn (#4443). */
+export function pipelinesAtReviewLimit(runs: readonly Run[]): Set<string> {
+  const active = new Map<string, number>();
+  for (const run of runs)
+    if (
+      isLive(run.state) &&
+      run.queue?.state === 'claimed' &&
+      run.params?.['mode'] === 'review'
+    )
+      active.set(run.pipeline, (active.get(run.pipeline) ?? 0) + 1);
+  return new Set(
+    [...active]
+      .filter(([, count]) => count >= MAX_ACTIVE_REVIEWS_PER_PROVIDER)
+      .map(([pipeline]) => pipeline),
+  );
+}
+
 export interface ProviderQueueAdmissionStatus {
   pipeline: string;
   queued: number;
