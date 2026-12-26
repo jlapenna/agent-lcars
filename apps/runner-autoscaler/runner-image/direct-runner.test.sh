@@ -3632,7 +3632,8 @@ echo 'scenario codex-login-save-busy: OK'
 
 export FAKE_CODEX_PERSIST_REFUSAL='Conflict'
 run_scenario codex-login-save-refused codex
-[ "$rc" -ne 0 ] || fail 'codex-login-save-refused: a refused login save reported success'
+# The run's pull request was verified, and that outcome stands; the lost login
+# must still be logged.
 jq -se 'length == 1' "$CODEX_AUTH_PERSIST_LOG" >/dev/null || fail 'codex-login-save-refused: a final refusal was retried'
 grep -Fq 'treat the new login as lost (restored generation 7)' "$scenario_log" || fail 'codex-login-save-refused: the lost login was not logged'
 grep -Fq 'Codex login save refused (HTTP 409)' "$scenario_log" || fail 'codex-login-save-refused: the status was not logged'
