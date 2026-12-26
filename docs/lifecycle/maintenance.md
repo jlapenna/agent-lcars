@@ -25,6 +25,12 @@ runs, in order:
 4. Open-PR remediation sweep (`reconcileOpenPullRequestRemediations`), bounded
    to 25 seconds or the tick's 45-second deadline, whichever comes first, so
    newly enqueued `dispatch-run` entries share the single drain below.
+   Repository maintenance (`maintainRepositoryJobs`: job and claw-agent
+   catalog refresh plus job schedules) starts just before this sweep and runs
+   beside steps 4 to 6. It does not wait for the sweep, because admission
+   refuses a job catalog older than ten minutes and a catalog batch starts
+   only with 25 seconds left. A batch that would leave a repository with an
+   enabled job unrefreshed for lack of time logs a warning.
 5. One outbox drain of at most 30 entries. The reply's
    `outboxContinuationNeeded` is a count-based hint: it counts only
    dispatched, reported and failed entries, so a drain that spent claim
@@ -33,8 +39,7 @@ runs, in order:
    draining eligible entries in batches of up to 30; a pending entry whose
    retry time is still in the future is skipped until that time.
 6. In parallel: one queued summary Work attempt (inbox and handoff summaries),
-   repository maintenance (`maintainRepositoryJobs`: job and claw-agent
-   catalog refresh plus job schedules), and the job-credential observation.
+   the rest of repository maintenance, and the job-credential observation.
 
 The tick sets one deadline 45 seconds after it starts, before step 1. Summary
 Work and repository maintenance receive that deadline, and both the
