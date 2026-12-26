@@ -151,13 +151,7 @@ describe('internal work', () => {
       },
     ],
   } as const;
-  // The first version of the marker, until the backfill converts it.
-  const flagged = {
-    ...item,
-    spec: { ...item.spec, title: 'Verify PR #7579' },
-    origin: { principal: 'svc:job-scheduler', channel: 'cron', internal: true },
-  } as const;
-  const internal = [marked, summary, flagged];
+  const internal = [marked, summary];
   // What a developer defined or started, however it is scheduled or named.
   const developer = [
     item,
@@ -185,7 +179,7 @@ describe('internal work', () => {
     expect([...internal, ...developer].map((row) => view.matches(row))).toEqual(
       [...internal.map(() => false), ...developer.map(() => true)],
     );
-    expect(view.hiddenInternal).toBe(3);
+    expect(view.hiddenInternal).toBe(2);
   });
 
   it('is listed under All work, and under Event-driven work when it matches', () => {
@@ -203,11 +197,7 @@ describe('internal work', () => {
 
   it('counts only the hidden items the other filters would have listed', () => {
     const view = workViewMatcher(parseWorkViewFilters({ q: 'healthz' }), now);
-    expect(internal.map((row) => view.matches(row))).toEqual([
-      false,
-      false,
-      false,
-    ]);
+    expect(internal.map((row) => view.matches(row))).toEqual([false, false]);
     expect(view.hiddenInternal).toBe(1);
   });
 

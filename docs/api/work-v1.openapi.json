@@ -5137,22 +5137,14 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "summary",
-                                "triage",
-                                "verification",
-                                "regression",
-                                "correction",
-                                "investigation"
-                              ]
-                            },
-                            {
-                              "type": "boolean",
-                              "const": true
-                            }
+                          "type": "string",
+                          "enum": [
+                            "summary",
+                            "triage",
+                            "verification",
+                            "regression",
+                            "correction",
+                            "investigation"
                           ]
                         }
                       },
@@ -6628,22 +6620,14 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "summary",
-                                "triage",
-                                "verification",
-                                "regression",
-                                "correction",
-                                "investigation"
-                              ]
-                            },
-                            {
-                              "type": "boolean",
-                              "const": true
-                            }
+                          "type": "string",
+                          "enum": [
+                            "summary",
+                            "triage",
+                            "verification",
+                            "regression",
+                            "correction",
+                            "investigation"
                           ]
                         }
                       },
@@ -8140,22 +8124,14 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "summary",
-                                "triage",
-                                "verification",
-                                "regression",
-                                "correction",
-                                "investigation"
-                              ]
-                            },
-                            {
-                              "type": "boolean",
-                              "const": true
-                            }
+                          "type": "string",
+                          "enum": [
+                            "summary",
+                            "triage",
+                            "verification",
+                            "regression",
+                            "correction",
+                            "investigation"
                           ]
                         }
                       },
@@ -9666,22 +9642,14 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "summary",
-                                "triage",
-                                "verification",
-                                "regression",
-                                "correction",
-                                "investigation"
-                              ]
-                            },
-                            {
-                              "type": "boolean",
-                              "const": true
-                            }
+                          "type": "string",
+                          "enum": [
+                            "summary",
+                            "triage",
+                            "verification",
+                            "regression",
+                            "correction",
+                            "investigation"
                           ]
                         }
                       },
@@ -11213,22 +11181,14 @@
                                 "maxLength": 512
                               },
                               "internal": {
-                                "anyOf": [
-                                  {
-                                    "type": "string",
-                                    "enum": [
-                                      "summary",
-                                      "triage",
-                                      "verification",
-                                      "regression",
-                                      "correction",
-                                      "investigation"
-                                    ]
-                                  },
-                                  {
-                                    "type": "boolean",
-                                    "const": true
-                                  }
+                                "type": "string",
+                                "enum": [
+                                  "summary",
+                                  "triage",
+                                  "verification",
+                                  "regression",
+                                  "correction",
+                                  "investigation"
                                 ]
                               }
                             },
@@ -12615,22 +12575,14 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "summary",
-                                "triage",
-                                "verification",
-                                "regression",
-                                "correction",
-                                "investigation"
-                              ]
-                            },
-                            {
-                              "type": "boolean",
-                              "const": true
-                            }
+                          "type": "string",
+                          "enum": [
+                            "summary",
+                            "triage",
+                            "verification",
+                            "regression",
+                            "correction",
+                            "investigation"
                           ]
                         }
                       },
@@ -14141,22 +14093,14 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "summary",
-                                "triage",
-                                "verification",
-                                "regression",
-                                "correction",
-                                "investigation"
-                              ]
-                            },
-                            {
-                              "type": "boolean",
-                              "const": true
-                            }
+                          "type": "string",
+                          "enum": [
+                            "summary",
+                            "triage",
+                            "verification",
+                            "regression",
+                            "correction",
+                            "investigation"
                           ]
                         }
                       },
@@ -15700,22 +15644,14 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "summary",
-                                "triage",
-                                "verification",
-                                "regression",
-                                "correction",
-                                "investigation"
-                              ]
-                            },
-                            {
-                              "type": "boolean",
-                              "const": true
-                            }
+                          "type": "string",
+                          "enum": [
+                            "summary",
+                            "triage",
+                            "verification",
+                            "regression",
+                            "correction",
+                            "investigation"
                           ]
                         }
                       },

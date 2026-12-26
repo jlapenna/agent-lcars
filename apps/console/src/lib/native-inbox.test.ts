@@ -3,6 +3,7 @@ import {
   Orchestrator,
   type TaskId,
 } from '@agent-lcars/orchestrator';
+import type { WorkInternalKind } from '@agent-lcars/work';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -38,7 +39,7 @@ afterEach(() => vi.restoreAllMocks());
 
 /** Work the scheduler admitted: a follow-up LCARS started by itself is
  * internal, a developer's scheduled job is not. */
-function scheduled(title: string, internal?: true) {
+function scheduled(title: string, internal?: WorkInternalKind) {
   return {
     origin: {
       principal: 'svc:job-scheduler',
@@ -454,7 +455,7 @@ it('lists Linear triage owner decisions with source links and no coding-reply co
 
 describe('verification reports', () => {
   const at = '2026-12-25T00:00:00Z';
-  const verify = scheduled('Verify PR #7', true);
+  const verify = scheduled('Verify PR #7', 'verification');
   const results = (...statuses: string[]) =>
     JSON.stringify({
       head: 'a'.repeat(40),
@@ -512,7 +513,12 @@ describe('verification reports', () => {
     expect(
       await listed(
         '{"cause":"provider","transient":true,"recommendation":"Wait."}',
-        { work: scheduled('Investigate scheduled failure nightly', true) },
+        {
+          work: scheduled(
+            'Investigate scheduled failure nightly',
+            'investigation',
+          ),
+        },
       ),
     ).toEqual(card);
     // The same text from work LCARS did not start for itself.
