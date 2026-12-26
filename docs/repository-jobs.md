@@ -521,7 +521,9 @@ repositories with an enabled job first, then oldest recorded refresh attempt,
 while occurrence settlement and scheduling start independently. A second
 deadline-checked tick admits current schedule slots after a stale catalog
 refreshes; occurrence IDs make replay idempotent. Refresh timestamps and disabled
-failures persist progress across ticker instances. The batch admission threshold
+failures persist progress across ticker instances. Within a repository, at most
+eight jobs are read, then written, at once, so one with many jobs does not hold
+up its batch. The batch admission threshold
 allows for the 20-second source fetch budget; token and storage calls retain
 their own timeouts.
 
