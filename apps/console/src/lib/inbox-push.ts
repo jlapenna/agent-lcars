@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { isAdminGithubLogin } from './deployment';
 import {
   advanceNotificationState,
+  decisionKey,
   emptyNotificationState,
   type InboxNotificationSnapshot,
   type InboxNotificationState,
@@ -234,6 +235,9 @@ export class InboxPushStore {
       this.write(tx, ref, { ...data, browsers });
     });
   }
+  /** Consumes the browser's latest attempt once. Age does not matter: a
+   * device can wake its worker long after the send, and the caller shows only
+   * decisions that still wait. */
   async receive(
     userId: string,
     endpoint: string,
@@ -244,13 +248,10 @@ export class InboxPushStore {
       const data = (await tx.get(ref)).data() as Subscriber | undefined;
       const id = pushEndpointId(endpoint);
       const browser = data?.browsers[id];
-      const now = Date.now();
       if (
         !data ||
         !browser ||
-        browser.expiresAt <= now ||
-        attemptAt > now ||
-        now - attemptAt >= 60_000 ||
+        browser.expiresAt <= Date.now() ||
         browser.state.lastSentAt !== attemptAt ||
         browser.receivedAt === attemptAt
       )
@@ -289,17 +290,22 @@ export class InboxPushStore {
       )
         return undefined;
       const state = advanceNotificationState(browser.state, snapshot, now);
-      const candidates = state.pending
-        .filter((decision) =>
-          snapshot.decisions.some(
-            (current) =>
-              current.id === decision.id &&
-              current.generation === decision.generation,
-          ),
-        )
-        .map(stripDecisionPreview);
+      // This send supersedes the last attempt, so it carries what that one
+      // never delivered. Only a new decision causes a send.
+      const missed =
+        browser.receivedAt === state.lastSentAt
+          ? []
+          : (browser.sentDecisions ?? []);
+      const stillWaiting = (decisions: NotificationDecision[]) => {
+        const keys = new Set(decisions.map(decisionKey));
+        return snapshot.decisions
+          .filter((decision) => keys.has(decisionKey(decision)))
+          .map(stripDecisionPreview);
+      };
+      const candidates = stillWaiting([...missed, ...state.pending]);
       const send =
-        candidates.length > 0 && now - state.lastSentAt >= NOTIFICATION_RATE_MS;
+        stillWaiting(state.pending).length > 0 &&
+        now - state.lastSentAt >= NOTIFICATION_RATE_MS;
       data.browsers[id] = {
         ...browser,
         state: send ? { ...state, pending: [], lastSentAt: now } : state,
@@ -310,7 +316,6 @@ export class InboxPushStore {
         ? {
             principalId: userId,
             attemptAt: now,
-            expiresAt: now + 60_000,
           }
         : undefined;
     });

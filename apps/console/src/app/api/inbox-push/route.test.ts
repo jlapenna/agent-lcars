@@ -5,12 +5,15 @@ const mocks = vi.hoisted(() => ({
   release: vi.fn(),
   receive: vi.fn(),
   pushSnapshot: vi.fn(),
+  warn: vi.fn(),
 }));
+vi.mock('@agent-lcars/logging', () => ({ logger: { warn: mocks.warn } }));
 vi.mock('../../../auth', () => ({ auth: mocks.auth }));
 vi.mock('../../../lib/deployment', () => ({
   isAdminGithubLogin: () => true,
 }));
-vi.mock('../../../lib/inbox-notifications', () => ({
+vi.mock('../../../lib/inbox-notifications', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   notificationSnapshotFresh: () => true,
 }));
 vi.mock('../../../lib/inbox-push', () => ({
@@ -80,6 +83,49 @@ describe('worker check-in origin gate', () => {
     expect(response.status).toBe(403);
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
     expect(mocks.auth).not.toHaveBeenCalled();
+  });
+});
+
+describe('worker check-in refusal', () => {
+  it.each([
+    [
+      'attempt superseded or already received',
+      () => mocks.receive.mockResolvedValue(undefined),
+    ],
+    [
+      'error',
+      () =>
+        mocks.receive.mockRejectedValue(new Error('https://push.example/e')),
+    ],
+  ])('logs "%s" and the age, never the endpoint', async (reason, arrange) => {
+    arrange();
+    expect((await checkIn('https://lcars.jlapenna.net')).status).toBe(503);
+    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      reason,
+      attemptAgeSeconds: expect.any(Number),
+    });
+    expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain('push.example');
+  });
+});
+
+describe('worker check-in deadline', () => {
+  it('leaves the attempt unreceived when its reads outlast the deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.pushSnapshot.mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ decisions: [] }), 6_000),
+          ),
+      );
+      const response = checkIn('https://lcars.jlapenna.net');
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect((await response).status).toBe(503);
+      expect(mocks.receive).not.toHaveBeenCalled();
+      expect(mocks.warn.mock.calls[0][1].reason).toBe('timed out');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
