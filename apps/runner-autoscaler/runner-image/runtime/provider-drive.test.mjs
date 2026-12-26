@@ -125,7 +125,7 @@ test('prints only the final message and reports the driven start', async (t) => 
   const f = await fixture(t);
   assert.deepEqual(await f.run('finish', ['--resume', 'session-1']), {
     code: 0,
-    stdout: 'final answer\n',
+    stdout: 'final answer',
   });
   const args = await f.args();
   assert.deepEqual(args.slice(0, 2), ['--resume', 'session-1']);
@@ -143,7 +143,7 @@ test('keeps provider failures and crashes distinct from success', async (t) => {
   const f = await fixture(t);
   assert.deepEqual(await f.run('limit'), {
     code: 1,
-    stdout: "You've hit your usage limit.\n",
+    stdout: "You've hit your usage limit.",
   });
   assert.deepEqual(await f.run('crash'), { code: 3, stdout: '' });
   assert.equal(await f.failures(), "You've hit your usage limit.\n");
@@ -160,7 +160,7 @@ test('delivers a steer once across a reconnect and acknowledges it', async (t) =
   });
   assert.deepEqual(await f.run('slow'), {
     code: 0,
-    stdout: 'steers 1: checks passed\n',
+    stdout: 'steers 1: checks passed',
   });
   assert.equal(connections, 3);
   assert.deepEqual(
@@ -182,7 +182,7 @@ test('keeps records whole that contain Unicode line separators', async (t) => {
   );
   assert.deepEqual(await f.run('wait'), {
     code: 0,
-    stdout: `steers 1: ${text}\n`,
+    stdout: `steers 1: ${text}`,
   });
 });
 

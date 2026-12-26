@@ -292,7 +292,6 @@ case "$url" in
     if [ "${FAKE_BRIEF_NO_PIPELINE:-}" = "1" ]; then
       brief_pipeline=''
     fi
-    if [ -n "${FAKE_DRIVE:-}" ]; then brief_pipeline="$brief_pipeline,\"drive\":\"$FAKE_DRIVE\""; fi
     dependency_capability=''
     if [ "${FAKE_AGENT_DEPENDENCY_WAIT:-}" = 1 ]; then
       dependency_capability=',"agentDependencyWait":true'
@@ -610,39 +609,29 @@ if [ -n "${FAKE_CREDENTIAL_USE_AFTER_SLEEP:-}" ]; then
   git push
   gh api repos/octo/example
 fi
-# Opt-in: most scenarios don't care what claude "said", only what it was
-# asked and how it exited. Set to exercise direct-runner.sh's final-message
-# capture (`--print` piped through `tee`).
-# A driven round speaks stream-json: the prompt arrives on stdin.
-if [[ "$*" == *"--input-format stream-json"* ]]; then
-  read -r prompt
-  jq -r .message.content <<<"$prompt" >> "$CLAUDE_ARGS_LOG"
-  # Holds from the numbered round on.
-  if [ -n "${FAKE_CLAUDE_HOLD:-}" ] && [ "$run_count" -ge "$FAKE_CLAUDE_HOLD" ]; then
-    echo 'fake claude is holding its turn' >&2
-    read -r request
-    jq -e '.request.subtype == "interrupt"' <<<"$request" >/dev/null || exit 9
-    echo 'fake claude read the interrupt' >&2
-    echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["interrupted"]}'
-    exit 1
-  fi
-  if [ -n "${FAKE_LIMIT_RECORDINGS:-}" ]; then
-    cat "$FAKE_LIMIT_RECORDINGS/claude-stream-json.jsonl"
-    exit 1
-  fi
-  jq -nc --arg text "${FAKE_CLAUDE_STDOUT:-}" --argjson failed "${FAKE_CLAUDE_FAILED:-false}" \
-    '{type: "result", subtype: "success", is_error: $failed, result: $text}'
-  exit "${FAKE_WORKER_EXIT:-0}"
+[[ "$*" == *"--input-format stream-json"* ]] || exit 2
+# The prompt arrives on stdin.
+read -r prompt
+jq -r .message.content <<<"$prompt" >> "$CLAUDE_ARGS_LOG"
+# Holds from the numbered round on.
+if [ -n "${FAKE_CLAUDE_HOLD:-}" ] && [ "$run_count" -ge "$FAKE_CLAUDE_HOLD" ]; then
+  echo 'fake claude is holding its turn' >&2
+  read -r request
+  jq -e '.request.subtype == "interrupt"' <<<"$request" >/dev/null || exit 9
+  echo 'fake claude read the interrupt' >&2
+  echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["interrupted"]}'
+  exit 1
 fi
-if [ -n "${FAKE_CLAUDE_STDOUT:-}" ]; then
-  printf '%s' "$FAKE_CLAUDE_STDOUT"
+if [ -n "${FAKE_LIMIT_RECORDINGS:-}" ]; then
+  cat "$FAKE_LIMIT_RECORDINGS/claude-stream-json.jsonl"
+  exit 1
 fi
+jq -nc --arg text "${FAKE_CLAUDE_STDOUT:-}" --argjson failed "${FAKE_CLAUDE_FAILED:-false}" \
+  '{type: "result", subtype: "success", is_error: $failed, result: $text}'
 exit "${FAKE_WORKER_EXIT:-0}"
 FAKE
   chmod +x "$bindir/claude"
 
-  # Antigravity: FAKE_AGY_STDERR is written to the CLI's own stderr, exactly
-  # where the real CLI prints its `AGY_ERROR: {json}` provider stop record.
   # `agy acp`, over the fake `agy -p` below in the same way as the fake Codex
   # app-server. The real one reports a provider stop as text, not on stderr.
   cat > "$bindir/agy-acp.mjs" <<'FAKE'
@@ -676,7 +665,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const child = spawn(process.argv[2], [...effort, '--conversation', sessionId, '-p', params.prompt[0].text], { stdio: ['ignore', 'pipe', 'inherit'] });
   let text = '';
   child.stdout.on('data', (data) => (text += data));
-  child.on('close', () => {
+  child.on('close', (code) => {
+    if (code !== 0) process.exit(code);
     if (text) {
       say(text);
       update({ sessionUpdate: 'usage_update', _meta: { antigravity: { turnUsage: {} } } });
@@ -700,25 +690,6 @@ python3 "$FIXTURE_TIMING_HELPER" workload "${FAKE_WORKER_SLEEP:-}" || exit $?
 if [ -n "${FAKE_WORKER_ELAPSED:-}" ]; then
   read -r uptime _ < "$DIRECT_RUNNER_UPTIME_FILE"
   printf '%s.00 0.00\n' "$(( ${uptime%%.*} + FAKE_WORKER_ELAPSED ))" > "$DIRECT_RUNNER_UPTIME_FILE"
-fi
-if [ "${FAKE_AGY_REVIEW_CHILDREN:-}" = 1 ] && [ "$run_count" -eq 1 ]; then
-  parent=11111111-1111-4111-8111-111111111111
-  brain="$HOME/.gemini/antigravity-cli/brain"
-  for index in 0 1 2 3 4; do
-    id="22222222-2222-4222-8222-22222222222$index"
-    [ "$index" -ne 0 ] || id="$parent"
-    mkdir -p "$brain/$id/.system_generated/logs"
-    if [ "$index" -eq 0 ]; then
-      printf '%s\n' '{"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE"}' > "$brain/$id/.system_generated/logs/transcript.jsonl"
-    else
-      printf '%s\n' '{"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE"}' > "$brain/$id/.system_generated/logs/transcript.jsonl"
-    fi
-  done
-  if [ "${FAKE_AGY_AMBIGUOUS_PARENT:-}" = 1 ]; then
-    cp "$brain/$parent/.system_generated/logs/transcript.jsonl" "$brain/22222222-2222-4222-8222-222222222221/.system_generated/logs/transcript.jsonl"
-  elif [ "${FAKE_AGY_MALFORMED_PARENT:-}" = 1 ]; then
-    printf 'invalid native JSON\n' > "$brain/$parent/.system_generated/logs/transcript.jsonl"
-  fi
 fi
 if [ -n "${FAKE_AGY_STDERR:-}" ]; then
   printf '%s\n' "$FAKE_AGY_STDERR" >&2
@@ -781,7 +752,6 @@ fi
 [[ "$*" != *"fake-opencode-llm-key"* ]]
 if [ -n "${FAKE_LIMIT_RECORDINGS:-}" ]; then
   cp "$FAKE_LIMIT_RECORDINGS/litellm-backend-failures" "$RUNNER_TEMP/opencode-proxy/backend-failures"
-  cat "$FAKE_LIMIT_RECORDINGS/pi-print.stderr" >&2
   exit 1
 fi
 printf '%s\n' 'pi final message'
@@ -790,10 +760,10 @@ FAKE
 
   # `codex app-server`: runs the fake `codex exec` below for its one turn and
   # reports that run's events through the app-server protocol, so a driven
-  # scenario uses the same fixtures as a one-shot one.
+  # scenario controls only what one `codex exec` prints.
   cat > "$bindir/codex-app-server.mjs" <<'FAKE'
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const send = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
 const recorded = process.env.FAKE_LIMIT_RECORDINGS
@@ -805,6 +775,7 @@ const completed = (status, error = null) =>
   send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-1', status, error } } });
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params } = JSON.parse(line);
+  if (params?.config) appendFileSync(process.env.CODEX_ARGS_LOG, `${JSON.stringify(params.config)}\n`);
   if (method === 'thread/resume') resumed = ['resume', params.threadId];
   if (id !== undefined) send({ id, result: method.startsWith('thread/') ? { thread: { id: threadId } } : {} });
   if (method === 'turn/interrupt') return completed('interrupted');
@@ -812,6 +783,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (recorded) return recorded.forEach(send);
   send({ method: 'turn/started', params: { threadId, turn: { id: 'turn-1' } } });
   if (process.env.FAKE_CODEX_HOLD) {
+    // Codex can refresh its login at any time in a turn.
+    writeFileSync(`${process.env.CODEX_HOME}/auth.json`, '{"tokens":{"access":"rotated"}}');
     if (process.env.FAKE_CODEX_BURNED) send({ method: 'error', params: { threadId, turnId: 'turn-1', willRetry: false, error: { message: 'refresh token was already used' } } });
     return console.error('fake codex is holding its turn');
   }
@@ -852,7 +825,6 @@ if [ -n "${FAKE_WORKER_ELAPSED:-}" ]; then
   read -r uptime _ < "$DIRECT_RUNNER_UPTIME_FILE"
   printf '%s.00 0.00\n' "$(( ${uptime%%.*} + FAKE_WORKER_ELAPSED ))" > "$DIRECT_RUNNER_UPTIME_FILE"
 fi
-if [ "${FAKE_WORKER_NO_THREAD:-}" != 1 ]; then echo '{"type":"thread.started","thread_id":"thread-codex-fixture"}'; fi
 if [ "${FAKE_WORKER_ERROR_EVENT:-}" = 1 ]; then echo '{"type":"error","message":"provider execution failed"}'; fi
 printf '%s' "${GITHUB_TOKEN:-}${GH_TOKEN:-}" > "$CODEX_ENV_LOG"
 # Real codex writes the final message to the file named by
@@ -899,10 +871,6 @@ printf '%s' "$CODEX_HOME/sessions" > "$CODEX_SESSIONS_DIR_LOG"
 mkdir -p "$CODEX_HOME/sessions/2026/08/28"
 printf '%s\n' '{"type":"session_meta","payload":{"id":"sess-codex-test"}}' > "$CODEX_HOME/sessions/2026/08/28/sess-codex-test.jsonl"
 printf '%s' '{"tokens":{"access":"rotated"}}' > "$CODEX_HOME/auth.json"
-if [ -n "${FAKE_CODEX_HOLD:-}" ]; then
-  echo 'fake codex is holding its turn' >&2
-  exec sleep 60
-fi
 if [ "${FAKE_CODEX_BURNED:-}" = "1" ]; then
   echo '{"type":"turn.failed","error":{"message":"refresh token was already used"}}'
   exit 1
@@ -977,7 +945,8 @@ const run = (session, text) => {
   if (process.env.FAKE_OPENCODE_HOLD) return console.error('fake opencode is holding its turn');
   const child = spawn(process.argv[2], ['run', '--standalone', '--model', `${model.providerID}/${model.id}`, '--session', session, '--auto', text], { stdio: ['ignore', 'ignore', 'inherit'] });
   child.on('close', (code) => {
-    if (process.env.FAKE_OPENCODE_LAST_MESSAGE) send('session.text.ended', { sessionID: session, text: process.env.FAKE_OPENCODE_LAST_MESSAGE });
+    const text = process.env.FAKE_OPENCODE_ROUND_MESSAGE ?? process.env.FAKE_OPENCODE_LAST_MESSAGE;
+    if (text) send('session.text.ended', { sessionID: session, text });
     if (code === 0) send('session.execution.succeeded', { sessionID: session });
     else send('session.execution.failed', { sessionID: session, error: { type: 'provider', message: `fake opencode exited ${code}` } });
   });
@@ -1021,29 +990,7 @@ if [ "${1:-}" = session ] && [ "${2:-}" = list ] && [ "${3:-}" = --standalone ];
   echo bootstrap >> "${OPENCODE_SEQUENCE_LOG:-/dev/null}"
   if [ "${FAKE_OPENCODE_BOOTSTRAP_FAIL:-}" = 1 ] || [ "${FAKE_OPENCODE_INIT_EXIT:-0}" -ne 0 ]; then exit 1; fi
   if [ "${FAKE_OPENCODE_MALFORMED_SESSIONS:-}" = 1 ]; then echo '{}'; exit 0; fi
-  sessions='[]'
-  if [ -f "${OPENCODE_FAKE_SESSIONS_FILE:-/nonexistent}" ]; then
-    sessions="$(cat "$OPENCODE_FAKE_SESSIONS_FILE")"
-  fi
-  printf '%s\n' "$sessions"
-  exit 0
-fi
-# Raw session export: the runner reads a report's final message from it
-# before the completion check. Its last assistant text is the round's
-# FAKE_OPENCODE_EXPORT_TEXT, defaulting to the message finalize captures.
-if [ "${1:-}" = session ] && [ "${2:-}" = export ] && [ "${3:-}" = --standalone ]; then
-  echo "export ${4:-}" >> "$OPENCODE_SEQUENCE_LOG"
-  if [ "${FAKE_OPENCODE_EXPORT_FAIL:-}" = 1 ]; then exit 1; fi
-  if [ "${FAKE_OPENCODE_EXPORT_EMPTY:-}" = 1 ]; then exit 0; fi
-  # OpenCode 2's export shape: flat typed messages with `content`.
-  jq -n --arg id "${4:-}" --arg text "${FAKE_OPENCODE_EXPORT_TEXT-${FAKE_OPENCODE_LAST_MESSAGE:-}}" '{
-    info: {id: $id},
-    messages: [
-      {type: "user", text: "prompt", files: []},
-      {type: "assistant", content: [{type: "text", text: $text}, {type: "tool", name: "shell"}]},
-      {type: "idle", outcome: "succeeded"}
-    ]
-  }'
+  echo '[]'
   exit 0
 fi
 echo "$@" >> "$OPENCODE_ARGS_LOG"
@@ -1077,11 +1024,6 @@ fi
 if [ -n "${FAKE_REPORT_BODY:-}" ]; then
   printf '%s' "${FAKE_REPORT_BODY//@ATTEMPT@/$ATTEMPT_ID}" >> "$NATIVE_WORK_OUTCOME_FILE"
 fi
-if [ "${FAKE_OPENCODE_CREATE_AMBIGUOUS_SESSIONS:-}" = 1 ]; then
-  printf '[{"id":"ses_new_1","directory":"%s"},{"id":"ses_new_2","directory":"%s"}]\n' "$PWD" "$PWD" > "$OPENCODE_FAKE_SESSIONS_FILE"
-elif [ ! -f "$OPENCODE_FAKE_SESSIONS_FILE" ] || [ "$(cat "$OPENCODE_FAKE_SESSIONS_FILE")" = '[]' ]; then
-  printf '[{"id":"ses_new_1","directory":"%s"}]\n' "$PWD" > "$OPENCODE_FAKE_SESSIONS_FILE"
-fi
 # Stands in for the loopback LiteLLM proxy's backend-unreachable record,
 # written before the workload so a deadline kill still leaves it behind.
 if [ -n "${FAKE_OPENCODE_BACKEND_FAILURES:-}" ]; then
@@ -1094,13 +1036,6 @@ if [ -n "${FAKE_OPENCODE_ELAPSED:-}" ]; then
 fi
 if [ -n "${FAKE_OPENCODE_RESOLVED_MODEL:-}" ]; then
   printf '%s' "$FAKE_OPENCODE_RESOLVED_MODEL" > "$RUNNER_TEMP/opencode-proxy/resolved-model"
-fi
-# Opt-in: proves direct-runner.sh no longer scrapes OpenCode's own formatted
-# stdout for the final message (issue #1784) -- opencode-last-message sets
-# this to something distinct from FAKE_OPENCODE_LAST_MESSAGE and asserts the
-# completion payload carries the latter, never this text.
-if [ -n "${FAKE_OPENCODE_STDOUT:-}" ]; then
-  printf '%s' "$FAKE_OPENCODE_STDOUT"
 fi
 if [ -n "${FAKE_OPENCODE_STDERR:-}" ]; then
   printf '%s' "$FAKE_OPENCODE_STDERR" >&2
@@ -1137,16 +1072,7 @@ args=("$@")
 offset=0
 while [[ "${args[$offset]:-}" == --* ]]; do offset=$((offset + 1)); done
 seconds="${args[$offset]:-}"
-command_offset=$((offset + 1))
-case "${args[$((command_offset + 1))]##*/}" in
-  provider-process.mjs | provider-drive.mjs) command_offset=$((command_offset + 2)) ;;
-esac
-command="${args[$command_offset]:-}"
-round=0
-case "${command##*/}:${args[$((command_offset + 1))]:-}" in
-  claude:*|codex:exec|codex:app-server|codex:--enable|codex:-c|opencode:run|opencode:|agy:*|pi:*) round=1 ;;
-esac
-if [ "$round" -eq 0 ]; then exec /usr/bin/timeout "$@"; fi
+if [[ "${args[$((offset + 2))]:-}" != */provider-drive.mjs ]]; then exec /usr/bin/timeout "$@"; fi
 [[ "$seconds" =~ ^[0-9]+s$ ]] || exit 2
 python3 "$FIXTURE_TIMING_HELPER" timeout start "${seconds%s}" '' || exit $?
 # Forward a termination as the real one does; bash alone would die here and
@@ -1226,17 +1152,16 @@ else
 fi
 FAKE
   chmod +x "$bindir/node"
+
   cat > "$bindir/provider-node" <<'FAKE'
 #!/bin/bash
-if [ "${1:-}" = /usr/local/lib/agent-lcars/runtime/provider-process.mjs ]; then
+if [ "${1:-}" = /usr/local/lib/agent-lcars/runtime/provider-drive.mjs ]; then
   shift
-  exec "$REAL_NODE" "$FAKE_BAKED_RUNTIME_HELPERS_DIR/provider-process.mjs" "$@"
+  exec "$REAL_NODE" "$FAKE_BAKED_RUNTIME_HELPERS_DIR/provider-drive.mjs" "$@"
 fi
 exec "$REAL_NODE" "$@"
 FAKE
   chmod +x "$bindir/provider-node"
-
-
   # The production runner has no RUNTIME_HELPERS_DIR in its environment. For
   # the one default-path scenario, intercept only the two image-runtime
   # helper entrypoints: assert the direct runner exported its literal image
@@ -1340,7 +1265,6 @@ run_scenario() {
   export OPENCODE_LAST_MESSAGE_PRECHECK_LOG="$dir/opencode-last-message-precheck.log"
   export OPENCODE_RESOLVED_MODEL_LOG="$dir/opencode-resolved-model.log"
   export OPENCODE_SEQUENCE_LOG="$dir/opencode-sequence.log"
-  export OPENCODE_FAKE_SESSIONS_FILE="$dir/opencode-sessions.json"
   export OPENCODE_RUN_COUNT_FILE="$dir/opencode-run-count"
   export PROVIDER_PROCESS_NODE="$bindir/provider-node"
   export REAL_NODE="$real_node"
@@ -1825,8 +1749,7 @@ echo "scenario cross-repo-grants: OK"
 # the run-token broker, and persist the changed auth.json with the exact
 # restored generation/hash. The default brief's resume object (session
 # sess_1) must now resume the same Codex thread: runner resume gets
-# --agent codex and --codex-home, and codex itself gets `exec resume
-# sess_1`, keeping --json and the bypass flag exactly as before.
+# --agent codex and --codex-home, and Codex resumes thread sess_1.
 export FAKE_MISSING_CLAUDE_TOKEN=1
 export REDACT_SECRET_VALUES_LOG="$tmp/codex-redact-secret-values.log"
 run_scenario codex-happy codex
@@ -1836,7 +1759,7 @@ unset FAKE_MISSING_CLAUDE_TOKEN REDACT_SECRET_VALUES_LOG
 [ -s "$CODEX_ARGS_LOG" ] || fail "codex happy path: codex was not invoked"
 [ ! -s "$CODEX_ENV_LOG" ] ||
   fail "codex happy path: Codex inherited a static GitHub token ($(cat "$CODEX_ENV_LOG"))"
-grep -q -- 'exec resume sess_1 --json --dangerously-bypass-approvals-and-sandbox' "$CODEX_ARGS_LOG" ||
+grep -q -- 'exec resume sess_1 ' "$CODEX_ARGS_LOG" ||
   fail "codex happy path: wrong invocation ($(cat "$CODEX_ARGS_LOG"))"
 if grep -Fq 'model_reasoning_effort=' "$CODEX_ARGS_LOG"; then
   fail "codex implementation received a reasoning effort override"
@@ -1930,8 +1853,9 @@ for hook_pipeline in claude codex opencode; do
   [ -e "$HOME/.local/state/agent-lcars/hook-fence" ] ||
     fail "hook telemetry $hook_pipeline: the drain did not fence late hook events before finalize"
   if [ "$hook_pipeline" = codex ]; then
-    grep -q -- '--dangerously-bypass-hook-trust' "$CODEX_ARGS_LOG" ||
-      fail "hook telemetry codex: codex exec did not enable the installed hooks ($(cat "$CODEX_ARGS_LOG"))"
+    grep -q -- '--enable hooks app-server' "$CODEX_ARGS_LOG" &&
+      grep -Fq '"bypass_hook_trust":true' "$CODEX_ARGS_LOG" ||
+      fail "hook telemetry codex: Codex did not enable the installed hooks ($(cat "$CODEX_ARGS_LOG"))"
   fi
   echo "scenario hook-telemetry-$hook_pipeline: OK"
 done
@@ -1973,8 +1897,8 @@ unset FAKE_BRIEF_NO_RESUME
 if grep -q -- 'runner resume' "$NODE_ARGS_LOG" 2>/dev/null; then
   fail "codex no-resume: runner resume was invoked despite no resume field in the brief ($(cat "$NODE_ARGS_LOG"))"
 fi
-grep -q -- 'exec --json --dangerously-bypass-approvals-and-sandbox' "$CODEX_ARGS_LOG" ||
-  fail "codex no-resume: codex was not invoked with a fresh exec ($(cat "$CODEX_ARGS_LOG"))"
+grep -q -- '^exec --output-last-message' "$CODEX_ARGS_LOG" ||
+  fail "codex no-resume: codex did not start a fresh thread ($(cat "$CODEX_ARGS_LOG"))"
 if grep -q -- 'exec resume' "$CODEX_ARGS_LOG"; then
   fail "codex no-resume: codex received a resume subcommand despite no resume field in the brief ($(cat "$CODEX_ARGS_LOG"))"
 fi
@@ -2000,16 +1924,11 @@ grep -q '"outcome":"runner-failed"' "$COMPLETE_LOG" ||
 echo "scenario codex-resume-failed: OK"
 
 # --- Scenario 1a-iii: the agent's final message reaches /complete -----------
-# Real codex writes its last message to the file named by
-# --output-last-message, not to stdout; direct-runner.sh must read that file
-# into the same `message` field Claude's stdout capture already produces.
 export FAKE_CODEX_LAST_MESSAGE='PARK waiting on the maintainer'
 run_scenario codex-last-message codex
 unset FAKE_CODEX_LAST_MESSAGE
 
 [ "$rc" -eq 0 ] || fail "codex last-message: expected exit 0, got $rc"
-grep -q -- '--output-last-message' "$CODEX_ARGS_LOG" ||
-  fail "codex last-message: codex was not invoked with --output-last-message ($(cat "$CODEX_ARGS_LOG"))"
 jq -e '.message | contains("PARK waiting on the maintainer")' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "codex last-message: complete payload did not carry the captured message ($(cat "$COMPLETE_LOG"))"
 
@@ -2117,7 +2036,7 @@ echo "scenario opencode-bootstrap-order: OK"
 export FAKE_OPENCODE_BAKED_STORE=1 FAKE_BRIEF_NO_RESUME=1
 run_scenario opencode-baked-empty opencode
 [ "$rc" -eq 0 ] || fail "baked OpenCode store: run failed"
-[ "$(head -n1 "$OPENCODE_SEQUENCE_LOG")" = run ] ||
+[ "$(head -n1 "$OPENCODE_SEQUENCE_LOG")" = serve ] ||
   fail "baked OpenCode store: initialization CLI was not skipped"
 for drift in version marker nonempty resume; do
   case "$drift" in
@@ -2154,7 +2073,7 @@ unset FAKE_CLOCK FAKE_OPENCODE_ELAPSED OPENCODE_TIMEOUT_SECONDS
   fail "opencode premature stop: expected exactly two total provider rounds"
 grep -q -- 'run --standalone --model homelab/default --session ses_new_1 --auto Continue the same authorized task' "$OPENCODE_ARGS_LOG" ||
   fail "opencode premature stop: second round did not preserve the discovered session ($(cat "$OPENCODE_ARGS_LOG"))"
-mapfile -t opencode_run_timeouts < <(grep 'opencode.* run ' "$TIMEOUT_ARGS_LOG" | sed -nE 's/.* ([0-9]+)s .*opencode.*/\1/p')
+mapfile -t opencode_run_timeouts < <(sed -nE 's/.* ([0-9]+)s .*provider-drive.mjs opencode .*/\1/p' "$TIMEOUT_ARGS_LOG")
 [ "${#opencode_run_timeouts[@]}" -eq 2 ] ||
   fail "opencode premature stop: did not record two bounded provider rounds ($(cat "$TIMEOUT_ARGS_LOG"))"
 [ "${opencode_run_timeouts[*]}" = "5 4" ] ||
@@ -2197,17 +2116,6 @@ unset FAKE_GH_NO_MATCH FAKE_GH_MATCH_AFTER_OPENCODE_RUNS
   fail "opencode resumed premature stop: both rounds did not preserve sess_1 ($(cat "$OPENCODE_ARGS_LOG"))"
 
 echo "scenario opencode-resumed-premature-stop: OK"
-
-# Multiple new workspace sessions make ownership ambiguous. Do not guess which
-# conversation to continue.
-export FAKE_BRIEF_NO_RESUME=1 FAKE_GH_NO_MATCH=1 FAKE_OPENCODE_CREATE_AMBIGUOUS_SESSIONS=1
-run_scenario opencode-ambiguous-session opencode
-unset FAKE_BRIEF_NO_RESUME FAKE_GH_NO_MATCH FAKE_OPENCODE_CREATE_AMBIGUOUS_SESSIONS
-[ "$rc" -eq 1 ] || fail "opencode ambiguous session: expected terminal no-deliverable"
-[ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 1 ] ||
-  fail "opencode ambiguous session: provider continued without one unambiguous session"
-
-echo "scenario opencode-ambiguous-session: OK"
 
 # A verifier lookup failure is distinct from a completed no-deliverable check
 # and must not cause another provider invocation.
@@ -2303,20 +2211,13 @@ fi
 
 # --- Scenario: the final message comes from the sidecar's structured export,
 # not scraped terminal output (issue #1784) ---------------------------------
-# `opencode run`'s own stdout is formatted progress, not a final message;
-# the sidecar's `finalize` pass now extracts the real closing turn from its
-# own structured export and writes it to the well-known file
-# direct-runner.sh points LAST_MESSAGE_FILE at. FAKE_OPENCODE_STDOUT and
-# FAKE_OPENCODE_LAST_MESSAGE are deliberately different strings so the
-# completion payload's message can only match one of them.
-#
-# The precheck log also proves the `tee` is actually gone: if it were still
-# piping opencode's stdout into that file, the file would already exist by
-# the time finalize's fake `node` writes to it.
-export FAKE_OPENCODE_STDOUT='some formatted progress line, not a final message'
+# The sidecar's `finalize` pass extracts the closing turn from its own
+# structured export into the file direct-runner.sh points LAST_MESSAGE_FILE at.
+# The precheck log proves nothing else wrote that file first.
+export FAKE_OPENCODE_ROUND_MESSAGE='the round message, not the sidecar export'
 export FAKE_OPENCODE_LAST_MESSAGE='the real closing turn from the sidecar export'
 run_scenario opencode-last-message opencode
-unset FAKE_OPENCODE_STDOUT FAKE_OPENCODE_LAST_MESSAGE
+unset FAKE_OPENCODE_ROUND_MESSAGE FAKE_OPENCODE_LAST_MESSAGE
 
 [ "$rc" -eq 0 ] || fail "opencode last-message: expected exit 0, got $rc"
 [ "$(cat "$OPENCODE_LAST_MESSAGE_PRECHECK_LOG" 2>/dev/null)" = "absent" ] ||
@@ -2326,19 +2227,13 @@ jq -e '.message == "the real closing turn from the sidecar export"' < <(tail -n1
 
 echo "scenario opencode-last-message: OK"
 
-# --- Scenario: exit code correctness once the pipe is gone (issue #1784) ---
-# `opencode run` no longer runs inside a pipe (`| tee ...`), so its exit
-# code must come straight from `$?`, not `${PIPESTATUS[0]}`. A distinctive
-# non-zero exit here must still classify the run as no-deliverable -- if a
-# stray pipe stage were reintroduced downstream of a naive `$?` switch, its
-# own (successful) exit status would silently mask this failure instead.
+# --- Scenario: a failed round is reported as failed ------------------------
 # The round dies before its final message, so its own output is the only
 # diagnosis left once the Pod is deleted (#2956): report it, redacted.
 export FAKE_OPENCODE_EXIT_CODE=5 FAKE_GH_NO_MATCH=1
-export FAKE_OPENCODE_STDOUT=$'> build \xc2\xb7 default\n'
 export FAKE_OPENCODE_STDERR="Error: stream closed (run token test-token, checkout $FAKE_TOKEN, ghs_abcdefghijklmnopqrstuvwx)"
 run_scenario opencode-exit-nonzero opencode
-unset FAKE_OPENCODE_EXIT_CODE FAKE_GH_NO_MATCH FAKE_OPENCODE_STDOUT FAKE_OPENCODE_STDERR
+unset FAKE_OPENCODE_EXIT_CODE FAKE_GH_NO_MATCH FAKE_OPENCODE_STDERR
 
 [ "$rc" -eq 1 ] || fail "opencode exit-nonzero: expected exit 1, got $rc"
 grep -q '"outcome":"agent-failed"' "$COMPLETE_LOG" ||
@@ -2346,10 +2241,10 @@ grep -q '"outcome":"agent-failed"' "$COMPLETE_LOG" ||
 [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 1 ] ||
   fail "opencode exit-nonzero: provider retried a non-zero deterministic failure"
 exit_message="$(tail -n1 "$COMPLETE_LOG" | jq -r '.message // ""')"
-[[ "$exit_message" == 'OpenCode exited 5 before its final message.'* ]] ||
+[[ "$exit_message" == 'OpenCode exited 1 before its final message.'* ]] ||
   fail "opencode exit-nonzero: failure carried no provider diagnosis ($exit_message)"
-[[ "$exit_message" == *'build · default'* && "$exit_message" == *'Error: stream closed'* ]] ||
-  fail "opencode exit-nonzero: diagnosis lost the provider's stdout or stderr ($exit_message)"
+[[ "$exit_message" == *'fake opencode exited 5'* && "$exit_message" == *'Error: stream closed'* ]] ||
+  fail "opencode exit-nonzero: diagnosis lost the provider's error or stderr ($exit_message)"
 if [[ "$exit_message" == *test-token* || "$exit_message" == *"$FAKE_TOKEN"* || "$exit_message" == *ghs_abcdef* ]]; then
   fail "opencode exit-nonzero: diagnosis exposed a credential ($exit_message)"
 fi
@@ -2376,8 +2271,7 @@ jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
 echo "scenario opencode-backend-unreachable: OK"
 
 # Regression pin: a brief with no `resume` field must leave OpenCode's
-# dispatch byte-identical to today -- no `runner resume` invocation, and
-# opencode gets no --session flag.
+# dispatch alone: no `runner resume` invocation, and a fresh session.
 export FAKE_BRIEF_NO_RESUME=1
 run_scenario opencode-no-resume opencode
 unset FAKE_BRIEF_NO_RESUME
@@ -2386,10 +2280,10 @@ unset FAKE_BRIEF_NO_RESUME
 if grep -q -- 'runner resume' "$NODE_ARGS_LOG" 2>/dev/null; then
   fail "opencode no-resume: runner resume was invoked despite no resume field in the brief ($(cat "$NODE_ARGS_LOG"))"
 fi
-grep -q -- 'run --standalone --model homelab/default --auto' "$OPENCODE_ARGS_LOG" ||
+grep -q -- '--session ses_new_1 ' "$OPENCODE_ARGS_LOG" ||
   fail "opencode no-resume: opencode was not invoked with a fresh run ($(cat "$OPENCODE_ARGS_LOG"))"
-if grep -q -- '--session' "$OPENCODE_ARGS_LOG"; then
-  fail "opencode no-resume: opencode received --session despite no resume field in the brief ($(cat "$OPENCODE_ARGS_LOG"))"
+if grep -q -- '--session sess_1' "$OPENCODE_ARGS_LOG"; then
+  fail "opencode no-resume: opencode resumed a session despite no resume field in the brief ($(cat "$OPENCODE_ARGS_LOG"))"
 fi
 
 echo "scenario opencode-no-resume: OK"
@@ -2588,8 +2482,6 @@ export FAKE_OPENCODE_LAST_MESSAGE='# OpenCode findings'
 run_scenario opencode-native-report opencode
 jq -e '.outcome == "report" and (.message | contains("# OpenCode findings"))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "opencode native report: report was not completed ($(cat "$COMPLETE_LOG"))"
-grep -Fxq 'export sess_1' "$OPENCODE_SEQUENCE_LOG" ||
-  fail "opencode native report: the round's message was not read before the completion check ($(cat "$OPENCODE_SEQUENCE_LOG"))"
 [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 1 ] ||
   fail "opencode native report: a usable report earned a correction round"
 [ "$(cat "$OPENCODE_LAST_MESSAGE_PRECHECK_LOG")" = absent ] ||
@@ -2716,10 +2608,10 @@ export FAKE_OPENCODE_LAST_MESSAGE='# OpenCode findings'
 
 # A report record whose round ended without a usable message earns the same
 # correction as Claude and Codex; the corrected round's report settles.
-export FAKE_BRIEF_NO_RESUME=1 FAKE_OPENCODE_EXPORT_TEXT=$' \n '
+export FAKE_BRIEF_NO_RESUME=1 FAKE_OPENCODE_ROUND_MESSAGE=$' \n '
 export FAKE_CLOCK=1 FAKE_OPENCODE_ELAPSED=1 OPENCODE_TIMEOUT_SECONDS=5
 run_scenario opencode-native-report-blank-correction opencode
-unset FAKE_OPENCODE_EXPORT_TEXT FAKE_CLOCK FAKE_OPENCODE_ELAPSED OPENCODE_TIMEOUT_SECONDS
+unset FAKE_OPENCODE_ROUND_MESSAGE FAKE_CLOCK FAKE_OPENCODE_ELAPSED OPENCODE_TIMEOUT_SECONDS
 [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 2 ] ||
   fail "opencode native report blank: an unusable report skipped its correction round"
 grep -q -- 'run --standalone --model homelab/default --session ses_new_1 --auto Continue the same authorized task.*repeated as your final response' "$OPENCODE_ARGS_LOG" ||
@@ -2728,22 +2620,7 @@ jq -e '.outcome == "report" and (.message | contains("# OpenCode findings"))' < 
   fail "opencode native report blank: the corrected report did not settle ($(cat "$COMPLETE_LOG"))"
 echo "scenario opencode-native-report-blank-correction: OK"
 
-# An unreadable export -- a failed command or an empty one -- cannot judge
-# the message; the record decides as before and finalize's capture remains
-# authoritative.
-for export_fault in FAIL EMPTY; do
-  export "FAKE_OPENCODE_EXPORT_$export_fault=1"
-  run_scenario "opencode-native-report-export-${export_fault,,}" opencode
-  unset "FAKE_OPENCODE_EXPORT_$export_fault"
-  grep -Fxq 'export ses_new_1' "$OPENCODE_SEQUENCE_LOG" ||
-    fail "opencode native report export $export_fault: the pre-check never read the round ($(cat "$OPENCODE_SEQUENCE_LOG"))"
-  [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 1 ] ||
-    fail "opencode native report export $export_fault: an unjudged report earned a correction round"
-  jq -e '.outcome == "report"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
-    fail "opencode native report export $export_fault: finalize's report did not settle ($(cat "$COMPLETE_LOG"))"
-done
 unset FAKE_BRIEF_NO_RESUME FAKE_OPENCODE_LAST_MESSAGE
-echo "scenario opencode-native-report-export-failure: OK"
 
 # The former 16,384-unit message cap is gone: a longer report settles whole
 # on every provider path.
@@ -3246,9 +3123,7 @@ fi
 echo "scenario event-prompt: OK"
 
 # --- Scenario 1g: a driven run (docs/lifecycle-systems.md, "Provider drive")
-# keeps the session, prompt, final message and failure classification of the
-# one-shot CLI -------------------------------------------------------------
-export FAKE_DRIVE=driver
+# keeps the session, prompt, final message and failure classification -------
 export FAKE_CLAUDE_STDOUT='Driven final message.'
 run_scenario claude-driven
 [ "$rc" -eq 0 ] || fail "claude-driven: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
@@ -3322,56 +3197,47 @@ for case in CAPACITY:provider-capacity USAGE_LIMIT_EVENT:provider-limit BURNED:a
   jq -e --arg outcome "${case#*:}" '.outcome == $outcome' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
     fail "$name: expected ${case#*:} ($(cat "$COMPLETE_LOG"))"
 done
-# A recorded limit (fixtures/provider-limits) gives the same outcome and the
-# same provider hold through the driver as through the one-shot CLI.
+# A recorded provider stop (fixtures/provider-limits) gives the provider hold
+# its message asks for.
 export FAKE_LIMIT_RECORDINGS="$repo_root/apps/runner-autoscaler/runner-image/fixtures/provider-limits"
 # Arguments: pipeline, when the recorded run settled, the hold it causes.
 assert_recorded_limit() {
-  local pipeline="$1" settled="$2" expected="$3" path hold
-  for path in cli driver; do
-    export FAKE_DRIVE="$path"
-    run_scenario "$pipeline-recorded-limit-$path" "$pipeline"
-    [ "$rc" -ne 0 ] || fail "$name: expected failure"
-    # shellcheck disable=SC2016 # JavaScript, not shell
-    hold="$(tail -n1 "$COMPLETE_LOG" | "$real_node" --input-type=module -e '
-      const [cooldowns, pipeline, updatedAt] = process.argv.slice(1);
-      const { providerCooldownForRun } = await import(cooldowns);
-      const { outcome, message } = JSON.parse((await import("node:fs")).readFileSync(0, "utf8"));
-      const { cause, expiresAt, probeQuota } = providerCooldownForRun({
-        runId: "recorded/r1", state: "finished", pipeline, updatedAt,
-        result: { ok: false, summary: outcome, message },
-      }) ?? {};
-      console.log([cause, expiresAt, probeQuota && "probed"].filter(Boolean).join(" "));
-    ' "$repo_root/libs/orchestrator/src/provider-cooldown.ts" "$pipeline" "$settled")"
-    [ "$hold" = "$expected" ] ||
-      fail "$name: wrong provider hold: $hold ($(cat "$COMPLETE_LOG"))"
-    echo "scenario $name: OK"
-  done
+  local pipeline="$1" settled="$2" expected="$3" hold
+  run_scenario "$pipeline-recorded-limit" "$pipeline"
+  [ "$rc" -ne 0 ] || fail "$name: expected failure"
+  # shellcheck disable=SC2016 # JavaScript, not shell
+  hold="$(tail -n1 "$COMPLETE_LOG" | "$real_node" --input-type=module -e '
+    const [cooldowns, pipeline, updatedAt] = process.argv.slice(1);
+    const { providerCooldownForRun } = await import(cooldowns);
+    const { outcome, message } = JSON.parse((await import("node:fs")).readFileSync(0, "utf8"));
+    const { cause, expiresAt, probeQuota } = providerCooldownForRun({
+      runId: "recorded/r1", state: "finished", pipeline, updatedAt,
+      result: { ok: false, summary: outcome, message },
+    }) ?? {};
+    console.log([cause, expiresAt, probeQuota && "probed"].filter(Boolean).join(" "));
+  ' "$repo_root/libs/orchestrator/src/provider-cooldown.ts" "$pipeline" "$settled")"
+  [ "$hold" = "$expected" ] ||
+    fail "$name: wrong provider hold: $hold ($(cat "$COMPLETE_LOG"))"
+  echo "scenario $name: OK"
 }
-export FAKE_CODEX_EVENTS_FILE="$FAKE_LIMIT_RECORDINGS/codex-exec.jsonl"
 assert_recorded_limit codex 2026-12-04T19:09:00.000Z 'provider-limit 2026-12-10T07:27:00.000Z probed'
-FAKE_CLAUDE_STDOUT="$(cat "$FAKE_LIMIT_RECORDINGS/claude-print.stdout")"
-export FAKE_CLAUDE_STDOUT FAKE_WORKER_EXIT=1
-assert_recorded_limit claude 2026-12-19T06:00:23.452Z 'provider-limit 2026-12-20T00:00:00.000Z probed'
-unset FAKE_CODEX_EVENTS_FILE FAKE_CLAUDE_STDOUT
-FAKE_AGY_STDERR="$(cat "$FAKE_LIMIT_RECORDINGS/agy-print.stderr")"
-export FAKE_AGY_STDERR FAKE_WORKER_EXIT=3
+FAKE_WORKER_EXIT=1 assert_recorded_limit claude 2026-12-19T06:00:23.452Z 'provider-limit 2026-12-20T00:00:00.000Z probed'
 assert_recorded_limit agy 2026-12-11T03:01:46.767Z 'provider-limit 2026-12-13T18:49:58.767Z'
-unset FAKE_AGY_STDERR FAKE_WORKER_EXIT
 # OpenCode and Pi use the homelab model, whose recorded stop is an outage.
 FAKE_OPENCODE_BACKEND_FAILURES="$(cat "$FAKE_LIMIT_RECORDINGS/litellm-backend-failures")"
-FAKE_OPENCODE_STDERR="$(cat "$FAKE_LIMIT_RECORDINGS/opencode-run.stderr")"
-export FAKE_OPENCODE_BACKEND_FAILURES FAKE_OPENCODE_STDERR FAKE_OPENCODE_EXIT_CODE=1
+export FAKE_OPENCODE_BACKEND_FAILURES FAKE_OPENCODE_EXIT_CODE=1
 assert_recorded_limit opencode 2026-12-20T18:15:57.592Z 'provider-capacity 2026-12-20T18:30:57.592Z'
-unset FAKE_OPENCODE_BACKEND_FAILURES FAKE_OPENCODE_STDERR FAKE_OPENCODE_EXIT_CODE
+unset FAKE_OPENCODE_BACKEND_FAILURES FAKE_OPENCODE_EXIT_CODE
 export FAKE_BRIEF_NO_RESUME=1
 assert_recorded_limit pi 2026-12-20T18:15:57.592Z 'provider-capacity 2026-12-20T18:30:57.592Z'
 unset FAKE_LIMIT_RECORDINGS FAKE_BRIEF_NO_RESUME
-export FAKE_DRIVE=driver
 export FAKE_CODEX_HOLD=1 FAKE_CANCEL_AT='fake codex is holding its turn'
 run_scenario codex-driven-cancel codex
 assert_driven_termination
-[ -s "$CODEX_AUTH_PERSIST_LOG" ] || fail 'codex-driven-cancel: credential was not persisted'
+jq -r .authBase64 "$CODEX_AUTH_PERSIST_LOG" | base64 --decode | grep -q rotated ||
+  fail "codex-driven-cancel: the refreshed login was not saved ($(cat "$CODEX_AUTH_PERSIST_LOG"))"
+[ -z "$(find "$LCARS_CODEX_VOLATILE_DIR" -mindepth 1 -print -quit)" ] ||
+  fail 'codex-driven-cancel: the login was left on disk'
 # A refresh failure before the interrupt still stops the burned credential
 # from being saved.
 export FAKE_CODEX_BURNED=1
@@ -3380,15 +3246,6 @@ unset FAKE_CODEX_BURNED
 assert_driven_termination
 jq -e '.authFailure == "refresh-token-reused"' "$CODEX_AUTH_PERSIST_LOG" >/dev/null ||
   fail "codex-driven-cancel-burned: the refresh failure was lost ($(cat "$CODEX_AUTH_PERSIST_LOG"))"
-# The one-shot CLI must save its login too: a refreshed one exists nowhere else.
-unset FAKE_DRIVE
-run_scenario codex-one-shot-cancel codex
-assert_driven_termination
-jq -r .authBase64 "$CODEX_AUTH_PERSIST_LOG" | base64 --decode | grep -q rotated ||
-  fail "codex-one-shot-cancel: the refreshed login was not saved ($(cat "$CODEX_AUTH_PERSIST_LOG"))"
-[ -z "$(find "$LCARS_CODEX_VOLATILE_DIR" -mindepth 1 -print -quit)" ] ||
-  fail 'codex-one-shot-cancel: the login was left on disk'
-export FAKE_DRIVE=driver
 unset FAKE_CODEX_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH
 echo "scenario codex-driven: OK"
 
@@ -3460,7 +3317,7 @@ jq -e '.message == "pi final message"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null 
 export FAKE_GH_NO_MATCH=1 FAKE_PI_HOLD=1 FAKE_CANCEL_AT='fake pi is holding its turn'
 run_scenario pi-driven-cancel pi
 assert_driven_termination
-unset FAKE_PI_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH FAKE_BRIEF_NO_RESUME
+unset FAKE_PI_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH FAKE_BRIEF_NO_RESUME
 echo "scenario pi-driven: OK"
 
 # Without a resumable session the event round is a fresh briefing: it names
@@ -3715,18 +3572,8 @@ run_scenario claude-ordinary-400
 jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "claude ordinary 400: misclassified as a provider stop"
 unset FAKE_GH_NO_MATCH FAKE_WORKER_EXIT FAKE_CLAUDE_STDOUT
 
-# Antigravity's structured stop record, verbatim from agy under an exhausted
-# quota (exit 3, nothing on stdout), is a provider limit.
 export FAKE_GH_NO_MATCH=1 FAKE_WORKER_EXIT=3 FAKE_BRIEF_NO_RESUME=1
-export FAKE_AGY_STDERR='error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 115h52m50s.
-AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 115h52m50s.","status":"RESOURCE_EXHAUSTED","error_code":429,"code_kind":"http","retryable":true,"error_id":"a0e2f4a0-4579-44cd-930a-0c67998ef049-2"}'
-run_scenario agy-resource-exhausted agy
-[ "$rc" -ne 0 ] || fail "agy quota: expected failure"
-jq -e '.outcome == "provider-limit"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "agy quota: wrong failure classification ($(tail -n1 "$COMPLETE_LOG" 2>&1 | head -c 600))"
-jq -e '.message | contains("Individual quota reached")' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "agy quota: provider cause not retained"
-# provider-cooldown.ts's agyReset reads the reset from exactly this envelope.
-jq -e '.message == "Provider quota or usage limit reached. The provider stopped this round before its final message; retained provider failure events: RESOURCE_EXHAUSTED: RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 115h52m50s."' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "agy quota: reset envelope changed ($(tail -n1 "$COMPLETE_LOG" | jq -r .message | head -c 600))"
-# The same phrase as free stderr text is not a structured provider stop.
+# A quota phrase in agy's stderr is not a provider stop.
 export FAKE_AGY_STDERR='tool output: RESOURCE_EXHAUSTED (code 429): Individual quota reached.'
 run_scenario agy-quota-prose-stderr agy
 [ "$rc" -ne 0 ] || fail "agy quota prose: expected failure"
@@ -3928,7 +3775,7 @@ FAKE_ANCHOR=github FAKE_GITHUB_PR=1 FAKE_MODE=review FAKE_CLOCK=1 \
   FAKE_CODEX_PERSIST_ELAPSED=1200 run_scenario codex-review-early-kill codex
 [ "$rc" -ne 0 ] || fail "Codex review: expected the review to fail"
 [ -s "$CODEX_AUTH_PERSIST_LOG" ] || fail "Codex review: credential persistence was not exercised"
-grep -Fq -- '-c model_reasoning_effort="low" exec ' "$CODEX_ARGS_LOG" ||
+grep -Fq -- '-c model_reasoning_effort="low" ' "$CODEX_ARGS_LOG" ||
   fail "Codex review: low reasoning effort was not passed to the CLI"
 jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "Codex review: credential persistence changed an early exit 137 into a timeout"
@@ -3968,7 +3815,7 @@ for provider in claude codex; do
   else
     grep -Fq -- 'exec resume thread-codex-fixture' "$CODEX_ARGS_LOG" || fail "Codex correction changed thread"
   fi
-  mapfile -t round_timeouts < <(grep -E "[0-9]+s .*provider-process.mjs $provider " "$TIMEOUT_ARGS_LOG" | sed -nE "s/.* ([0-9]+)s .*provider-process.mjs $provider .*/\\1/p")
+  mapfile -t round_timeouts < <(sed -nE "s/.* ([0-9]+)s .*provider-drive.mjs $provider .*/\\1/p" "$TIMEOUT_ARGS_LOG")
   if [ "${round_timeouts[*]}" != "5 4" ]; then
     fail "$provider correction reset its deadline (recorded seconds: ${round_timeouts[*]})"
   fi
@@ -4007,38 +3854,19 @@ for provider in claude codex; do
   done
   echo "scenario $provider-bounded-completion: OK"
 done
-# Observed Antigravity review topology: one explicit coordinator plus four
-# system-started reviewer conversations. Recovery must resume that parent,
-# preserve its original deadline and refuse an ambiguous/corrupt native store.
-for shape in children ambiguous malformed; do
-  export FAKE_BRIEF_NO_RESUME=1 FAKE_GH_NO_MATCH=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2
-  export FAKE_CLOCK=1 FAKE_WORKER_ELAPSED=1 AGY_TIMEOUT_SECONDS=5 FAKE_MODE=review
-  export FAKE_AGY_REVIEW_CHILDREN=1
-  [ "$shape" != ambiguous ] || export FAKE_AGY_AMBIGUOUS_PARENT=1
-  [ "$shape" != malformed ] || export FAKE_AGY_MALFORMED_PARENT=1
-  run_scenario "agy-review-recovery-$shape" agy
-  if [ "$shape" = children ]; then
-    [ "$rc" -eq 0 ] || fail "Antigravity review recovery did not deliver"
-    [ "$(cat "$WORKER_RUN_COUNT_FILE")" -eq 2 ] || fail "Antigravity review recovery must run exactly twice"
-    grep -Fq -- '--conversation 11111111-1111-4111-8111-111111111111' "$AGY_ARGS_LOG" || fail "Antigravity recovery did not resume the coordinator"
-    # Both the first round and the correction on the same conversation run
-    # at low effort.
-    [ "$(grep -Fc -- '--dangerously-skip-permissions --effort low ' "$AGY_ARGS_LOG")" -eq 2 ] ||
-      fail "Antigravity review rounds did not both pass --effort low ($(cat "$AGY_ARGS_LOG"))"
-    mapfile -t round_timeouts < <(grep -E '[0-9]+s .*provider-process.mjs .*agy ' "$TIMEOUT_ARGS_LOG" | sed -nE 's/.* ([0-9]+)s .*provider-process.mjs .*agy .*/\1/p')
-    [ "${round_timeouts[*]}" = '5 4' ] || fail "Antigravity recovery reset its deadline (${round_timeouts[*]})"
-    assert_budget_receipt || fail "Antigravity recovery lost its original deadline"
-  else
-    [ "$rc" -ne 0 ] || fail "Antigravity recovered an $shape parent"
-    [ "$(cat "$WORKER_RUN_COUNT_FILE")" -eq 1 ] || fail "Antigravity guessed an $shape parent"
-  fi
-  unset FAKE_BRIEF_NO_RESUME FAKE_GH_NO_MATCH FAKE_GH_MATCH_AFTER_WORKER_RUNS FAKE_CLOCK FAKE_WORKER_ELAPSED AGY_TIMEOUT_SECONDS FAKE_MODE
-  unset FAKE_AGY_REVIEW_CHILDREN FAKE_AGY_AMBIGUOUS_PARENT FAKE_AGY_MALFORMED_PARENT
-done
-export FAKE_WORKER_NO_THREAD=1 FAKE_GH_NO_MATCH=1
-run_scenario codex-no-thread-no-correction codex
-unset FAKE_WORKER_NO_THREAD FAKE_GH_NO_MATCH
-[ "$(cat "$WORKER_RUN_COUNT_FILE")" -eq 1 ] || fail "Codex continued without a native thread identity"
+# An Antigravity review corrects itself once, in the same conversation, at low
+# effort and within its original deadline.
+export FAKE_BRIEF_NO_RESUME=1 FAKE_GH_NO_MATCH=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2
+export FAKE_CLOCK=1 FAKE_WORKER_ELAPSED=1 AGY_TIMEOUT_SECONDS=5 FAKE_MODE=review
+run_scenario agy-review-correction agy
+unset FAKE_BRIEF_NO_RESUME FAKE_GH_NO_MATCH FAKE_GH_MATCH_AFTER_WORKER_RUNS FAKE_CLOCK FAKE_WORKER_ELAPSED AGY_TIMEOUT_SECONDS FAKE_MODE
+[ "$rc" -eq 0 ] || fail "Antigravity review correction did not deliver"
+[ "$(cat "$WORKER_RUN_COUNT_FILE")" -eq 2 ] || fail "Antigravity review correction must run exactly twice"
+[ "$(grep -Fc -- '--effort low --conversation 33333333-3333-4333-8333-333333333333 ' "$AGY_ARGS_LOG")" -eq 2 ] ||
+  fail "Antigravity review rounds changed effort or conversation ($(cat "$AGY_ARGS_LOG"))"
+mapfile -t round_timeouts < <(sed -nE 's/.* ([0-9]+)s .*provider-drive.mjs agy .*/\1/p' "$TIMEOUT_ARGS_LOG")
+[ "${round_timeouts[*]}" = '5 4' ] || fail "Antigravity correction reset its deadline (${round_timeouts[*]})"
+assert_budget_receipt || fail "Antigravity correction lost its original deadline"
 export FAKE_WORKER_ERROR_EVENT=1 FAKE_GH_NO_MATCH=1
 run_scenario codex-error-event-no-correction codex
 unset FAKE_WORKER_ERROR_EVENT FAKE_GH_NO_MATCH
@@ -4091,7 +3919,6 @@ bash "$(dirname "$0")/runtime/verify-outcome.test.sh"
 # Its seeding cases build real repositories and start a real engine process.
 PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 
-"$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-process.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-drive.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/agy.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/drive/pi.test.mjs"

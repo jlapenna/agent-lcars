@@ -50,7 +50,6 @@ source "${HOOK_TELEMETRY_HELPER:-$RUNTIME_HELPERS_DIR/hook-telemetry-bootstrap.s
 source "${HINDSIGHT_BOOTSTRAP_HELPER:-$RUNTIME_HELPERS_DIR/hindsight-bootstrap.sh}"
 # This supervisor observes successful OS spawn, not a bootstrap heartbeat.
 PROVIDER_PROCESS_NODE="${PROVIDER_PROCESS_NODE:-/usr/bin/node}"
-PROVIDER_PROCESS_HELPER="${PROVIDER_PROCESS_HELPER:-$RUNTIME_HELPERS_DIR/provider-process.mjs}"
 PROVIDER_DRIVE_HELPER="$RUNTIME_HELPERS_DIR/provider-drive.mjs"
 
 # The native dispatch helper requires RUNNER_TEMP in its child environment. A
@@ -71,9 +70,6 @@ ANCHOR_TYPE="$(jq -r '.anchor.type' <<<"$brief")"
 # The QueueExecutor brief's run pipeline is authoritative. Do not infer it
 # from Work.spec: that would keep pre-cutover brief shapes executable.
 PIPELINE="$(jq -r '.pipeline // empty' <<<"$brief")"
-# How this run's provider rounds are started (docs/lifecycle-systems.md,
-# "Provider drive"). Absent means the one-shot CLI.
-PROVIDER_DRIVE="$(jq -r '.drive // empty' <<<"$brief")"
 case "$ANCHOR_TYPE" in
   work)
     WORK="$(jq -c '{id, spec} + (if .issue == null then {} else {issue: (.issue | del(.description, .labels, .assignees))} end)' <<<"$brief")"
@@ -841,11 +837,8 @@ build_dispatch_prompts
 
 # OpenCode's SQLite store needs schema migration on a fresh home. The
 # published image carries an empty, version-matched store (#2040), so fresh
-# runs can use an empty baseline. Resumes, nonempty/missing stores, and a
-# different CLI keep synchronous migration/listing before the agent starts.
-# The baseline lets continuation select only one unambiguous newly-created
-# workspace session.
-OPENCODE_BASELINE_SESSIONS=''
+# runs start at once. Resumes, nonempty/missing stores, and a different CLI
+# migrate synchronously before the agent starts.
 if [ "$PIPELINE" = "opencode" ]; then
   OPENCODE_TOKEN_FILE="${OPENCODE_TOKEN_FILE:-/run/secrets/opencode-llm-api-key}"
   if [ ! -r "$OPENCODE_TOKEN_FILE" ]; then
@@ -867,7 +860,6 @@ if [ "$PIPELINE" = "opencode" ]; then
     echo "FATAL: OPENCODE_BOOTSTRAP_TIMEOUT_SECONDS must be an integer from 1 to 120" >&2
     exit 1
   fi
-  OPENCODE_BASELINE_SESSIONS="$RUNNER_TEMP/opencode-baseline-sessions.txt"
   opencode_store_check="${OPENCODE_STORE_CHECK:-/usr/local/lib/agent-lcars/check-opencode-store.sh}"
   opencode_version_file="${OPENCODE_VERSION_FILE:-/usr/local/share/agent-lcars-tooling/opencode-version}"
   if [ -z "$RESUME_SESSION_ID" ] &&
@@ -875,10 +867,9 @@ if [ "$PIPELINE" = "opencode" ]; then
     opencode_current_version="$(timeout --kill-after=2s 5s "$OPENCODE_BIN" --version 2>/dev/null)" &&
     opencode_expected_version="$(tr -d '\r\n' < "$opencode_version_file")" &&
     [ "${opencode_current_version#opencode v}" = "${opencode_expected_version#v}" ]; then
-    : > "$OPENCODE_BASELINE_SESSIONS"
     echo 'Using the baked empty OpenCode store.'
   else
-    echo 'Using synchronous OpenCode store migration and baseline discovery.'
+    echo 'Using synchronous OpenCode store migration.'
     opencode_bootstrap_json="$RUNNER_TEMP/opencode-bootstrap-sessions.json"
     if ! env -u OPENCODE_LLM_API_KEY -u GITHUB_TOKEN -u GH_TOKEN \
       timeout --signal=TERM --kill-after=5s "${OPENCODE_BOOTSTRAP_TIMEOUT_SECONDS}s" \
@@ -892,13 +883,6 @@ if [ "$PIPELINE" = "opencode" ]; then
       echo "FATAL: $EARLY_FAILURE_MESSAGE" >&2
       exit 1
     fi
-    jq -r --arg directory "$PWD" '
-        .[]
-        | select((.id | type) == "string")
-        | select(.id | test("^[A-Za-z0-9._:-]+$"))
-        | select(.directory == $directory)
-        | .id
-      ' "$opencode_bootstrap_json" | sort -u > "$OPENCODE_BASELINE_SESSIONS"
   fi
 fi
 
@@ -1027,6 +1011,7 @@ run_driven_round() {
   wait_for_driven_round || status=$?
   rm -f "$prompt_file"
   cat "$message_file"
+  echo
   return "$status"
 }
 
@@ -1069,21 +1054,11 @@ if [ "$PIPELINE" = "claude" ]; then
       --allowedTools "Bash,Edit,Write,MultiEdit,mcp__hindsight__*"
       --disallowedTools "ScheduleWakeup,SendMessage,Monitor"
       "$@")
-    if [ "$PROVIDER_DRIVE" = driver ]; then
-      PROVIDER_FAILURE_FILE="$RUNNER_TEMP/provider-failures.txt"
-      : > "$PROVIDER_FAILURE_FILE"
-      run_timed_provider run_driven_round claude "$remaining" "$prompt" "$LAST_MESSAGE_FILE" "${command[@]}"
-      return
-    fi
-    run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${command[@]}" --print "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
-    return "${PIPESTATUS[0]}"
+    PROVIDER_FAILURE_FILE="$RUNNER_TEMP/provider-failures.txt"
+    : > "$PROVIDER_FAILURE_FILE"
+    run_timed_provider run_driven_round claude "$remaining" "$prompt" "$LAST_MESSAGE_FILE" "${command[@]}"
   }
   set +e
-  # `--print` with the default text format writes exactly the agent's final
-  # response to stdout, so `tee` both preserves the live log and captures
-  # the message. The exit code must come from PIPESTATUS, not $?, which
-  # after a pipe is tee's status.
   run_claude_round "$AGENT_PROMPT" "${RESUME_FLAG[@]}"
   AGENT_EXIT=$?
   set -e
@@ -1094,7 +1069,7 @@ if [ "$PIPELINE" = "claude" ]; then
     set -e
   fi
   # From here a SIGTERM no longer costs the run its result.
-  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
+  trap : TERM INT
 elif [ "$PIPELINE" = "codex" ]; then
   # The broker exposes the centrally owned lineage only to this live run
   # token. The target repository is independently bound to that token; the
@@ -1205,10 +1180,9 @@ CURLCFG
   CODEX_FAILURE_MESSAGES="$CODEX_RUNTIME_DIR/failure-messages"
   CODEX_STDERR="$CODEX_RUNTIME_DIR/stderr"
   CODEX_STDERR_PIPE="$CODEX_RUNTIME_DIR/stderr.pipe"
-  CODEX_EVENT_PIPE="$CODEX_RUNTIME_DIR/events.pipe"
   : > "$CODEX_FAILURE_MESSAGES"
   : > "$CODEX_STDERR"
-  mkfifo "$CODEX_STDERR_PIPE" "$CODEX_EVENT_PIPE"
+  mkfifo "$CODEX_STDERR_PIPE"
   CODEX_TIMEOUT_SECONDS="${CODEX_TIMEOUT_SECONDS:-$PROVIDER_TIMEOUT_SECONDS}"
   case "$CODEX_TIMEOUT_SECONDS" in
     '' | *[!0-9]*)
@@ -1248,11 +1222,7 @@ CURLCFG
     round_start_utc_date="$(LC_ALL=C TZ=UTC date '+%b %-d, %Y')"
     tee -a "$CODEX_STDERR" < "$CODEX_STDERR_PIPE" >&2 &
     CODEX_STDERR_TEE_PID=$!
-    if [ "$PROVIDER_DRIVE" = driver ]; then
-      run_driven_codex_round "$remaining" "$prompt" "$@"
-    else
-      run_one_shot_codex_round "$remaining" "$prompt" "$@"
-    fi
+    run_driven_codex_round "$remaining" "$prompt" "$@"
     round_exit=$?
     wait "$CODEX_STDERR_TEE_PID" || true
     CODEX_STDERR_TEE_PID=''
@@ -1277,45 +1247,6 @@ CURLCFG
       run_timed_provider run_driven_round codex "$remaining" "$prompt" "$CODEX_LAST_MESSAGE_FILE" \
       codex "${CODEX_REVIEW_ARGS[@]}" "${hook_args[@]}" 2> "$CODEX_STDERR_PIPE"
   }
-  # In the background like a driven round, so a SIGTERM stops Codex and the
-  # runner goes on to save its login instead of exiting with it.
-  start_one_shot_codex() {
-    [ -z "$PROVIDER_TERMINATED" ] || return 143
-    trap terminate_driven_round TERM INT
-    TZ=UTC timeout --signal=TERM --kill-after=30s "$@" &
-    DRIVEN_ROUND_PID=$!
-    wait_for_driven_round
-  }
-  run_one_shot_codex_round() {
-    local remaining="$1" prompt="$2" reader status=0
-    shift 2
-    read_codex_events < "$CODEX_EVENT_PIPE" &
-    reader=$!
-    run_timed_provider start_one_shot_codex "${remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" codex "${CODEX_REVIEW_ARGS[@]}" exec "$@" "${CODEX_HOOK_ARGS[@]}" --json --dangerously-bypass-approvals-and-sandbox \
-      --output-last-message "$CODEX_LAST_MESSAGE_FILE" \
-      "$prompt" > "$CODEX_EVENT_PIPE" 2> "$CODEX_STDERR_PIPE" || status=$?
-    while kill -0 "$reader" 2>/dev/null; do wait "$reader" || true; done
-    return "$status"
-  }
-  read_codex_events() {
-    while IFS= read -r codex_event; do
-      printf '%s\n' "$codex_event"
-      # Bind continuation only to the CLI's top-level thread event, never
-      # an id quoted in tool output or assistant text.
-      jq -er 'select(.type == "thread.started") | .thread_id | select(type == "string" and test("^[A-Za-z0-9_-]+$"))' \
-        <<<"$codex_event" >> "$CODEX_THREAD_FILE" 2>/dev/null || true
-      # One line per event, so a reset can only be read from the event
-      # that reported it.
-      jq -r '
-        if .type == "error" and (.message | type) == "string" then .message
-        elif .type == "turn.failed" and (.error.message | type) == "string" then .error.message
-        else empty
-        end
-        | gsub("[\r\n]+"; " ")
-      ' <<<"$codex_event" >> "$CODEX_FAILURE_MESSAGES" 2>/dev/null || true
-    done
-  }
   set +e
   run_codex_round "$AGENT_PROMPT" "${CODEX_RESUME_ARGS[@]}"
   AGENT_EXIT=$?
@@ -1334,11 +1265,9 @@ CURLCFG
   # From here a SIGTERM no longer costs the run its result or its credential.
   trap : TERM INT
   # Same shared completion payload build plan 1 added for Claude
-  # (`$LAST_MESSAGE_FILE`, read near the end of this script) -- Codex's
-  # final message lands in its own `-o`/`--output-last-message` file
-  # instead of stdout, so point the shared variable at it here.
+  # (`$LAST_MESSAGE_FILE`, read near the end of this script).
   LAST_MESSAGE_FILE="$CODEX_LAST_MESSAGE_FILE"
-  rm -f -- "$CODEX_STDERR_PIPE" "$CODEX_EVENT_PIPE"
+  rm -f -- "$CODEX_STDERR_PIPE"
 
   # #1192: derive only the three known refresh-failure signatures, then let
   # the broker make the authoritative skip decision before any GCS write.
@@ -1355,8 +1284,8 @@ CURLCFG
     RUNNER_FORCED_FAILURE="codex-auth-$CODEX_AUTH_FAILURE"
   fi
 
-  # #2537: a provider that stops on structured stream events never writes its
-  # --output-last-message file, so the completion classifier below would read
+  # #2537: a provider that stops on structured stream events leaves no final
+  # message, so the completion classifier below would read
   # an empty message and report a generic agent failure for what is really a
   # provider-availability stop. Retain a bounded copy of the provider's own
   # failure events, outside $CODEX_RUNTIME_DIR for the same reason
@@ -1379,8 +1308,8 @@ CURLCFG
       PROVIDER_FAILURE_FILE="$CODEX_STDERR_LIMITS"
     fi
   fi
-  # Codex streams JSON events on stdout: keep the structured failures already
-  # extracted from them, then its free-form stderr. Redact both now, while
+  # Keep the structured failures the driver recorded, then Codex's free-form
+  # stderr. Redact both now, while
   # auth.json still names Codex's own tokens.
   { tail -c 8192 "$CODEX_FAILURE_MESSAGES"; tail -c 8192 "$CODEX_STDERR"; } 2>/dev/null |
     redact_runner_secrets >> "$PROVIDER_OUTPUT_FILE" || true
@@ -1468,13 +1397,7 @@ elif [ "$PIPELINE" = "pi" ]; then
       --offline --no-approve --provider homelab --model default
       --skill "$HOME/.claude/plugins/marketplaces/egm/skills"
       --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}")
-    if [ "$PROVIDER_DRIVE" = driver ]; then
-      run_timed_provider run_driven_round pi "$remaining" "$1" "$LAST_MESSAGE_FILE" "${command[@]}"
-      return
-    fi
-    run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${command[@]}" --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
-    return "${PIPESTATUS[0]}"
+    run_timed_provider run_driven_round pi "$remaining" "$1" "$LAST_MESSAGE_FILE" "${command[@]}"
   }
   set +e
   run_pi_round "$AGENT_PROMPT"
@@ -1489,7 +1412,7 @@ elif [ "$PIPELINE" = "pi" ]; then
     AGENT_EXIT=$?
     set -e
   fi
-  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
+  trap : TERM INT
 elif [ "$PIPELINE" = "agy" ]; then
   AGY_TOKEN_FILE="${AGY_TOKEN_FILE:-/run/secrets/antigravity-oauth-token}"
   if [ ! -r "$AGY_TOKEN_FILE" ]; then
@@ -1501,16 +1424,16 @@ elif [ "$PIPELINE" = "agy" ]; then
   chmod 600 "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
   activate_lcars_integration
 
-  AGY_RESUME_ARGS=()
+  AGY_RESUME_SESSION=''
   if [ -n "$RESUME_SESSION_ID" ] && [ -n "$RESUME_TRANSCRIPT_URI" ]; then
     restore_session --agent antigravity
-    AGY_RESUME_ARGS=(--conversation "$RESUME_SESSION_ID")
+    AGY_RESUME_SESSION="$RESUME_SESSION_ID"
   fi
   # Review rounds select the low variant of the account's model family;
   # other modes keep the account default.
-  AGY_REVIEW_ARGS=()
+  AGY_EFFORT=''
   if [ "$MODE" = review ]; then
-    AGY_REVIEW_ARGS=(--effort low)
+    AGY_EFFORT=low
   fi
 
   AGY_TIMEOUT_SECONDS="${AGY_TIMEOUT_SECONDS:-$PROVIDER_TIMEOUT_SECONDS}"
@@ -1520,85 +1443,34 @@ elif [ "$PIPELINE" = "agy" ]; then
   fi
   AGY_BIN="${AGY_BIN:-agy}"
   LAST_MESSAGE_FILE="$RUNNER_TEMP/last-message.txt"
-  AGY_BASELINE_SESSIONS="$RUNNER_TEMP/agy-baseline-sessions.txt"
-  if [ -d "$HOME/.gemini/antigravity-cli/brain" ]; then
-    find "$HOME/.gemini/antigravity-cli/brain" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -u > "$AGY_BASELINE_SESSIONS"
-  else
-    : > "$AGY_BASELINE_SESSIONS"
-  fi
   PROVIDER_DEADLINE=$(($(monotonic_seconds) + AGY_TIMEOUT_SECONDS))
+  AGY_SESSION_FILE="$RUNNER_TEMP/agy-session"
+  # Arguments: prompt, then the session to resume, if any.
   run_agy_round() {
-    local prompt="$1" remaining
-    shift
+    local remaining
     remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
     [ "$remaining" -gt 0 ] || return 124
-    # Provider stop records are read from this round's stderr only.
-    if [ "$PROVIDER_DRIVE" = driver ]; then
-      run_driven_agy_round "$remaining" "$prompt" "$@"
-      return
-    fi
-    AGY_ROUND_STDERR_OFFSET="$(stat -c %s "$PROVIDER_OUTPUT_FILE" 2>/dev/null || echo 0)"
-    run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "$AGY_BIN" --dangerously-skip-permissions \
-      "${AGY_REVIEW_ARGS[@]}" "$@" -p "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
-    return "${PIPESTATUS[0]}"
-  }
-  # Arguments: seconds left, prompt, then `--conversation <id>` for a resumed
-  # one. The driver writes provider stops as the lines the one-shot path below
-  # extracts from stderr.
-  AGY_SESSION_FILE="$RUNNER_TEMP/agy-session"
-  run_driven_agy_round() {
     PROVIDER_FAILURE_FILE="$RUNNER_TEMP/provider-failures.txt"
     : > "$PROVIDER_FAILURE_FILE"
-    PROVIDER_EFFORT="${AGY_REVIEW_ARGS[1]:-}" PROVIDER_RESUME_SESSION="${4:-}" \
+    PROVIDER_EFFORT="$AGY_EFFORT" PROVIDER_RESUME_SESSION="${2:-}" \
       PROVIDER_SESSION_FILE="$AGY_SESSION_FILE" \
-      run_timed_provider run_driven_round agy "$1" "$2" "$LAST_MESSAGE_FILE" "$AGY_BIN"
-  }
-  agy_round_session() {
-    if [ -n "$RESUME_SESSION_ID" ]; then
-      printf '%s\n' "$RESUME_SESSION_ID"
-      return
-    fi
-    if [ "$PROVIDER_DRIVE" = driver ]; then
-      cat "$AGY_SESSION_FILE" 2>/dev/null
-      return
-    fi
-    if [ -d "$HOME/.gemini/antigravity-cli/brain" ]; then
-      local after_sessions="$RUNNER_TEMP/agy-after-first-round.txt"
-      find "$HOME/.gemini/antigravity-cli/brain" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -u > "$after_sessions"
-      mapfile -t new_agy_sessions < <(comm -13 "$AGY_BASELINE_SESSIONS" "$after_sessions")
-      # Native child conversations start with SYSTEM_MESSAGE, while this
-      # fresh coordinator starts with USER_EXPLICIT USER_INPUT (1.5.9).
-      # Review children must not make the coordinator ambiguous.
-      local id transcript coordinator_sessions=()
-      for id in "${new_agy_sessions[@]}"; do
-        [[ "$id" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] || continue
-        transcript="$HOME/.gemini/antigravity-cli/brain/$id/.system_generated/logs/transcript.jsonl"
-        if [ -r "$transcript" ] && head -n 1 "$transcript" |
-          jq -e '.source == "USER_EXPLICIT" and .type == "USER_INPUT"' >/dev/null 2>&1; then
-          coordinator_sessions+=("$id")
-        fi
-      done
-      if [ "${#coordinator_sessions[@]}" -eq 1 ]; then
-        printf '%s\n' "${coordinator_sessions[0]}"
-      fi
-    fi
+      run_timed_provider run_driven_round agy "$remaining" "$1" "$LAST_MESSAGE_FILE" "$AGY_BIN"
   }
   set +e
-  run_agy_round "$AGENT_PROMPT" "${AGY_RESUME_ARGS[@]}"
+  run_agy_round "$AGENT_PROMPT" "$AGY_RESUME_SESSION"
   AGENT_EXIT=$?
   set -e
   AGY_CONTINUATION_SESSION=''
   if worker_completion_needed "$AGENT_EXIT" "$PROVIDER_DEADLINE" "$LAST_MESSAGE_FILE"; then
-    AGY_CONTINUATION_SESSION="$(agy_round_session)"
+    AGY_CONTINUATION_SESSION="${RESUME_SESSION_ID:-$(cat "$AGY_SESSION_FILE" 2>/dev/null || true)}"
   fi
   if [ -n "$AGY_CONTINUATION_SESSION" ] && worker_authorize_correction && [ $((PROVIDER_DEADLINE - $(monotonic_seconds))) -gt 0 ]; then
     set +e
-    run_agy_round "$WORKER_COMPLETION_PROMPT" --conversation "$AGY_CONTINUATION_SESSION"
+    run_agy_round "$WORKER_COMPLETION_PROMPT" "$AGY_CONTINUATION_SESSION"
     AGENT_EXIT=$?
     set -e
   fi
-  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
+  trap : TERM INT
 else
   # OpenCode's LiteLLM virtual key follows the same file-mounted credential
   # boundary as Claude. The baked global OpenCode config reads it with
@@ -1609,12 +1481,12 @@ else
   # Native work items sub-project 10 (resumable conversations, plan 4): a
   # requested resume must restore OpenCode's own session, exactly as the
   # Claude and Codex branches above do for their own CLI. `opencode import`
-  # must complete before `opencode run` starts -- both open the same
+  # must complete before `opencode serve` starts -- both open the same
   # SQLite store -- so this runs synchronously here, before the run below.
-  OPENCODE_SESSION_ARGS=()
+  OPENCODE_RESUME_SESSION=''
   if [ -n "$RESUME_SESSION_ID" ] && [ -n "$RESUME_TRANSCRIPT_URI" ]; then
     restore_session --agent opencode
-    OPENCODE_SESSION_ARGS=(--session "$RESUME_SESSION_ID")
+    OPENCODE_RESUME_SESSION="$RESUME_SESSION_ID"
   fi
 
   OPENCODE_MODEL="${OPENCODE_MODEL:-homelab/default}"
@@ -1675,51 +1547,29 @@ never end a turn waiting on one."
     exit 1
   fi
 
-  # Unlike Claude's --print and Codex's --output-last-message, `opencode
-  # run` has no flag that writes exactly the final message: its default
-  # output is formatted progress. Issue #1784's fix is to not scrape it --
-  # this file is instead populated by the sidecar's own `finalize` pass
-  # below, which reads the last assistant text part straight out of the
-  # structured session export it already archives (opencode-last-message.ts).
-  # No `tee` here means the live log is just the log, and the exit code
-  # comes directly from `$?` rather than `${PIPESTATUS[0]}`.
+  # The sidecar's `finalize` pass below writes the final message here from the
+  # session export it archives (#1784).
   OPENCODE_LAST_MESSAGE_FILE="$RUNNER_TEMP/opencode-last-message.txt"
   PROVIDER_DEADLINE=$(($(monotonic_seconds) + OPENCODE_TIMEOUT_SECONDS))
-  run_opencode_round() {
-    round_prompt="$1"
-    shift
-    round_remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
-    if [ "$round_remaining" -lt 1 ]; then
-      return 124
-    fi
-    if [ "$PROVIDER_DRIVE" = driver ]; then
-      run_driven_opencode_round "$round_remaining" "$round_prompt" "$@"
-      return
-    fi
-    run_timed_provider env -u OPENCODE_LLM_API_KEY -u GITHUB_TOKEN -u GH_TOKEN \
-      timeout --signal=TERM --kill-after=30s "${round_remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "$OPENCODE_BIN" run --standalone --model "$OPENCODE_MODEL" \
-        "$@" \
-        --auto "$round_prompt" \
-        > >(tee -a "$PROVIDER_OUTPUT_FILE") 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2)
-  }
-
-  # Arguments: seconds left, prompt, then `--session <id>` for a resumed one.
-  # The driver's errors are only logged: the proxy's record, never OpenCode's
-  # own text, classifies a provider stop.
   OPENCODE_ROUND_MESSAGE_FILE="$RUNNER_TEMP/opencode-round-message.txt"
   OPENCODE_SESSION_FILE="$RUNNER_TEMP/opencode-session"
-  run_driven_opencode_round() {
-    # As the one-shot command does. Bash passes an exported variable on to
-    # child processes even where a `local` one hides it.
+  # Arguments: prompt, then the session to resume, if any. The driver's errors
+  # are only logged: the proxy's record, never OpenCode's own text, classifies
+  # a provider stop.
+  run_opencode_round() {
+    local remaining
+    remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
+    [ "$remaining" -gt 0 ] || return 124
+    # Bash passes an exported variable on to child processes even where a
+    # `local` one hides it.
     local DRIVEN_ROUND_ENV=(-u OPENCODE_LLM_API_KEY -u GITHUB_TOKEN -u GH_TOKEN)
-    PROVIDER_MODEL="$OPENCODE_MODEL" PROVIDER_RESUME_SESSION="${4:-}" \
+    PROVIDER_MODEL="$OPENCODE_MODEL" PROVIDER_RESUME_SESSION="${2:-}" \
       PROVIDER_SESSION_FILE="$OPENCODE_SESSION_FILE" \
-      run_timed_provider run_driven_round opencode "$1" "$2" "$OPENCODE_ROUND_MESSAGE_FILE" "$OPENCODE_BIN"
+      run_timed_provider run_driven_round opencode "$remaining" "$1" "$OPENCODE_ROUND_MESSAGE_FILE" "$OPENCODE_BIN"
   }
 
   set +e
-  run_opencode_round "$AGENT_PROMPT" "${OPENCODE_SESSION_ARGS[@]}"
+  run_opencode_round "$AGENT_PROMPT" "$OPENCODE_RESUME_SESSION"
   AGENT_EXIT=$?
   set -e
 
@@ -1728,95 +1578,19 @@ never end a turn waiting on one."
   # OpenCode session once, within the original deadline. The verifier must
   # have completed its lookups and explicitly recorded NO_DELIVERABLE=1;
   # lookup failures, non-zero provider exits, exact native park/no-op records,
-  # ambiguous fresh-session discovery, and exhausted time never retry.
-  opencode_round_session() {
-    if [ -n "$RESUME_SESSION_ID" ]; then
-      printf '%s\n' "$RESUME_SESSION_ID"
-      return
-    fi
-    if [ "$PROVIDER_DRIVE" = driver ]; then
-      cat "$OPENCODE_SESSION_FILE" 2>/dev/null
-      return
-    fi
-    opencode_after_json="$RUNNER_TEMP/opencode-after-first-round.json"
-    opencode_after_sessions="$RUNNER_TEMP/opencode-after-first-round.txt"
-    if env -u OPENCODE_LLM_API_KEY -u GITHUB_TOKEN -u GH_TOKEN \
-      timeout --signal=TERM --kill-after=5s "${OPENCODE_BOOTSTRAP_TIMEOUT_SECONDS}s" \
-      "$OPENCODE_BIN" session list --standalone --format json > "$opencode_after_json" &&
-      jq -e 'type == "array"' "$opencode_after_json" >/dev/null 2>&1; then
-      jq -r --arg directory "$PWD" '
-          .[]
-          | select((.id | type) == "string")
-          | select(.id | test("^[A-Za-z0-9._:-]+$"))
-          | select(.directory == $directory)
-          | .id
-        ' "$opencode_after_json" | sort -u > "$opencode_after_sessions"
-      mapfile -t new_opencode_sessions < <(comm -13 "$OPENCODE_BASELINE_SESSIONS" "$opencode_after_sessions")
-      if [ "${#new_opencode_sessions[@]}" -eq 1 ]; then
-        printf '%s\n' "${new_opencode_sessions[0]}"
-      fi
-    fi
-  }
-
-  # A report's final message is its deliverable (#2845), but OpenCode's is
-  # otherwise captured only by the sidecar finalize pass, after this decision.
-  # Read it from the round's own raw export -- the same last assistant text
-  # part opencode-last-message.ts selects -- so an unusable report earns the
-  # correction Claude and Codex get. The export is file-backed and bounded
-  # like the sidecar's (OpenCode truncates large exports on a pipe). A failed
-  # export leaves the record alone deciding, as before; finalize still
-  # captures the authoritative message.
-  OPENCODE_ROUND_SESSION=''
-  OPENCODE_ROUND_SESSION_LOOKED_UP=''
-  OPENCODE_REPORT_MESSAGE_FILE=''
-  if [ "$PROVIDER_DRIVE" = driver ]; then
-    OPENCODE_REPORT_MESSAGE_FILE="$OPENCODE_ROUND_MESSAGE_FILE"
-  elif [ "${REPORT_DELIVERABLE:-}" = 1 ] && [ "$AGENT_EXIT" -eq 0 ]; then
-    OPENCODE_ROUND_SESSION="$(opencode_round_session)"
-    OPENCODE_ROUND_SESSION_LOOKED_UP=1
-    opencode_report_export="$RUNNER_TEMP/opencode-report-export.json"
-    if [ -n "$OPENCODE_ROUND_SESSION" ] &&
-      ( ulimit -f 32768
-        exec env -u OPENCODE_LLM_API_KEY -u GITHUB_TOKEN -u GH_TOKEN \
-          timeout --signal=TERM --kill-after=5s "${OPENCODE_BOOTSTRAP_TIMEOUT_SECONDS}s" \
-          "$OPENCODE_BIN" session export --standalone "$OPENCODE_ROUND_SESSION" ) > "$opencode_report_export" 2>/dev/null &&
-      jq -j -n '
-          [inputs] | if length != 1 then error("export is not one JSON value") else .[0] end
-          | if (.messages | type) == "array" then
-            [.messages[]
-              | objects
-              | select(.type == "assistant")
-              | .content
-              | arrays
-              | .[]
-              | objects
-              | select(.type == "text" and (.text | type) == "string")
-              | .text] | last // empty
-          else error("export has no messages") end
-        ' "$opencode_report_export" > "$RUNNER_TEMP/opencode-report-message.txt" 2>/dev/null; then
-      OPENCODE_REPORT_MESSAGE_FILE="$RUNNER_TEMP/opencode-report-message.txt"
-    else
-      echo "::warning::could not read the OpenCode report message before the completion check; the report record alone decides" >&2
-    fi
-    rm -f "$opencode_report_export"
-  fi
-
+  # a missing session, and exhausted time never retry.
   OPENCODE_CONTINUATION_SESSION=''
-  if worker_completion_needed "$AGENT_EXIT" "$PROVIDER_DEADLINE" ${OPENCODE_REPORT_MESSAGE_FILE:+"$OPENCODE_REPORT_MESSAGE_FILE"}; then
-    if [ -n "$OPENCODE_ROUND_SESSION_LOOKED_UP" ]; then
-      OPENCODE_CONTINUATION_SESSION="$OPENCODE_ROUND_SESSION"
-    else
-      OPENCODE_CONTINUATION_SESSION="$(opencode_round_session)"
-    fi
+  if worker_completion_needed "$AGENT_EXIT" "$PROVIDER_DEADLINE" "$OPENCODE_ROUND_MESSAGE_FILE"; then
+    OPENCODE_CONTINUATION_SESSION="${RESUME_SESSION_ID:-$(cat "$OPENCODE_SESSION_FILE" 2>/dev/null || true)}"
   fi
 
   if [ -n "$OPENCODE_CONTINUATION_SESSION" ] && worker_authorize_correction && [ $((PROVIDER_DEADLINE - $(monotonic_seconds))) -gt 0 ]; then
     set +e
-    run_opencode_round "$WORKER_COMPLETION_PROMPT" --session "$OPENCODE_CONTINUATION_SESSION"
+    run_opencode_round "$WORKER_COMPLETION_PROMPT" "$OPENCODE_CONTINUATION_SESSION"
     AGENT_EXIT=$?
     set -e
   fi
-  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
+  trap : TERM INT
   # Same shared completion payload build plan 1 added for Claude
   # (`$LAST_MESSAGE_FILE`, read near the end of this script). Populated by
   # `"$SIDECAR_LIFECYCLE" finalize` below, not by this branch.
@@ -1960,23 +1734,6 @@ fi
 # the only honest provider cause for a round that stopped before its final
 # message (#2537); they are never task or tool output, so quoted text in a
 # transcript cannot forge them.
-# Antigravity reports a provider stop as one structured stderr line,
-# `AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","short_error":"RESOURCE_EXHAUSTED
-# (code 429): Individual quota reached. ...",...}`, and exits non-zero (3).
-# Retain only well-formed records from the final round, never free stderr text,
-# so prose or tool output that merely quotes a quota phrase is not a provider
-# stop. Read here, after finalization, not right after the round: the stderr
-# tee is a process substitution this script does not wait on.
-if [ "$PIPELINE" = agy ] && [ "$AGENT_EXIT" -ne 0 ] && [ -z "${PROVIDER_FAILURE_FILE:-}" ]; then
-  AGY_FAILURE_EVENTS="$RUNNER_TEMP/agy-failure-events.txt"
-  tail -c "+$((${AGY_ROUND_STDERR_OFFSET:-0} + 1))" "$PROVIDER_OUTPUT_FILE" 2>/dev/null |
-    sed -n 's/^AGY_ERROR: //p' |
-    jq -Rr 'fromjson? | objects | select((.status | type) == "string")
-      | "\(.status): \(.short_error // "" | tostring)"' > "$AGY_FAILURE_EVENTS" 2>/dev/null || true
-  if [ -s "$AGY_FAILURE_EVENTS" ]; then
-    PROVIDER_FAILURE_FILE="$AGY_FAILURE_EVENTS"
-  fi
-fi
 # OpenCode's events come from the runner's own loopback LiteLLM proxy, never
 # from OpenCode's output, which also carries the agent's tool results.
 if { [ "$PIPELINE" = opencode ] || [ "$PIPELINE" = pi ]; } && [ "$AGENT_EXIT" -ne 0 ] && [ -z "${PROVIDER_FAILURE_FILE:-}" ] &&

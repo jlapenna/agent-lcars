@@ -469,7 +469,7 @@ async function check(name) {
   ]);
   const detail = JSON.stringify({ steered, stopped, refused }, null, 2);
   assert.equal(steered.code, 0, detail);
-  assert.equal(steered.stdout, 'ok\n', detail);
+  assert.equal(steered.stdout, 'ok', detail);
   assert.deepEqual(steered.accepted, ['sub:e1'], detail);
   assert.ok(
     steered.steeredRequest,

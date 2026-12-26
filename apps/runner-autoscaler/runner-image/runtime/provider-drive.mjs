@@ -11,8 +11,8 @@ import { pi } from './drive/pi.mjs';
 import { openRunControl } from './drive/run-control.mjs';
 
 // One provider round through the harness's programmatic mode
-// (docs/lifecycle-systems.md#provider-drive). Like the one-shot CLI, it writes
-// only the final message to stdout and answers with the round's exit status.
+// (docs/lifecycle-systems.md#provider-drive). It writes only the final message
+// to stdout and answers with the round's exit status.
 const DRIVERS = { agy, claude, codex, opencode, pi };
 /** How long an interrupted turn may take to end before it is terminated. */
 const INTERRUPT_GRACE_MS = Number(
@@ -157,7 +157,7 @@ child.on('close', async (code, signal) => {
     message &&
       // An interrupted turn's error text is not a final message.
       (completed || !interrupted) &&
-      new Promise((done) => process.stdout.write(`${message}\n`, done)),
+      new Promise((done) => process.stdout.write(message, done)),
   ]);
   process.exit(
     spawnFailure ??
