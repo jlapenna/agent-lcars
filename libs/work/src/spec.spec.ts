@@ -8,7 +8,6 @@ import {
   clawWorkSpecSchema,
   isInternalWork,
   isSourceManagedWork,
-  legacyInternalKind,
   PIPELINES,
   readStoredWorkSpec,
   STORED_PIPELINES,
@@ -271,8 +270,6 @@ describe('isInternalWork', () => {
     for (const internal of WORK_INTERNAL_KINDS) {
       expect(isInternalWork({ origin: { ...scheduler, internal } })).toBe(true);
     }
-    // The first version of the marker, until the backfill converts it.
-    expect(isInternalWork({ origin: { ...user, internal: true } })).toBe(true);
   });
 
   it('lists unmarked work, whatever its title, pipeline or principal', () => {
@@ -290,43 +287,17 @@ describe('isInternalWork', () => {
     expect(unmarked.filter(isInternalWork)).toEqual([]);
   });
 
-  it('stores a known kind, or the first marker, and nothing else', () => {
-    for (const internal of [...WORK_INTERNAL_KINDS, true]) {
+  it('stores a known kind and nothing else', () => {
+    for (const internal of WORK_INTERNAL_KINDS) {
       expect(workOriginSchema.safeParse({ ...user, internal }).success).toBe(
         true,
       );
     }
     expect(workOriginSchema.parse(user)).toEqual(user);
-    for (const internal of [false, 'follow-up', '']) {
+    for (const internal of [true, false, 'follow-up', '']) {
       expect(workOriginSchema.safeParse({ ...user, internal }).success).toBe(
         false,
       );
     }
-  });
-
-  it('reads the kind of an item stored with the first marker', () => {
-    const kind = (principal: string, pipeline: string, title: string) =>
-      legacyInternalKind({ origin: { principal }, spec: { title, pipeline } });
-    const scheduled = (title: string) =>
-      kind('svc:job-scheduler', 'codex', title);
-    expect([
-      kind('svc:inbox-summary', 'inbox-summary', 'Inbox summary: Verify PR #1'),
-      kind('svc:handoff-summary', 'handoff-summary', 'Handoff summary: x'),
-      kind('svc:fleet-triage', 'opencode', 'Triage octo/app#7'),
-      scheduled('Verify PR #7579'),
-      scheduled('Capture regression case for PR #7579'),
-      scheduled('Correct verified defect in PR #7579'),
-      scheduled('Investigate scheduled failure 01MAPHGNP8D1S6GHBSVPVMKY6S'),
-      scheduled('skill-evals · octo/app'),
-    ]).toEqual([
-      'summary',
-      'summary',
-      'triage',
-      'verification',
-      'regression',
-      'correction',
-      'investigation',
-      undefined,
-    ]);
   });
 });

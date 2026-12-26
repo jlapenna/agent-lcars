@@ -110,10 +110,8 @@ export const workOriginSchema = z.strictObject({
   /** The kind of internal work, when LCARS admitted this item for its own
    *  operation (README, "Work origin"). Only LCARS's own admitters write
    *  it, each with its own kind; no API input carries an origin. Absent for
-   *  everything a developer defined or started. `true` is the first version
-   *  of the marker: read until the backfill has converted it, never
-   *  written. */
-  internal: z.union([z.enum(WORK_INTERNAL_KINDS), z.literal(true)]).optional(),
+   *  everything a developer defined or started. */
+  internal: z.enum(WORK_INTERNAL_KINDS).optional(),
 });
 export type WorkOrigin = z.infer<typeof workOriginSchema>;
 
@@ -231,26 +229,6 @@ export function isInternalWork(work: {
   origin: Pick<WorkOrigin, 'internal'>;
 }): boolean {
   return work.origin.internal !== undefined;
-}
-
-/** Transitional: the kind of an item stored while the marker was `true`,
- * read from what identified internal work then. The backfill
- * (libs/orchestrator/README.md, "Backfill the internal-work kind") uses it
- * once; it goes with the tool. Undefined when nothing identifies a kind. */
-export function legacyInternalKind(work: {
-  origin: { principal: string };
-  spec: { title: string; pipeline: string };
-}): WorkInternalKind | undefined {
-  if ((SUMMARY_PIPELINES as readonly string[]).includes(work.spec.pipeline))
-    return 'summary';
-  if (work.origin.principal === 'svc:fleet-triage') return 'triage';
-  const titles = [
-    ['Verify PR #', 'verification'],
-    ['Capture regression case for PR #', 'regression'],
-    ['Correct verified defect in PR #', 'correction'],
-    ['Investigate scheduled failure ', 'investigation'],
-  ] as const;
-  return titles.find(([title]) => work.spec.title.startsWith(title))?.[1];
 }
 
 /** Event-owned operations advance through their source, never manual replies. */
