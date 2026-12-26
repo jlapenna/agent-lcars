@@ -10,20 +10,35 @@ the desired working-set size are separate:
 | `limit.input`                  | 110000 | Explicit input budget before compaction reserve   |
 | `compaction.reserved`          |  30000 | Headroom for tool batches and continuation        |
 | Effective compaction threshold |  80000 | `input - reserved` in the pinned runtime          |
-| `limit.output`                 |   8192 | Working-turn output allowance                     |
+| `limit.output`                 |  16384 | Thinking and answer together, per working turn    |
+| `thinking_token_budget`        |   8192 | Thinking allowance inside `limit.output`          |
 | Compaction output ceiling      |   4096 | Bounds summary generation (`<= 4096` on the wire) |
 
 These are runner settings, not workstation or LiteLLM routing changes. The
 agent execution budget remains the runner's 80-minute budget. Nothing changes the task's feature scope.
 
-## Reasoning-only continuations
+## Thinking budget
 
-If two consecutive working turns use the entire 8,192-token output allowance
-for reasoning without visible text or a tool call, disable thinking on the
-next automatic continuation in that session. Keep the normal effort for
-productive turns and new prompts. This consumes the existing continuation
-budget and never reruns a tool, starts a new job or extends the deadline.
-Compaction keeps its separate limit.
+Thinking and the answer share one output limit, and the lane's default effort
+does not bound thinking. In 49 archived runs from 2026-11-27 to 2026-12-25, 41
+working turns spent the whole former limit of 8,192 tokens on thinking and
+returned nothing, about two hours of model time.
+
+Every request therefore carries `thinking_token_budget`. The lane's vLLM engine
+ends the thinking block when it reaches that count, so at least half of the
+output limit is left for text or a tool call. An effort level alone does not do
+this. OpenCode sends the key from the model's `options` in
+`agents/opencode/opencode.json` unchanged. The field name belongs to the engine:
+change it there and in `pi-models.json` if the lane moves to another one (SGLang
+calls it `thinking_budget`). The image build checks that the pinned OpenCode
+sends both shipped values.
+
+As a backstop for a lane that stops enforcing the budget, if two consecutive
+working turns still end at the output limit with reasoning only, the
+context-lifecycle plugin disables thinking on the next automatic continuation
+in that session. This consumes the existing continuation budget and never
+reruns a tool, starts a new job or extends the deadline. Compaction keeps its
+separate limit.
 
 ## Pi on the same model
 
@@ -38,11 +53,7 @@ arguments in `direct-runner.sh`:
 | `reasoning`, `--thinking`  | `medium` | Pi sends the effort and its 8,192-token budget  |
 | `thinkingTokenBudgetField` | set      | Sends the budget as `thinking_token_budget`     |
 
-The lane's vLLM engine ends the thinking block when it reaches
-`thinking_token_budget`. The field name belongs to the engine: change it in
-`pi-models.json` if the lane moves to another one (SGLang calls it
-`thinking_budget`). With the budget, at least half of `maxTokens` is left for the text or
-tool call. Near the compaction threshold Pi lowers `maxTokens` to what fits in
+The [thinking budget](#thinking-budget) works as it does for OpenCode. Near the compaction threshold Pi lowers `maxTokens` to what fits in
 `contextWindow`; about 4,000 tokens then remain for the answer.
 
 Unlike OpenCode, Pi ends the run when a model call stops at its output limit
