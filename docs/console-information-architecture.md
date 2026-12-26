@@ -1256,19 +1256,19 @@ admins, the controls that change how the fleet behaves. Each control is a
 panel with its own Save button. It shows the saved revision, who saved it and
 when, and rejects a save made against an older revision.
 
-| Panel          | Controls                                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Review policy  | Automatic reviews, manual review labels and approval while paused ([policy](code-review-qualification.md#emergency-code-review-stop)) |
-| Runner drivers | One select per coding agent: Off, All except reviews or All runs ([rollout](lifecycle-systems.md#rollout))                            |
+| Panel         | Controls                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Review policy | Automatic reviews, manual review labels and approval while paused ([policy](code-review-qualification.md#emergency-code-review-stop)) |
+| Coding agents | One On or Off select per coding agent; Off stops starting its runs ([details](lifecycle-systems.md#turning-a-coding-agent-off))       |
 
-The proposed **Hidden journeys** admin panel follows Runner drivers with
+The proposed **Hidden journeys** admin panel follows Coding agents with
 an Off/On select, Save and the enrolled count out of ten. Explain that Off
 withdraws pending trial gates without a deploy. Show an unavailable state
 without controls on read failure. Show no journey content. See the
 [trial switch](lifecycle-systems.md#trial-switch).
 
-When Runner drivers cannot be read, the panel says that new runs use the
-one-shot CLI and offers no controls. The design prototype has no Settings
+When Coding agents cannot be read, the panel says that no new runs start and
+offers no controls. The design prototype has no Settings
 screen; these panels use the shared `OpsPanel` and form controls.
 
 ## Changing this

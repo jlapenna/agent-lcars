@@ -167,7 +167,7 @@ Decisions the prototype already carries:
   `/work/[id]`, `/work/schedules`, and `/settings`), Refresh, the ⋮ console
   menu (Share, **Settings** linking to `/settings` where users find browser
   preferences and account identity and admins also see **Review policy**, the
-  hourly review budget and **Runner drivers**, Sign out, the GitHub repository link, plus the
+  hourly review budget and **Coding agents**, Sign out, the GitHub repository link, plus the
   destinations on phones, where the pills fold away), desktop account identity,
   and the live status, which reads "Snapshot · loaded …" on routes without a
   stream.
