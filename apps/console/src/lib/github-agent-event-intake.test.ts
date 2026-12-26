@@ -121,6 +121,7 @@ async function setup(
     publish,
     checkRuns,
     pullState,
+    failedStep,
     pullHeadSha,
     deps: {
       store,
@@ -468,16 +469,19 @@ describe('routeGithubAgentEvents', () => {
     });
 
     it('names the failed step, the open threads and the merge state', async () => {
-      const failing = (name: string, id: number) => ({
+      const failing = (name: string, id: number, app = 'github-actions') => ({
         id,
         name,
         status: 'completed',
         conclusion: 'failure',
+        app,
       });
-      const { deps, publish } = await setup([subscription('a')], {
+      const { deps, publish, failedStep } = await setup([subscription('a')], {
         checkRuns: async () => [
           failing('Verify', 21),
           failing('Full verification (console)', 12),
+          // Another app's check comes first and has no job to look up.
+          failing('CodeQL', 3, 'github-advanced-security'),
         ],
         failedStep: async (_repository, jobId) =>
           jobId === 12 ? 'Check contracts' : undefined,
@@ -486,8 +490,9 @@ describe('routeGithubAgentEvents', () => {
       await routeGithubAgentEvents(checkRun(), deps);
       expect(notices(publish)[0]).toMatchObject({
         detail:
-          '2 failed: Full verification console at Check contracts, Verify - 1 open thread, merge blocked',
+          '3 failed: CodeQL, Full verification console at Check contracts, Verify - 1 open thread, merge blocked',
       });
+      expect(failedStep.mock.calls).toEqual([['jlapenna/homelab', 12]]);
     });
 
     it('still delivers when the optional reads fail', async () => {
@@ -496,7 +501,13 @@ describe('routeGithubAgentEvents', () => {
       };
       const { deps, publish } = await setup([subscription('a')], {
         checkRuns: async () => [
-          { id: 9, name: 'E2E', status: 'completed', conclusion: 'failure' },
+          {
+            id: 9,
+            name: 'E2E',
+            status: 'completed',
+            conclusion: 'failure',
+            app: 'github-actions',
+          },
         ],
         failedStep: refuse,
         pullState: refuse,

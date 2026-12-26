@@ -76,12 +76,15 @@ const PAGE = 100;
 const checkRunsPage = z.object({
   total_count: z.number().int().nonnegative(),
   check_runs: z.array(
-    z.object({
-      id: z.number().int().positive(),
-      name: z.string(),
-      status: z.string(),
-      conclusion: z.string().nullable(),
-    }),
+    z
+      .object({
+        id: z.number().int().positive(),
+        name: z.string(),
+        status: z.string(),
+        conclusion: z.string().nullable(),
+        app: z.object({ slug: z.string().optional() }).nullish(),
+      })
+      .transform(({ app, ...run }) => ({ ...run, app: app?.slug })),
   ),
 });
 
@@ -248,18 +251,18 @@ async function stateWords(
 }
 
 /** Adds the failed step to the first failed check that is an Actions job (a
- * check run and its job share an id); another app's check has none. */
+ * check run and its job share an id); another app's check has no job. */
 async function withFailedStep(
   repository: string,
   failed: readonly CheckRunState[],
   reads: GithubAgentEventReads,
 ): Promise<{ name: string; step?: string }[]> {
-  if (failed.length === 0) return [];
-  const [first, ...rest] = failed;
+  const job = failed.find((run) => run.app === 'github-actions');
+  if (job === undefined) return [...failed];
   const step = await reads
-    .failedStep(repository, first.id)
+    .failedStep(repository, job.id)
     .catch(() => undefined);
-  return [{ name: first.name, step }, ...rest];
+  return failed.map((run) => (run === job ? { name: run.name, step } : run));
 }
 
 /** A review's detail also says what the pull request still needs. */

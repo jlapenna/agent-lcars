@@ -18,6 +18,8 @@ export interface CheckRunState {
   readonly name: string;
   readonly status: string;
   readonly conclusion: string | null;
+  /** The slug of the GitHub App that reported it, when the source reads it. */
+  readonly app?: string;
 }
 
 /** The newest run of each named check. GitHub lists every run on a commit,
