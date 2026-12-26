@@ -1266,7 +1266,8 @@ limit.
 arms one harness: missing means disarmed, and only `true` arms it. The Console
 puts the decision in the run brief, so a run never changes path midway, and an
 older worker image ignores the field and uses the CLI. The worker reports the
-path it used with its provider-start heartbeat, and the run shows it.
+path it used with its provider-start heartbeat, and the Work API's item read
+shows it as the run's `queue.drive`.
 
 A harness is proven when real work, chosen under the
 [development proof policy](testing-policy.md#development-proof-uses-real-work),
