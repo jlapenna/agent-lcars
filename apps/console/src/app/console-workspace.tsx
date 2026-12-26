@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react';
 
-import { DataWarnings } from './console-header';
-
 /**
  * How a page arranges its content inside the frame
  * (docs/console-information-architecture.md, "One scaffold"):
@@ -37,9 +35,9 @@ export function ConsoleWorkspace({
 }: {
   ariaLabel: string;
   variant?: ConsoleWorkspaceVariant;
-  /** The page's `DataWarnings`. Omitted, the band still shows that nothing
-   * was reported; `false` drops the band (message states). */
-  warnings?: ReactNode | false;
+  /** The page's `DataWarnings`. The band takes no space while this renders
+   * nothing (global.css). */
+  warnings?: ReactNode;
   toolbar?: ReactNode;
   children: ReactNode;
 }) {
@@ -49,11 +47,9 @@ export function ConsoleWorkspace({
       className={`console-workspace console-workspace--${variant}`}
       aria-label={ariaLabel}
     >
-      {warnings === false ? null : (
-        <div className="console-workspace__warnings">
-          {warnings ?? <DataWarnings warnings={[]} sourcesChecked={false} />}
-        </div>
-      )}
+      {warnings ? (
+        <div className="console-workspace__warnings">{warnings}</div>
+      ) : null}
       {toolbar ? (
         <div className="console-workspace__toolbar">{toolbar}</div>
       ) : null}

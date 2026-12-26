@@ -96,7 +96,6 @@ export function JobsPanel({ repositories }: { repositories: string[] }) {
   return (
     <ConsoleWorkspace
       ariaLabel="Repository jobs"
-      warnings={false}
       toolbar={
         <div className={styles.toolbar}>
           <div className="console-toolbar__filters">

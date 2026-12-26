@@ -50,7 +50,6 @@ async function IssuesContent({
       <WorkSubnav current="issues" />
       <ConsoleWorkspace
         ariaLabel="Issue sources"
-        warnings={false}
         toolbar={
           <FilterToolbar
             action="/work/issues"

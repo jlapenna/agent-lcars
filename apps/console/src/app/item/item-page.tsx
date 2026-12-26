@@ -349,9 +349,7 @@ export function ItemPageContent({
 }: ItemPageProps) {
   if (detail.status === 'error') {
     return (
-      // The message is the page; a "No data warnings" band above it would
-      // contradict it.
-      <ConsoleWorkspace variant="detail" ariaLabel="Work item" warnings={false}>
+      <ConsoleWorkspace variant="detail" ariaLabel="Work item">
         <Text c="dimmed" size="sm" data-testid="item-page-error">
           {detail.message}
         </Text>

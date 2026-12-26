@@ -38,7 +38,8 @@ region name, warnings, toolbar and one variant:
 | `fixed`   | A viewport-high list and preview that each scroll; on a phone the frame meets the screen's edges.                                                                                                                                                                                                    | Inbox                                                                            |
 | `message` | A message state in a panel spine, with no warning band.                                                                                                                                                                                                                                              | Loading, not found, the error boundary, Jobs and its credentials when refused    |
 
-The frame's toolbar band wraps rather than overflowing on every page.
+The warning band shows only when the page has a data warning; otherwise it
+takes no space. The frame's toolbar band wraps rather than overflowing on every page.
 `SessionsWorkspace`, `CostsWorkspace`, `ShuttlebayWorkspace`, `WorkWorkspace`
 and `DetailWorkspace` are retired; Work's warnings band is
 `WorkReadWarnings` (`work/work-read-warnings.tsx`).

@@ -266,20 +266,6 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   background: var(--lcars-surface);
 }
 
-/* The band is always present (design/fleet-console.html): a status edge and
-   inline warnings when sources degraded, a quiet hairline edge when not. */
-.console-workspace__warnings:has(> .lcars-data-warnings-none) {
-  border-left-color: var(--lcars-hairline);
-}
-
-.lcars-data-warnings-none {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  color: var(--lcars-ink-dim);
-  font-size: 0.8125rem;
-}
-
 .lcars-data-warnings > .lcars-disclosure__summary {
   gap: 14px;
   padding: 0;

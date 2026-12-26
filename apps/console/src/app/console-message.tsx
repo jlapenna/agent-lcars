@@ -23,7 +23,7 @@ export function ConsoleMessage({
   children: ReactNode;
 }) {
   return (
-    <ConsoleWorkspace ariaLabel={ariaLabel} variant="message" warnings={false}>
+    <ConsoleWorkspace ariaLabel={ariaLabel} variant="message">
       <OpsPanel>
         <div className="console-message__body">{children}</div>
       </OpsPanel>

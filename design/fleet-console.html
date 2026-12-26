@@ -207,11 +207,10 @@ body[data-area="Developer"] [data-diagnostic] { display: none; }
   #subnav a { letter-spacing: normal; }
 }
 .warnband { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--gutter-frame); border-left: 4px solid var(--warn); border-bottom: 1px solid var(--hairline); color: var(--warn-ink); font-size: var(--text-md); }
+.warnband[hidden] { display: none; }
 .warnband .eyebrow { color: var(--warn-ink); }
 .warnband .sep { align-self: stretch; width: 1px; background: var(--hairline); }
 .warnband a { color: var(--warn-ink); text-decoration: underline; text-underline-offset: 3px; margin-left: auto; white-space: nowrap; }
-.warnband.none { border-left-color: var(--hairline); color: var(--ink-dim); }
-.warnband.none .eyebrow { color: var(--ink-dim); }
 /* Every control applies on change; there is no Apply step. */
 .toolbar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--gutter-frame); border-bottom: 1px solid var(--hairline); flex-wrap: wrap; }
 .field { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--control-border); background: var(--surface); color: var(--ink); font: 400 var(--text-md) var(--f-body); }
@@ -1789,11 +1788,10 @@ function render(route) {
   $('#nav').innerHTML = `<span class="eyebrow">${area.name}</span>` + area.pages.map((x, i) => `<a href="#${x.key}" data-accent="${x.accent}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''} data-od-id="nav-${x.key}"><small>0${i + 1}${x.count ? ' · ' + x.count : ''}</small>${x.label}</a>`).join('') + `<a class="switch" href="#${other.pages[0].key}" data-key="${other.pages[0].key}">${other.name} →</a>`;
   renderMenu(d);
   const band = $('#warnband');
-  band.hidden = v === VIEWS.work && !v.warn;
-  band.classList.toggle('none', !v.warn);
+  band.hidden = !v.warn;
   band.innerHTML = v.warn
     ? `<span class="eyebrow">2 data warnings</span><span>GitHubActionsMainWorkflowFailing ×2 on jlapenna/messages-control (#2469)</span><span class="sep" aria-hidden="true"></span><span>worf NotReady for 12 min · its slot is excluded from admission</span><a href="#">Details</a>`
-    : `<span class="eyebrow">No data warnings</span><span>All sources reporting</span>`;
+    : '';
   $('#toolbar').innerHTML = `
     <label class="field fold-toggle"><input type="checkbox" aria-label="Show filters"><span class="eyebrow">Filters</span></label>
     <span class="fold-group">${v.folded.join('')}</span>
