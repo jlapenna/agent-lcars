@@ -72,12 +72,14 @@ import {
   markSessionOutside,
   markSubagentOutside,
   openQuestionAfter,
+  openQuestionBlock,
   readHookSessionState,
   recordSessionScope,
   SESSION_ITSELF,
   type SessionSeen,
   shouldShipEvent,
   shouldShipSubagentLiveness,
+  sinceAboveQuestion,
   stillOutside,
   writeHookSessionState,
 } from './hook-state';
@@ -792,7 +794,12 @@ async function handleRuntimeHook(
     repo = seenRepo;
     if (!directoryAdmitted()) {
       if (!payload.isSubagent)
-        await markSessionOutside(stateDirectory, payload.sessionId, now);
+        await markSessionOutside(stateDirectory, payload.sessionId, {
+          kind,
+          at: now,
+          by: SESSION_ITSELF,
+          interrupted: payload.hookEventName === 'Interrupt',
+        });
       log(
         'skipped-unlisted',
         `session=${sessionTag} event=${payload.hookEventName}`,
@@ -911,10 +918,19 @@ async function handleRuntimeHook(
       log('skipped-unlisted', `session=${sessionTag} parent outside`);
       return { action: 'skipped-unlisted' };
     }
-    if (!isCurrentEvent(state, observed)) {
-      if (kind === 'heartbeat' && state)
+    const openQuestion = openQuestionAfter(state, observed);
+    const asksNow =
+      openQuestion.openQuestionAt !== undefined &&
+      openQuestion.openQuestionAt !== state?.openQuestionAt;
+    // A question asked beside a prompt that stops the session waits behind it.
+    if (
+      (asksNow && state?.lastKind === 'blocked') ||
+      !isCurrentEvent(state, observed)
+    ) {
+      if (state && (kind === 'heartbeat' || kind === 'prompt' || asksNow))
         writeHookSessionState(stateDirectory, {
           ...state,
+          openQuestionAt: openQuestion.openQuestionAt,
           ...answeredAfter(state, observed),
           outsideAt: stillOutside(state, observed).outsideAt,
         });
@@ -946,10 +962,6 @@ async function handleRuntimeHook(
     }
     // Liveness has its own, longer window so a busy subagent never takes
     // the window the parent's own summary-bearing events ship in.
-    const openQuestion = openQuestionAfter(state, observed);
-    const asksNow =
-      openQuestion.openQuestionAt !== undefined &&
-      openQuestion.openQuestionAt !== state?.openQuestionAt;
     if (
       !asksNow &&
       (parentLiveness && !attention
@@ -1147,17 +1159,15 @@ async function handleRuntimeHook(
       ...(kind === 'blocked' && {
         blocked: {
           reason: payload.blockReason ?? 'unknown',
+          ...sinceAboveQuestion(state, now),
           ...(payload.blockAsk && { ask: payload.blockAsk }),
         },
       }),
-      ...(openQuestion.openQuestionAt !== undefined && {
-        blocked: {
-          reason: 'question' as const,
-          ...(!asksNow
-            ? { standing: true as const }
-            : payload.blockAsk && { ask: payload.blockAsk }),
-        },
-      }),
+      ...(kind !== 'blocked' &&
+        openQuestionBlock(
+          openQuestion.openQuestionAt,
+          asksNow ? payload.blockAsk : undefined,
+        )),
       ...(stopFailureReason && { stopFailure: { reason: stopFailureReason } }),
       // A liveness-only event has no summary to carry the terminal, so a
       // session resumed in another pane would keep the stored one.

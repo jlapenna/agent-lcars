@@ -16,8 +16,11 @@ import {
   isCurrentEvent,
   isHookFenced,
   lastEventMs,
+  openQuestionAfter,
+  openQuestionBlock,
   readHookSessionState,
   SESSION_ITSELF,
+  sinceAboveQuestion,
   writeHookSessionState,
 } from './hook-state';
 import { appendToSpool, spoolPath } from './spool';
@@ -120,6 +123,10 @@ export async function recordPaneChange(
     }
     if (!isCurrentEvent(state, { kind, at })) return false;
 
+    const { openQuestionAt } =
+      kind === 'blocked'
+        ? state
+        : openQuestionAfter(state, { kind, at, by: SESSION_ITSELF });
     const seq = state.seq + 1;
     const event: SessionEventV1 = {
       version: 1,
@@ -138,6 +145,7 @@ export async function recordPaneChange(
       ...(change.kind === 'blocked' && {
         blocked: {
           reason: change.reason,
+          ...sinceAboveQuestion(state, at),
           ...(standing
             ? { standing: true as const }
             : change.ask &&
@@ -147,15 +155,16 @@ export async function recordPaneChange(
         },
         ...(change.paneId && { herdrPane: { paneId: change.paneId } }),
       }),
+      ...(kind !== 'blocked' && openQuestionBlock(openQuestionAt)),
       ...(change.kind === 'failed' && { stopFailure: { reason: 'unknown' } }),
     };
     appendToSpool(spoolPath(stateDirectory), event);
-    // A dialog, a failure or the terminal's end closes an open question.
-    const { blocked, openQuestionAt: _closed, ...rest } = state;
+    const { blocked, openQuestionAt: _open, ...rest } = state;
     writeHookSessionState(stateDirectory, {
       ...rest,
       seq,
       lastKind: kind,
+      ...(openQuestionAt && { openQuestionAt }),
       ...(kind === 'blocked' && {
         blocked: { at, ...(standing && blocked?.by && { by: blocked.by }) },
       }),

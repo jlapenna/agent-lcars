@@ -616,7 +616,8 @@ as its own state.
 
 - `blocked.reason` is `permission`, `question`, `auth` or `unknown`.
 - `blocked.since` is when the current block began. A second block reported
-  before the first one clears keeps it.
+  before the first one clears keeps it. An open question (below) has the time
+  it was asked, and a block shown above one has its own.
 - `blocked.ask` is what the session asks, as plain text of at most 1,000
   characters. Absent when the harness gave none. It always belongs to the
   latest block: a new block replaces it, and clearing the block deletes it.
@@ -694,19 +695,23 @@ The question still waits for a person, so the session is `blocked` with reason
 `question` from the moment it is asked:
 
 - The tool's `PostToolUse` names the tool and its questions. That `tool` event
-  carries `blocked: { reason, ask }` beside its summary. Only the session's own
+  carries `blocked: { reason, since, ask }` beside its summary. Only the session's own
   question counts, not a subagent's, and only on a workstation: nobody can
   answer a dispatched run.
 - The session's later `tool`, `stop` and `start` events carry
-  `blocked: { reason, standing: true }`, which keeps the stored block and its
-  text while their summary is stored. The hook state holds only when the
+  `blocked: { reason, since, standing: true }`, which keeps the stored block and
+  its text while their summary is stored. `since` names the question, so the
+  text of another block is never taken for its own. The hook state holds only when the
   question was asked (`openQuestionAt`), never its text. Its `lastKind` stays
   the real event, so notices and `lcars:session` treat the session as working
   or idle, which it is.
 - The user's next message closes it. Codex sends an answer as one, whether
   given in the question's own picker or typed. So do an interrupt, a failed turn,
-  the session's end, its terminal closing, and a permission prompt or dialog,
-  which replaces it. A second question replaces the first one's text.
+  the session's end and its terminal closing. A message sent from outside the
+  allowlist closes it too. A second question replaces the first one's text.
+- A permission prompt or dialog is shown instead while it is open, because it
+  stops the session. Once it is answered the question shows again, without its
+  text: the stored text was the prompt's, and LCARS keeps no other copy.
 - Codex reports nothing when a question is skipped (`ctrl+]`). It stays open
   until one of the events above, and an answer to one of several questions
   closes them all.
@@ -724,7 +729,7 @@ with the session's last recorded event and appends what the hooks missed:
 | `idle` or `done`                          | `blocked`                           | `stop`                                   | `stopped`     |
 | `error` (Codex)                           | anything but `stop-failed` or `end` | `stop-failed`, `unknown`                 | `failed`      |
 | `error` (the others)                      | `blocked`                           | `stop`                                   | `stopped`     |
-| terminal gone, or running another program | `blocked`                           | `end`                                    | `gone`        |
+| terminal gone, or running another program | `blocked`, or an open question      | `end`                                    | `gone`        |
 
 The `attention` facet records which harnesses have a gap in their hooks, and
 only those take blocks and failures from the terminal. For the others the

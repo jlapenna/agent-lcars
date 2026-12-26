@@ -453,17 +453,46 @@ describe('sessionWriteForEvent blocked and failed stops', () => {
   it('stores an open question beside the work that goes on', () => {
     const asked = apply(apply(undefined, 0, {}), 1, {
       kind: 'tool',
-      blocked: { reason: 'question', ask: 'North or south?' },
+      blocked: { reason: 'question', since: at(1), ask: 'North or south?' },
     });
     const stopped = apply(asked, 2, {
       kind: 'stop',
-      blocked: { reason: 'question', standing: true },
+      blocked: { reason: 'question', since: at(1), standing: true },
     });
     expect(stopped).toMatchObject({
       liveness: 'blocked',
       blocked: { reason: 'question', since: at(1), ask: 'North or south?' },
     });
     expect(apply(stopped, 3, { kind: 'prompt' }).blocked).toBeUndefined();
+  });
+
+  it('tells an open question from the approval shown above it', () => {
+    const question = { reason: 'question', since: at(1) } as const;
+    const asked = apply(apply(undefined, 0, {}), 1, {
+      kind: 'tool',
+      blocked: { ...question, ask: 'North or south?' },
+    });
+    const approval = apply(asked, 5, {
+      ...blocked('permission'),
+      blocked: { reason: 'permission', since: at(5), ask: 'Bash: git push' },
+    });
+    expect(approval.blocked).toEqual({
+      reason: 'permission',
+      since: at(5),
+      ask: 'Bash: git push',
+    });
+    const approved = apply(approval, 6, {
+      kind: 'tool',
+      blocked: { ...question, standing: true },
+    });
+    expect(approved.blocked).toEqual(question);
+    // A second question has its own time and text.
+    expect(
+      apply(asked, 7, {
+        kind: 'tool',
+        blocked: { reason: 'question', since: at(7), ask: 'Up or down?' },
+      }).blocked,
+    ).toEqual({ reason: 'question', since: at(7), ask: 'Up or down?' });
   });
 
   it.each([

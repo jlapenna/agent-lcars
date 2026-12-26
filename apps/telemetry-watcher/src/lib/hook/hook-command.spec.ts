@@ -2205,7 +2205,11 @@ describe('blocked sessions and failed stops', () => {
       await codex(home, '12:00:30', 'PostToolUse');
       await codex(home, '12:00:31', 'Stop');
       for (const event of spooledEvents(home).slice(-2))
-        expect(event.blocked).toEqual({ reason: 'question', standing: true });
+        expect(event.blocked).toEqual({
+          reason: 'question',
+          since: '2026-10-10T12:00:03.000Z',
+          standing: true,
+        });
       expect(kinds(home)).toEqual(['prompt', 'tool', 'tool', 'stop']);
       const kept = path.join(home, STATE_DIR);
       expect(
@@ -2218,18 +2222,57 @@ describe('blocked sessions and failed stops', () => {
       expect(last(home)?.blocked).toBeUndefined();
     });
 
-    it.each(['Interrupt', 'SessionEnd', 'PermissionRequest'])(
-      'is closed by %s',
-      async (event) => {
+    it.each(['Interrupt', 'SessionEnd'])('is closed by %s', async (event) => {
+      const home = tempHome();
+      await codex(home, '12:00:00', 'UserPromptSubmit');
+      await codex(home, '12:00:03', 'PostToolUse', QUESTION);
+      expect(open(home)).toBeDefined();
+      await codex(home, '12:00:20', event, { tool_name: 'Bash' });
+      expect(open(home)).toBeUndefined();
+      expect(last(home)?.blocked?.standing).toBeUndefined();
+    });
+
+    it.each([
+      ['asked before', '12:00:03', '12:00:10'],
+      ['asked beside', '12:00:11', '12:00:10'],
+    ])(
+      'waits behind an approval it was %s',
+      async (_order, asked, requested) => {
         const home = tempHome();
         await codex(home, '12:00:00', 'UserPromptSubmit');
-        await codex(home, '12:00:03', 'PostToolUse', QUESTION);
-        expect(open(home)).toBeDefined();
-        await codex(home, '12:00:20', event, { tool_name: 'Bash' });
-        expect(open(home)).toBeUndefined();
-        expect(last(home)?.blocked?.standing).toBeUndefined();
+        const steps: [string, string, Record<string, unknown>][] = [
+          [asked, 'PostToolUse', QUESTION],
+          [requested, 'PermissionRequest', { tool_name: 'Bash' }],
+        ];
+        for (const step of steps.sort(([a], [b]) => a.localeCompare(b)))
+          await codex(home, ...step);
+        expect(last(home)).toMatchObject({
+          kind: 'blocked',
+          blocked: { reason: 'permission' },
+        });
+        await codex(home, '12:00:30', 'PostToolUse', { tool_name: 'Bash' });
+        expect(last(home)).toMatchObject({
+          kind: 'tool',
+          blocked: {
+            reason: 'question',
+            since: `2026-10-10T${asked}.000Z`,
+            standing: true,
+          },
+        });
       },
     );
+
+    it('is closed by an answer sent from outside the allowlist', async () => {
+      const home = tempHome();
+      await codex(home, '12:00:00', 'UserPromptSubmit');
+      await codex(home, '12:00:03', 'PostToolUse', QUESTION);
+      await codex(home, '12:00:20', 'PostToolUse', {}, 'someone');
+      expect(open(home)).toBeDefined();
+      await codex(home, '12:00:30', 'UserPromptSubmit', {}, 'someone');
+      expect(open(home)).toBeUndefined();
+      await codex(home, '12:01:00', 'PostToolUse');
+      expect(last(home)?.blocked).toBeUndefined();
+    });
 
     it('is dropped when its answer was recorded first', async () => {
       const home = tempHome();

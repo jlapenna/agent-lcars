@@ -647,7 +647,7 @@ their hooks alone could outlive the prompt. A Codex
 hooks too, in a terminal or not, because no dialog shows it: while one stands
 and the terminal shows no dialog, the session is `blocked` from the time it was
 asked, and its `terminal` is named when known. A block taken from hooks stands for
-twelve hours, as long as the Console shows it, since a server that was killed
+twelve hours from when it opened, since a server that was killed
 reports nothing more. A session whose
 own last hook event came from a checkout outside the telemetry allowlist
 ([hooks-telemetry-design.md](hooks-telemetry-design.md#41-client-lcars-hook))

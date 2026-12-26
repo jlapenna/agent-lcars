@@ -73,8 +73,14 @@ export interface SessionEventV1 {
   herdrPane?: { paneId?: string };
   /** What the session waits on, and what it asks: kind `blocked`, or another
    * kind while a question that did not stop the session is open. `standing`
-   * says the recorded block, and what it asks, still holds. */
-  blocked?: { reason: SessionBlockReason; ask?: string; standing?: true };
+   * says the recorded block, and what it asks, still holds. `since` is
+   * given for an open question, and for a block shown above one. */
+  blocked?: {
+    reason: SessionBlockReason;
+    ask?: string;
+    standing?: true;
+    since?: string;
+  };
   /** Kind `stop-failed`, or an `end` recorded before the failure was. */
   stopFailure?: { reason: SessionStopFailureReason };
   runner?: SessionEventRunnerContext;

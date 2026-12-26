@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import {
   isHerdrPaneId,
   type SessionEventKind,
+  type SessionEventV1,
   type SessionStopFailureReason,
 } from '@agent-lcars/telemetry';
 
@@ -367,23 +368,35 @@ export function writeHookSessionState(
   writeJsonAtomic(path.join(directory, `${state.sessionId}.json`), state);
 }
 
-/** Notes that a session this host reports now works outside the allowlist. A
- * session with no state has nothing to note. */
+/** Notes that a session this host reports now works outside the allowlist,
+ * and that its event there closed an open question. A session with no state has
+ * nothing to note. */
 export async function markSessionOutside(
   stateDirectory: string,
   sessionId: string,
-  at: string,
+  event: ObservedEvent,
 ): Promise<void> {
+  const { at } = event;
   const known = (state: HookSessionState | undefined) =>
-    !state || (state.outsideAt !== undefined && state.outsideAt >= at);
+    !state ||
+    (state.outsideAt !== undefined &&
+      state.outsideAt >= at &&
+      openQuestionAfter(state, event).openQuestionAt === state.openQuestionAt);
   if (known(readHookSessionState(stateDirectory, sessionId))) return;
   const lockPath = hookSessionLockPath(stateDirectory, sessionId);
   if (!(await acquireFileLock(lockPath, { waitMs: 5_000, staleMs: 30_000 })))
     return;
   try {
     const state = readHookSessionState(stateDirectory, sessionId);
-    if (state && !known(state))
-      writeHookSessionState(stateDirectory, { ...state, outsideAt: at });
+    if (state && !known(state)) {
+      const { openQuestionAt: _open, outsideAt, ...rest } = state;
+      writeHookSessionState(stateDirectory, {
+        ...rest,
+        ...openQuestionAfter(state, event),
+        ...answeredAfter(state, event),
+        outsideAt: outsideAt && outsideAt > at ? outsideAt : at,
+      });
+    }
   } finally {
     releaseFileLock(lockPath);
   }
@@ -542,9 +555,10 @@ export function answeredAfter(
 }
 
 /** The state's `openQuestionAt` once this event is known
- * (docs/hooks-telemetry-design.md §4.8, "Open questions"). The session working
- * on or ending its turn leaves its question open; everything else that ends a
- * block closes it. An answer can be recorded before its question. */
+ * (docs/hooks-telemetry-design.md §4.8, "Open questions"). Only the user's next
+ * message, an interrupt, a failed turn or the end closes it: not work, a turn's
+ * end, or an approval in between. An answer can be recorded before its
+ * question. */
 export function openQuestionAfter(
   state: HookSessionState | undefined,
   event: ObservedEvent,
@@ -559,12 +573,41 @@ export function openQuestionAfter(
       return { openQuestionAt: event.at };
   }
   if (!known) return {};
-  const keeps =
-    event.kind === 'tool' ||
-    event.kind === 'start' ||
-    (event.kind === 'stop' && !event.interrupted) ||
-    (event.kind === 'prompt' && at < Date.parse(known));
-  return keeps ? { openQuestionAt: known } : {};
+  const closes =
+    event.kind === 'end' ||
+    ((event.kind === 'prompt' ||
+      event.kind === 'stop-failed' ||
+      event.interrupted === true) &&
+      at >= Date.parse(known));
+  return closes ? {} : { openQuestionAt: known };
+}
+
+/** What an event says of the question that stays open after it. `ask` is given
+ * with the question itself only: later events keep what is stored. */
+export function openQuestionBlock(
+  openQuestionAt: string | undefined,
+  ask?: string,
+): Pick<SessionEventV1, 'blocked'> {
+  return openQuestionAt === undefined
+    ? {}
+    : {
+        blocked: {
+          reason: 'question',
+          since: openQuestionAt,
+          ...(ask ? { ask } : { standing: true }),
+        },
+      };
+}
+
+/** The time of a block shown above an open question, which must not take the
+ * question's. A later block continues that one as usual. */
+export function sinceAboveQuestion(
+  state: HookSessionState | undefined,
+  at: string,
+): { since?: string } {
+  return state?.openQuestionAt && state.lastKind !== 'blocked'
+    ? { since: at }
+    : {};
 }
 
 /** Whether a subagent's liveness-only event for its parent should be

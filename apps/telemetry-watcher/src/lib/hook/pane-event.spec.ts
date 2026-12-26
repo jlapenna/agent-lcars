@@ -146,7 +146,6 @@ describe('recordPaneChange', () => {
   it.each([
     [{ kind: 'gone' }, 'end'],
     [{ kind: 'failed' }, 'stop-failed'],
-    [{ kind: 'blocked', reason: 'permission' }, 'blocked'],
   ] as const)('closes an open question on %o', async (change, kind) => {
     store('stop', { openQuestionAt: T0 });
     expect(await record(change, at(20))).toBe(true);
@@ -154,6 +153,22 @@ describe('recordPaneChange', () => {
     expect(
       readHookSessionState(stateDirectory, 's1')?.openQuestionAt,
     ).toBeUndefined();
+  });
+
+  it('shows an open question again once the dialog above it is answered', async () => {
+    store('tool', { openQuestionAt: T0 });
+    await record({ kind: 'blocked', reason: 'permission' }, at(20));
+    expect(spooled().blocked).toEqual({ reason: 'permission', since: at(20) });
+    fs.rmSync(spoolPath(stateDirectory));
+    await record({ kind: 'answered' }, at(30));
+    expect(spooled()).toMatchObject({
+      kind: 'heartbeat',
+      blocked: { reason: 'question', since: T0, standing: true },
+    });
+    expect(readHookSessionState(stateDirectory, 's1')).toMatchObject({
+      lastKind: 'heartbeat',
+      openQuestionAt: T0,
+    });
   });
 
   it('ends a block and forgets it', async () => {
