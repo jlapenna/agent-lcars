@@ -3318,7 +3318,7 @@ assert_recorded_limit() {
         runId: "recorded/r1", state: "finished", pipeline, updatedAt,
         result: { ok: false, summary: outcome, message },
       }) ?? {};
-      console.log(cause, expiresAt, probeQuota);
+      console.log([cause, expiresAt, probeQuota].join(" "));
     ' "$repo_root/libs/orchestrator/src/provider-cooldown.ts" "$pipeline" "$settled")"
     [ "$hold" = "provider-limit $reset true" ] ||
       fail "$name: wrong provider hold: $hold ($(cat "$COMPLETE_LOG"))"
