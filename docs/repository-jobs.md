@@ -27,8 +27,8 @@ Deleted definitions stop new admission. Source refresh failure is an error, not
 permission to keep scheduling cached content. Existing admitted runs retain their
 immutable source, input, profile and baseline snapshot.
 
-Version 1 supports manual invocation and five-field cron with an explicit IANA
-timezone, `maxAttempts` of `1` (terminal on worker loss) or `2` (one automatic
+Version 1 supports manual invocation and five-field cron in UTC, or in the IANA
+zone that `schedule.timezone` names, `maxAttempts` of `1` (terminal on worker loss) or `2` (one automatic
 retry on a placed worker loss), one active occurrence and overlap=skip. UTC occurrence
 identity distinguishes repeated DST minutes; nonexistent local minutes do not
 run. The existing five-minute maintenance tick admits at most the latest due
