@@ -9,6 +9,7 @@ import { useState, useTransition } from 'react';
 
 import type { DriveScope, RunnerDriveSetting } from '@/lib/runner-drive';
 
+import { useHydrated } from '../use-hydrated';
 import { saveRunnerDrive } from './runner-drive-actions';
 
 const SCOPES: { value: DriveScope; label: string }[] = [
@@ -26,6 +27,7 @@ export function RunnerDriveForm({
   const [scopes, setScopes] = useState(initial?.scopes ?? {});
   const [message, setMessage] = useState('');
   const [pending, start] = useTransition();
+  const hydrated = useHydrated();
   if (!setting)
     return (
       <Text role="status">
@@ -78,7 +80,7 @@ export function RunnerDriveForm({
             label={PIPELINE_CONTRACTS[pipeline].displayName}
             data={SCOPES}
             value={scopes[pipeline] ?? 'off'}
-            disabled={pending}
+            disabled={pending || !hydrated}
             onChange={(event) =>
               setScopes({
                 ...scopes,

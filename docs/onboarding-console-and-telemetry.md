@@ -72,8 +72,9 @@ JSONL, and exposes its resume tooling; Codex reports session telemetry and
 archives raw JSONL but has no live-resume command; OpenCode archives a full
 runner export for the Console timeline and `opencode session import --standalone`.
 Its summary is restricted to metadata. A metadata-only fallback archive can
-show redacted turns but cannot resume the session. Antigravity reports through its hooks
-and its archived transcripts are also renderable
+show redacted turns but cannot resume the session. Antigravity reports through its hooks,
+archives a copy of its conversation database for resume, and its archived
+transcripts are also renderable
 (`RENDERABLE_TRANSCRIPT_AGENTS` in `libs/telemetry`). Telemetry steps are
 deliberately fail-soft, so verify the expected provider-specific result rather
 than treating a successful agent process as proof that session data arrived.

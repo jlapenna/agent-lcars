@@ -53,7 +53,7 @@ a new tool), its tests cover them, and the first production reviews after
 rollout show it working. Every LCARS review publishes a procedure receipt
 naming its passes and validations, so a review harness that stopped
 delegating shows on the next pull request, and a crashed or stalled review
-moves to another provider ([explicit provider fallback](lifecycle-systems.md#explicit-provider-fallback)).
+moves to another provider ([explicit provider fallback](lifecycle/provider-fallback.md#explicit-provider-fallback)).
 
 Two gates apply to every update, and neither involves a person:
 
@@ -233,7 +233,7 @@ read or consume the allowance. Explicit review-label requests also consume it.
 A provider under a cooldown is never claimed, so it spends no rounds: an
 unreachable OpenCode model backend reports `provider-capacity`, and repeated
 stops hold the lane for longer each time
-([lifecycle systems](lifecycle-systems.md#explicit-provider-fallback)).
+([lifecycle systems](lifecycle/provider-fallback.md#explicit-provider-fallback)).
 
 A budget-exhausted review waits in the queue for the next window. That wait is deliberate: queue backlog metrics count it as a provider
 wait, not stale backlog (#4069). Settlement
@@ -250,7 +250,7 @@ hourly allowance (`review-budget/hourly`, `{hour, rounds}`), which keeps its
 shape. Past the first 30 minutes, a review on a provider that has claimed
 nothing in the window is still rerouted, and so is one on a busy provider
 while budget remains
-([lifecycle systems](lifecycle-systems.md#explicit-provider-fallback)).
+([lifecycle systems](lifecycle/provider-fallback.md#explicit-provider-fallback)).
 While the hourly allowance cannot be read (malformed, from a later hour, or
 written by a newer schema), no review is rerouted: claims fail closed, so the
 empty claim record says nothing about any provider.

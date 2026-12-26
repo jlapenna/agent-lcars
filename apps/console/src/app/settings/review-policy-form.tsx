@@ -5,6 +5,7 @@ import { useState, useTransition } from 'react';
 
 import type { EffectiveReviewPolicy } from '@/lib/review-policy';
 
+import { useHydrated } from '../use-hydrated';
 import { saveReviewPolicy } from './review-policy-actions';
 
 export function ReviewPolicyForm({
@@ -18,6 +19,7 @@ export function ReviewPolicyForm({
   const [edit, setEdit] = useState(initial);
   const [message, setMessage] = useState('');
   const [pending, start] = useTransition();
+  const hydrated = useHydrated();
   if (!policy.available)
     return (
       <Text role="status">
@@ -99,7 +101,7 @@ export function ReviewPolicyForm({
             label={label}
             description={description}
             checked={edit[key]}
-            disabled={pending}
+            disabled={pending || !hydrated}
             onChange={(event) =>
               setEdit({ ...edit, [key]: event.currentTarget.checked })
             }

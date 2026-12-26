@@ -2,13 +2,137 @@
 set -euo pipefail
 # Start from the same clean environment in both halves, before installing
 # any fake commands or creating the per-process image. Always reap both.
+#
+#   --list             print every scenario name
+#   --only <scenario>  run the shared setup and that scenario's section
+#
+# A section ends at its "scenario ...: OK" line, so scenarios that share one
+# run together, after the shell state the sections before it leave behind. A name
+# built in a loop is listed with its variable; any value of it selects the
+# section.
 case "${1:-}" in
+  --list|--only)
+    selected="$(python3 - "$0" "$@" <<'SELECT'
+import os
+import re
+import shlex
+import sys
+
+path, mode, *wanted = sys.argv[1:]
+lines = open(path).read().split("\n")
+start = lines.index("if [[ ${1:-} != --delivery ]]; then")
+middle = lines.index("if [[ ${1:-} != --providers ]]; then")
+end = lines.index("# A runner that ends must take its background loops with it.")
+group = {start, middle - 1, middle}
+sections, body, names = [], [], []
+for index in range(start, end):
+    line = lines[index]
+    if index in group:
+        continue
+    body.append(line)
+    names += re.findall(r"(?:^|\s)run_scenario \"?([^\" ]+)", line)
+    if re.match(r"echo [\"']scenario ", line) or (
+        line == "done" and re.match(r"\s+echo [\"']scenario ", lines[index - 1])
+    ):
+        # Assertions ahead of the first run are about the section before.
+        ahead = []
+        for text in body:
+            if re.search(r"(^|\s)run_scenario |^for ", text):
+                break
+            ahead.append(text)
+        setup_only = all(
+            re.match(r"(#|export |unset |  |$|\w+=)", text) for text in ahead
+        )
+        if sections and not (names and setup_only):
+            sections[-1][0].extend(names)
+            sections[-1][1].extend(body)
+        else:
+            sections.append((names, body))
+        body, names = [], []
+
+
+def state(body):
+    """Top-level functions, assignments, exports and unsets, in order. One that
+    runs a command is left out: its input may come from a scenario."""
+    kept, statement = [], ""
+    for text in body:
+        if statement:
+            statement += "\n" + text
+        elif re.match(r"\w+\(\) ?[{(]$", text):
+            statement = text
+        elif re.match(r"(export|unset) |\w+=", text):
+            statement = text
+        else:
+            continue
+        if re.match(r"\w+\(\)", statement):
+            if text not in ("}", ")"):
+                continue
+            kept.append(statement)
+        else:
+            try:
+                words = shlex.split(statement)
+            except ValueError:
+                continue  # A quoted value or a backslash runs on.
+            prefix = words[0] not in ("export", "unset") and len(words) > 1
+            if not prefix and not re.search(r"\$\(|`", statement):
+                kept.append(statement)
+        statement = ""
+    return ["set +u", *kept, "set -u"] if kept else []
+
+
+if mode == "--list":
+    print("\n".join(dict.fromkeys(name for names, _ in sections for name in names)))
+    sys.exit()
+if len(wanted) != 1:
+    sys.exit("usage: --only <scenario>")
+
+
+def matches(name):
+    parts = re.split(r"\$(?:\{[^}]*\}|\w+)", name)
+    return re.fullmatch(".+".join(map(re.escape, parts)), wanted[0])
+
+
+chosen = [i for i, (names, _) in enumerate(sections) if wanted[0] in names] or [
+    i for i, (names, _) in enumerate(sections) if any(map(matches, names))
+]
+if not chosen:
+    sys.exit(f"unknown scenario: {wanted[0]} (see --list)")
+here = os.path.dirname(os.path.abspath(path))
+setup = [
+    f'here="{here}"' if line.startswith('here="$(cd ') else line
+    for line in lines[:start]
+]
+# A listed name can hold a loop's `$variable`; keep it from being expanded.
+ending = [f"only_scenario={shlex.quote(wanted[0])}"] + [
+    line.replace("${1:-all}", "$only_scenario") for line in lines[end:]
+]
+chosen_lines = []
+for index, (_, body) in enumerate(sections[: chosen[-1] + 1]):
+    chosen_lines += body if index in chosen else state(body)
+print("\n".join(setup + chosen_lines + ending))
+SELECT
+)" || exit 2
+    if [ "$1" = --list ]; then
+      printf '%s\n' "$selected"
+      exit 0
+    fi
+    exec bash /dev/fd/3 3<<<"$selected"
+    ;;
   --parallel)
     bash "$0" --providers &
     providers=$!
     bash "$0" --delivery &
     delivery=$!
     status=0
+    # Keep the single-scenario path working.
+    bash "$0" --only brief-401 || status=$?
+    # The footer must preserve the listed template even after the loop sets status=500.
+    # shellcheck disable=SC2016
+    selector='codex-auth-refused-$status'
+    bash "$0" --only "$selector" | grep -Fx "direct-runner.sh $selector: OK" || {
+      echo "expected a successful run with literal selector $selector" >&2
+      status=1
+    }
     wait "$providers" || status=$?
     wait "$delivery" || status=$?
     exit "$status"
@@ -355,11 +479,15 @@ JSON
     if printf '%s\n' "$config_body" | grep -qF 'request = "PUT"'; then
       [ -n "$data_binary_file" ] && cat "$data_binary_file" >> "$CODEX_AUTH_PERSIST_LOG"
       [ "${FAKE_CODEX_PERSIST_FAIL:-0}" != 1 ] || exit 22
+      if [ "$(grep -c '"generation"' "$CODEX_AUTH_PERSIST_LOG")" -le "${FAKE_CODEX_PERSIST_REFUSED_COUNT:-0}" ]; then
+        printf '{"message":"%s","private":"private-body-must-not-be-logged"}\n409' "$FAKE_CODEX_PERSIST_REFUSAL"
+        exit 0
+      fi
       if [ -n "${FAKE_CODEX_PERSIST_ELAPSED:-}" ]; then
         read -r uptime _ < "$DIRECT_RUNNER_UPTIME_FILE"
         printf '%s.00 0.00\n' "$(( ${uptime%%.*} + FAKE_CODEX_PERSIST_ELAPSED ))" > "$DIRECT_RUNNER_UPTIME_FILE"
       fi
-      echo '{"status":"updated"}'
+      printf '{"status":"updated"}\n200'
     else
       attempt=1
       [ ! -f "$CODEX_AUTH_REQUEST_LOG" ] || attempt=$(( $(cat "$CODEX_AUTH_REQUEST_LOG") + 1 ))
@@ -764,7 +892,7 @@ if [[ "$*" == *" --mode rpc" ]]; then
 fi
 test -s "$PI_CODING_AGENT_DIR/models.json"
 test -d "$PI_CODING_AGENT_SESSION_DIR"
-[[ "$*" == *"--no-approve --provider homelab --model default"* ]]
+[[ "$*" == *"--no-approve --no-mcp --provider homelab --model default --thinking medium "* ]]
 [[ "$*" == *"--skill $HOME/.claude/plugins/marketplaces/egm/skills "* ]]
 if [[ "$*" == *"--session-id "* ]]; then
   args="$*"
@@ -1918,10 +2046,8 @@ for hook_pipeline in claude codex opencode; do
     grep -qx "$HOOK_TELEMETRY_CREDENTIALS_FILE|[^|][^|]*/[^|][^|]*" "$OPENCODE_ENV_LOG.hook" ||
       fail "hook telemetry opencode: opencode did not see the hook client context ($(cat "$OPENCODE_ENV_LOG.hook"))"
   else
-    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline --only hooks" "$NODE_ARGS_LOG" ||
+    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline" "$NODE_ARGS_LOG" ||
       fail "hook telemetry $hook_pipeline: hook entries were not installed ($(cat "$NODE_ARGS_LOG"))"
-    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline --only mcp" "$NODE_ARGS_LOG" ||
-      fail "hook telemetry $hook_pipeline: the MCP server was not registered ($(cat "$NODE_ARGS_LOG"))"
   fi
   drain_line="$(grep -nx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
   finalize_line="$(grep -n -- 'runner finalize' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
@@ -1943,11 +2069,9 @@ run_scenario hook-telemetry-unavailable claude
 [ "$rc" -eq 0 ] || fail "hook telemetry unavailable: expected exit 0, got $rc"
 grep -q '^::warning::hook telemetry install failed; this run has no live telemetry' "$scenario_log" ||
   fail "hook telemetry unavailable: no warning annotation ($(cat "$scenario_log"))"
-if grep -q 'integration install claude --only hooks' "$NODE_ARGS_LOG"; then
+if grep -q 'integration install' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: installed hooks without a readable credentials file"
 fi
-grep -q 'integration install claude --only mcp' "$NODE_ARGS_LOG" ||
-  fail "hook telemetry unavailable: the MCP server needs no telemetry credentials but was not registered"
 if grep -qx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: drained a hook spool that was never enabled"
 fi
@@ -2566,8 +2690,11 @@ echo "scenario codex-native-report-burned: OK"
 # 16,384-unit cap and past the kernel's 128 KiB per-argument limit that the
 # completion payload must not pass through argv.
 long_report="$tmp/long-report.md"
-python3 -c 'import sys; sys.stdout.write("# Long findings\n" + "監視 finding line 😀 detail\n" * 8000 + "end of report")' > "$long_report"
-[ "$(stat -c %s "$long_report")" -gt 200000 ] || fail "codex native report long: fixture is not 200 KB"
+write_long_report() {
+  python3 -c 'import sys; sys.stdout.write("# Long findings\n" + "監視 finding line 😀 detail\n" * 8000 + "end of report")' > "$long_report"
+  [ "$(stat -c %s "$long_report")" -gt 200000 ] || fail "codex native report long: fixture is not 200 KB"
+}
+write_long_report
 export FAKE_CODEX_LAST_MESSAGE_FILE="$long_report"
 run_scenario codex-native-report-long codex
 jq -e --rawfile want "$long_report" '.outcome == "report" and .message == $want' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
@@ -2576,6 +2703,7 @@ echo "scenario codex-native-report-long: OK"
 
 # Only a report past the completion bound is refused (never cut); the bound is
 # lowered here so the fixture stays small.
+write_long_report
 export RUN_MESSAGE_MAX_BYTES=100000
 run_scenario codex-native-report-oversized codex
 unset RUN_MESSAGE_MAX_BYTES FAKE_CODEX_LAST_MESSAGE_FILE
@@ -3614,6 +3742,28 @@ grep -q 'GitHub checkout credential request failed (attempt 2 of 4)' "$scenario_
   fail "checkout-token-transient: retry was not logged ($(cat "$scenario_log"))"
 
 echo "scenario checkout-token-transient: OK"
+
+# A heartbeat's reservation refuses the save without changing anything, so the
+# same login is sent again. Any other conflict is final.
+export FAKE_BRIEF_NO_RESUME=1 FAKE_CODEX_PERSIST_REFUSED_COUNT=1
+export FAKE_CODEX_PERSIST_REFUSAL='Credential operation pending recovery'
+run_scenario codex-login-save-busy codex
+[ "$rc" = 0 ] || fail "codex-login-save-busy: exit $rc ($(cat "$scenario_log"))"
+jq -se 'length == 2 and .[0] == .[1]' "$CODEX_AUTH_PERSIST_LOG" >/dev/null ||
+  fail 'codex-login-save-busy: the same login was not sent exactly twice'
+! grep -q 'private-body-must-not-be-logged' "$scenario_log" || fail 'login save response body leaked'
+echo 'scenario codex-login-save-busy: OK'
+
+export FAKE_CODEX_PERSIST_REFUSAL='Conflict'
+run_scenario codex-login-save-refused codex
+# The run's pull request was verified, and that outcome stands; the lost login
+# must still be logged.
+jq -se 'length == 1' "$CODEX_AUTH_PERSIST_LOG" >/dev/null || fail 'codex-login-save-refused: a final refusal was retried'
+grep -Fq 'treat the new login as lost (restored generation 7)' "$scenario_log" || fail 'codex-login-save-refused: the lost login was not logged'
+grep -Fq 'Codex login save refused (HTTP 409)' "$scenario_log" || fail 'codex-login-save-refused: the status was not logged'
+! grep -q 'private-body-must-not-be-logged' "$scenario_log" || fail 'login save response body leaked'
+echo 'scenario codex-login-save-refused: OK'
+unset FAKE_CODEX_PERSIST_REFUSED_COUNT FAKE_CODEX_PERSIST_REFUSAL
 
 # Credential contention is capacity: wait with a live heartbeat, then start
 # exactly once after release. The credential payload must never reach logs.

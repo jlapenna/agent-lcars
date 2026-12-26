@@ -45,8 +45,6 @@ before starting or taking over an issue:
 lcars work owner '<owner/repo>#<number>'
 ```
 
-If your session has the `get_work_owner` MCP tool, call that instead.
-
 - `fleet-run` or `interactive-session` owned by someone else means do not
   start a competing implementation. Coordinate with the live owner or follow
   an explicitly authorized takeover.
@@ -62,7 +60,7 @@ If your session has the `get_work_owner` MCP tool, call that instead.
   otherwise and repository policy permits it.
 
 To move work between your session and the fleet, record which side holds it
-([contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/lifecycle-systems.md#local-and-fleet-handoff)).
+([contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/lifecycle/handoff.md#local-and-fleet-handoff)).
 Run these inside the session they speak for, and only when your user asked
 for the handoff or the takeover:
 
@@ -162,10 +160,6 @@ watch it, passing the URL you already have or its key:
 ```bash
 lcars watch https://github.com/example-org/widget/pull/71
 ```
-
-If your session has the `lcars` MCP tools, call `watch`, `list_watches` and
-`unwatch` instead of the commands. Both take the same keys, kinds and
-outcomes, and the tools know your session without its environment.
 
 `watch` delivers only the events you have to act on (the source's `attention`
 preset) and ends when the object is finished. For a pull request that is a

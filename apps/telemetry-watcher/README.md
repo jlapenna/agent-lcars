@@ -18,9 +18,6 @@ This app ships:
 - the hook spool flusher (`hook-flush-cli` target);
 - the event delivery agent (`events-agent-cli` target, `lcars events agent`),
   workstations only; see [Event delivery agent](#event-delivery-agent-lcars-events-agent);
-- the stdio MCP server (`mcp-cli` target, `lcars mcp <runtime>`), installed on
-  workstations and baked into the runner image; see
-  [LCARS MCP server](../../docs/mcp-server.md);
 - the runner bundle (`bundle` target, `sidecar.cjs`): QueueExecutor's
   `runner finalize` and `runner resume` passes.
 
@@ -33,7 +30,7 @@ including the retired `runner sidecar`, is a usage error.
 
 Both installed launchers (the workstation one from `bin/lcars-launcher.sh` and the runner
 image's `lcars.sh`) send `lcars hook ...` to a separate bundle built from
-`src/hook-cli.ts` and `lcars mcp ...` to one built from `src/mcp-cli.ts`; the workstation launcher also routes `lcars events ...` to
+`src/hook-cli.ts`; the workstation launcher also routes `lcars events ...` to
 `lcars-events-agent.cjs` (`src/events-agent-cli.ts`), and every remaining
 command goes to the operator CLI dispatched by `src/session-title-cli.ts`. The hook bundle prints usage to stderr for a
 missing or unknown hook subcommand and always exits 0, even then; its other
@@ -51,7 +48,7 @@ printed only for `--help`.
   ([Standing consent](#standing-consent)).
 - `lcars session messages on|off|status`: whether this host types messages
   an admin sends from the Console into its sessions' terminals
-  ([operator messages](../../docs/lifecycle-systems.md#operator-messages-to-local-sessions)).
+  ([operator messages](../../docs/lifecycle/operator-messages.md#operator-messages-to-local-sessions)).
   Off by default. The switch is the owner-only file
   `~/.config/agent-lcars/session-messages.json`, which is never uploaded.
 - `lcars watch` / `lcars watches` / `lcars unwatch`: subscribe the current
@@ -72,9 +69,7 @@ printed only for `--help`.
 - `lcars events agent`: the workstation event delivery agent
   ([Event delivery agent](#event-delivery-agent-lcars-events-agent)).
 - `lcars integration <install|uninstall|status> <claude|codex|opencode|agy|pi|all>`:
-  installs or removes the runtime hook entries ([Host setup](#host-setup)) and
-  the [MCP server](../../docs/mcp-server.md#3-registration) registration;
-  `--only hooks` or `--only mcp` limits it to one.
+  installs or removes the runtime hook entries ([Host setup](#host-setup)).
 - `lcars work ...`: the Work API client (`create`, `status`, `list`,
   `cancel`, `redispatch`, `reply`, `job`, `secrets`, `metrics`, `outbox`,
   `owner`, `issue`, `issues`, `dispatch`, `source`, `review`). `WORK_CLI_USAGE`
@@ -82,6 +77,24 @@ printed only for `--help`.
   `src/lib/job-secrets-command.ts`.
 - `lcars investigate --request-id <key> (--question <text> | --question-file
 <path>) ...`: see `INVESTIGATE_CLI_USAGE` in `src/lib/investigate-command.ts`.
+
+### In a dispatched run
+
+A dispatched run holds its run token, plus whatever job secrets its recipe
+grants. It has no events agent and no operator credential, so some commands
+work only when their condition holds:
+
+| Command                                             | Works in a run when                                           |
+| --------------------------------------------------- | ------------------------------------------------------------- |
+| `session title`, `session status`                   | Always                                                        |
+| `artifact register`, `artifact list`                | Always                                                        |
+| `watch`, `watches`, `unwatch`                       | The run belongs to native Work, in a mode an event can resume |
+| `artifact publish outline`, `artifact feedback`     | The run was granted `OUTLINE_AGENT_API_KEY`                   |
+| `artifact publish garage`                           | The run was granted the `garage-rclone` file                  |
+| `work owner` and the other operator `work` commands | Never: the run's dispatch already made it the owner           |
+
+The help of `watch`, `artifact` and `work` states these limits, and
+`src/lib/run-commands.spec.ts` runs each command with only a run's credentials.
 
 ## QueueExecutor issue-agent telemetry paths
 
@@ -118,12 +131,13 @@ publish-then-pin scheme whose pin silently went stale for months (#29).
    authoritative final doc with `transcriptGcsUri` attached — see
    `src/lib/finalize.ts`. It runs whether or not live hooks were active, so
    every run still gets an ended doc and a browsable archived transcript.
-   Every transcript and OpenCode resume export is read through
-   `redactSecrets` first: the Pod's own credentials (the files
+   Every transcript, OpenCode resume export and Antigravity conversation copy
+   passes through `redactSecrets` first: the Pod's own credentials (the files
    `direct-runner.sh`'s `runner_secret_files` lists in
    `LCARS_REDACT_SECRET_FILES`, including the Codex auth restored at run
    start as well as the one Codex may have refreshed since, the secret
-   environment variables, and GitHub token shapes) become `[REDACTED]` in the archive and the session doc
+   environment variables, and GitHub token shapes) become `[REDACTED]` (same-length filler inside an
+   Antigravity database) in the archive and the session doc
    (jlapenna/homelab#4683). This keeps the runner's own bearers out of the
    archive; it is not a boundary against a credential the agent fetched
    from elsewhere.
@@ -475,7 +489,7 @@ telemetry-tool runtime path.
 The `lcars session title "..."` and `lcars hook` commands depend on a
 `lcars` launcher existing on the workstation. Homegit installs it on the
 hosts it enrolls for telemetry: `.github/workflows/publish-workstation-cli.yml`
-packs the five bundles and the launcher from each `main` revision that
+packs the four bundles and the launcher from each `main` revision that
 passes CI (`bin/package-workstation-cli.sh`, checked by
 `bin/verify-workstation-cli.sh`) and publishes them as
 `lcars-workstation-cli.tar.gz` on the `workstation-cli` release. Homegit
@@ -526,11 +540,11 @@ launcher sends `lcars events ...` to its own bundle
   PR streams, runs Outline API jobs on pike (`LCARS_OUTLINE_API_KEY`,
   `LCARS_OUTLINE_AGENT_USER_ID`), reports this host's sessions going idle or
   ending as `lcars:session` events, reports which of them are blocked on
-  a dialog ([session attention](../../docs/lifecycle-systems.md#session-attention)),
+  a dialog ([session attention](../../docs/lifecycle/session-attention.md#session-attention)),
   runs the transcript sharer while the operator's
   [standing consent](#standing-consent) is in force, types messages an admin
   sends from the Console when the host has turned them on
-  ([operator messages](../../docs/lifecycle-systems.md#operator-messages-to-local-sessions)),
+  ([operator messages](../../docs/lifecycle/operator-messages.md#operator-messages-to-local-sessions)),
   and serves `lcars watch|watches|unwatch` on the socket at
   `LCARS_EVENTS_SOCKET`. `lcars events agent --help`
   (`EVENTS_AGENT_USAGE`) lists every environment variable;
@@ -595,4 +609,4 @@ launcher sends `lcars events ...` to its own bundle
   (`LCARS_EVENTS_METRICS_PORT`), `/healthz`, and JSON log lines on stdout that
   never carry notice text. A delivery's `channel`, in its log line and in
   `lcars_events_agent_deliveries_total`, says how it arrived
-  ([values](../../docs/lifecycle-systems.md#host-delivery-outcomes)).
+  ([values](../../docs/lifecycle/events.md#host-delivery-outcomes)).

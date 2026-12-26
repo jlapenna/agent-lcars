@@ -46,32 +46,85 @@ test('recipe provider restore/persist retains exact generation and erases its pr
     await rm(root, { recursive: true, force: true });
   }
 });
-test('an ambiguous persistence failure is not retried or rebased to another generation', async () => {
+
+for (const conflicts of [0, 1]) {
+  const attempt = conflicts ? 'the heartbeat retry' : 'the first attempt';
+  test(`a lost save response on ${attempt} stops persistence`, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'codex-job-auth-'));
+    const environment = {};
+    const bytes = Buffer.from('{}');
+    let writes = 0;
+    try {
+      const auth = await codexJobAuth({
+        root,
+        environment,
+        retryDelayMs: 0,
+        signal: new AbortController().signal,
+        request: async (method) => {
+          if (method === 'PUT') {
+            writes++;
+            if (writes <= conflicts)
+              return Response.json(
+                { message: 'Credential operation pending recovery' },
+                { status: 409 },
+              );
+            throw Error('lost response');
+          }
+          return Response.json({
+            generation: '9',
+            sha256: createHash('sha256').update(bytes).digest('hex'),
+            authBase64: bytes.toString('base64'),
+          });
+        },
+      });
+      await assert.rejects(auth.persist(), /lost response/);
+      await assert.rejects(auth.persist(), /already attempted/);
+      assert.equal(writes, conflicts + 1);
+      await auth.close();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test('a save refused by a heartbeat reservation is repeated unchanged, and no other refusal is', async () => {
   const root = await mkdtemp(join(tmpdir(), 'codex-job-auth-'));
-  const environment = {};
   const bytes = Buffer.from('{}');
-  let writes = 0;
-  try {
+  const save = async (message) => {
+    const bodies = [];
     const auth = await codexJobAuth({
       root,
-      environment,
+      environment: {},
+      retryDelayMs: 0,
       signal: new AbortController().signal,
-      request: async (method) => {
-        if (method === 'PUT') {
-          writes++;
-          throw Error('lost response');
-        }
-        return Response.json({
-          generation: '9',
-          sha256: createHash('sha256').update(bytes).digest('hex'),
-          authBase64: bytes.toString('base64'),
-        });
+      request: async (method, body) => {
+        if (method === 'GET')
+          return Response.json({
+            generation: '9',
+            sha256: createHash('sha256').update(bytes).digest('hex'),
+            authBase64: bytes.toString('base64'),
+          });
+        bodies.push(body);
+        return bodies.length === 1
+          ? Response.json({ message }, { status: 409 })
+          : Response.json({ status: 'updated' });
       },
     });
-    await assert.rejects(auth.persist(), /lost response/);
-    await assert.rejects(auth.persist(), /already attempted/);
-    assert.equal(writes, 1);
+    const result = await auth.persist().then(
+      () => 'saved',
+      () => 'refused',
+    );
     await auth.close();
+    return { result, bodies };
+  };
+  try {
+    const reserved = await save('Credential operation pending recovery');
+    assert.equal(reserved.result, 'saved');
+    assert.equal(reserved.bodies.length, 2);
+    assert.deepEqual(reserved.bodies[0], reserved.bodies[1]);
+    const conflict = await save('Credential generation changed');
+    assert.equal(conflict.result, 'refused');
+    assert.equal(conflict.bodies.length, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

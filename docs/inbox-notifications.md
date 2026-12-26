@@ -41,7 +41,7 @@ which has no side effects. The
 server rechecks admin identity and current Work grants and uses the same queue
 classification as the rendered Inbox. Only explicit GitHub `needs-human`
 handoffs, grant-eligible native parks and
-[local sessions blocked on an approval or question dialog](console-information-architecture.md#local-sessions-that-need-you)
+[local sessions blocked on an approval or question dialog](console-ia/local-sessions.md#local-sessions-that-need-you)
 notify. Metadata edits and failed
 checks alone do not. Neither does a local session that finished a turn and sits at
 its prompt: it is not an Inbox item at all. An

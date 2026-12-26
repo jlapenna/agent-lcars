@@ -13,6 +13,7 @@ import {
 } from '@agent-lcars/telemetry';
 import * as fs from 'fs';
 
+import { exportAntigravityConversation } from './antigravity-conversation';
 import { reduceCodexChildTranscript } from './codex-child-transcript';
 import { discoverAcrossRoots, discoverTranscriptFiles } from './discover';
 import { resolveGitBranch as defaultResolveGitBranch } from './git-branch';
@@ -259,6 +260,7 @@ export async function finalizeSidecar(
           titleOverlay,
           fullExport: captures.get(file),
           readFile,
+          secrets,
         });
         if (shipped) shippedCount++;
       } catch (error) {
@@ -308,6 +310,7 @@ async function finalizeSummary(
     titleOverlay?: ReturnType<typeof defaultReadSessionTitleOverlay>;
     fullExport: string | undefined;
     readFile: (filePath: string) => string;
+    secrets: readonly string[];
   },
 ): Promise<boolean> {
   const { config, store } = deps;
@@ -343,6 +346,28 @@ async function finalizeSummary(
         transcriptGcsUri = await upload(transcriptObjectPath(key), rawContent);
       } catch (error) {
         const message = `agent-lcars-telemetry-watcher: finalize failed to upload transcript for session ${summary.sessionId}, shipping doc without transcriptGcsUri`;
+        logger.warn(message, error);
+        annotateWarning(`${message}: ${error}`);
+      }
+    }
+    if (
+      adapter === 'antigravity' &&
+      config.antigravityBrainDir &&
+      transcriptGcsUri &&
+      !summary.parentSessionId
+    ) {
+      try {
+        resumeGcsUri = await upload(
+          resumeObjectPath(key),
+          exportAntigravityConversation({
+            brainDir: config.antigravityBrainDir,
+            conversationId: summary.sessionId,
+            transcript: rawContent,
+            secrets: deps.secrets,
+          }),
+        );
+      } catch (error) {
+        const message = `agent-lcars-telemetry-watcher: Antigravity conversation archive failed for ${summary.sessionId}; this session cannot be resumed`;
         logger.warn(message, error);
         annotateWarning(`${message}: ${error}`);
       }
@@ -431,6 +456,11 @@ async function finalizeSummary(
               'transcriptGcsUri',
               'renderable',
             ],
+      });
+    } else if (adapter === 'antigravity' && !resumeGcsUri) {
+      await store.upsertSession({
+        doc: write.doc,
+        clearFields: [...write.clearFields, 'resumeGcsUri'],
       });
     } else {
       await store.upsertSession(write);

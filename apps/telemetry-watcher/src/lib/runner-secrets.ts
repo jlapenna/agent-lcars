@@ -92,11 +92,13 @@ const JSON_ESCAPE_DEPTH = 3;
  * whitespace, raw or JSON-string-escaped up to
  * {@link JSON_ESCAPE_DEPTH} times, and every GitHub token shape, with
  * {@link REDACTED}. Replacing inside a JSON string keeps the document valid,
- * so an OpenCode resume export still parses after redaction.
+ * so an OpenCode resume export still parses after redaction. `mask` replaces
+ * a match with something else, for a format that fixes a value's length.
  */
 export function redactSecrets(
   text: string,
   secrets: readonly string[],
+  mask: (match: string) => string = () => REDACTED,
 ): string {
   const needles = new Set<string>();
   // A shell capture strips a value's trailing newline (a PEM key's, for
@@ -118,7 +120,7 @@ export function redactSecrets(
   // Longest first, so a secret that contains another is replaced whole.
   let redacted = text;
   for (const needle of [...needles].sort((a, b) => b.length - a.length)) {
-    redacted = redacted.split(needle).join(REDACTED);
+    redacted = redacted.split(needle).join(mask(needle));
   }
-  return redacted.replace(GITHUB_TOKEN_PATTERN, REDACTED);
+  return redacted.replace(GITHUB_TOKEN_PATTERN, (match) => mask(match));
 }

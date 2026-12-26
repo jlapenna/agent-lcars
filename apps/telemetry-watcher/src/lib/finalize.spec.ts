@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite';
+
 import {
   parseTranscriptTimeline,
   SessionDoc,
@@ -523,6 +525,70 @@ describe('finalizeSidecar', () => {
       }),
     ]);
   });
+
+  it.each([true, false])(
+    'offers an Antigravity resume only with its conversation database (present: %s)',
+    async (present) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-finalize-'));
+      try {
+        const id = '54a4d726-d9c7-4b8d-9690-57870d145dc4';
+        const brainDir = path.join(root, 'brain');
+        const transcript = `${brainDir}/${id}/.system_generated/logs/transcript.jsonl`;
+        if (present) {
+          fs.mkdirSync(path.join(root, 'conversations'));
+          const database = new DatabaseSync(
+            path.join(root, 'conversations', `${id}.db`),
+          );
+          database.exec(
+            `CREATE TABLE trajectory_meta (cascade_id text); INSERT INTO trajectory_meta VALUES ('${id}')`,
+          );
+          database.close();
+        }
+        const { store } = createFakeStore();
+        const writes = vi.spyOn(store, 'upsertSession');
+        const { uploadTranscript, uploads } = createFakeUploader();
+        await finalizeSidecar({
+          config: baseConfig({
+            runId: 'r1',
+            antigravityBrainDir: brainDir,
+            transcriptsBucket: 'bucket',
+          }),
+          store,
+          discover: (rootPath: string) =>
+            rootPath === brainDir ? [transcript] : [],
+          readFile: () =>
+            JSON.stringify({
+              step_index: 0,
+              source: 'USER_EXPLICIT',
+              type: 'USER_INPUT',
+              status: 'DONE',
+              created_at: '2026-11-06T16:36:12.429Z',
+              content: 'Hello',
+            }),
+          resolveGitBranch: async () => undefined,
+          resolveGitRepo: async () => undefined,
+          uploadTranscript,
+        });
+
+        const base = `runs/r1/antigravity/${id}`;
+        expect(uploads.map(({ object }) => object)).toEqual(
+          present
+            ? [`${base}.jsonl`, `${base}.export.json`]
+            : [`${base}.jsonl`],
+        );
+        const write = writes.mock.calls[0]?.[0];
+        expect(write?.doc).toMatchObject({
+          transcriptGcsUri: `gs://bucket/${base}.jsonl`,
+          ...(present && {
+            resumeGcsUri: `gs://bucket/${base}.export.json`,
+          }),
+        });
+        expect(write?.clearFields.includes('resumeGcsUri')).toBe(!present);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   async function finalizeOpenCode(
     failure?: 'upload' | 'capture' | 'listing' | 'both',

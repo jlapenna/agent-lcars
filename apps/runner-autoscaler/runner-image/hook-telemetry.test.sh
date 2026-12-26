@@ -192,7 +192,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/hook-telemetry-assertions.sh"
 # --- Claude Code ------------------------------------------------------------
 claude_home="$tmp/claude-home"
 mkdir -p "$claude_home"
-run_env "$claude_home" lcars integration install claude --only hooks > /dev/null ||
+run_env "$claude_home" lcars integration install claude > /dev/null ||
   fail "lcars integration install claude failed"
 # A marker hook beside ours tells "Claude Code skipped SessionEnd hooks"
 # apart from "our end hook failed". `claude -p` skips them entirely when it
@@ -266,7 +266,7 @@ base_url = "$base_url"
 wire_api = "responses"
 env_key = "HOOK_TEST_KEY"
 TOML
-run_env "$codex_home" lcars integration install codex --only hooks > /dev/null ||
+run_env "$codex_home" lcars integration install codex > /dev/null ||
   fail "lcars integration install codex failed"
 # Same flags hook-telemetry-bootstrap.sh passes on a dispatched runner.
 (
@@ -300,7 +300,7 @@ done
 agy_home="$tmp/agy-home"
 mkdir -p "$agy_home/.gemini/antigravity-cli"
 printf '{"modelProvider":"gemini"}\n' > "$agy_home/.gemini/antigravity-cli/settings.json"
-run_env "$agy_home" lcars integration install agy --only hooks > /dev/null ||
+run_env "$agy_home" lcars integration install agy > /dev/null ||
   fail "lcars integration install agy failed"
 (
   cd "$tmp/work"
@@ -325,7 +325,7 @@ cat > "$pi_home/.pi/agent/models.json" <<JSON
 {"providers":{"hook-test":{"baseUrl":"$base_url","api":"openai-completions","apiKey":"hook-test",
 "models":[{"id":"test","contextWindow":64000,"maxTokens":1024}]}}}
 JSON
-run_env "$pi_home" lcars integration install pi --only hooks > /dev/null ||
+run_env "$pi_home" lcars integration install pi > /dev/null ||
   fail "lcars integration install pi failed"
 (
   cd "$tmp/work"

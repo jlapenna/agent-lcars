@@ -457,6 +457,46 @@ async function recordCodexWindow(
   return refreshDueAt;
 }
 
+/** One renewal result. Homelab alerts on `rejected` and `save_failed`
+ * (docs/fleet-credentials.md, "Codex login renewal signal"). */
+function recordCodexLoginOutcome(event: {
+  outcome: 'renewed' | 'rejected' | 'save_failed';
+  runId: string;
+  restoredGeneration: string;
+  refreshDueAt?: string;
+}): void {
+  logger.structured(
+    event.outcome === 'renewed' ? 'info' : 'error',
+    'LCARS Codex login renewal',
+    { component: 'lcars-codex-login', ...event },
+    { enrich: false },
+  );
+}
+
+/** One event per maintenance sweep: when the recorded login expires. */
+async function recordCodexLoginState(
+  store: Pick<OrchestratorStore, 'readCredentialWindow'>,
+): Promise<void> {
+  try {
+    const window = await store.readCredentialWindow('codex');
+    logger.structured(
+      'info',
+      'LCARS Codex login state',
+      {
+        component: 'lcars-codex-login-state',
+        refreshDueAt: window?.refreshDueAt ?? null,
+      },
+      { enrich: false },
+    );
+  } catch (error) {
+    // No event is the signal: Homelab reports a missing state as unknown.
+    logger.warn(
+      'agent-lcars: reading the Codex credential window failed: %s',
+      error instanceof Error ? error.message : 'unknown error',
+    );
+  }
+}
+
 function logUnresolved(runId: string): void {
   logger.error(
     'agent-lcars: credential operation for %s remains reserved pending generation fencing',
@@ -651,27 +691,55 @@ export async function persistCodexCredential(
   const cleanup =
     run.state === 'canceled' ? run.credentialOperation : undefined;
   const operation = new ReservedCodexOperation(context, run, cleanup);
-  const reserved =
-    cleanup === undefined ? await operation.begin('persist') : run;
+  const sha256 = crypto
+    .createHash('sha256')
+    .update(Buffer.from(input.authBase64, 'base64'))
+    .digest('hex');
+  const confirmedSave = (saved: Run) => {
+    const receipt = saved.credentialWriteReceipt;
+    return (
+      input.authFailure === undefined &&
+      receipt?.claimFingerprint === operation.claimFingerprint &&
+      receipt.expectedGeneration === input.generation &&
+      receipt.sha256 === sha256
+    );
+  };
+  const recordSaveFailure = () => {
+    if (
+      input.authFailure === undefined &&
+      sha256 !== input.restoredSha256 &&
+      !isSharedReaderCopy(input.authBase64)
+    )
+      recordCodexLoginOutcome({
+        outcome: 'save_failed',
+        runId: run.runId,
+        restoredGeneration: input.generation,
+      });
+  };
+  // Before any reservation: a refused reservation must not hide the report.
+  if (input.authFailure !== undefined)
+    recordCodexLoginOutcome({
+      outcome: 'rejected',
+      runId: run.runId,
+      restoredGeneration: input.generation,
+    });
+  let reserved = run;
+  if (cleanup === undefined)
+    try {
+      reserved = await operation.begin('persist');
+    } catch (error) {
+      if (!confirmedSave(run)) recordSaveFailure();
+      throw error;
+    }
   let lease: CodexOwnedLease | undefined;
   let persisted = false;
   let result:
     { status: 'skipped-burned' | 'unchanged' | 'updated' } | undefined;
   let operationError: unknown;
   try {
-    const sha256 = crypto
-      .createHash('sha256')
-      .update(Buffer.from(input.authBase64, 'base64'))
-      .digest('hex');
-    const previous = reserved.credentialWriteReceipt;
     // Exact retry of a confirmed rotation: no new-generation rewrite and no
     // requirement to reacquire a credential lease already released by it.
-    if (
-      input.authFailure === undefined &&
-      previous?.claimFingerprint === operation.claimFingerprint &&
-      previous.expectedGeneration === input.generation &&
-      previous.sha256 === sha256
-    ) {
+    if (confirmedSave(reserved)) {
       persisted = true;
       result = { status: 'updated' };
     } else if (isSharedReaderCopy(input.authBase64)) {
@@ -727,7 +795,12 @@ export async function persistCodexCredential(
         );
         persisted = true;
         result = { status: 'updated' };
-        await recordCodexWindow(context, input.authBase64);
+        recordCodexLoginOutcome({
+          outcome: 'renewed',
+          runId: run.runId,
+          restoredGeneration: input.generation,
+          refreshDueAt: await recordCodexWindow(context, input.authBase64),
+        });
       }
     }
   } catch (error) {
@@ -736,6 +809,20 @@ export async function persistCodexCredential(
   // An unresolved auth write cannot be followed by cleanup, since that would
   // let another owner rotate while the original request is still in flight.
   const current = await context.store.readRun(run.runId);
+  // A write with no answer may still have landed: recovery settles it and
+  // reports the result. A stored receipt proves it landed even though the
+  // answer to recording that was lost.
+  if (operationError !== undefined && !persisted) {
+    if (current !== undefined && confirmedSave(current))
+      recordCodexLoginOutcome({
+        outcome: 'renewed',
+        runId: run.runId,
+        restoredGeneration: input.generation,
+        refreshDueAt: await recordCodexWindow(context, input.authBase64),
+      });
+    else if (current?.credentialOperation?.mutation?.kind !== 'auth-write')
+      recordSaveFailure();
+  }
   if (
     lease !== undefined &&
     current?.credentialOperation?.id === operation.id &&
@@ -763,6 +850,7 @@ export async function persistCodexCredential(
 export async function recoverCodexCredentialOperations(
   context: BrokerContext,
 ): Promise<{ recovered: string[]; unresolved: string[] }> {
+  await recordCodexLoginState(context.store);
   const now = context.now().toISOString();
   const runs = await context.store.listCredentialOperations({ now, limit: 30 });
   const recovered: string[] = [],
@@ -809,6 +897,20 @@ export async function recoverCodexCredentialOperations(
           )
         )
           continue;
+        if (operation.mutation.kind === 'auth-write')
+          recordCodexLoginOutcome({
+            outcome: fenced.receipt === undefined ? 'save_failed' : 'renewed',
+            runId: run.runId,
+            restoredGeneration: operation.mutation.expectedGeneration,
+            // The reservation is still held, so this is the login it saved.
+            refreshDueAt:
+              fenced.receipt === undefined
+                ? undefined
+                : await context.codexAuth.read().then(
+                    (saved) => recordCodexWindow(context, saved.authBase64),
+                    () => undefined,
+                  ),
+          });
       }
       const current = await context.store.readRun(run.runId);
       if (current?.credentialOperation?.id !== operation.id) continue;
