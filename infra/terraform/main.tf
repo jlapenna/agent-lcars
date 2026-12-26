@@ -186,6 +186,24 @@ resource "google_firestore_index" "native_tasks_state_work_id" {
   }
 }
 
+# The Inbox reads only the runs that reported a result inside its window
+# (listRunRefsWithSummary), not every such run ever recorded.
+resource "google_firestore_index" "runs_result_summary_updated_at" {
+  project     = var.project_id
+  database    = google_firestore_database.dispatch_controller.name
+  collection  = "orchestrator-runs"
+  query_scope = "COLLECTION"
+
+  fields {
+    field_path = "result.summary"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "updatedAt"
+    order      = "ASCENDING"
+  }
+}
+
 # Zero-content artifact pointer queries (docs/artifacts.md): session, native
 # Work, and repository job occurrence lists ordered newest-first.
 resource "google_firestore_index" "artifacts_owner_session_updated_at" {
