@@ -20,6 +20,21 @@ export function credentialRecoverAfter(now: string): string {
   return new Date(Date.parse(now) + CREDENTIAL_RECOVERY_DELAY_MS).toISOString();
 }
 
+/** A canceled run may save the login it restored once, inside the lease cleanup
+ * its cancellation reserved (docs/fleet-credentials.md, "Shared Codex lease").
+ * Finishing that cleanup removes the reservation and so ends this. */
+export function canceledRunMaySaveCredential(run: Run, now: string): boolean {
+  const cleanup = run.credentialOperation;
+  return (
+    run.state === 'canceled' &&
+    usesCodexCredentials(run) &&
+    cleanup?.kind === 'cleanup' &&
+    isClaimant(run, cleanup.claimFingerprint) &&
+    run.credentialRestoredClaimFingerprint === cleanup.claimFingerprint &&
+    now < credentialRecoverAfter(cleanup.startedAt)
+  );
+}
+
 export function reserveCredentialOperation(input: {
   now: string;
   task: Task;

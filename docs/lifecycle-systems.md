@@ -1289,7 +1289,11 @@ settled the run, so its completion callback is refused as before. A worker
 terminated for another reason, such as an evicted Pod, finalizes the same way but
 reports no outcome unless a deliverable was verified, so its run is still
 recovered as lost. Codex still
-persists its rotated credential before exit. The Pod's termination grace period,
+persists its rotated credential before exit; the Console accepts that one save
+from a canceled run ([shared Codex lease](fleet-credentials.md#shared-codex-lease)).
+The one-shot Codex CLI does the same: `SIGTERM` stops the CLI, and the runner
+then saves the credential and finalizes. The other one-shot CLIs hold no
+rotating credential and still exit on `SIGTERM`. The Pod's termination grace period,
 240 seconds, covers interrupt, credential persistence and finalize; QueueExecutor
 retirement of the settled claim is unchanged and remains the backstop.
 

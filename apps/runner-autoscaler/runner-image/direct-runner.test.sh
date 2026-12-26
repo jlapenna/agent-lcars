@@ -880,6 +880,10 @@ printf '%s' "$CODEX_HOME/sessions" > "$CODEX_SESSIONS_DIR_LOG"
 mkdir -p "$CODEX_HOME/sessions/2026/08/28"
 printf '%s\n' '{"type":"session_meta","payload":{"id":"sess-codex-test"}}' > "$CODEX_HOME/sessions/2026/08/28/sess-codex-test.jsonl"
 printf '%s' '{"tokens":{"access":"rotated"}}' > "$CODEX_HOME/auth.json"
+if [ -n "${FAKE_CODEX_HOLD:-}" ]; then
+  echo 'fake codex is holding its turn' >&2
+  exec sleep 60
+fi
 if [ "${FAKE_CODEX_BURNED:-}" = "1" ]; then
   echo '{"type":"turn.failed","error":{"message":"refresh token was already used"}}'
   exit 1
@@ -3344,6 +3348,15 @@ unset FAKE_CODEX_BURNED
 assert_driven_termination
 jq -e '.authFailure == "refresh-token-reused"' "$CODEX_AUTH_PERSIST_LOG" >/dev/null ||
   fail "codex-driven-cancel-burned: the refresh failure was lost ($(cat "$CODEX_AUTH_PERSIST_LOG"))"
+# The one-shot CLI must save its login too: a refreshed one exists nowhere else.
+unset FAKE_DRIVE
+run_scenario codex-one-shot-cancel codex
+assert_driven_termination
+jq -r .authBase64 "$CODEX_AUTH_PERSIST_LOG" | base64 --decode | grep -q rotated ||
+  fail "codex-one-shot-cancel: the refreshed login was not saved ($(cat "$CODEX_AUTH_PERSIST_LOG"))"
+[ -z "$(find "$LCARS_CODEX_VOLATILE_DIR" -mindepth 1 -print -quit)" ] ||
+  fail 'codex-one-shot-cancel: the login was left on disk'
+export FAKE_DRIVE=driver
 unset FAKE_CODEX_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH
 echo "scenario codex-driven: OK"
 

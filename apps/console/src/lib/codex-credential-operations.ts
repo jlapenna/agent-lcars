@@ -647,8 +647,12 @@ export async function persistCodexCredential(
     authFailure?: string;
   },
 ): Promise<{ status: 'skipped-burned' | 'unchanged' | 'updated' }> {
-  const operation = new ReservedCodexOperation(context, run);
-  const reserved = await operation.begin('persist');
+  // A canceled run saves inside the cleanup its cancellation reserved.
+  const cleanup =
+    run.state === 'canceled' ? run.credentialOperation : undefined;
+  const operation = new ReservedCodexOperation(context, run, cleanup);
+  const reserved =
+    cleanup === undefined ? await operation.begin('persist') : run;
   let lease: CodexOwnedLease | undefined;
   let persisted = false;
   let result:
