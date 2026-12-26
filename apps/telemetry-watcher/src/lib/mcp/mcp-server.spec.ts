@@ -4,12 +4,13 @@ import * as path from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LCARS_TOOLS, runLcarsCommand } from './lcars-tools';
+import { LCARS_TOOLS, offeredTools, runLcarsCommand } from './lcars-tools';
 import { callLcarsTool } from './mcp-server';
 
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true });
+  vi.unstubAllGlobals();
 });
 
 function argv(name: string, input: Record<string, unknown>): string[] {
@@ -139,5 +140,136 @@ describe('runLcarsCommand', () => {
     expect(outcome.exitCode).toBe(2);
     expect(outcome.stderr).toContain('--bogus');
     expect(outcome.stderr).not.toContain('Usage:');
+  });
+});
+
+describe('offeredTools in a dispatched run', () => {
+  const WORK_RUN = 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1';
+  const ISSUE_RUN = 'o/r#1/r1';
+  const SUBSCRIPTION = '5f0c2a9e7b1d4c3a8e6f0b2d4c6a8e0f';
+  /** One valid call per tool; a new tool must add its own. */
+  const CALLS: Record<string, Record<string, unknown>> = {
+    watch: { key: 'github:run:o/r/42' },
+    list_watches: {},
+    unwatch: { id: SUBSCRIPTION },
+    publish_artifact: { title: 'T', summary: 'text' },
+    publish_blob: { prefix: 'a', files: ['/a/b.tar'] },
+    register_artifact: {
+      target: 'https://x.test/1',
+      title: 'T',
+      provider: 'x1c',
+    },
+    get_artifact_feedback: { artifact: 'doc' },
+    list_artifacts: {},
+    set_session_title: { title: 'T' },
+    set_session_status: { status: 'testing' },
+    get_work_owner: { reference: 'o/r#1' },
+  };
+
+  /** What the runner gives every run, and nothing a workstation has. */
+  function runEnv(runId: string): NodeJS.ProcessEnv {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-mcp-run-'));
+    roots.push(home);
+    return {
+      HOME: home,
+      CODEX_THREAD_ID: 'thread-1',
+      LCARS_RUN_ID: runId,
+      LCARS_RUN_TOKEN: 'run-token',
+      LCARS_CONSOLE_URL: 'https://lcars.test',
+    };
+  }
+  const offered = (env: NodeJS.ProcessEnv) =>
+    offeredTools(env).map(({ name }) => name);
+
+  /** A Console that accepts only this run's token, on the run's own routes,
+   *  and lets only native Work watch events. */
+  function stubConsole(runId: string) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const reply = (body: unknown, status = 200) =>
+          Response.json(body, { status });
+        if (
+          url.origin !== 'https://lcars.test' ||
+          request.headers.get('authorization') !== 'Bearer run-token'
+        )
+          return reply({ message: 'refused' }, 401);
+        const api = url.pathname.replace('/api/work/v1', '');
+        if (api === `/runs/${encodeURIComponent(runId)}/artifacts`)
+          return reply(
+            request.method === 'GET'
+              ? { artifacts: [] }
+              : { artifact: { id: 'a' }, canWatch: false },
+          );
+        if (!api.startsWith('/events/subscriptions') || runId !== WORK_RUN)
+          return reply({ message: 'refused' }, 403);
+        if (request.method === 'GET') return reply({ subscriptions: [] });
+        if (request.method === 'DELETE')
+          return reply({ id: SUBSCRIPTION, deleted: true });
+        return reply(
+          {
+            id: SUBSCRIPTION,
+            key: 'github:run:o/r/42',
+            source: 'github:run',
+            target: { type: 'work', workId: WORK_RUN.slice(5, -3) },
+            createdAt: '2026-11-25T12:00:00.000Z',
+          },
+          201,
+        );
+      }),
+    );
+  }
+
+  it('has a call for every tool', () => {
+    expect(Object.keys(CALLS).sort()).toEqual(
+      LCARS_TOOLS.map(({ name }) => name).sort(),
+    );
+  });
+
+  it.each([WORK_RUN, ISSUE_RUN])(
+    'offers %s only tools that work with its token alone',
+    async (runId) => {
+      const env = runEnv(runId);
+      stubConsole(runId);
+      const failures: Record<string, string> = {};
+      for (const { name } of offeredTools(env)) {
+        const outcome = await runLcarsCommand(argv(name, CALLS[name]!), env);
+        if (outcome.exitCode !== 0) failures[name] = outcome.stderr;
+      }
+      expect(failures).toEqual({});
+    },
+  );
+
+  it('offers watches to native Work and never the owner query', () => {
+    const always = [
+      'register_artifact',
+      'list_artifacts',
+      'set_session_title',
+      'set_session_status',
+    ];
+    expect(offered(runEnv(ISSUE_RUN))).toEqual(always);
+    expect(offered(runEnv(WORK_RUN))).toEqual([
+      'watch',
+      'list_watches',
+      'unwatch',
+      ...always,
+    ]);
+  });
+
+  it('adds publishing when the job was granted its credential', () => {
+    const env = runEnv(ISSUE_RUN);
+    env['OUTLINE_AGENT_API_KEY'] = 'key';
+    env['LCARS_JOB_SECRET_FILES_DIR'] = env['HOME'];
+    expect(offered(env)).toContain('publish_artifact');
+    expect(offered(env)).toContain('get_artifact_feedback');
+    expect(offered(env)).not.toContain('publish_blob');
+    fs.writeFileSync(path.join(env['HOME']!, 'garage-rclone'), '');
+    expect(offered(env)).toContain('publish_blob');
+  });
+
+  it('offers every tool outside a run', () => {
+    expect(offeredTools({})).toBe(LCARS_TOOLS);
   });
 });
