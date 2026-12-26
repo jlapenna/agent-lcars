@@ -53,10 +53,8 @@ evidence exists. `admittedIssue` records this attempt's source snapshot;
 Read each required instruction **once**. They are the fixed cost every dispatch pays
 before any work happens, on every provider, and re-reading one you have
 already read is the cheapest way to spend a run's context on nothing.
-The shared protocol has a companion `reference/index.md` holding situational
-sections — CI reruns and identity gotchas — which you read only if
-and when you hit the situation they describe. Do not read them
-pre-emptively.
+Read the companion [index.md](index.md) only for the situations linked
+below.
 
 Implementation, reply and event dispatches also read the companion
 [`implement.md`](implement.md) (`$AGENT_PROTOCOL_IMPLEMENT_PATH`) right after
@@ -294,10 +292,10 @@ Workflow-control and CI label authorization for implementation runs is in
 
 ## 8. CI reruns and the bot-push / `action_required` platform fact
 
-**Situational** — moved to
-[`index.md`](index.md#8-ci-reruns-and-the-bot-push--action_required-platform-fact).
-Read it when a check never starts on your own push, or when you are deciding
-whether you may rerun one yourself. The section number is unchanged there.
+For completed Actions runs, use `gh run view --job <job-id> --log`.
+Raw API reads can reject terminal escapes even through a pipe. Read
+[index.md §8](index.md#8-ci-reruns-and-the-bot-push--action_required-platform-fact)
+for logs during a run, checks that never start or before rerunning CI.
 
 ## 9. Headless-synchronous rule
 
