@@ -158,7 +158,6 @@ own file. `HARNESS_CAPABILITIES` composes them:
 | `context`     | How LCARS puts event notices and artifact context in front of the model during a turn                                                            |
 | `integration` | Settings hooks, plugin or extension; the installed file and the variable that relocates it                                                       |
 | `lifecycle`   | Each native event LCARS uses, the hook name it is reported as, its `SessionEventKind`, whether a host-managed file registers it, and session end |
-| `mcp`         | How an MCP call names its session, and where the [LCARS MCP server](mcp-server.md) is registered                                                 |
 | `subagents`   | Whether child sessions are collected, and whether a child's tool call keeps its parent live                                                      |
 | `terminal`    | How a running session is addressed, and how its screen status is interpreted                                                                     |
 | `transcript`  | The `SessionAgent` whose adapter reads it, its format and file, and any lookup by session id                                                     |
@@ -470,8 +469,8 @@ trusted_hash = "..."`, so a new entry, a changed entry and an entry whose
   straight from a sparse clone by homegit's
   `homegit-repo-tools-bootstrap.sh`, so built esbuild bundles do not fit
   there. Instead `.github/workflows/publish-workstation-cli.yml` builds the
-  five workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
-  `lcars-session-title.cjs`, `lcars-events-agent.cjs`, `lcars-mcp.cjs`, packaged by
+  four workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
+  `lcars-session-title.cjs`, `lcars-events-agent.cjs`, packaged by
   `apps/telemetry-watcher/bin/package-workstation-cli.sh`) and their launcher
   from each `main` revision that passes CI and publishes them as one archive on
   the `workstation-cli` release. Homegit unpacks it at
@@ -495,8 +494,10 @@ Its choices were made under the same constraints and this design adopts
 them:
 
 - **Self-installing integration.** `lcars integration install claude|codex|opencode|agy|pi|all`
-  installs the OpenCode plugin, the Pi extension or the settings-based hooks,
-  and registers the [LCARS MCP server](mcp-server.md#3-registration).
+  installs the OpenCode plugin, the Pi extension or the settings-based hooks.
+  It also removes the `lcars` MCP server entry that CLI releases of 2026-12-25
+  and 2026-12-26 registered; the CLI is the only way a session uses LCARS. A
+  person's own server of that name stays.
   For Claude, Codex and Antigravity it writes the launcher script, idempotently, with `# LCARS_INTEGRATION_ID` /
   `# LCARS_INTEGRATION_VERSION` headers so `lcars integration status` can
   report an outdated or hand-edited install, and appends the hook entries,

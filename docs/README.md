@@ -17,7 +17,6 @@ See [Work questions and Slack threads](work-interactions.md) for the shared agen
 | Application/deployment/Homelab boundary                                | [`deployment-boundary.md`](deployment-boundary.md)             |
 | Event subscription URIs and exact self-exclusion                       | [Event subscriptions](event-subscriptions.md)                  |
 | Artifact pass-through interface, plugin contract, and harness hooks    | [`artifacts.md`](artifacts.md)                                 |
-| LCARS MCP server tools and caller identity                             | [`mcp-server.md`](mcp-server.md)                               |
 | Console views and Inbox HTTP API                                       | [`console-api.md`](console-api.md)                             |
 | Work API access and parked-item cleanup                                | [`../OPERATIONS.md`](../OPERATIONS.md)                         |
 | Product lifecycle measurement, provider-process event, and SLO handoff | [`product-lifecycle-metrics.md`](product-lifecycle-metrics.md) |
