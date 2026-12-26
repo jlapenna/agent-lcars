@@ -7,6 +7,7 @@ import {
   readFullRunMessage,
   type TaskId,
   taskKey,
+  type VersionedTask,
   withFullRunMessages,
 } from '@agent-lcars/orchestrator';
 import { isInternalWork, isSourceManagedWork } from '@agent-lcars/work';
@@ -25,9 +26,8 @@ import { readNativeEventWait } from './native-event-wait';
 import type { WorkPrincipal } from './work-auth';
 import { forbiddenReason } from './work-mint';
 
-/** Native tasks read per page. Each page costs two sequential round trips
- * (the tasks, then one batched read of their runs), so a page holds the
- * whole current set (about 440 tasks on 2026-11-25) rather than 200. */
+/** Native tasks read per page: a page holds the whole current set (about 440
+ * tasks on 2026-11-25) rather than 200. */
 const NATIVE_TASK_PAGE = 1000;
 
 /** Scan bounded datastore pages so older human decisions never disappear
@@ -75,73 +75,76 @@ async function readNativeInboxCards(
 
 /**
  * The native items that can produce a card, newest first. Without a selected
- * item that is only a task whose latest run parked, or whose latest run is a
- * report settled within the Inbox window, so the candidates come from the
- * runs that reported `park` or `report` rather than from every native task
- * and run (436 tasks and their runs on 2026-11-25, read on every Bridge,
- * Inbox and frame render). A selected item may be any task, so it keeps the
- * full scan.
+ * item that is only a parked task, or one whose run reported within the Inbox
+ * window, so neither old reports nor GitHub-anchored parks are read. A
+ * selected item may be any task, so it keeps the full scan.
  */
 async function inboxCandidates(
   store: OrchestratorStore,
   selectedItemKey: string | undefined,
   now: number,
 ): Promise<ReturnType<typeof toWorkSummary>[]> {
-  if (selectedItemKey !== undefined) return allNativeWork(store);
-  const [parks, reports] = await Promise.all([
-    store.listRunRefsWithSummary('park'),
-    store.listRunRefsWithSummary('report'),
+  if (selectedItemKey !== undefined)
+    return withRuns(store, await nativeTasks(store));
+  const [parked, reports] = await Promise.all([
+    nativeTasks(store, 'parked'),
+    store.listRunRefsWithSummary(
+      'report',
+      new Date(now - REPORT_INBOX_WINDOW_MS).toISOString(),
+    ),
   ]);
-  const ids = new Map<string, TaskId>();
-  for (const run of parks)
-    if ('workId' in run.task) ids.set(taskKey(run.task), run.task);
-  for (const run of reports)
-    if (
-      'workId' in run.task &&
-      now - Date.parse(run.updatedAt) <= REPORT_INBOX_WINDOW_MS
-    )
-      ids.set(taskKey(run.task), run.task);
-  if (ids.size === 0) return [];
-  const [tasks, runsByTask] = await Promise.all([
-    store.readTasks([...ids.values()]),
-    store.listRunsForTasks([...ids.values()]),
-  ]);
-  return [...tasks.values()]
-    .sort((a, b) => workIdOf(b).localeCompare(workIdOf(a)))
-    .map(({ task }) =>
-      toWorkSummary({ task, runs: runsByTask.get(taskKey(task.task)) ?? [] }),
-    );
+  const byKey = new Map(
+    parked.map((entry) => [taskKey(entry.task.task), entry]),
+  );
+  const reported = new Map<string, TaskId>();
+  for (const { task } of reports)
+    if ('workId' in task && !byKey.has(taskKey(task)))
+      reported.set(taskKey(task), task);
+  if (reported.size > 0)
+    for (const [key, entry] of await store.readTasks([...reported.values()]))
+      byKey.set(key, entry);
+  return withRuns(
+    store,
+    [...byKey.values()].sort((a, b) => workIdOf(b).localeCompare(workIdOf(a))),
+  );
 }
 
 /** Sorting by work id (a ULID) descending puts the newest first, the order
  * `listNativeTasks` returns. */
-function workIdOf(entry: { task: { task: TaskId } }): string {
+function workIdOf(entry: VersionedTask): string {
   const id = entry.task.task;
   return 'workId' in id ? id.workId : '';
 }
 
-async function allNativeWork(
+/** Every native task, or every one in `state`. */
+async function nativeTasks(
   store: OrchestratorStore,
-): Promise<ReturnType<typeof toWorkSummary>[]> {
-  const work: ReturnType<typeof toWorkSummary>[] = [];
+  state?: 'parked',
+): Promise<VersionedTask[]> {
+  const all: VersionedTask[] = [];
   let cursor: string | undefined;
   do {
-    const tasks = await store.listNativeTasks(NATIVE_TASK_PAGE, cursor);
-    // One batched read of the page's run history, not a query per task.
-    const runsByTask = await store.listRunsForTasks(
-      tasks.map(({ task }) => task.task),
-    );
-    for (const { task } of tasks)
-      work.push(
-        toWorkSummary({ task, runs: runsByTask.get(taskKey(task.task)) ?? [] }),
-      );
-    const last = tasks.at(-1)?.task.task;
+    const tasks = await store.listNativeTasks(NATIVE_TASK_PAGE, cursor, state);
+    all.push(...tasks);
+    const last = tasks.at(-1);
     cursor =
-      tasks.length === NATIVE_TASK_PAGE && last && 'workId' in last
-        ? last.workId
-        : undefined;
-  } while (cursor !== undefined);
-  return work;
+      tasks.length === NATIVE_TASK_PAGE && last ? workIdOf(last) : undefined;
+  } while (cursor);
+  return all;
+}
+
+/** One batched read of the tasks' run history, not a query per task. */
+async function withRuns(
+  store: OrchestratorStore,
+  tasks: readonly VersionedTask[],
+): Promise<ReturnType<typeof toWorkSummary>[]> {
+  if (tasks.length === 0) return [];
+  const runsByTask = await store.listRunsForTasks(
+    tasks.map(({ task }) => task.task),
+  );
+  return tasks.map(({ task }) =>
+    toWorkSummary({ task, runs: runsByTask.get(taskKey(task.task)) ?? [] }),
+  );
 }
 
 /** The card one native item produces, if any. */

@@ -16,8 +16,8 @@ describe('Bridge native Inbox evidence', () => {
     'preserves GitHub navigation when %s rejects',
     async (failure) => {
       const store = new MemoryStore();
-      // The Inbox finds candidate tasks from the runs that parked or
-      // reported, then reads those tasks and their runs.
+      // The Inbox finds the parked tasks and the runs that reported, then
+      // reads the runs of those tasks.
       if (failure === 'tasks')
         vi.spyOn(store, 'listRunRefsWithSummary').mockRejectedValue(
           new Error('tasks unavailable'),
@@ -39,16 +39,8 @@ describe('Bridge native Inbox evidence', () => {
             },
           },
         });
-        vi.spyOn(store, 'listRunRefsWithSummary').mockImplementation(
-          async (summary) =>
-            summary === 'park'
-              ? (
-                  await store.listRuns({
-                    workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G',
-                  })
-                ).concat()
-              : [],
-        );
+        const tasks = await store.listNativeTasks();
+        vi.spyOn(store, 'listNativeTasks').mockResolvedValue(tasks);
         vi.spyOn(store, 'listRunsForTasks').mockRejectedValue(
           new Error('runs unavailable'),
         );

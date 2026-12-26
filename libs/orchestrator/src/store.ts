@@ -380,13 +380,13 @@ export interface OrchestratorStore extends IssueSnapshotReader {
    */
   listRunsForTasks(ids: readonly TaskId[]): Promise<Map<string, Run[]>>;
   /**
-   * The task and last update of every run whose reported `result.summary`
-   * is exactly `summary` (for example `park` or `report`), across all tasks
-   * and states, in no particular order. Lets a reader find the few tasks a
+   * The task and last update of every run last updated at or after `since`
+   * whose reported `result.summary` is exactly `summary` (for example
+   * `report`), across all tasks and states, in no particular order. Lets a reader find the few tasks a
    * result can matter to without scanning every task and run. Only these two
    * fields are read: a run document carries its whole event history.
    */
-  listRunRefsWithSummary(summary: string): Promise<RunRef[]>;
+  listRunRefsWithSummary(summary: string, since: string): Promise<RunRef[]>;
   /**
    * Recompute a task's stored item state (`derived`, #3566) from its current
    * runs, in one transaction, without changing its revision. For tasks last

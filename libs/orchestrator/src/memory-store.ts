@@ -389,9 +389,14 @@ export class MemoryStore implements OrchestratorStore {
     return true;
   }
 
-  async listRunRefsWithSummary(summary: string): Promise<RunRef[]> {
+  async listRunRefsWithSummary(
+    summary: string,
+    since: string,
+  ): Promise<RunRef[]> {
     return [...this.#runs.values()]
-      .filter((run) => run.result?.summary === summary)
+      .filter(
+        (run) => run.result?.summary === summary && run.updatedAt >= since,
+      )
       .map((run) => ({
         task: structuredClone(run.task),
         updatedAt: run.updatedAt,

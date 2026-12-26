@@ -4412,8 +4412,12 @@ export function runOrchestratorStoreContract(
     });
 
     describe('runs by reported summary', () => {
-      it('lists the task and update time of every run that reported a summary', async () => {
-        const { store, orchestrator } = await fixture();
+      it('lists the task and update time of runs that reported a summary since a time', async () => {
+        const { clock, store, orchestrator } = await fixture();
+        const old = await started(orchestrator, 'req-old');
+        await orchestrator.report(old.run.runId, { ok: true, summary: 'park' });
+        clock.advanceMinutes(1);
+        const since = clock.now();
         const parked = await started(orchestrator, 'req-park');
         await orchestrator.report(parked.run.runId, {
           ok: true,
@@ -4421,13 +4425,13 @@ export function runOrchestratorStoreContract(
         });
         const live = await started(orchestrator, 'req-live');
 
-        const parks = await store.listRunRefsWithSummary('park');
+        const parks = await store.listRunRefsWithSummary('park', since);
         const settled = await store.readRun(parked.run.runId);
 
         expect(parks).toEqual([
           { task: parked.run.task, updatedAt: settled?.updatedAt },
         ]);
-        expect(await store.listRunRefsWithSummary('report')).toEqual([]);
+        expect(await store.listRunRefsWithSummary('report', since)).toEqual([]);
         expect(live.run.task).toEqual(parked.run.task);
       });
     });
