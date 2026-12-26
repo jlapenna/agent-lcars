@@ -1273,9 +1273,9 @@ The session's own host reports the state
 ([session attention](lifecycle-systems.md#session-attention)); the Console
 never infers it from telemetry liveness.
 
-| Reason          | Meaning                                                                                                                                                     |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session blocked | Its terminal shows an approval or question dialog, or, with no terminal known, its hooks report one that is still open. Listed for a worker's terminal too. |
+| Reason          | Meaning                                                                                                                                                                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session blocked | Its terminal shows an approval or question dialog, or, with no terminal known, its hooks report one that is still open. A Codex question counts while it is unanswered, though Codex goes on working or ends its turn. Listed for a worker's terminal too. |
 
 A session leaves the Inbox when its dialog is answered, it ends or its
 terminal closes. Nothing is dismissed from the Console except by Snooze, which

@@ -169,8 +169,8 @@ Rules:
   the version or document checked. An absent, `false` or empty value is not a
   gap. Current gaps are Antigravity session end and subagents, OpenCode and Pi
   subagents, Pi turn context, steering a running Antigravity session that a
-  person started, Antigravity prompts, Codex questions and failed turns, and a
-  declined Claude or Codex permission prompt.
+  person started, Antigravity prompts, Codex question dialogs and failed turns,
+  and a declined Claude or Codex permission prompt.
 - `channel` records what a harness offers, not what LCARS already uses.
   `interactive` covers a session LCARS did not start, for workstation notices.
   The runner's [provider drive](lifecycle-systems.md#provider-drive) adds its
@@ -631,15 +631,16 @@ as its own state.
 is its parent's, but its `ask` is left out when the subagent itself works
 outside the allowlist:
 
-| Source                                            | `ask`                                                                                                 |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Claude Code `AskUserQuestion`                     | Each question, then its choices as `Options: A · B`                                                   |
-| Claude Code and Codex, any other tool             | The tool's name and its command, path, URL or pattern (`Bash: git push`); otherwise its input as JSON |
-| Claude Code `Elicitation`                         | Its `message`                                                                                         |
-| OpenCode `permission.asked`                       | Its `message` when it has one, else its action and resources                                          |
-| OpenCode `form.created`                           | Each field's description (or title) and choices; the form's title when no field has either            |
-| Pi `ui_prompt_start`                              | Its `title`. Pi's event carries no choices                                                            |
-| The terminal (Codex questions, every Antigravity) | herdr-core's status message                                                                           |
+| Source                                          | `ask`                                                                                                 |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Claude Code `AskUserQuestion`                   | Each question, then its choices as `Options: A · B`                                                   |
+| Claude Code and Codex, any other tool           | The tool's name and its command, path, URL or pattern (`Bash: git push`); otherwise its input as JSON |
+| Codex `request_user_input_async`                | Each question's `title`, then its choices as `Options: A · B`                                         |
+| Claude Code `Elicitation`                       | Its `message`                                                                                         |
+| OpenCode `permission.asked`                     | Its `message` when it has one, else its action and resources                                          |
+| OpenCode `form.created`                         | Each field's description (or title) and choices; the form's title when no field has either            |
+| Pi `ui_prompt_start`                            | Its `title`. Pi's event carries no choices                                                            |
+| The terminal (Codex dialogs, every Antigravity) | herdr-core's status message                                                                           |
 
 A permission's text is a tool's input and can hold a secret. It is not
 redacted: the operator chose to see it (2026-12-25). It is stored in the local
@@ -661,20 +662,20 @@ carries the same summary a `stop` does.
 **Where each harness reports it.** Verified on 2026-12-25 against the
 installed releases, except where noted.
 
-| Harness                                        | Blocked                                                                                                                               | Answered                                                                                                                   | Failed stop                                                                            |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Claude Code 2.1.358                            | `PermissionRequest` (tool `AskUserQuestion` is `question`, any other is `permission`), `Elicitation` (`question`)                     | `ElicitationResult`, the tool's `PostToolUse`, `Interrupt`; a declined prompt can fire no hook, so the terminal reports it | `StopFailure` (`error`)                                                                |
-| Codex 0.180.0                                  | `PermissionRequest` (`permission`), where the managed hook is installed (section 4.6); otherwise, and for its questions, the terminal | the tool's `PostToolUse`, `Interrupt`, `Stop`; otherwise the terminal                                                      | no hook; the terminal's `error`                                                        |
-| OpenCode 2.6.7                                 | `permission.asked` (`permission`), `form.created` (`question`, the question tool's form)                                              | `permission.replied`, `form.replied`, `form.cancelled`                                                                     | `session.execution.failed` (`unknown`)                                                 |
-| Pi 1.11.0 (package source; not installed here) | `ui_prompt_start` (`confirm` is `permission`, any other kind is `question`)                                                           | `ui_prompt_end`                                                                                                            | `agent_before_settle` with `outcome: 'error'`, reported at `agent_settled` (`unknown`) |
-| Antigravity 1.6.4                              | no hook; the terminal reports it                                                                                                      | the terminal, or the next hook                                                                                             | `Stop` with `terminationReason: ERROR` (`unknown`)                                     |
+| Harness                                        | Blocked                                                                                                                                                                                                             | Answered                                                                                                                   | Failed stop                                                                            |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Claude Code 2.1.358                            | `PermissionRequest` (tool `AskUserQuestion` is `question`, any other is `permission`), `Elicitation` (`question`)                                                                                                   | `ElicitationResult`, the tool's `PostToolUse`, `Interrupt`; a declined prompt can fire no hook, so the terminal reports it | `StopFailure` (`error`)                                                                |
+| Codex 0.180.0                                  | `PermissionRequest` (`permission`), where the managed hook is installed (section 4.6); otherwise, and for a question dialog, the terminal. A question that does not stop it: `PostToolUse` ("Open questions" below) | the tool's `PostToolUse`, `Interrupt`, `Stop`; otherwise the terminal                                                      | no hook; the terminal's `error`                                                        |
+| OpenCode 2.6.7                                 | `permission.asked` (`permission`), `form.created` (`question`, the question tool's form)                                                                                                                            | `permission.replied`, `form.replied`, `form.cancelled`                                                                     | `session.execution.failed` (`unknown`)                                                 |
+| Pi 1.11.0 (package source; not installed here) | `ui_prompt_start` (`confirm` is `permission`, any other kind is `question`)                                                                                                                                         | `ui_prompt_end`                                                                                                            | `agent_before_settle` with `outcome: 'error'`, reported at `agent_settled` (`unknown`) |
+| Antigravity 1.6.4                              | no hook; the terminal reports it                                                                                                                                                                                    | the terminal, or the next hook                                                                                             | `Stop` with `terminationReason: ERROR` (`unknown`)                                     |
 
 Claude's `Notification` stays unregistered. Its `permission_prompt` repeats
 `PermissionRequest` about six seconds later, `idle_prompt` is an ordinary
 idle session, and its `message` is a body.
 
 **Capability gaps.** Antigravity has no permission or question hook, and Codex
-has none for questions or failed turns. Those states are known only for a
+has none for a question dialog or a failed turn. Those states are known only for a
 session in a herdr-core terminal. Outside one, or on a host whose events agent
 is not running or has no credential, such a session reads as live and then
 idle, as before. A dispatched run is headless and never waits on a prompt, so
@@ -682,7 +683,33 @@ runners report failed stops only.
 
 An OpenCode or Pi session outside a terminal still reaches the Inbox, from its
 hooks ([session attention](lifecycle-systems.md#session-attention)). A Claude
-Code or Codex session outside one shows as blocked in session lists only.
+Code or Codex session outside one shows as blocked in session lists only,
+except for a Codex open question (below), which reaches the Inbox.
+
+**Open questions.** Codex asks through
+`request_user_input_async`, in its default and Plan modes alike (checked on
+2026-12-26 with 0.180.0). The call returns at once: Codex goes on working, or
+ends its turn, and no dialog opens, so herdr-core reports `working` or `idle`.
+The question still waits for a person, so the session is `blocked` with reason
+`question` from the moment it is asked:
+
+- The tool's `PostToolUse` names the tool and its questions. That `tool` event
+  carries `blocked: { reason, ask }` beside its summary. Only the session's own
+  question counts, not a subagent's, and only on a workstation: nobody can
+  answer a dispatched run.
+- The session's later `tool`, `stop` and `start` events carry
+  `blocked: { reason, standing: true }`, which keeps the stored block and its
+  text while their summary is stored. The hook state holds only when the
+  question was asked (`openQuestionAt`), never its text. Its `lastKind` stays
+  the real event, so notices and `lcars:session` treat the session as working
+  or idle, which it is.
+- The user's next message closes it. Codex sends an answer as one, whether
+  given in the question's own picker or typed. So do an interrupt, a failed turn,
+  the session's end, its terminal closing, and a permission prompt or dialog,
+  which replaces it. A second question replaces the first one's text.
+- Codex reports nothing when a question is skipped (`ctrl+]`). It stays open
+  until one of the events above, and an answer to one of several questions
+  closes them all.
 
 **The terminal join.** Every harness above reports its program status to its
 terminal, and herdr-core publishes it. The host events agent already reads that
@@ -741,7 +768,8 @@ OpenCode and Pi give no tool duration, so their plugins report no finished tool
 while a prompt is open.
 
 **Clearing.** The next `prompt`, `tool`, `heartbeat`, `stop`, `stop-failed`,
-`start` or `end` event clears `blocked`. The next `start`, `prompt`, `tool`,
+`start` or `end` event clears `blocked`, unless it carries an
+open question. The next `start`, `prompt`, `tool`,
 `blocked` or `stop` event clears `stopFailure`; `end` keeps it, so an ended
 session still shows that its last turn failed. A `stop` within ten seconds of
 a `stop-failed` is the same stop reported twice and is dropped. An error
