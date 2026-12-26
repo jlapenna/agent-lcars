@@ -1985,6 +1985,35 @@ it('refreshes the job catalog during a slow PR remediation sweep and schedules a
   expect(await maintenance).toMatchObject({ status: 200 });
   expect(order).toEqual(['refresh', 'drain', 'schedule']);
 });
+it('counts the sweep dispatch in the tick reply when scheduled admission also drains', async () => {
+  const { deps, orchestrator } = fixture();
+  const enqueued = Promise.withResolvers<string>();
+  async function queueRemediation() {
+    const request = await orchestrator.request({
+      taskId: ISSUE,
+      requestId: 'sweep',
+      pipeline: 'claude',
+      work: { spec: { title: 'Remediate a pull request' } },
+    });
+    if (isRefusal(request)) throw new Error(request.reason);
+    return decidedRun(request).runId;
+  }
+  const result = await handleReconcile({
+    ...deps,
+    reconcileOpenPullRequestRemediations: async () => {
+      enqueued.resolve(queueRemediation());
+      await enqueued.promise;
+    },
+    executeRepositoryJobs: async () => {
+      // A due job drains the same outbox as soon as the sweep queues work.
+      await enqueued.promise;
+      await deps.drain();
+    },
+  });
+
+  expect(result.body['dispatched']).toEqual([await enqueued.promise]);
+  expect(result.body['outboxProcessed']).toBe(1);
+});
 
 it('fails the tick when the job catalog refresh fails', async () => {
   const { deps } = fixture();
