@@ -160,8 +160,8 @@ Decisions the prototype already carries:
   `/work/jobs`, and `/work/jobs/credentials`, and gated on work-creation permission on
   `/work/[id]`, `/work/schedules`, and `/settings`), Refresh, the ⋮ console
   menu (Share, **Settings** linking to `/settings` where users find browser
-  preferences and account identity and admins also see **Review policy** and **Runner drivers**
-  and the hourly review budget, Sign out, the GitHub repository link, plus the
+  preferences and account identity and admins also see **Review policy**, the
+  hourly review budget and **Runner drivers**, Sign out, the GitHub repository link, plus the
   destinations on phones, where the pills fold away), desktop account identity,
   and the live status, which reads "Snapshot · loaded …" on routes without a
   stream.

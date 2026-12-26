@@ -119,7 +119,7 @@ import {
 import { readEffectiveReviewPolicy } from './review-policy';
 import { toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
-import { isRunnerDriveArmed } from './runner-drive';
+import { isRunDriven } from './runner-drive';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
 import { sessionsForRuns } from './work-sessions';
@@ -1620,7 +1620,7 @@ export const runsRouter = os.router({
       ...(run.params?.['jobSecrets'] === 'true'
         ? { jobSecrets: true as const }
         : {}),
-      ...(mode !== 'claw' && isRunnerDriveArmed(run.pipeline)
+      ...(mode !== 'claw' && (await isRunDriven(run.pipeline, mode))
         ? { drive: 'driver' as const }
         : {}),
     };

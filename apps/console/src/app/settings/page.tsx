@@ -8,6 +8,10 @@ import {
   type EffectiveReviewPolicy,
   readEffectiveReviewPolicy,
 } from '@/lib/review-policy';
+import {
+  readRunnerDriveSetting,
+  type RunnerDriveSetting,
+} from '@/lib/runner-drive';
 
 import { AccountIdentity } from '../console-frame-readouts';
 import { consolePage } from '../console-page';
@@ -17,17 +21,24 @@ import { InboxNotificationsToggle } from '../inbox-notifications';
 import { OpsPanel } from '../ops-primitives';
 import { ThemeToggle } from '../theme-toggle';
 import { ReviewPolicyForm } from './review-policy-form';
+import { RunnerDriveForm } from './runner-drive-form';
 
 interface SettingsViewProps {
   policy?: EffectiveReviewPolicy;
   budget?: { limit: number; remaining: number | null };
+  drive?: RunnerDriveSetting;
   isAdmin: boolean;
 }
 
 /** Browser and account preferences, moved off the console menu so the menu
  * stays a short list of places to go. Notifications exist only for the admin
  * session that owns the Inbox (layout.tsx mounts their provider). */
-function SettingsContent({ isAdmin, policy, budget }: SettingsViewProps) {
+function SettingsContent({
+  isAdmin,
+  policy,
+  budget,
+  drive,
+}: SettingsViewProps) {
   return (
     <ConsoleWorkspace variant="detail" ariaLabel="Settings">
       <OpsPanel title="Appearance" className="ops-panel--stacked">
@@ -60,6 +71,11 @@ function SettingsContent({ isAdmin, policy, budget }: SettingsViewProps) {
           />
         </OpsPanel>
       )}
+      {isAdmin && (
+        <OpsPanel title="Runner drivers" className="ops-panel--stacked">
+          <RunnerDriveForm initial={drive} />
+        </OpsPanel>
+      )}
       <OpsPanel title="Account" className="ops-panel--stacked">
         <AccountIdentity />
       </OpsPanel>
@@ -73,19 +89,25 @@ export default consolePage({
   access: 'login',
   async render({ session }) {
     const isAdmin = session.user?.isAdmin === true;
-    const [policy, budget] = isAdmin
+    const [policy, budget, drive] = isAdmin
       ? await Promise.all([
           readEffectiveReviewPolicy(),
           createOrchestratorRuntime().store.readReviewBudget?.(
             new Date().toISOString(),
           ),
+          readRunnerDriveSetting(),
         ])
       : [];
     return {
       subtitle: 'This browser and account',
       utilities: { includeQuickTask: isAdmin },
       body: (
-        <SettingsContent isAdmin={isAdmin} policy={policy} budget={budget} />
+        <SettingsContent
+          isAdmin={isAdmin}
+          policy={policy}
+          budget={budget}
+          drive={drive}
+        />
       ),
     };
   },
