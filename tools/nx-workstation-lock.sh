@@ -29,7 +29,10 @@ nx_available_mib() {
   available="${available:-0}"
   group="$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)"
   group="${NX_LOCK_CGROUP:-$group}"
-  while [ -n "$group" ] && [ "$group" != / ]; do
+  group="${group%/}"
+  # Up to and including the mounted root: in a private cgroup namespace the
+  # limit is there and this shell's own group reads as `/`.
+  while :; do
     limit="$(cat "$root$group/memory.max" 2>/dev/null || true)"
     if [[ "$limit" =~ ^[0-9]+$ ]]; then
       # Page cache is reclaimed before anything is killed.
@@ -38,26 +41,33 @@ nx_available_mib() {
         END { print int((limit - used) / 1048576) }' "$root$group/memory.stat")"
       ((room >= available)) || available="$room"
     fi
+    [ -n "$group" ] || break
     group="${group%/*}"
   done
   echo "$available"
 }
 
 # Returns 0 holding a slot on descriptor 9, 1 when the caller should run
-# without one. A stuck holder delays others; it never blocks them for good.
+# without one. While memory is short it holds both slots (the second on 8), so
+# it neither joins a command in either slot nor is joined later. A stuck holder
+# delays others; it never blocks them for good.
 nx_acquire_workstation_slot() {
   local dir="${XDG_CACHE_HOME:-$HOME/.cache}/agent-lcars-nx-slots"
-  local limit="${NX_LOCK_WAIT_SECONDS:-900}" started=$SECONDS told='' slots slot
+  local limit="${NX_LOCK_WAIT_SECONDS:-900}" started=$SECONDS told=''
   mkdir -p "$dir" || return 1
   while :; do
-    slots=1
-    [ "$(nx_available_mib)" -lt 4096 ] || slots=2
-    for ((slot = 1; slot <= slots; slot++)); do
-      exec 9>"$dir/$slot" || return 1
-      flock -n 9 && return 0
-    done
+    exec 9>"$dir/1" 8>"$dir/2" || return 1
+    if [ "$(nx_available_mib)" -lt 4096 ]; then
+      flock -n 9 && flock -n 8 && return 0
+    elif flock -n 9; then
+      exec 8>&-
+      return 0
+    elif flock -n 8; then
+      exec 9>&8 8>&-
+      return 0
+    fi
+    exec 9>&- 8>&- # Never wait while holding one of the two.
     if ((SECONDS - started >= limit)); then
-      exec 9>&-
       echo "tools/nx: still busy after ${limit}s; running without a slot." >&2
       return 1
     fi
@@ -69,13 +79,29 @@ nx_acquire_workstation_slot() {
   done
 }
 
-# About 1 GiB per worker, and at most half the CPUs. A caller's own choice wins.
+# About 1 GiB per worker, shared by the test targets Nx runs at once. Vitest
+# lets this value replace vitest.config.base.mts's cap of a quarter of the
+# CPUs per target, so keep that cap here. A caller's own choice wins.
 nx_bound_workers() {
-  local workers cpus
+  local total cpus parallel each arg previous=''
   cpus="$(nproc)"
-  workers=$(($(nx_available_mib) / 1024))
-  ((workers <= cpus / 2)) || workers=$((cpus / 2))
-  ((workers >= 1)) || workers=1
-  export VITEST_MAX_WORKERS="${VITEST_MAX_WORKERS:-$workers}"
-  export NX_PARALLEL="${NX_PARALLEL:-$((workers < 3 ? workers : 3))}"
+  total=$(($(nx_available_mib) / 1024))
+  ((total >= 1)) || total=1
+  export NX_PARALLEL="${NX_PARALLEL:-$((total < 3 ? total : 3))}"
+  parallel="$NX_PARALLEL"
+  for arg in "$@"; do
+    case "$previous $arg" in
+      *' --parallel='* | *' --maxParallel='*) parallel="${arg#*=}" ;;
+      '--parallel '* | '--maxParallel '*) parallel="$arg" ;;
+    esac
+    previous="$arg"
+  done
+  [[ "$parallel" =~ ^[1-9][0-9]*$ ]] || parallel=3
+  # Every other command names one project's target.
+  case "${1:-}" in run-many | affected) ;; *) parallel=1 ;; esac
+  each=$((total / parallel))
+  ((each <= cpus / 4)) || each=$((cpus / 4 > 2 ? cpus / 4 : 2))
+  ((each <= total)) || each="$total"
+  ((each >= 1)) || each=1
+  export VITEST_MAX_WORKERS="${VITEST_MAX_WORKERS:-$each}"
 }

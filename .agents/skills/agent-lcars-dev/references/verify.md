@@ -98,7 +98,8 @@ do not change shared permissions or disable plugins to repair a local cache.
 
 Agents on one workstation share a memory limit, so `tools/nx` lets one heavy
 command (build, test, typecheck, lint, e2e) run at a time, or two when at least
-4 GiB is free, and sizes workers to the free memory. It counts the limit on the
+4 GiB is free, and divides workers sized to the free memory between the targets
+that run at once. It counts the limit on the
 user's cgroup, which can be full while `free` still shows gigabytes. A waiting
 command says so on stderr and runs anyway after `NX_LOCK_WAIT_SECONDS` (900).
 Do not wrap `tools/nx` in your own `flock`. `VITEST_MAX_WORKERS` and

@@ -20,14 +20,14 @@ if [ -z "${CI:-}" ] && [ -z "${AGENT_LCARS_NX_SLOT:-}" ] &&
   # A target that calls tools/nx again already runs inside this slot.
   export AGENT_LCARS_NX_SLOT=1
   if nx_acquire_workstation_slot; then
-    nx_bound_workers
+    nx_bound_workers "$@"
     # Not exec: this shell holds the slot. The command must not inherit it,
     # or a process it leaves behind would keep the slot.
     status=0
-    pnpm exec repo-nx "$@" 9>&- || status=$?
+    pnpm exec repo-nx "$@" 9>&- 8>&- || status=$?
     exit "$status"
   fi
-  nx_bound_workers
+  nx_bound_workers "$@"
 fi
 
 exec pnpm exec repo-nx "$@"

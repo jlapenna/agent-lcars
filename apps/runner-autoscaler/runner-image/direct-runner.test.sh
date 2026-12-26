@@ -102,7 +102,10 @@ setup = [
     f'here="{here}"' if line.startswith('here="$(cd ') else line
     for line in lines[:start]
 ]
-ending = [line.replace("${1:-all}", wanted[0]) for line in lines[end:]]
+# A listed name can hold a loop's `$variable`; keep it from being expanded.
+ending = [f"only_scenario={shlex.quote(wanted[0])}"] + [
+    line.replace("${1:-all}", "$only_scenario") for line in lines[end:]
+]
 chosen_lines = []
 for index, (_, body) in enumerate(sections[: chosen[-1] + 1]):
     chosen_lines += body if index in chosen else state(body)

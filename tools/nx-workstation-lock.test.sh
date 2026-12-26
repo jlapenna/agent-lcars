@@ -30,6 +30,19 @@ chmod +x "$root/bin/pnpm"
 export PATH="$root/bin:$PATH" XDG_CACHE_HOME="$root/cache" NX_NATIVE_FILE_CACHE_DIRECTORY="$root/native"
 export NX_LOCK_MEMINFO="$root/meminfo" NX_LOCK_CGROUP_ROOT="$root/cgroup" NX_LOCK_CGROUP=/agents/shell
 unset CI AGENT_LCARS_NX_SLOT NX_PARALLEL VITEST_MAX_WORKERS
+export NPROC=8
+cat >"$root/bin/nproc" <<'FAKE'
+#!/usr/bin/env bash
+echo "$NPROC"
+FAKE
+chmod +x "$root/bin/nproc"
+workers() { # expected workers, expected parallel, command...
+  local want="start workers=$1 parallel=$2"
+  shift 2
+  : >"$LOG"
+  "$nx" "$@"
+  [ "$(head -n 1 "$LOG")" = "$want" ] || fail "$*: $(head -n 1 "$LOG"), expected $want"
+}
 memory() { # host MiB, cgroup room MiB
   echo "MemAvailable: $(($1 * 1024)) kB" >"$NX_LOCK_MEMINFO"
   echo $((8192 * 1048576)) >"$root/cgroup/agents/memory.max"
@@ -56,6 +69,33 @@ CI=true pair run a:test
 memory 16000 7000
 pair run-many -t lint typecheck
 [ "$(order)" = 'start start end end ' ] || fail "plentiful memory allowed one command: $(order)"
+
+# A command that started beside another must not be joined once memory is short.
+mkdir -p "$XDG_CACHE_HOME/agent-lcars-nx-slots"
+flock -o "$XDG_CACHE_HOME/agent-lcars-nx-slots/2" sleep 3 &
+sleep 0.3
+memory 16000 2048
+NX_LOCK_WAIT_SECONDS=1 "$nx" run a:test 2>"$root/err"
+grep -q 'running without a slot' "$root/err" || fail 'low memory ignored the second slot'
+wait
+
+# The share of memory is divided between targets, under the per-target cap.
+memory 16000 8000
+NPROC=16 workers 2 3 run-many -t test
+NPROC=16 workers 1 3 run-many -t test --parallel=6
+NPROC=16 workers 3 3 affected -t test --parallel 2
+NPROC=16 workers 4 3 run a:test
+NPROC=32 workers 7 3 run a:test
+VITEST_MAX_WORKERS=5 workers 5 3 run a:test
+
+# In a private cgroup namespace the limit sits on the mounted root.
+cp "$root"/cgroup/agents/memory.* "$root/cgroup/"
+sed -i 's/.*/max/' "$root/cgroup/agents/memory.max"
+memory_root="$(NX_LOCK_CGROUP=/ bash -c '. "$1"; nx_available_mib' _ "$repo/tools/nx-workstation-lock.sh")"
+[ "$memory_root" = 8000 ] || fail "the root limit read as $memory_root MiB"
+[ "$(bash -c '. "$1"; nx_available_mib' _ "$repo/tools/nx-workstation-lock.sh")" = 8000 ] ||
+  fail 'a nested group skipped the root limit'
+rm "$root"/cgroup/memory.*
 
 memory 16000 2048
 timeout 10 "$nx" run a:test-nested || fail 'a nested command deadlocked'
