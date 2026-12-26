@@ -1,4 +1,5 @@
 import { antigravityAdapter } from './antigravity-transcript-adapter';
+import { watchClaudeTurnFailure } from './claude-turn-failure';
 import { codexAdapter } from './codex-transcript-adapter';
 import { opencodeAdapter } from './opencode-transcript-adapter';
 import { piAdapter } from './pi-transcript-adapter';
@@ -66,6 +67,7 @@ export const claudeCodeAdapter: TranscriptAdapter = {
     // reducer.ts's reduceLines doc comment.
     return reduceTranscriptLines(lines, filePath ? { filePath } : undefined);
   },
+  watchTurnFailure: watchClaudeTurnFailure,
 };
 
 /** Every registered adapter, in priority order (earliest match wins in

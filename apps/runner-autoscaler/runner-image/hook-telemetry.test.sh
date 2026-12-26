@@ -232,8 +232,9 @@ if (
 ) > "$tmp/claude.out" 2>&1; then
   fail "claude -p succeeded against a failing provider"
 fi
-# The CLI does not wait for this hook and runs SessionEnd beside it, so the
-# failure is its own event or is added to the end.
+# The CLI runs SessionEnd beside this hook and can kill the hook before it
+# records anything, so the failure is its own event or is carried by the end,
+# which reads it from the transcript.
 deadline=$((SECONDS + event_timeout_seconds))
 until spooled "$failed_home" | jq -se '
   any(.[]; .stopFailure.reason == "model_not_found") and .[-1].kind == "end"
