@@ -21,7 +21,7 @@ import {
 } from './orchestrator-runtime';
 import {
   closedQuestion,
-  fieldsFor,
+  hasInputs,
   slackCard,
   slackModal,
   slackNotice,
@@ -502,6 +502,7 @@ const action = z.object({
   trigger_id: z.string(),
   channel: z.object({ id: z.string() }),
   message: z.object({ thread_ts: z.string(), ts: z.string() }),
+  state: z.object({ values: z.unknown() }).optional(),
   actions: z.tuple([
     z.object({
       // A screen's button adds its own name: lcars_answer:<name>.
@@ -602,10 +603,12 @@ export async function slackAction(
         JSON.stringify([runId, form.requestId, ...(pressed ? [pressed] : [])])
         ? form
         : undefined;
-    // With nothing to fill in, the press is the whole answer. The value names
-    // the run, question and button, so a repeated delivery changes nothing.
-    if (open && pressed && !fieldsFor(open, pressed).length) {
-      await reply(open.requestId, {}, pressed, button.value ?? '');
+    const raw = p.state?.values ?? {};
+    const given = open ? slackValues(open, raw, pressed) : undefined;
+    // The value names the run, question and button, so a repeated delivery is
+    // the same answer.
+    if (open && given && given.error === undefined && hasInputs(open, raw)) {
+      await reply(open.requestId, given.values, pressed, button.value ?? '');
       return;
     }
     const modal = open
@@ -620,6 +623,7 @@ export async function slackAction(
             action: pressed,
           }),
           pressed,
+          given?.values,
         )
       : !answer && button.value === view.id
         ? statusDialog(view, consoleUrl(), source)
@@ -667,7 +671,7 @@ export async function slackAction(
   )
     denied();
   const parsed = slackValues(form, p.view.state.values, source.action);
-  if (!parsed.values)
+  if (parsed.error !== undefined)
     return {
       response_action: 'errors',
       errors: { [parsed.error]: 'Check this value.' },
