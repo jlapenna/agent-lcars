@@ -355,11 +355,15 @@ JSON
     if printf '%s\n' "$config_body" | grep -qF 'request = "PUT"'; then
       [ -n "$data_binary_file" ] && cat "$data_binary_file" >> "$CODEX_AUTH_PERSIST_LOG"
       [ "${FAKE_CODEX_PERSIST_FAIL:-0}" != 1 ] || exit 22
+      if [ "$(grep -c '"generation"' "$CODEX_AUTH_PERSIST_LOG")" -le "${FAKE_CODEX_PERSIST_REFUSED_COUNT:-0}" ]; then
+        printf '{"message":"%s","private":"private-body-must-not-be-logged"}\n409' "$FAKE_CODEX_PERSIST_REFUSAL"
+        exit 0
+      fi
       if [ -n "${FAKE_CODEX_PERSIST_ELAPSED:-}" ]; then
         read -r uptime _ < "$DIRECT_RUNNER_UPTIME_FILE"
         printf '%s.00 0.00\n' "$(( ${uptime%%.*} + FAKE_CODEX_PERSIST_ELAPSED ))" > "$DIRECT_RUNNER_UPTIME_FILE"
       fi
-      echo '{"status":"updated"}'
+      printf '{"status":"updated"}\n200'
     else
       attempt=1
       [ ! -f "$CODEX_AUTH_REQUEST_LOG" ] || attempt=$(( $(cat "$CODEX_AUTH_REQUEST_LOG") + 1 ))
@@ -764,7 +768,7 @@ if [[ "$*" == *" --mode rpc" ]]; then
 fi
 test -s "$PI_CODING_AGENT_DIR/models.json"
 test -d "$PI_CODING_AGENT_SESSION_DIR"
-[[ "$*" == *"--no-approve --provider homelab --model default"* ]]
+[[ "$*" == *"--no-approve --no-mcp --provider homelab --model default --thinking medium "* ]]
 [[ "$*" == *"--skill $HOME/.claude/plugins/marketplaces/egm/skills "* ]]
 if [[ "$*" == *"--session-id "* ]]; then
   args="$*"
@@ -1918,10 +1922,8 @@ for hook_pipeline in claude codex opencode; do
     grep -qx "$HOOK_TELEMETRY_CREDENTIALS_FILE|[^|][^|]*/[^|][^|]*" "$OPENCODE_ENV_LOG.hook" ||
       fail "hook telemetry opencode: opencode did not see the hook client context ($(cat "$OPENCODE_ENV_LOG.hook"))"
   else
-    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline --only hooks" "$NODE_ARGS_LOG" ||
+    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline" "$NODE_ARGS_LOG" ||
       fail "hook telemetry $hook_pipeline: hook entries were not installed ($(cat "$NODE_ARGS_LOG"))"
-    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline --only mcp" "$NODE_ARGS_LOG" ||
-      fail "hook telemetry $hook_pipeline: the MCP server was not registered ($(cat "$NODE_ARGS_LOG"))"
   fi
   drain_line="$(grep -nx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
   finalize_line="$(grep -n -- 'runner finalize' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
@@ -1943,11 +1945,9 @@ run_scenario hook-telemetry-unavailable claude
 [ "$rc" -eq 0 ] || fail "hook telemetry unavailable: expected exit 0, got $rc"
 grep -q '^::warning::hook telemetry install failed; this run has no live telemetry' "$scenario_log" ||
   fail "hook telemetry unavailable: no warning annotation ($(cat "$scenario_log"))"
-if grep -q 'integration install claude --only hooks' "$NODE_ARGS_LOG"; then
+if grep -q 'integration install' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: installed hooks without a readable credentials file"
 fi
-grep -q 'integration install claude --only mcp' "$NODE_ARGS_LOG" ||
-  fail "hook telemetry unavailable: the MCP server needs no telemetry credentials but was not registered"
 if grep -qx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: drained a hook spool that was never enabled"
 fi
@@ -3614,6 +3614,28 @@ grep -q 'GitHub checkout credential request failed (attempt 2 of 4)' "$scenario_
   fail "checkout-token-transient: retry was not logged ($(cat "$scenario_log"))"
 
 echo "scenario checkout-token-transient: OK"
+
+# A heartbeat's reservation refuses the save without changing anything, so the
+# same login is sent again. Any other conflict is final.
+export FAKE_BRIEF_NO_RESUME=1 FAKE_CODEX_PERSIST_REFUSED_COUNT=1
+export FAKE_CODEX_PERSIST_REFUSAL='Credential operation pending recovery'
+run_scenario codex-login-save-busy codex
+[ "$rc" = 0 ] || fail "codex-login-save-busy: exit $rc ($(cat "$scenario_log"))"
+jq -se 'length == 2 and .[0] == .[1]' "$CODEX_AUTH_PERSIST_LOG" >/dev/null ||
+  fail 'codex-login-save-busy: the same login was not sent exactly twice'
+! grep -q 'private-body-must-not-be-logged' "$scenario_log" || fail 'login save response body leaked'
+echo 'scenario codex-login-save-busy: OK'
+
+export FAKE_CODEX_PERSIST_REFUSAL='Conflict'
+run_scenario codex-login-save-refused codex
+# The run's pull request was verified, and that outcome stands; the lost login
+# must still be logged.
+jq -se 'length == 1' "$CODEX_AUTH_PERSIST_LOG" >/dev/null || fail 'codex-login-save-refused: a final refusal was retried'
+grep -Fq 'treat the new login as lost (restored generation 7)' "$scenario_log" || fail 'codex-login-save-refused: the lost login was not logged'
+grep -Fq 'Codex login save refused (HTTP 409)' "$scenario_log" || fail 'codex-login-save-refused: the status was not logged'
+! grep -q 'private-body-must-not-be-logged' "$scenario_log" || fail 'login save response body leaked'
+echo 'scenario codex-login-save-refused: OK'
+unset FAKE_CODEX_PERSIST_REFUSED_COUNT FAKE_CODEX_PERSIST_REFUSAL
 
 # Credential contention is capacity: wait with a live heartbeat, then start
 # exactly once after release. The credential payload must never reach logs.

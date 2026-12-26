@@ -31,7 +31,7 @@
  * ## What this routinely cancels, and why that is not a bug list
  *
  * A non-zero sweep is normal. Recording a creation stack for every armed
- * timer and running the whole suite turns up three kinds of entry, none of
+ * timer and running the whole suite turns up two kinds of entry, neither of
  * which is a defect in this repo:
  *
  * - **jsdom's own 0 ms event timers.** `localStorage.setItem` queues a
@@ -40,8 +40,6 @@
  *   jsdom. The stack names *our* call site (`use-decision-snoozes.ts`,
  *   `persisted-details.tsx`, ...), which makes them read like application
  *   leaks; they are not. They fire on the next tick and never touch React.
- * - **`@octokit/plugin-throttling`'s bottleneck housekeeping**, a 60 s
- *   interval per client, armed when a test constructs an Octokit.
  * - **This module's own tests**, which leak on purpose to prove the sweep.
  *
  * Every timer this repo's console source arms was audited against that

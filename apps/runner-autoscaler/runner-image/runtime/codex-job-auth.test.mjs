@@ -76,3 +76,46 @@ test('an ambiguous persistence failure is not retried or rebased to another gene
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('a save refused by a heartbeat reservation is repeated unchanged, and no other refusal is', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-job-auth-'));
+  const bytes = Buffer.from('{}');
+  const save = async (message) => {
+    const bodies = [];
+    const auth = await codexJobAuth({
+      root,
+      environment: {},
+      retryDelayMs: 0,
+      signal: new AbortController().signal,
+      request: async (method, body) => {
+        if (method === 'GET')
+          return Response.json({
+            generation: '9',
+            sha256: createHash('sha256').update(bytes).digest('hex'),
+            authBase64: bytes.toString('base64'),
+          });
+        bodies.push(body);
+        return bodies.length === 1
+          ? Response.json({ message }, { status: 409 })
+          : Response.json({ status: 'updated' });
+      },
+    });
+    const result = await auth.persist().then(
+      () => 'saved',
+      () => 'refused',
+    );
+    await auth.close();
+    return { result, bodies };
+  };
+  try {
+    const reserved = await save('Credential operation pending recovery');
+    assert.equal(reserved.result, 'saved');
+    assert.equal(reserved.bodies.length, 2);
+    assert.deepEqual(reserved.bodies[0], reserved.bodies[1]);
+    const conflict = await save('Credential generation changed');
+    assert.equal(conflict.result, 'refused');
+    assert.equal(conflict.bodies.length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

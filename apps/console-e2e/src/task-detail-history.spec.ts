@@ -72,7 +72,7 @@ const journeys = [
       ).toBeVisible();
       const admission = await readTaskAdmission(E2E_ITEM_NUMBERS.humanNeeded);
       await expect(
-        page.getByRole('button', { name: 'Redispatch', exact: true }),
+        page.getByRole('button', { name: 'Retry', exact: true }),
       ).toHaveCount(0);
       return {
         run: admission.run,
