@@ -135,6 +135,28 @@ does not know.
 
 ### Dispatched runs
 
+A dispatched run holds its run token, plus whatever job secrets its recipe
+grants. It has no events agent and no operator credential. The server offers a
+run only the tools that can work with what the run holds, decided once when it
+starts:
+
+| Tool                                        | Offered in a run when                                                              | What the call uses                     |
+| ------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------- |
+| `watch`, `list_watches`, `unwatch`          | The run belongs to native Work                                                     | Run token                              |
+| `register_artifact`, `list_artifacts`       | Always                                                                             | Run token                              |
+| `set_session_title`, `set_session_status`   | Always                                                                             | A local file the run's telemetry reads |
+| `publish_artifact`, `get_artifact_feedback` | The run was granted `OUTLINE_AGENT_API_KEY`                                        | That key, and the run token to record  |
+| `publish_blob`                              | The run was granted the `garage-rclone` file                                       | That file, and the run token to record |
+| `get_work_owner`                            | `LCARS_TOKEN` or `LCARS_SERVICE_ACCOUNT` is set, which no dispatched run has today | Operator credential                    |
+
+- LCARS refuses a watch from a run of a GitHub issue or pull request, because it
+  already resumes that work on reviews and CI. It also refuses one from native
+  Work in a mode an event cannot resume. The server cannot see the mode, so
+  `watch` is offered there and returns the refusal.
+- A run does not need `get_work_owner`: its dispatch made it the owner.
+- Each tool states its own condition in `lcars-tools.ts`, and a test runs every
+  offered tool with only a run's credentials.
+
 The runner registers the server for the run's harness before it starts, whether
 or not the run has telemetry credentials. A failed registration is a warning:
 the CLI still does everything the tools do. OpenCode's entry is static in the
