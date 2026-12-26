@@ -62,6 +62,15 @@ Each message is handled like this:
   unparseable timestamps) is acknowledged and counted as `malformed`, so it
   cannot be redelivered forever.
 
+- With `PASSED_RUN_SIGNALS` set, a push run that passed on `main` also touches
+  the file configured for its repository and workflow. This lets the host that
+  runs the exporter react to a passed main without a credential, a public
+  endpoint or a poll. The file carries no content: its reader consumes it and
+  reads the current state from GitHub, so duplicate and late events are
+  harmless. A failed write is logged and counted, and the message is still
+  acknowledged. Homelab uses it to start `merge-to-live` when Agent LCARS `ci`
+  passes.
+
 Pub/Sub delivers at least once and in no particular order, so every write is
 an idempotent upsert that never moves backwards:
 
@@ -120,6 +129,7 @@ and dashboard.
 | `GITHUB_REPOSITORIES`                | required                                      | Comma-separated `owner/repository` list; events for others are ignored.    |
 | `DATABASE_PATH`                      | `/var/lib/github-actions-exporter/actions.db` | Durable SQLite database.                                                   |
 | `PORT`                               | `9102`                                        | Prometheus HTTP port.                                                      |
+| `PASSED_RUN_SIGNALS`                 | none                                          | Comma-separated `owner/repository:workflow=/path` files to touch.          |
 | `LOG_LEVEL`                          | `INFO`                                        | Python logging level.                                                      |
 
 The subscriber service account needs only `roles/pubsub.subscriber` on the
@@ -188,6 +198,7 @@ History families are rebuilt from SQLite after new events; counters carry the
 | `github_actions_exporter_subscription_failures_total`   | counter   |                                                                            | Times the streaming pull stopped and was reopened.                                                                                                                                                                                                                                         |
 | `github_actions_exporter_last_event_timestamp_seconds`  | gauge     | `repository`                                                               | When an event for the repository was last stored; 0 if never. Idle repositories age without failing.                                                                                                                                                                                       |
 | `github_actions_exporter_messages_total`                | counter   | `event`, `outcome`                                                         | Messages handled. `event` is `workflow_run`, `workflow_job` or `unknown`; `outcome` is `stored`, `ignored_repository`, `archived_repository`, `malformed` or `error` (negatively acknowledged for redelivery).                                                                             |
+| `github_actions_exporter_passed_run_signals_total`      | counter   | `repository`, `workflow`, `outcome`                                        | Passed `main` runs that had a signal file configured; `outcome` is `written` or `error`.                                                                                                                                                                                                   |
 
 ## Pull-request failures
 

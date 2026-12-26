@@ -289,9 +289,12 @@ BuildKit endpoint, and publisher credential; see
 those trust decisions in its own canonical infrastructure, not through an
 Agent LCARS repository variable. This repository sends Homelab no rollout
 signal: Homelab and Agent LCARS are separate systems, so no workflow here uses
-the Agent LCARS App to dispatch Homelab. Homelab delivers `main` on its own
-daily backstop, when it applies new configuration, or through the maintainer
-handoff below.
+the Agent LCARS App to dispatch Homelab. Homelab learns that `ci` passed on
+`main` from its own
+[GitHub Actions exporter](../apps/github-actions-exporter/README.md#how-events-arrive),
+which writes a file on the Homelab controller. Homelab also delivers `main` on
+its own daily backstop, when it applies new configuration, or through the
+maintainer handoff below.
 
 #### Homelab-owned source delivery
 

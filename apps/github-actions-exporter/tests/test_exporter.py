@@ -1374,6 +1374,54 @@ class EventConsumerTests(unittest.TestCase):
         self.assertNotIn("runner-ephemeral", metrics)
         self.assertNotIn("dynamic run name", metrics)
 
+    def test_only_a_passed_main_push_run_touches_its_signal_file(self):
+        signal = Path(self.temporary_directory.name) / "validate-passed"
+        consumer = exporter.EventConsumer(
+            exporter.Config(
+                repositories=("jlapenna/homelab",),
+                subscription=SUBSCRIPTION,
+                passed_run_signals={("jlapenna/homelab", "validate"): str(signal)},
+            ),
+            self.database,
+            self.state,
+            self.collector,
+        )
+
+        def outcome(name):
+            return self.registry.get_sample_value(
+                "github_actions_exporter_passed_run_signals_total",
+                {
+                    "repository": "jlapenna/homelab",
+                    "workflow": "validate",
+                    "outcome": name,
+                },
+            )
+
+        passed = {"event": "push", "head_branch": "main"}
+        for change in (
+            {"conclusion": "failure"},
+            {"status": "in_progress", "conclusion": None},
+            {"event": "pull_request"},
+            {"head_branch": "feature"},
+            {"path": ".github/workflows/other.yml"},
+        ):
+            with self.subTest(change=change):
+                consumer.handle_message(run_message(workflow_run(**passed | change)))
+                self.assertFalse(signal.exists())
+        self.assertEqual(outcome("written"), 0.0)
+
+        consumer.handle_message(run_message(workflow_run(**passed)))
+        self.assertTrue(signal.exists())
+        self.assertEqual(outcome("written"), 1.0)
+
+        # An unwritable file is counted, never redelivered forever.
+        signal.unlink()
+        signal.symlink_to(signal.parent / "absent" / "file")
+        message = run_message(workflow_run(**passed))
+        consumer.handle_message(message)
+        self.assertEqual((message.acks, message.nacks), (1, 0))
+        self.assertEqual(outcome("error"), 1.0)
+
     def test_job_before_its_run_is_labelled_once_the_run_arrives(self):
         # A workflow_job payload names no workflow file, so the job waits for
         # its run instead of being exported under a guessed label.
@@ -2035,6 +2083,25 @@ class ConfigTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "projects/<project>"),
             ):
                 self.config(GITHUB_ACTIONS_EVENTS_SUBSCRIPTION=subscription)
+
+    def test_passed_run_signals_name_a_watched_repository_and_a_path(self):
+        self.assertEqual(self.config().passed_run_signals, {})
+        self.assertEqual(
+            self.config(
+                PASSED_RUN_SIGNALS="JLapenna/Homelab:validate=/signals/passed"
+            ).passed_run_signals,
+            {("jlapenna/homelab", "validate"): "/signals/passed"},
+        )
+        for value in (
+            "jlapenna/homelab=/signals/passed",
+            "jlapenna/homelab:validate=relative",
+            "jlapenna/other:validate=/signals/passed",
+        ):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ValueError, "PASSED_RUN_SIGNALS"),
+            ):
+                self.config(PASSED_RUN_SIGNALS=value)
 
     def test_subscription_is_required(self):
         with self.assertRaisesRegex(

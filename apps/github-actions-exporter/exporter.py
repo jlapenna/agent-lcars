@@ -17,7 +17,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -98,6 +98,10 @@ REPOSITORY_TABLES = (
     "jobs",
     "pending_jobs",
     "repository_state",
+)
+# One PASSED_RUN_SIGNALS entry: <owner>/<repository>:<workflow>=<absolute path>.
+PASSED_RUN_SIGNAL_PATTERN = re.compile(
+    r"(?P<repository>[^/\s:=]+/[^/\s:=]+):(?P<workflow>[^/\s:=]+)=(?P<path>/\S+)"
 )
 SUBSCRIPTION_PATTERN = re.compile(r"projects/[^/\s]+/subscriptions/[^/\s]+")
 RUN_TIMESTAMPS = ("created_at", "updated_at", "run_started_at")
@@ -259,6 +263,8 @@ class Config:
     subscription: str
     database_path: str = "/var/lib/github-actions-exporter/actions.db"
     port: int = 9102
+    # (casefolded repository, workflow label) -> file to touch.
+    passed_run_signals: Mapping[tuple[str, str], str] = field(default_factory=dict)
 
     @classmethod
     def from_environment(cls) -> Config:
@@ -288,6 +294,22 @@ class Config:
                 "projects/<project>/subscriptions/<subscription>"
             )
 
+        signals: dict[tuple[str, str], str] = {}
+        for item in os.environ.get("PASSED_RUN_SIGNALS", "").split(","):
+            if not item.strip():
+                continue
+            match = PASSED_RUN_SIGNAL_PATTERN.fullmatch(item.strip())
+            if (
+                match is None
+                or match["repository"].casefold() not in repositories_by_key
+            ):
+                raise ValueError(
+                    "PASSED_RUN_SIGNALS entries must be "
+                    "owner/repository:workflow=/absolute/path for a repository in "
+                    f"GITHUB_REPOSITORIES: {item.strip()}"
+                )
+            signals[match["repository"].casefold(), match["workflow"]] = match["path"]
+
         return cls(
             repositories=repositories,
             subscription=subscription,
@@ -295,6 +317,7 @@ class Config:
                 "DATABASE_PATH", "/var/lib/github-actions-exporter/actions.db"
             ),
             port=environment_int("PORT", 9102, maximum=65535),
+            passed_run_signals=signals,
         )
 
 
@@ -330,6 +353,13 @@ class ExporterState:
             for outcome in MESSAGE_OUTCOMES:
                 self.messages.labels(event, outcome)
         self.messages.labels("unknown", "malformed")
+        self.passed_run_signals = Counter(
+            "github_actions_exporter_passed_run_signals",
+            "Signal files written for passed main runs (PASSED_RUN_SIGNALS), by "
+            "outcome.",
+            ("repository", "workflow", "outcome"),
+            registry=registry,
+        )
 
 
 class Database:
@@ -1520,6 +1550,11 @@ class EventConsumer:
             repository.casefold(): repository for repository in config.repositories
         }
         self._changed = threading.Event()
+        for repository, workflow in config.passed_run_signals:
+            for outcome in ("written", "error"):
+                self.state.passed_run_signals.labels(
+                    self._repositories[repository], workflow, outcome
+                )
         for repository in config.repositories:
             self.state.last_event.labels(repository).set(
                 database.last_event_at(repository) or 0
@@ -1583,7 +1618,43 @@ class EventConsumer:
         self.state.last_event.labels(repository).set(now)
         self.state.messages.labels(event, "stored").inc()
         self._changed.set()
+        if event == "workflow_run":
+            self.signal_passed_run(repository, obj)
         message.ack()
+
+    def signal_passed_run(self, repository: str, run: dict[str, Any]) -> None:
+        """Touch the file configured for a push run that passed on main.
+
+        The file only says that something passed: whoever watches it reads the
+        current state from GitHub, so a duplicate or late event is harmless. A
+        failed write is counted rather than redelivered, since the event itself
+        is stored.
+        """
+        if (run["status"], run.get("conclusion"), run.get("event")) != (
+            "completed",
+            "success",
+            "push",
+        ) or run.get("head_branch") != "main":
+            return
+        workflow = workflow_label(run)
+        path = self.config.passed_run_signals.get((repository.casefold(), workflow))
+        if path is None:
+            return
+        try:
+            Path(path).touch()
+        except OSError:
+            LOGGER.exception("could not write %s", path)
+            outcome = "error"
+        else:
+            LOGGER.info(
+                "%s %s passed at %s; wrote %s",
+                repository,
+                workflow,
+                run.get("head_sha"),
+                path,
+            )
+            outcome = "written"
+        self.state.passed_run_signals.labels(repository, workflow, outcome).inc()
 
     def refresh_snapshot_if_changed(self) -> None:
         """Re-aggregate stored history for /metrics after new events.
