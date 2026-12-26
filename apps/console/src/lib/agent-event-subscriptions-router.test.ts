@@ -1617,14 +1617,14 @@ describe('POST /events/session/attention', () => {
     expect(
       await report(ctx, {
         sessionId: 'session-a',
-        attention: 'waiting',
+        attention: 'blocked',
         occurredAt: at,
       }),
     ).toEqual({ status: 200, json: { recorded: true } });
     expect(stored(ctx).get('session-a')).toEqual({
       sessionId: 'session-a',
       host: 'pike',
-      attention: 'waiting',
+      attention: 'blocked',
       since: at,
       reportedAt: NOW.toISOString(),
     });
@@ -1634,6 +1634,27 @@ describe('POST /events/session/attention', () => {
       occurredAt: '2026-11-25T11:59:40.000Z',
     });
     expect(stored(ctx).size).toBe(0);
+  });
+
+  it("keeps an older agent's finished turn, so a late report of the dialog before it stays out", async () => {
+    const ctx = context();
+    const waiting = {
+      sessionId: 'session-a',
+      attention: 'waiting',
+      occurredAt: '2026-11-25T11:59:40.000Z',
+    };
+    expect(await report(ctx, waiting)).toEqual({
+      status: 200,
+      json: { recorded: true },
+    });
+    expect(
+      await report(ctx, {
+        sessionId: 'session-a',
+        attention: 'blocked',
+        occurredAt: at,
+      }),
+    ).toEqual({ status: 200, json: { recorded: false } });
+    expect(stored(ctx).get('session-a')?.attention).toBe('waiting');
   });
 
   it('accepts a wait from a session telemetry no longer shows as live', async () => {
@@ -1683,7 +1704,7 @@ describe('POST /events/session/attention', () => {
     for (const sessionId of ['elsewhere', 'over', 'missing']) {
       const { status } = await report(ctx, {
         sessionId,
-        attention: 'waiting',
+        attention: 'blocked',
         occurredAt: at,
       });
       expect(status).toBe(403);
@@ -1695,7 +1716,7 @@ describe('POST /events/session/attention', () => {
     const ctx = context();
     await report(ctx, {
       sessionId: 'session-a',
-      attention: 'waiting',
+      attention: 'blocked',
       occurredAt: at,
       terminal: 't1',
     });
@@ -1707,15 +1728,13 @@ describe('POST /events/session/attention', () => {
     ctx.readSessionDoc = async () => {
       throw new Error('firestore unavailable');
     };
-    for (const attention of ['waiting', 'blocked'] as const) {
-      const failed = await report(ctx, {
-        sessionId: 'session-a',
-        attention,
-        occurredAt: at,
-        terminal: 't1',
-      });
-      expect(failed.status).toBe(500);
-    }
+    const failed = await report(ctx, {
+      sessionId: 'session-a',
+      attention: 'blocked',
+      occurredAt: at,
+      terminal: 't1',
+    });
+    expect(failed.status).toBe(500);
     expect(stored(ctx).get('session-a')).toEqual(held);
     // Telemetry is back: the same confirmation is taken, where it is now.
     ctx.readSessionDoc = async (id) =>
@@ -1723,7 +1742,7 @@ describe('POST /events/session/attention', () => {
     expect(
       await report(ctx, {
         sessionId: 'session-a',
-        attention: 'waiting',
+        attention: 'blocked',
         occurredAt: at,
         terminal: 't2',
       }),
@@ -1739,7 +1758,7 @@ describe('POST /events/session/attention', () => {
     for (const terminal of ['laptop/t7', '', 'a'.repeat(65)]) {
       const { status } = await report(ctx, {
         sessionId: 'session-a',
-        attention: 'waiting',
+        attention: 'blocked',
         occurredAt: at,
         terminal,
       });
@@ -1752,7 +1771,7 @@ describe('POST /events/session/attention', () => {
     const ctx = context();
     await report(ctx, {
       sessionId: 'session-a',
-      attention: 'waiting',
+      attention: 'blocked',
       occurredAt: at,
     });
     // The session's telemetry document has since expired.
@@ -1783,7 +1802,7 @@ describe('POST /events/session/attention', () => {
       (
         await report(ctx, {
           sessionId: 'session-a',
-          attention: 'waiting',
+          attention: 'blocked',
           occurredAt: '2026-11-26T12:00:00.000Z',
         })
       ).status,
@@ -1793,7 +1812,7 @@ describe('POST /events/session/attention', () => {
       (
         await report(unscoped, {
           sessionId: 'session-a',
-          attention: 'waiting',
+          attention: 'blocked',
           occurredAt: at,
         })
       ).status,

@@ -47,7 +47,7 @@ login sees Work alone. Settings stays in the menu and uses Developer navigation.
 | Destination | Owns                                                                                                                                     | Route         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | Bridge      | The overview: a summary of every other destination and LCARS system, and runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
-| Inbox       | Decisions waiting on a person, local sessions waiting on their operator, and finished reports                                            | `/inbox`      |
+| Inbox       | Decisions waiting on a person, local sessions blocked on a dialog, and finished reports                                                  | `/inbox`      |
 | Shuttlebay  | Runner lanes, hosts, admission and capacity                                                                                              | `/shuttlebay` |
 | Agents      | Each coding agent's state now (see "Agents" below)                                                                                       | `/agents`     |
 | Work        | Work items in every state, and what creates them                                                                                         | `/work`       |
@@ -1236,67 +1236,60 @@ already has a home, extend that home instead.
 
 ## Local sessions that need you
 
-A workstation (CLI) session that waits on its operator is an Inbox decision.
+A workstation (CLI) session that is blocked on an approval or question dialog
+is an Inbox decision, **Session blocked**, listed for a worker's terminal too.
 It is listed with the GitHub and native decisions, drawn by `DecisionRow`, and
-counted in the Inbox pill and the Bridge's decisions waiting. Only a blocked
-session requests an [Inbox notification](inbox-notifications.md): a finished
-turn is listed without one. Bridge keeps the list of active CLI sessions; the
-Inbox shows only the ones that need a person.
+counted in the Inbox pill and the Bridge's decisions waiting, and requests an
+[Inbox notification](inbox-notifications.md).
+
+A session at its prompt does not need a person. One that finished or failed a
+turn, read or unread, is never an Inbox item, is not counted and does not
+notify: turns end all day and none of them is a decision. Bridge and Sessions
+list active CLI sessions, and the session's page takes a message.
 
 The session's own host reports the state
 ([session attention](lifecycle-systems.md#session-attention)); the Console
-never infers it from telemetry liveness, which cannot tell a finished turn
-from one nobody has read. Two reasons exist:
+never infers it from telemetry liveness.
 
 | Reason          | Meaning                                                                                                                                                     |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Session blocked | Its terminal shows an approval or question dialog, or, with no terminal known, its hooks report one that is still open. Listed for a worker's terminal too. |
-| Session waiting | It finished or failed a turn, sits at its prompt, and nobody has looked at it. A worker's terminal is not listed: its parent session reads the result.      |
 
-A session leaves the Inbox when its operator looks at its terminal, it starts
-working again, it ends or its terminal closes. Nothing is dismissed from the
-Console except by Snooze, which binds to that one wait: a later wait on the
-same session is listed again. A wait its host has not confirmed for
+A session leaves the Inbox when its dialog is answered, it ends or its
+terminal closes. Nothing is dismissed from the Console except by Snooze, which
+binds to that one dialog: a later one on the same session is listed again. A wait its host has not confirmed for
 forty-five minutes is not listed, so a workstation that went offline leaves
 nothing behind.
 
-- **Row.** The reason, the session's title, what a blocked session asks, or
+- **Row.** The reason, the session's title, what the session asks, or
   the status line a session set when there is no question to show,
   then the repository (the host for a session outside every repository), the
-  harness, the host and how long it has waited. Blocked sorts with human
-  decisions; waiting sorts after them.
+  harness, the host and how long it has waited. It sorts with human
+  decisions.
 - **Preview** (`?item=session:<id>`). The session through `SessionRow`'s
   `preview` form, the same component the lists use, then one row of
-  buttons: **Open session** for the timeline, **Reply** for a waiting
-  session, and **Open live ↗** when the host's viewer can show its terminal; a
-  session with no terminal known has none.
+  buttons: **Open session** for the timeline and **Open live ↗**
+  when the host's viewer can show its terminal; a session with no terminal
+  known has none.
   Open live opens the terminal the host reported the wait from, in a new
   tab. It is a button here, so the preview leaves out its own inline Open
-  live link and the action appears once. Reply opens the
-  [message dialog](#message-a-local-session). A blocked session has no
-  Reply: a dialog takes a choice, not text, so it is answered in its
-  terminal.
-- **Filters.** Reason offers both reasons. Agent matches the session's
+  live link and the action appears once. There is no Reply: a
+  dialog takes a choice, not text, so it is answered in its terminal.
+- **Filters.** Reason offers **Session blocked**. Agent matches the session's
   harness. A selected repository hides sessions of other repositories and
   sessions outside every repository. Find matches title, status, repository,
   host and branch.
 - **Unavailable.** When the attention read fails the Inbox says so in its
   data warnings and notification accounting pauses; a failed read is never
-  shown as no sessions waiting.
+  shown as no sessions blocked.
 
 ## Message a local session
 
 An admin can type a message to a live workstation session without opening
 its terminal. `/sessions/<id>` offers **Message session** in the Session
 panel, under the session header, for a CLI session the telemetry shows as
-live or idle; an Inbox **Session waiting** decision offers the same dialog
-as **Reply**, beside **Open session**. A session blocked on a dialog offers
-no **Reply**: a dialog takes a choice, not text. A reply being written in
-the Inbox stays with its session, like every other Inbox reply: while the
-dialog is open, holds text or is sending, a live update that reorders the
-list, changes the session's state or removes it leaves that session's
-preview and dialog in place, and the reply is never moved to another row. Ended sessions, fleet
-sessions and sessions on other sources offer neither.
+live or idle. The Inbox does not offer it. Ended sessions, fleet sessions and
+sessions on other sources do not offer it either.
 
 The dialog is the shared reply dialog: one text field and **Send**. It
 names the session and says that its host types the message into the
@@ -1329,11 +1322,6 @@ its own sends. It keeps listing them after the session ends.
 | No answer from `<host>`: its agent is offline or out of date                       | No outcome a minute after expiry.                                 |
 
 While a message is sending, **Message session** is disabled and says why.
-The Inbox **Reply** does not read the session's messages: it confirms that
-the message went to the host and points to the session for its outcome, and
-a **Reply** sent while an earlier message is on its way is refused with that
-reason and keeps its draft. Nothing here changes the Inbox: a waiting session
-leaves it when it starts working, as before.
 
 ## Local and fleet handoff
 

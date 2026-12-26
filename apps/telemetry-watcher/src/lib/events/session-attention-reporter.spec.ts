@@ -152,34 +152,20 @@ describe('attentionFromTerminal', () => {
     ).toEqual({ attention: 'blocked', sinceMs: T0 });
   });
 
-  it('reads an unseen finished or failed turn in a root terminal as waiting', () => {
-    for (const status of ['done', 'error'])
+  it('reads a session at its prompt, a working turn and a finished terminal as none', () => {
+    for (const status of ['done', 'error', 'idle', 'working', 'unknown'])
       expect(
         attentionFromTerminal({
           state: 'live',
           parent: null,
           status: { state: status },
         }),
-      ).toEqual({ attention: 'waiting', sinceMs: undefined });
-  });
-
-  it('leaves a worker that finished to its parent', () => {
-    expect(
-      attentionFromTerminal({
-        state: 'live',
-        parent: 't9',
-        status: { state: 'done' },
-      }),
-    ).toEqual({ attention: 'none' });
-  });
-
-  it('reads a seen prompt, a working turn and a finished terminal as none', () => {
-    for (const status of ['idle', 'working', 'unknown'])
-      expect(
-        attentionFromTerminal({ state: 'live', status: { state: status } }),
       ).toEqual({ attention: 'none' });
     expect(
-      attentionFromTerminal({ state: 'finished', status: { state: 'done' } }),
+      attentionFromTerminal({
+        state: 'finished',
+        status: { state: 'blocked' },
+      }),
     ).toEqual({ attention: 'none' });
   });
 
@@ -218,16 +204,16 @@ describe('SessionAttentionReporter', () => {
 
   it('reports a wait once it has held for the settle time, with when it began', async () => {
     const t = harness({});
-    t.setTerminal(terminal('done', { status_ms: T0 - 4_000 }));
+    t.setTerminal(terminal('blocked', { status_ms: T0 - 4_000 }));
     await t.reporter.tick();
     expect(t.reports).toEqual([]);
     t.advance(ATTENTION_SETTLE_MS);
     await t.reporter.tick();
     expect(t.reports).toEqual([
-      [SESSION, 'waiting', new Date(T0 - 4_000).toISOString()],
+      [SESSION, 'blocked', new Date(T0 - 4_000).toISOString()],
     ]);
     expect(t.store.entries.get(SESSION)).toEqual({
-      attention: 'waiting',
+      attention: 'blocked',
       since: new Date(T0 - 4_000).toISOString(),
       reportedAt: new Date(T0 + ATTENTION_SETTLE_MS).toISOString(),
       terminal: 't1',
@@ -242,20 +228,20 @@ describe('SessionAttentionReporter', () => {
     const t = harness({
       stored: {
         [SESSION]: {
-          attention: 'waiting',
+          attention: 'blocked',
           since: '2026-12-25T11:00:00.000Z',
           reportedAt: new Date(T0).toISOString(),
         },
       },
     });
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     t.advance(ATTENTION_CONFIRM_MS - 1);
     await t.reporter.tick();
     expect(t.reports).toEqual([]);
     t.advance(1);
     await t.reporter.tick();
     expect(t.reports).toEqual([
-      [SESSION, 'waiting', '2026-12-25T11:00:00.000Z'],
+      [SESSION, 'blocked', '2026-12-25T11:00:00.000Z'],
     ]);
     expect(t.store.entries.get(SESSION)?.reportedAt).toBe(
       new Date(T0 + ATTENTION_CONFIRM_MS).toISOString(),
@@ -269,14 +255,14 @@ describe('SessionAttentionReporter', () => {
     const t = harness({
       stored: {
         [SESSION]: {
-          attention: 'waiting',
+          attention: 'blocked',
           since,
           reportedAt: new Date(T0).toISOString(),
           terminal: 't1',
         },
       },
     });
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     // LCARS could not read its telemetry: a 5xx, not a refusal.
     t.setResult({
       ok: false,
@@ -286,24 +272,24 @@ describe('SessionAttentionReporter', () => {
     });
     t.advance(ATTENTION_CONFIRM_MS);
     await t.reporter.tick();
-    expect(t.reports).toEqual([[SESSION, 'waiting', since]]);
+    expect(t.reports).toEqual([[SESSION, 'blocked', since]]);
     expect(t.store.entries.get(SESSION)).toMatchObject({
-      attention: 'waiting',
+      attention: 'blocked',
       since,
     });
     expect(await t.metrics.render()).toContain(
-      'lcars_events_agent_session_attention_reports_total{attention="waiting",outcome="retried"} 1',
+      'lcars_events_agent_session_attention_reports_total{attention="blocked",outcome="retried"} 1',
     );
     t.setResult({ ok: true, value: { recorded: true } });
     t.advance(ATTENTION_RETRY_INITIAL_MS);
     await t.reporter.tick();
     // The same wait again, never a clear.
     expect(t.reports).toEqual([
-      [SESSION, 'waiting', since],
-      [SESSION, 'waiting', since],
+      [SESSION, 'blocked', since],
+      [SESSION, 'blocked', since],
     ]);
     expect(t.store.entries.get(SESSION)).toEqual({
-      attention: 'waiting',
+      attention: 'blocked',
       since,
       reportedAt: new Date(
         T0 + ATTENTION_CONFIRM_MS + ATTENTION_RETRY_INITIAL_MS,
@@ -395,7 +381,7 @@ describe('SessionAttentionReporter', () => {
 
   it('names the terminal it found the session in, and reports a move at once', async () => {
     const t = harness({});
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     await t.reporter.tick();
     t.advance(ATTENTION_SETTLE_MS);
     await t.reporter.tick();
@@ -425,13 +411,13 @@ describe('SessionAttentionReporter', () => {
     const t = harness({
       stored: {
         [SESSION]: {
-          attention: 'waiting',
+          attention: 'blocked',
           since: '2026-12-25T11:00:00.000Z',
           reportedAt: new Date(T0).toISOString(),
         },
       },
     });
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     t.setResult({
       ok: false,
       error: 'forbidden',
@@ -445,7 +431,7 @@ describe('SessionAttentionReporter', () => {
     t.setResult({ ok: true, value: { recorded: true } });
     await t.reporter.tick();
     expect(t.reports.map(([, attention]) => attention)).toEqual([
-      'waiting',
+      'blocked',
       'none',
     ]);
     expect(t.store.entries.has(SESSION)).toBe(false);
@@ -454,11 +440,11 @@ describe('SessionAttentionReporter', () => {
     expect(t.reports).toHaveLength(2);
   });
 
-  it('clears a reported wait at once when the operator looks at it', async () => {
+  it('clears a reported wait at once when its dialog is answered', async () => {
     const t = harness({
       stored: {
         [SESSION]: {
-          attention: 'waiting',
+          attention: 'blocked',
           since: '2026-12-25T11:00:00.000Z',
           reportedAt: REPORTED,
         },
@@ -470,30 +456,31 @@ describe('SessionAttentionReporter', () => {
     expect(t.store.entries.has(SESSION)).toBe(false);
   });
 
-  it('reports a dialog that replaces a wait', async () => {
-    const t = harness({
-      stored: {
-        [SESSION]: {
-          attention: 'waiting',
-          since: '2026-12-25T11:00:00.000Z',
-          reportedAt: REPORTED,
-        },
-      },
-    });
-    t.setCheck({ kind: 'busy', address: 't1', turn: 2, status: 'blocked' });
+  it('never reports a finished turn, and clears the dialog before it', async () => {
+    const t = harness({});
+    t.setTerminal(terminal('done'));
+    await t.reporter.tick();
+    t.advance(ATTENTION_SETTLE_MS);
+    await t.reporter.tick();
+    expect(t.reports).toEqual([]);
     t.setTerminal(terminal('blocked'));
     await t.reporter.tick();
     t.advance(ATTENTION_SETTLE_MS);
     await t.reporter.tick();
-    expect(t.reports.map(([, attention]) => attention)).toEqual(['blocked']);
-    expect(t.store.entries.get(SESSION)?.attention).toBe('blocked');
+    t.setTerminal(terminal('done'));
+    await t.reporter.tick();
+    expect(t.reports.map(([, attention]) => attention)).toEqual([
+      'blocked',
+      'none',
+    ]);
+    expect(t.store.entries.has(SESSION)).toBe(false);
   });
 
   it('publishes how many sessions wait, from what LCARS holds', async () => {
     const t = harness({
       stored: {
         [SESSION]: {
-          attention: 'waiting',
+          attention: 'blocked',
           since: '2026-12-25T11:00:00.000Z',
           reportedAt: REPORTED,
         },
@@ -507,17 +494,15 @@ describe('SessionAttentionReporter', () => {
     });
     // Known from the file before the first tick, so a restart shows it.
     expect(t.metrics.sessionAttentionWaiting).toEqual({
-      blocked: 0,
-      waiting: 1,
+      blocked: 1,
     });
     expect(await t.metrics.render()).toContain(
-      'lcars_events_agent_session_attention_waiting{attention="waiting"} 1',
+      'lcars_events_agent_session_attention_waiting{attention="blocked"} 1',
     );
     t.setTerminal(terminal('idle'));
     await t.reporter.tick();
     expect(t.metrics.sessionAttentionWaiting).toEqual({
       blocked: 0,
-      waiting: 0,
     });
   });
 
@@ -546,7 +531,7 @@ describe('SessionAttentionReporter', () => {
     const t = harness({
       stored: {
         [SESSION]: {
-          attention: 'waiting',
+          attention: 'blocked',
           since: '2026-12-23T11:00:00.000Z',
           reportedAt: REPORTED,
         },
@@ -559,7 +544,7 @@ describe('SessionAttentionReporter', () => {
       listSessions: () => [],
       readSession: () => old,
       checkTarget: async () => ({ kind: 'ready', address: 't1', turn: 1 }),
-      getTerminal: async () => terminal('done'),
+      getTerminal: async () => terminal('blocked'),
       report: async (sessionId, attention, occurredAt) => {
         t.reports.push([sessionId, attention, occurredAt]);
         return { ok: true, value: { recorded: true } };
@@ -578,7 +563,7 @@ describe('SessionAttentionReporter', () => {
     const t = harness({
       stored: {
         [SESSION]: {
-          attention: 'waiting',
+          attention: 'blocked',
           since: '2026-12-25T11:00:00.000Z',
           reportedAt: REPORTED,
         },
@@ -610,7 +595,7 @@ describe('SessionAttentionReporter', () => {
         checks += 1;
         return { kind: 'gone', reason: 'terminal-gone' };
       },
-      getTerminal: async () => terminal('done'),
+      getTerminal: async () => terminal('blocked'),
       report: async () => ({ ok: true, value: { recorded: true } }),
       store: t.store,
       metrics: t.metrics,
@@ -641,7 +626,7 @@ describe('SessionAttentionReporter', () => {
 
   it('retries a failed report with backoff and keeps the original time', async () => {
     const t = harness({});
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     t.setResult({
       ok: false,
       error: 'unavailable',
@@ -661,12 +646,12 @@ describe('SessionAttentionReporter', () => {
     await t.reporter.tick();
     expect(t.reports).toHaveLength(2);
     expect(t.reports[1]).toEqual(t.reports[0]);
-    expect(t.store.entries.get(SESSION)?.attention).toBe('waiting');
+    expect(t.store.entries.get(SESSION)?.attention).toBe('blocked');
   });
 
   it('does not repeat a wait LCARS refused, and has nothing to clear', async () => {
     const t = harness({});
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     t.setResult({
       ok: false,
       error: 'forbidden',
@@ -694,7 +679,7 @@ describe('SessionAttentionReporter', () => {
       message: 'no such session',
       retryable: false,
     } as const;
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     t.setResult(forbidden);
     await t.reporter.tick();
     t.advance(ATTENTION_SETTLE_MS);
@@ -710,14 +695,14 @@ describe('SessionAttentionReporter', () => {
     // The same wait, with the time it began.
     expect(t.reports[1]).toEqual(t.reports[0]);
     expect(t.store.entries.get(SESSION)).toMatchObject({
-      attention: 'waiting',
+      attention: 'blocked',
     });
     expect(t.store.entries.get(SESSION)?.uncertain).toBeUndefined();
   });
 
   it('asks once more when the first delivery happened while LCARS was refusing', async () => {
     const t = harness({});
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     t.setResult({
       ok: false,
       error: 'forbidden',
@@ -739,7 +724,7 @@ describe('SessionAttentionReporter', () => {
     expect(t.reports).toHaveLength(2);
     expect(t.reports[1]).toEqual(t.reports[0]);
     expect(t.store.entries.get(SESSION)).toMatchObject({
-      attention: 'waiting',
+      attention: 'blocked',
     });
   });
 
@@ -747,7 +732,7 @@ describe('SessionAttentionReporter', () => {
     const t = harness({
       sessions: [state({ lastDeliveredAt: '2026-12-25T11:59:00.000Z' })],
     });
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     t.setResult({
       ok: false,
       error: 'forbidden',
@@ -766,7 +751,7 @@ describe('SessionAttentionReporter', () => {
 
   it('asks only once more: a second refusal stands', async () => {
     const t = harness({});
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     t.setResult({
       ok: false,
       error: 'forbidden',
@@ -819,7 +804,7 @@ describe('SessionAttentionReporter', () => {
   it('treats an identity or routing failure as an outage, never as a refusal', async () => {
     for (const error of ['unauthorized', 'not-found'] as const) {
       const t = harness({});
-      t.setTerminal(terminal('done'));
+      t.setTerminal(terminal('blocked'));
       t.setResult({ ok: false, error, message: 'no', retryable: false });
       await t.reporter.tick();
       t.advance(ATTENTION_SETTLE_MS);
@@ -830,7 +815,7 @@ describe('SessionAttentionReporter', () => {
       await t.reporter.tick();
       expect(t.reports).toHaveLength(2);
       expect(t.store.entries.get(SESSION)).toMatchObject({
-        attention: 'waiting',
+        attention: 'blocked',
       });
       expect(t.store.entries.get(SESSION)?.uncertain).toBeUndefined();
     }
@@ -866,9 +851,9 @@ describe('SessionAttentionReporter', () => {
     );
   });
 
-  it('clears a wait whose report got no answer once the operator has looked', async () => {
+  it('clears a wait whose report got no answer once it is answered', async () => {
     const t = harness({});
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     // LCARS may have stored it before the answer was lost.
     t.setResult({
       ok: false,
@@ -884,7 +869,7 @@ describe('SessionAttentionReporter', () => {
     t.setTerminal(terminal('idle'));
     await t.reporter.tick();
     expect(t.reports.map(([, attention]) => attention)).toEqual([
-      'waiting',
+      'blocked',
       'none',
     ]);
     expect(t.store.entries.has(SESSION)).toBe(false);
@@ -902,7 +887,7 @@ describe('SessionAttentionReporter', () => {
     /** A wait whose report timed out, then cleared with an answer. */
     async function cleared() {
       const t = harness({});
-      t.setTerminal(terminal('done'));
+      t.setTerminal(terminal('blocked'));
       t.setResult(unanswered);
       await t.reporter.tick();
       t.advance(ATTENTION_SETTLE_MS);
@@ -913,7 +898,7 @@ describe('SessionAttentionReporter', () => {
       t.setTerminal(terminal('idle'));
       await t.reporter.tick();
       expect(t.reports.map(([, attention]) => attention)).toEqual([
-        'waiting',
+        'blocked',
         'none',
       ]);
       return { t, sentAt, clear: t.reports[1]! };
@@ -943,15 +928,15 @@ describe('SessionAttentionReporter', () => {
 
     it('keeps a newer wait: it begins after the clear, whatever herdr-core says, and the repeat leaves it held', async () => {
       const { t, clear } = await cleared();
-      // The same unseen turn is found again: herdr-core dates its status
+      // The same dialog is found again: herdr-core dates its status
       // from before the clear.
       t.advance(5_000);
-      t.setTerminal(terminal('done', { status_ms: T0 - 60_000 }));
+      t.setTerminal(terminal('blocked', { status_ms: T0 - 60_000 }));
       await t.reporter.tick();
       t.advance(ATTENTION_SETTLE_MS);
       await t.reporter.tick();
       const wait = t.reports[2]!;
-      expect(wait[1]).toBe('waiting');
+      expect(wait[1]).toBe('blocked');
       expect(Date.parse(wait[2])).toBeGreaterThan(Date.parse(clear[2]));
       // The repeated clear is older than that wait, so LCARS ignores it,
       // and this host goes on holding the wait.
@@ -959,7 +944,7 @@ describe('SessionAttentionReporter', () => {
       await t.reporter.tick();
       expect(t.reports.slice(3)).toEqual([clear]);
       expect(t.store.entries.get(SESSION)).toMatchObject({
-        attention: 'waiting',
+        attention: 'blocked',
         since: wait[2],
       });
     });
@@ -967,12 +952,12 @@ describe('SessionAttentionReporter', () => {
     it('drops the repeat when this host holds a wait that is no newer', async () => {
       const { t, clear } = await cleared();
       t.store.entries.set(SESSION, {
-        attention: 'waiting',
+        attention: 'blocked',
         since: clear[2],
         reportedAt: clear[2],
         terminal: 't1',
       });
-      t.setTerminal(terminal('done'));
+      t.setTerminal(terminal('blocked'));
       t.advance(ATTENTION_LATE_REPORT_MS);
       await t.reporter.tick();
       expect(t.reports.filter(([, attention]) => attention === 'none')).toEqual(
@@ -982,7 +967,7 @@ describe('SessionAttentionReporter', () => {
 
     it('repeats nothing when the report was answered, or is too old to land', async () => {
       const t = harness({});
-      t.setTerminal(terminal('done'));
+      t.setTerminal(terminal('blocked'));
       await t.reporter.tick();
       t.advance(ATTENTION_SETTLE_MS);
       await t.reporter.tick();
@@ -991,12 +976,12 @@ describe('SessionAttentionReporter', () => {
       t.advance(ATTENTION_LATE_REPORT_MS);
       await t.reporter.tick();
       expect(t.reports.map(([, attention]) => attention)).toEqual([
-        'waiting',
+        'blocked',
         'none',
       ]);
 
       const old = harness({});
-      old.setTerminal(terminal('done'));
+      old.setTerminal(terminal('blocked'));
       old.setResult(unanswered);
       await old.reporter.tick();
       old.advance(ATTENTION_SETTLE_MS);
@@ -1018,7 +1003,7 @@ describe('SessionAttentionReporter', () => {
     const t = harness({
       stored: {
         [SESSION]: {
-          attention: 'waiting',
+          attention: 'blocked',
           since: '2026-12-25T11:00:00.000Z',
           reportedAt: REPORTED,
         },
@@ -1035,16 +1020,16 @@ describe('SessionAttentionReporter', () => {
     await t.reporter.tick();
     expect(t.reports.map(([, attention]) => attention)).toEqual(['none']);
     expect(t.store.entries.get(SESSION)).toMatchObject({ uncertain: true });
-    // It finishes another turn before the clear is retried.
+    // Another dialog opens before the clear is retried.
     t.setResult({ ok: true, value: { recorded: true } });
-    t.setTerminal(terminal('done', { status_ms: T0 + 2_000 }));
+    t.setTerminal(terminal('blocked', { status_ms: T0 + 2_000 }));
     t.advance(3_000);
     await t.reporter.tick();
     t.advance(ATTENTION_SETTLE_MS);
     await t.reporter.tick();
     expect(t.reports.at(-1)).toEqual([
       SESSION,
-      'waiting',
+      'blocked',
       new Date(T0 + 2_000).toISOString(),
     ]);
     expect(t.store.entries.get(SESSION)?.uncertain).toBeUndefined();
@@ -1054,7 +1039,7 @@ describe('SessionAttentionReporter', () => {
     const t = harness({
       stored: {
         [SESSION]: {
-          attention: 'waiting',
+          attention: 'blocked',
           since: '2026-12-25T11:00:00.000Z',
           reportedAt: REPORTED,
           uncertain: true,
@@ -1062,12 +1047,12 @@ describe('SessionAttentionReporter', () => {
       },
     });
     // herdr-core gives no time for the status this time.
-    t.setTerminal(terminal('done'));
+    t.setTerminal(terminal('blocked'));
     await t.reporter.tick();
     t.advance(ATTENTION_SETTLE_MS);
     await t.reporter.tick();
     expect(t.reports).toEqual([
-      [SESSION, 'waiting', '2026-12-25T11:00:00.000Z'],
+      [SESSION, 'blocked', '2026-12-25T11:00:00.000Z'],
     ]);
   });
 });
@@ -1077,6 +1062,42 @@ describe('fileSessionAttentionStore', () => {
   afterEach(() => {
     for (const dir of dirs.splice(0))
       fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("clears what an older agent kept as a finished turn's wait", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attention-'));
+    dirs.push(dir);
+    const file = path.join(dir, 'session-attention.json');
+    const entry = {
+      attention: 'waiting',
+      since: '2026-12-25T11:00:00.000Z',
+      reportedAt: REPORTED,
+    };
+    fs.writeFileSync(file, JSON.stringify({ sessions: { [SESSION]: entry } }));
+    const t = harness({
+      stored: Object.fromEntries(fileSessionAttentionStore(file).entries),
+    });
+    t.setTerminal(terminal('done'));
+    await t.reporter.tick();
+    expect(t.reports.map(([, attention]) => attention)).toEqual(['none']);
+    expect(t.store.entries.has(SESSION)).toBe(false);
+
+    // A dialog that opens during the first look is a new wait: it settles from
+    // the second look and is reported with its own time.
+    const dialog = harness({
+      stored: Object.fromEntries(fileSessionAttentionStore(file).entries),
+    });
+    dialog.setTerminal(terminal('blocked', { status_ms: T0 + 1 }));
+    await dialog.reporter.tick();
+    expect(dialog.reports).toEqual([]);
+    dialog.advance(1_000);
+    await dialog.reporter.tick();
+    expect(dialog.reports).toEqual([]);
+    dialog.advance(ATTENTION_SETTLE_MS);
+    await dialog.reporter.tick();
+    expect(dialog.reports).toEqual([
+      [SESSION, 'blocked', new Date(T0 + 1).toISOString()],
+    ]);
   });
 
   it('round-trips reports and drops malformed entries', () => {

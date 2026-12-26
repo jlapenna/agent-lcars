@@ -43,9 +43,8 @@ classification as the rendered Inbox. Only explicit GitHub `needs-human`
 handoffs, grant-eligible native parks and
 [local sessions blocked on an approval or question dialog](console-information-architecture.md#local-sessions-that-need-you)
 notify. Metadata edits and failed
-checks alone do not. Neither does a local session that only finished a turn
-(**Session waiting**): it is listed and counted in the Inbox, but turns finish
-all day across a workstation's sessions and none of them is a decision. An
+checks alone do not. Neither does a local session that finished a turn and sits at
+its prompt: it is not an Inbox item at all. An
 observed disappearance followed by reappearance is a
 new decision; a new native parked run is a new generation, and so is each
 new block of a local session (the time it began). A disappearance that

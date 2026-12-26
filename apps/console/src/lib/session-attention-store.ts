@@ -1,11 +1,11 @@
 import 'server-only';
 
 import { required } from '@agent-lcars/util-server';
-import type { SessionAttention, SessionAttentionNeed } from '@agent-lcars/work';
+import type { AcceptedSessionAttention } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 
 /**
- * Which workstation sessions wait on their operator, as their own hosts
+ * Which workstation sessions are blocked on a dialog, as their own hosts
  * report it (docs/lifecycle-systems.md, "Session attention"). One document
  * per waiting session in the dispatch database's `sessionAttention`
  * collection, keyed by session id; a session that needs nobody has none.
@@ -19,7 +19,9 @@ export interface StoredSessionAttention {
   sessionId: string;
   /** The host that reported it, from its verified identity. */
   host: string;
-  attention: SessionAttentionNeed;
+  /** The Inbox lists `blocked` only; `waiting` is an older host agent's
+   * finished turn, kept to order its reports. */
+  attention: Exclude<AcceptedSessionAttention, 'none'>;
   /** When the session entered the state, by the host's clock. */
   since: string;
   /** When its host last reported or confirmed it, by the Console's clock. */
@@ -31,7 +33,7 @@ export interface StoredSessionAttention {
 export interface SessionAttentionReport {
   sessionId: string;
   host: string;
-  attention: SessionAttention;
+  attention: AcceptedSessionAttention;
   occurredAt: string;
   terminal?: string;
   now: Date;

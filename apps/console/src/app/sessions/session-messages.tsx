@@ -1,13 +1,7 @@
 'use client';
 
 import { Button, Group, Stack, Text } from '@mantine/core';
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   sessionMessageStatusLabel,
@@ -38,38 +32,27 @@ export interface SessionMessageTarget {
  * session (docs/console-information-architecture.md, "Message a local
  * session"). The draft survives a failed send and a closed dialog.
  */
-export function SessionMessageButton({
+function SessionMessageButton({
   target,
   label,
   disabledReason,
   onMessages,
-  onDraftChange,
 }: {
   target: SessionMessageTarget;
   label: string;
   /** Why the button cannot be used right now, if it cannot. */
   disabledReason?: string;
   /** The session's messages after a send that changed them. */
-  onMessages?: (messages: SessionMessageView[]) => void;
-  /** Whether a message is being written or sent. The draft and its id live
-   * in this component, so whoever mounts it keeps it mounted meanwhile. */
-  onDraftChange?: (hasDraft: boolean) => void;
+  onMessages: (messages: SessionMessageView[]) => void;
 }) {
   const [opened, setOpened] = useState(false);
   const [pending, setPending] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
-  const [sent, setSent] = useState(false);
   // One id per text: the same text sent again after a failure or a lost
   // answer is stored and published once, and an edited draft is a new
   // message.
   const messageId = useRef<string | undefined>(undefined);
-  const notifyDraft = useEffectEvent((hasDraft: boolean) =>
-    onDraftChange?.(hasDraft),
-  );
-  useEffect(() => {
-    notifyDraft(opened || pending || Boolean(text));
-  }, [opened, pending, text]);
 
   const send = useCallback(async () => {
     setPending(true);
@@ -84,7 +67,7 @@ export function SessionMessageButton({
       if (!result.ok) {
         setError(result.error);
         // A failed send can still have changed what the session lists.
-        if (result.messages) onMessages?.(result.messages);
+        if (result.messages) onMessages(result.messages);
         // This message is finished: the draft sent again is a new one.
         if (result.renew) messageId.current = undefined;
         return;
@@ -92,8 +75,7 @@ export function SessionMessageButton({
       messageId.current = undefined;
       setText('');
       setOpened(false);
-      setSent(true);
-      onMessages?.(result.messages);
+      onMessages(result.messages);
     } catch {
       setError('The message could not be sent.');
     } finally {
@@ -108,10 +90,7 @@ export function SessionMessageButton({
           variant="default"
           size="compact-sm"
           disabled={Boolean(disabledReason)}
-          onClick={() => {
-            setSent(false);
-            setOpened(true);
-          }}
+          onClick={() => setOpened(true)}
           data-testid="session-message-open"
         >
           {label}
@@ -119,11 +98,6 @@ export function SessionMessageButton({
         {disabledReason && (
           <Text size="xs" c="dimmed">
             {disabledReason}
-          </Text>
-        )}
-        {sent && !onMessages && (
-          <Text size="xs" c="dimmed" role="status">
-            Sent to {target.host}. Open the session to see what became of it.
           </Text>
         )}
       </Group>
@@ -175,8 +149,8 @@ export function SessionMessages({
   initial: SessionMessageView[];
 }) {
   const [messages, setMessages] = useState(initial);
-  // The page's own refresh brings messages sent elsewhere, such as an Inbox
-  // reply in another tab. One that raced a newer poll is corrected by the
+  // The page's own refresh brings messages sent elsewhere, such as in
+  // another tab. One that raced a newer poll is corrected by the
   // next poll, which runs while a message is still sending.
   const [seen, setSeen] = useState(initial);
   if (seen !== initial) {

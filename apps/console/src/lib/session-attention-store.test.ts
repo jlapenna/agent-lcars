@@ -15,7 +15,7 @@ const report = (
 ): SessionAttentionReport => ({
   sessionId: 's1',
   host: 'pike',
-  attention: 'waiting',
+  attention: 'blocked',
   occurredAt: '2026-11-25T11:59:00.000Z',
   now: NOW,
   ...overrides,
@@ -26,13 +26,13 @@ describe('applySessionAttentionReport', () => {
     expect(applySessionAttentionReport(undefined, report())).toEqual({
       sessionId: 's1',
       host: 'pike',
-      attention: 'waiting',
+      attention: 'blocked',
       since: '2026-11-25T11:59:00.000Z',
       reportedAt: NOW.toISOString(),
     });
   });
 
-  it('clears on none and replaces a wait with a later dialog', () => {
+  it('clears on none and replaces a dialog with a later one', () => {
     const current = applySessionAttentionReport(undefined, report());
     if (!current || current === 'ignored') throw new Error('expected a need');
     expect(

@@ -123,7 +123,6 @@ describe('DecisionRow', () => {
               repo: { owner: 'agent', name: 'lcars' },
             },
             host: 'pike',
-            attention: 'blocked',
             since: '2026-07-30T00:00:00Z',
           }}
           href="/inbox?item=session%3As1"
@@ -169,7 +168,6 @@ describe('DecisionRow', () => {
               blocked: { reason: 'question', since, ask: 'Which database?' },
             },
             host: 'pike',
-            attention: 'blocked',
             since,
           }}
           href="/inbox?item=session%3As1"

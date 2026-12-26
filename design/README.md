@@ -146,15 +146,13 @@ Decisions the prototype already carries:
 - On phones the Inbox list and selected detail grow with their content; the
   document owns vertical scrolling. The Back bar stays available while reading
   a long detail. Desktop keeps independently scrolling list and detail panes.
-- A local session that needs its operator is an Inbox decision: **Session
-  blocked** (an approval or question dialog) or **Session waiting** (a
-  finished turn nobody has looked at). Its detail offers **Open session**
-  and Snooze, and says what clears it. A waiting session also offers
-  **Reply**: a message the session's host types into its terminal, when
-  that host allows it. **Open live ↗** is a button in the same row, after
-  Reply, when the host's viewer can show the terminal.
-  The host reports the state from herdr-core's own status, so looking at the
-  terminal there clears the row here.
+- A local session blocked on a dialog is an Inbox decision: **Session
+  blocked** (an approval or question dialog). Its detail offers **Open
+  session** and Snooze, and says what clears it. **Open live ↗** is a button in
+  the same row when the host's viewer can show the terminal. A session at its
+  prompt is never an Inbox item; its own page takes a message.
+  The host reports the state from herdr-core's own status, so answering
+  the dialog there clears the row here.
 - Inbox defaults to pending decisions. Completed reports open through their
   separate count button or the reason filter, with a return to decisions.
   Report permalinks remain readable without changing the list filter.

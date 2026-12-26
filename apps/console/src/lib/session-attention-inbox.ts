@@ -58,8 +58,10 @@ export async function readSessionAttentionCards(
     const now = deps.now();
     const stored = (await deps.store.list()).filter(
       (entry) =>
+        // A session at its prompt needs nobody.
+        entry.attention === 'blocked' &&
         now.getTime() - Date.parse(entry.reportedAt) <=
-        SESSION_ATTENTION_FRESH_MS,
+          SESSION_ATTENTION_FRESH_MS,
     );
     const docs = new Map(
       (await deps.getSessionDocs(stored.map((entry) => entry.sessionId))).map(
@@ -91,7 +93,6 @@ export async function readSessionAttentionCards(
               }),
             },
             host: entry.host,
-            attention: entry.attention,
             since: entry.since,
             ...(doc.titleSource === 'declared' && {
               titleDeclared: true as const,
@@ -115,7 +116,7 @@ export async function readSessionAttentionCards(
   }
 }
 
-/** The local sessions waiting on their operator. Pages and the frame's
+/** The local sessions blocked on a dialog. Pages and the frame's
  * readouts ask at the same moment and share one read in flight. */
 export function getSessionAttentionCards(): Promise<SessionAttentionRead> {
   return shareInFlight('session-attention-cards', () =>
