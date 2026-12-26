@@ -83,6 +83,7 @@ import {
   stillOutside,
   writeHookSessionState,
 } from './hook-state';
+import { readHookStdin } from './hook-stdin';
 import { addPendingContext, takePendingContext } from './pending-context';
 import {
   matchesRepoAllowlist,
@@ -168,19 +169,7 @@ export function defaultHookCommandDependencies(
     env,
     homeDirectory: os.homedir(),
     now: () => new Date(),
-    readStdin: async () => {
-      if (process.stdin.isTTY) return '';
-      try {
-        // Runtime-spawned pipes can be nonblocking. A synchronous read may
-        // throw EAGAIN before the payload or EOF arrives and lose the event.
-        const chunks: Buffer[] = [];
-        for await (const chunk of process.stdin)
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        return Buffer.concat(chunks).toString('utf8');
-      } catch {
-        return '';
-      }
-    },
+    readStdin: readHookStdin,
     readTranscriptLines: defaultReadTranscriptLines,
     fileExists: (filePath) => {
       try {
