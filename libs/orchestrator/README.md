@@ -187,7 +187,8 @@ existing authority. Refused stale callbacks do not drain outbox effects or
 release a newer Codex credential lease; a matching claim already proved
 terminal in that transaction may release its own lease without draining again.
 
-A live run must renew its lease (2 hours) or be presumed `lost` —
+A live run must renew its lease (2 hours, or `MODEL_CALL_LEASE_MS` when
+`console-model-call` holds the claim) or be presumed `lost` —
 `expireLease` is the only judgement the orchestrator makes about execution,
 and its only meaning is that the task's lock is released so it isn't wedged
 forever. `Orchestrator.sweepExpired()` (driven by a scheduled reconcile call,

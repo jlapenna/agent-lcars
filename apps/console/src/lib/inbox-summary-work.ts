@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   isRefusal,
+  MODEL_CALL_CLAIMANT,
   type RunResult,
   workRevisionSchema,
 } from '@agent-lcars/orchestrator';
@@ -164,7 +165,7 @@ export async function executeSummaries(
     const run = await runtime.store.claimQueuedRun({
       pipelines: ['inbox-summary', 'handoff-summary'],
       now: new Date().toISOString(),
-      claimedBy: 'console-model-call',
+      claimedBy: MODEL_CALL_CLAIMANT,
       claimedBySubject: 'svc:summary',
       tokenHash: fingerprint,
     });
@@ -182,7 +183,7 @@ export async function executeSummaries(
     if (timeoutMs <= 0) {
       await runtime.store.releaseQueuedRunClaim({
         runId: run.runId,
-        claimedBy: 'console-model-call',
+        claimedBy: MODEL_CALL_CLAIMANT,
         tokenHash: fingerprint,
         now: new Date().toISOString(),
       });
@@ -204,7 +205,7 @@ export async function executeSummaries(
         if (Date.now() >= modelDeadline) {
           await runtime.store.releaseQueuedRunClaim({
             runId: run.runId,
-            claimedBy: 'console-model-call',
+            claimedBy: MODEL_CALL_CLAIMANT,
             tokenHash: fingerprint,
             now: new Date().toISOString(),
           });
@@ -238,7 +239,7 @@ export async function executeSummaries(
         // and its retry budget for the route's recovery, and stop the pass.
         await runtime.store.releaseQueuedRunClaim({
           runId: run.runId,
-          claimedBy: 'console-model-call',
+          claimedBy: MODEL_CALL_CLAIMANT,
           tokenHash: fingerprint,
           now: new Date(now).toISOString(),
           deferredUntil: new Date(now + UPSTREAM_DEFERRAL_MS).toISOString(),
