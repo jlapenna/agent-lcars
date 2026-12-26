@@ -145,7 +145,9 @@ Only the reviewed `frontend-performance-quality` recipes for
 OneCake and Primes) can propose repairs. Keep the existing `analyze-and-fix`
 input for profile and comparison continuity. The recipe measures without
 editing. A complete JSON result includes one complete `data.coverage` row
-per app with inspected routes and no gaps, plus `data.remediations`, an array
+per app with inspected routes and no gaps (required coverage the run missed;
+limits the runner can never remove go in `data.limitations` instead), plus
+`data.remediations`, an array
 of zero to three ranked independent findings. Each has a unique `area`
 (Console route group or Sprinkles app), `finding`, `evidence` and `reproduce`.
 A shared cause uses a single `shared` finding alone. Skip existing owners
