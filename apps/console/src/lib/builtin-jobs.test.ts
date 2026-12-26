@@ -49,6 +49,26 @@ describe('built-in jobs', () => {
       expect(definition.recipeText).toContain(`{{ ${key} }}`);
   });
 
+  it.each([
+    ['ci-times', /regressed rows/i, /unfixed.*reason/i],
+    ['dev-speed', /ranked table/i, /times it promises.*unfinished/i],
+    ['session-review', /ranked patterns.*counts/i, /prevents.*unfinished/i],
+  ] as const)(
+    '%s carries PR findings into the next run',
+    (name, findings, followUp) => {
+      // Only the final message becomes the baseline. Instructions for the PR
+      // body alone cannot carry outstanding work forward.
+      const handoff = prompt(use(name))
+        .split(/\n\s*\n/)
+        .find((paragraph) => /final message/i.test(paragraph));
+      expect(handoff, 'Missing final message instructions').toBeDefined();
+      expect(handoff).toMatch(/next run/i);
+      expect(handoff).toMatch(/PR link/i);
+      expect(handoff).toMatch(findings);
+      expect(handoff).toMatch(followUp);
+    },
+  );
+
   it('applies parameters and overrides and keeps the rest', () => {
     const base = use('ci-times');
     const changed = use('ci-times', {
