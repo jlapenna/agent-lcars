@@ -152,6 +152,10 @@ describe('reusing the Console image CI built', () => {
       "github.event_name == 'push' && github.ref == 'refs/heads/main'",
     );
     expect(ci.jobs.verify.needs).not.toContain('console-image');
+    // A push would otherwise select apphosting.yaml's slow Nx build.
+    expect(
+      early.steps.find((s) => s.run?.includes('build-console-container'))?.run,
+    ).toMatch(/^GITHUB_EVENT_NAME=workflow_run node /u);
     const upload = early.steps.find((s) => s.uses?.includes('upload-artifact'));
     expect(upload?.with?.name).toBe('console-image-${{ github.sha }}');
   });

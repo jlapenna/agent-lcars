@@ -232,7 +232,8 @@ manifest names that commit and whose archive matches its recorded checksum.
 Anything else, including a manual or recovered deployment, builds from source.
 An early image grants nothing: it holds no deployment credential, `Verify`
 ignores the job's result, and nothing is imported until admission has seen
-`Verify` succeed.
+`Verify` succeed. The CI run does not end until this job does, so a deployment
+and the next main run wait for it; it stops after 8 minutes.
 
 Construction
 stays on GitHub-hosted `ubuntu-slim` because the production image is native

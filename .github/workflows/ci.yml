@@ -474,7 +474,10 @@ jobs:
     name: Build Console image
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-slim
-    timeout-minutes: 15
+    # The whole run, and the deployment after it, wait for this job to end.
+    # Recent builds took 147-307 s; past this, building in the deployment
+    # is the better choice.
+    timeout-minutes: 8
     continue-on-error: true
     env:
       CI: 'true'
@@ -492,7 +495,12 @@ jobs:
           TARGETARCH=amd64 bash "$image/install-github-release.sh" google/go-containerregistry "$version" crane "$RUNNER_TEMP/console-bin"
           echo "$RUNNER_TEMP/console-bin" >> "$GITHUB_PATH"
       - name: Build and verify the Console image
-        run: node tools/build-console-container.mjs .console-deploy
+        # The event name selects apphosting.yaml's direct build, as in the
+        # deployment itself. A push takes the Nx path, which is about twice as
+        # slow here and once ran out the job's time (#3669). Skipping its
+        # typecheck is safe: the image is imported only if Verify succeeds.
+        # GitHub ignores an `env:` override of its own variables.
+        run: GITHUB_EVENT_NAME=workflow_run node tools/build-console-container.mjs .console-deploy
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: console-image-${{ github.sha }}
