@@ -241,20 +241,25 @@ the thread. Send only public questions, updates and bounded status metadata.
 ### Thread controls
 
 Keep thread controls on the first LCARS reply. Leave the human root intact.
-This acknowledgement has one compact section with an Open in LCARS link
-and a Status button. Status opens a private view of the current Work state
-without posting a reply. Retries, refreshes and resumes keep the same
+This acknowledgement has one compact section with the current state, an Open
+in LCARS link and a Status button. The state says whether the work is queued,
+working and since when, waiting for an answer, paused, completed, failed or
+canceled. Edit it in place as the state changes, under the same lease as the
+root reaction so an older refresh never replaces a newer state. Status opens a
+private view of the current Work state without posting a reply. Retries, refreshes and resumes keep the same
 acknowledgement. Even if the first delivery already has a question or result,
 put the controls first and keep them off that content.
 
-Show progress as the agent's text without a running label. A change in state
-alone must not repost that text. If the update has already appeared, send
+Below it, show progress as the agent's text without a running label. A change
+in state alone must not repost that text. If the update has already appeared, send
 only the final status. Keep agent text in plain text blocks. Each open question
 has one thread message. A form has a single Answer button attached to the
 prompt; a screen has its own buttons below its content.
 Parking the run, retrying delivery or sending progress must not repeat the
 question. Once answered, superseded or closed, edit that message in place to
-retire its buttons. Preserve the public question and omit submitted values.
+retire its buttons. An answered question says that the agent has the reply and
+will post when it finishes or needs the person. Preserve the public question
+and omit submitted values.
 Track only the public prompt and delivery metadata needed for the edit.
 
 An authorized click on an obsolete question's button explains privately that
