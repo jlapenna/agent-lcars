@@ -64,17 +64,17 @@ function configFile(
   );
 }
 
-const LAUNCH_SCRIPT = /^exec .*\blcars\b.* mcp [a-z]+$/u;
-
-/** Whether LCARS wrote the entry; a person's own server stays. */
-function isOurs(servers: unknown): boolean {
+/** Whether the entry runs the one command LCARS ever registered. Any other
+ *  server of that name is a person's own and stays. */
+function isOurs(servers: unknown, runtime: HookRuntime): boolean {
   const entry = isRecord(servers) ? servers[SERVER] : undefined;
-  if (!isRecord(entry) || entry['command'] !== 'sh') return false;
-  const args = entry['args'];
   return (
-    Array.isArray(args) &&
-    args.length === 2 &&
-    LAUNCH_SCRIPT.test(String(args[1]))
+    isRecord(entry) &&
+    entry['command'] === 'sh' &&
+    isDeepStrictEqual(entry['args'], [
+      '-c',
+      `exec "$(command -v lcars || echo "$HOME/.local/bin/lcars")" mcp ${runtime}`,
+    ])
   );
 }
 
@@ -85,7 +85,7 @@ function removeFromClaude(deps: RetiredMcpServerDeps): boolean {
     deps.env['CLAUDE_CONFIG_DIR']?.trim() || deps.homeDirectory,
     '.claude.json',
   );
-  if (!isOurs(readJson(state)['mcpServers'])) return false;
+  if (!isOurs(readJson(state)['mcpServers'], 'claude')) return false;
   const result = spawnSync('claude', ['mcp', 'remove', '-s', 'user', SERVER], {
     cwd: deps.homeDirectory,
     encoding: 'utf8',
@@ -161,7 +161,7 @@ function removeFromCodex(deps: RetiredMcpServerDeps): boolean {
   const source = readOptional(file) ?? '';
   const expected = parseConfig(source);
   const servers = expected['mcp_servers'];
-  if (!isOurs(servers)) return false;
+  if (!isOurs(servers, 'codex')) return false;
   delete (servers as JsonRecord)[SERVER];
   const edited = withoutCodexServer(source);
   const actual = parseConfig(edited);
@@ -180,7 +180,7 @@ function removeFromCodex(deps: RetiredMcpServerDeps): boolean {
 function removeFromAntigravity(deps: RetiredMcpServerDeps): boolean {
   const file = configFile('agy', deps, 'mcp_config.json');
   const config = readJson(file);
-  if (!isOurs(config['mcpServers'])) return false;
+  if (!isOurs(config['mcpServers'], 'agy')) return false;
   delete (config['mcpServers'] as JsonRecord)[SERVER];
   rewrite(file, `${JSON.stringify(config, null, 2)}\n`);
   return true;

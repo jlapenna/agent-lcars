@@ -115,10 +115,19 @@ ${CODEX_AFTER}`,
 
 describe("a person's own lcars server", () => {
   const MINE = '{"mcpServers":{"lcars":{"command":"mine"}}}';
+  const PINNED = `[mcp_servers.lcars]
+command = "sh"
+args = ["-c", "exec node /opt/lcars/lcars-mcp.cjs mcp codex"]
+env = { MINE = "1" }
+
+[mcp_servers.lcars.tools.watch]
+approval_mode = "approve"
+`;
   it.each([
     ['claude', '.claude.json', MINE],
     ['codex', '.codex/config.toml', '[mcp_servers.lcars]\ncommand = "mine"\n'],
     ['codex', '.codex/config.toml', 'mcp_servers = { lcars = { url = "u" } }'],
+    ['codex', '.codex/config.toml', PINNED],
     ['opencode', '.config/opencode/plugins/lcars-mcp.js', 'mine'],
     ['agy', '.gemini/config/mcp_config.json', MINE],
     ['pi', '.pi/agent/extensions/lcars-mcp.ts', 'mine'],
@@ -133,7 +142,7 @@ it('keeps an explicit [mcp_servers] header that only held our entry', () => {
   const header = '[mcp_servers]\n';
   put(
     '.codex/config.toml',
-    `${header}\n[mcp_servers.lcars]\ncommand = "sh"\nargs = ["-c", "exec lcars mcp codex"]\n`,
+    `${header}\n[mcp_servers.lcars]\ncommand = "sh"\nargs = ["-c", ${JSON.stringify(launch('codex'))}]\n`,
   );
   expect(remove('codex')).toBe(true);
   expect(read('.codex/config.toml')).toBe(header);
@@ -142,7 +151,7 @@ it('keeps an explicit [mcp_servers] header that only held our entry', () => {
 });
 
 it('writes through a symlink', () => {
-  const server = `[mcp_servers.lcars]\ncommand = "sh"\nargs = ["-c", "exec lcars mcp codex"]\n`;
+  const server = `[mcp_servers.lcars]\ncommand = "sh"\nargs = ["-c", ${JSON.stringify(launch('codex'))}]\n`;
   put('real.toml', server);
   fs.mkdirSync(path.join(home, '.codex'));
   fs.symlinkSync('../real.toml', path.join(home, '.codex/config.toml'));
@@ -154,7 +163,7 @@ it('writes through a symlink', () => {
 });
 
 it('fails, and leaves the file, when an edit would not be clean', () => {
-  const body = `mcp_servers = { lcars = { command = "sh", args = ["-c", "exec lcars mcp codex"] } }\n`;
+  const body = `mcp_servers = { lcars = { command = "sh", args = ["-c", ${JSON.stringify(launch('codex'))}] } }\n`;
   put('.codex/config.toml', body);
   const stderr = vi.fn();
   expect(
