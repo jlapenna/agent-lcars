@@ -2,7 +2,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { interactionSchema, invalidField } from '@agent-lcars/work';
+import {
+  compileScreen,
+  interactionSchema,
+  invalidField,
+  screenQuestionSchema,
+} from '@agent-lcars/work';
 import { assert, expect, it, vi } from 'vitest';
 
 import {
@@ -45,14 +50,68 @@ it('submits the worker guide’s Inbox choices through the CLI and Work schema',
     if (input.op !== 'ask') throw new Error('Expected an Inbox question');
     expect(input.runId).toBe(runId);
     expect(guide).toContain(`lcars work inbox --ack ${input.form.requestId}`);
-    const choice = input.form.fields.find(
-      (f) => f.kind === 'choice' && f.required,
-    );
+    assert('fields' in input.form, 'Expected a form');
+    const { form } = input;
+    const choice = form.fields.find((f) => f.kind === 'choice' && f.required);
     assert(choice?.options, 'Expected a required choice with options');
-    expect(invalidField(input.form, {})).toBe(choice.id);
+    expect(invalidField(form, {})).toBe(choice.id);
     for (const option of choice.options) {
-      expect(invalidField(input.form, { [choice.id]: option })).toBeUndefined();
+      expect(invalidField(form, { [choice.id]: option })).toBeUndefined();
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  [
+    'agents/shared/skills/agent-protocol/reference/implement.md',
+    '### Native Work questions',
+    2,
+  ],
+  ['docs/work-interactions.md', '## Interactive screens', 1],
+])('documents a valid interactive screen in %s', (file, heading, nth) => {
+  const guide = readFileSync(
+    path.resolve(import.meta.dirname, '../..', file),
+    'utf8',
+  );
+  const section = guide.split(heading)[1] ?? '';
+  const example = section.split('```json')[nth]?.split('```')[0];
+  assert(example, 'Missing screen example');
+  const form = compileScreen(screenQuestionSchema.parse(JSON.parse(example)));
+  expect(form.actions).toHaveLength(2);
+});
+
+it('tells the agent what is wrong with a screen before sending it', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'lcars-ask-'));
+  try {
+    const file = path.join(dir, 'question.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        requestId: 'bad',
+        prompt: 'Bad?',
+        surface: {
+          version: '1.0',
+          createSurface: {
+            surfaceId: 'bad',
+            catalogId: 'lcars.jlapenna.net:question/v1',
+            components: [{ id: 'root', component: 'Text', text: 'No button' }],
+          },
+        },
+      }),
+    );
+    const deps = defaultWorkCommandDeps({
+      LCARS_RUN_ID: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1',
+      LCARS_RUN_TOKEN: 'test-run',
+    });
+    const errors: string[] = [];
+    deps.stderr = (line) => errors.push(line);
+    deps.fetchImpl = vi.fn();
+    const result = await executeWorkCommand(['ask', '--file', file], deps);
+    expect(result.ok).toBe(false);
+    expect(errors.join()).toContain('Use one to four buttons.');
+    expect(deps.fetchImpl).not.toHaveBeenCalled();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

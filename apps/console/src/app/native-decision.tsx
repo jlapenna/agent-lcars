@@ -57,6 +57,9 @@ export function NativeDecisionDetail({
   const [fresh, setFresh] = useState(false);
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState<string>();
+  // The open question is the decision, so it comes before the agent's context.
+  const openQuestion =
+    !draftOnly && question?.form && !question.answeredBy ? question : undefined;
   const [pending, startTransition] = useTransition();
   const notifyDraft = useEffectEvent((hasDraft: boolean) =>
     onReplyDraftChange?.(hasDraft),
@@ -127,27 +130,26 @@ export function NativeDecisionDetail({
             · <RelativeTime iso={nativeCardTime(card)} />
           </Text>
         )}
-      {decision && (
+      {decision && decision.ask !== openQuestion?.form?.prompt && (
         <Text size="sm" fw={600} aria-label="Human ask">
           {decision.ask}
         </Text>
       )}
-      {(!question?.form || !!question.answeredBy) &&
-        decision &&
-        parkedRunId && (
-          <HumanDecisionButtons
-            decision={decision}
-            disabled={
-              !replyToWorkItem ||
-              !canReply ||
-              pending ||
-              answeredRunId === parkedRunId
-            }
-            onChoose={(choice) =>
-              reply(humanDecisionReply(decision.ask, choice), parkedRunId)
-            }
-          />
-        )}
+      {openQuestion && <AgentForm view={openQuestion} disabled={!canReply} />}
+      {!openQuestion && decision && parkedRunId && (
+        <HumanDecisionButtons
+          decision={decision}
+          disabled={
+            !replyToWorkItem ||
+            !canReply ||
+            pending ||
+            answeredRunId === parkedRunId
+          }
+          onChoose={(choice) =>
+            reply(humanDecisionReply(decision.ask, choice), parkedRunId)
+          }
+        />
+      )}
       {!draftOnly && !decision && card.decisionSummary && (
         <Text size="sm" aria-label="Inbox summary">
           {card.decisionSummary}
@@ -172,9 +174,8 @@ export function NativeDecisionDetail({
           )}
         </div>
       )}
-      {!draftOnly && question?.form && !question.answeredBy ? (
-        <AgentForm view={question} disabled={!canReply} />
-      ) : replyToWorkItem && (canReply || text || pending) ? (
+      {openQuestion ? null : replyToWorkItem &&
+        (canReply || text || pending) ? (
         <>
           <Textarea
             style={{ width: '100%' }}

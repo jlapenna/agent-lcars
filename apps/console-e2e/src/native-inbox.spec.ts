@@ -5,6 +5,7 @@ import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
 import {
   readNativeRuns,
   seedNativeHandoff,
+  seedNativeQuestion,
   workAdminHeaders,
 } from './util/native-work';
 
@@ -19,6 +20,82 @@ const ID = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
 const KEY = `work:${ID}`;
 const OTHER_KEY = 'work:01J5Z3K9QX8F0N2B4V6C8D1E3H';
 const SELECTED = `/inbox?item=${encodeURIComponent(KEY)}`;
+
+function upgradeScreen(prompt: string) {
+  const button = (name: string, text: string, variant: string) => [
+    { id: `${name}-label`, component: 'Text', text },
+    {
+      id: name,
+      component: 'Button',
+      variant,
+      child: `${name}-label`,
+      action: { event: { name } },
+    },
+  ];
+  return {
+    requestId: 'upgrade',
+    prompt,
+    surface: {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'upgrade',
+        catalogId: 'lcars.jlapenna.net:question/v1',
+        components: [
+          {
+            id: 'root',
+            component: 'Column',
+            children: ['why', 'paths', 'command', 'path', 'notes', 'actions'],
+          },
+          {
+            id: 'why',
+            component: 'Text',
+            text: '9.0 will not start on a 7.0 data directory.',
+          },
+          {
+            id: 'paths',
+            component: 'Comparison',
+            rows: [
+              { label: 'Step through 8.0', detail: 'Keeps the data.' },
+              { label: 'Start fresh', detail: 'Deletes the data.' },
+            ],
+          },
+          {
+            id: 'command',
+            component: 'Code',
+            text: 'mongod --dbpath /data/db --upgrade-check --verbose --quiet',
+          },
+          {
+            id: 'path',
+            component: 'ChoicePicker',
+            label: 'When',
+            options: ['Now', 'This weekend'].map((value) => ({
+              label: value,
+              value,
+            })),
+            value: { '@path': '/when' },
+            '@checks': [
+              {
+                condition: {
+                  '@call': 'required',
+                  args: { value: { '@path': '/when' } },
+                },
+              },
+            ],
+          },
+          {
+            id: 'notes',
+            component: 'TextField',
+            label: 'Notes',
+            value: { '@path': '/notes' },
+          },
+          { id: 'actions', component: 'Row', children: ['step', 'fresh'] },
+          ...button('step', 'Step through 8.0', 'primary'),
+          ...button('fresh', 'Start fresh', 'default'),
+        ],
+      },
+    },
+  };
+}
 
 useE2eAdminBeforeEach();
 
@@ -74,6 +151,52 @@ test.describe('native and GitHub human decisions', () => {
         reply: `${reply}\n\nFor this request: ${ask}`,
         replyExpectedParkedRunId: `${KEY}/r1`,
       });
+    });
+  }
+
+  for (const width of [390, 1280]) {
+    test(`answers an interactive screen in place at ${width}px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      const prompt = 'How should the database get from 7.0 to 9.0?';
+      await seedNativeHandoff(`Human ask: ${prompt}\n\nAgent context.`);
+      const cleanup = await seedNativeQuestion(upgradeScreen(prompt));
+      try {
+        await page.goto(SELECTED);
+        const form = page.getByRole('form', { name: prompt });
+        await expect(form).toBeVisible();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        // The question replaces the repeated heading above the handoff.
+        await expect(
+          page.getByTestId('native-decision-detail').getByLabel('Human ask'),
+        ).toHaveCount(0);
+        await expect(form.getByText('Deletes the data.')).toBeVisible();
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBe(true);
+        await testInfo.attach(`interactive-screen-${width}`, {
+          body: await page.getByTestId('native-decision-detail').screenshot(),
+          contentType: 'image/png',
+        });
+        await form.getByLabel('Notes').fill('Do it on Sunday');
+        await form.getByLabel('Notes').press('Enter');
+        expect(await readNativeRuns()).toHaveLength(1);
+        await form.getByRole('button', { name: 'Start fresh' }).click();
+        await expect.poll(async () => (await readNativeRuns()).length).toBe(2);
+        const reply = (await readNativeRuns()).find(
+          (run) => run.params?.['mode'] === 'reply',
+        );
+        expect(JSON.parse(String(reply?.params?.['reply']))).toEqual({
+          question: prompt,
+          action: 'fresh',
+          values: { notes: 'Do it on Sunday' },
+        });
+      } finally {
+        await cleanup();
+      }
     });
   }
 

@@ -6,23 +6,17 @@ import {
   type InteractionView,
   interactionViewSchema,
   invalidField,
+  offersAction,
   ulid,
   type WorkForm,
 } from '@agent-lcars/work';
-import {
-  Anchor,
-  Button,
-  Checkbox,
-  Modal,
-  NativeSelect,
-  Stack,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { Anchor, Button, Modal, Stack, Text } from '@mantine/core';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { useResolution } from '../work/triage';
+import { AgentScreen } from './agent-screen';
+import { FieldControl } from './field-control';
 
 async function interact(body: Interaction, signal?: AbortSignal) {
   const response = await fetch('/api/work/v1/interactions', {
@@ -117,12 +111,24 @@ export function AgentForm({
   const form = view.form;
   if (!form) return <PublicUpdate view={view} />;
   const key = view.id + ':' + view.runId + ':' + form.requestId;
+  const pressed = form.actions?.find(({ name }) => name === view.action);
   return (
     <Stack gap="xs">
       <PublicUpdate view={view} />
       <Text fw={600}>{form.prompt}</Text>
       {view.answeredBy ? (
-        <Text role="status">Answered by {view.answeredBy}</Text>
+        <Text role="status">
+          Answered by {view.answeredBy}
+          {pressed && ` · ${pressed.label}`}
+        </Text>
+      ) : form.screen ? (
+        <FormFields
+          key={key}
+          form={form}
+          id={view.id}
+          runId={view.runId}
+          disabled={disabled}
+        />
       ) : (
         <>
           <Button
@@ -173,10 +179,19 @@ function FormFields({
   return (
     <form
       aria-label={form.prompt}
+      // Only a screen's primary button needs its required fields, so the
+      // check below replaces the browser's.
+      noValidate={!!form.screen}
       onSubmit={async (e) => {
         e.preventDefault();
         if (pending || disabled) return;
         const target = e.currentTarget;
+        const submitter = (e.nativeEvent as SubmitEvent).submitter;
+        const action =
+          form.actions && submitter instanceof HTMLButtonElement
+            ? submitter.value
+            : undefined;
+        if (!offersAction(form, action)) return;
         const raw = new FormData(target);
         const values: FormValues = {};
         for (const field of form.fields) {
@@ -194,7 +209,7 @@ function FormFields({
                   ? Number(value)
                   : value;
         }
-        const bad = invalidField(form, values);
+        const bad = invalidField(form, values, action);
         if (bad) {
           setError(
             'Check ' + form.fields.find((f) => f.id === bad)?.label + '.',
@@ -204,7 +219,7 @@ function FormFields({
             ?.focus();
           return;
         }
-        const data = JSON.stringify(values);
+        const data = JSON.stringify([action, values]);
         if (last.current?.data !== data) last.current = { data, key: ulid() };
         setPending(true);
         setError('');
@@ -216,6 +231,7 @@ function FormFields({
             questionId: form.requestId,
             requestId: last.current.key,
             values,
+            ...(action ? { action } : {}),
           });
           setSaved(
             answer.continuation
@@ -231,67 +247,27 @@ function FormFields({
       }}
     >
       <Stack gap="sm">
-        {form.fields.map((f) => {
-          const name = 'field-' + f.id;
-          const common = {
-            name,
-            label: f.label,
-            required: f.required,
-            disabled: disabled || pending,
-          };
-          switch (f.kind) {
-            case 'multiple':
-              return (
-                <fieldset key={name} disabled={disabled || pending}>
-                  <legend>
-                    {f.label}
-                    {f.required ? ' (required)' : ''}
-                  </legend>
-                  <Stack gap="xs">
-                    {f.options?.map((option) => (
-                      <Checkbox
-                        key={option}
-                        name={name}
-                        label={option}
-                        value={option}
-                      />
-                    ))}
-                  </Stack>
-                </fieldset>
-              );
-            case 'boolean':
-              return (
-                <Checkbox
-                  key={name}
-                  name={name}
-                  label={f.label}
-                  disabled={disabled || pending}
-                />
-              );
-            case 'choice':
-              return (
-                <NativeSelect
-                  key={name}
-                  {...common}
-                  data={[{ label: 'Choose…', value: '' }, ...(f.options ?? [])]}
-                />
-              );
-            default:
-              return (
-                <TextInput
-                  key={name}
-                  {...common}
-                  type={f.kind}
-                  step={f.kind === 'number' ? 'any' : undefined}
-                  maxLength={500}
-                />
-              );
-          }
-        })}
+        {form.screen ? (
+          <AgentScreen
+            form={form}
+            screen={form.screen}
+            disabled={disabled || pending}
+          />
+        ) : (
+          form.fields.map((field) => (
+            <FieldControl
+              key={field.id}
+              field={field}
+              disabled={disabled || pending}
+            />
+          ))
+        )}
         {error && <Text role="alert">{error}</Text>}
-        <Button type="submit" disabled={disabled} loading={pending}>
-          Submit answer
-        </Button>
+        {!form.screen && (
+          <Button type="submit" disabled={disabled} loading={pending}>
+            Submit answer
+          </Button>
+        )}
       </Stack>
     </form>
   );

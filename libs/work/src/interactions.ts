@@ -1,93 +1,23 @@
 import { z } from 'zod';
 
+import { formSchema, valuesSchema } from './question-form';
+import { screenQuestionSchema, storedFormSchema } from './question-screen';
 import { PIPELINES } from './spec';
 
 const key = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/u);
 const label = z.string().trim().min(1).max(70);
-const fieldSchema = z
-  .strictObject({
-    id: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,39}$/u),
-    label,
-    kind: z.enum(['text', 'number', 'date', 'boolean', 'choice', 'multiple']),
-    options: z.array(label).min(2).max(10).optional(),
-    required: z.boolean().default(false),
-  })
-  .refine(
-    (f) =>
-      f.kind === 'choice' || f.kind === 'multiple'
-        ? f.options !== undefined &&
-          new Set(f.options).size === f.options.length
-        : f.options === undefined,
-    'Provide unique options for choice and multiple only.',
-  );
-export const formSchema = z
-  .strictObject({
-    requestId: key,
-    prompt: z.string().trim().min(1).max(500),
-    fields: z.array(fieldSchema).min(1).max(8),
-  })
-  .refine(
-    (f) => new Set(f.fields.map((field) => field.id)).size === f.fields.length,
-    'Field IDs must be unique.',
-  );
-export type WorkForm = z.infer<typeof formSchema>;
-const valueSchema = z.union([
-  z.string().max(500),
-  z.number(),
-  z.boolean(),
-  z.array(label).max(10),
-]);
-export const valuesSchema = z.record(key, valueSchema);
-export type FormValues = z.infer<typeof valuesSchema>;
-
-export function invalidField(
-  form: WorkForm,
-  values: FormValues,
-): string | undefined {
-  for (const id of Object.keys(values))
-    if (!form.fields.some((f) => f.id === id)) return id;
-  for (const f of form.fields) {
-    const value = Object.hasOwn(values, f.id) ? values[f.id] : undefined;
-    if (value === undefined) {
-      if (f.required) return f.id;
-      continue;
-    }
-    switch (f.kind) {
-      case 'text':
-        if (typeof value !== 'string' || !value.trim()) return f.id;
-        break;
-      case 'number':
-        if (typeof value !== 'number' || !Number.isFinite(value)) return f.id;
-        break;
-      case 'date':
-        if (!z.iso.date().safeParse(value).success) return f.id;
-        break;
-      case 'boolean':
-        if (typeof value !== 'boolean') return f.id;
-        break;
-      case 'choice':
-        if (typeof value !== 'string' || !f.options?.includes(value))
-          return f.id;
-        break;
-      case 'multiple':
-        if (
-          !Array.isArray(value) ||
-          !value.length ||
-          new Set(value).size !== value.length ||
-          value.some((v) => !f.options?.includes(v))
-        )
-          return f.id;
-        break;
-    }
-  }
-  return undefined;
-}
-
 const id = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/u);
 const runId = z
   .string()
   .regex(/^work:[0-9A-HJKMNP-TV-Z]{26}\/r[1-9]\d{0,15}$/u);
-const answer = { runId, questionId: key, requestId: key, values: valuesSchema };
+const answer = {
+  runId,
+  questionId: key,
+  requestId: key,
+  values: valuesSchema,
+  /** The pressed button of a screen; absent for a plain form. */
+  action: key.optional(),
+};
 const slackAddress = {
   repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/u),
   app: key,
@@ -182,7 +112,11 @@ export const updateBlocksSchema = z
 export type UpdateBlock = z.infer<typeof updateBlocksSchema>[number];
 
 export const interactionSchema = z.discriminatedUnion('op', [
-  z.strictObject({ op: z.literal('ask'), runId, form: formSchema }),
+  z.strictObject({
+    op: z.literal('ask'),
+    runId,
+    form: z.union([formSchema, screenQuestionSchema]),
+  }),
   z.strictObject({
     op: z.literal('say'),
     runId,
@@ -219,9 +153,10 @@ export const interactionViewSchema = z.strictObject({
   id,
   runId: z.string(),
   state: z.string(),
-  form: formSchema.optional(),
+  form: storedFormSchema.optional(),
   answeredBy: z.string().optional(),
   values: valuesSchema.optional(),
+  action: key.optional(),
   update: z.string().optional(),
   blocks: updateBlocksSchema.optional(),
   notes: z

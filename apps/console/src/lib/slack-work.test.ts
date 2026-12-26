@@ -980,3 +980,40 @@ it('keeps rich content in plain sections with fixed link labels', () => {
   expect(JSON.stringify(card)).toContain('a=1&amp;b=2|View screenshot');
   expect(JSON.stringify(card)).not.toMatch(/lcars_status|lcars_answer/);
 });
+
+it('offers a screen as its fields plus one choice of its buttons', () => {
+  const screen: WorkForm = {
+    requestId: 'mongo',
+    prompt: 'How should it upgrade?',
+    fields: [
+      {
+        id: 'path',
+        label: 'Upgrade path',
+        kind: 'choice',
+        options: ['Step', 'Fresh'],
+        required: true,
+      },
+    ],
+    actions: [
+      { name: 'go', label: 'Use this path', primary: true },
+      { name: 'stay', label: 'Stay on 7.0', primary: false },
+    ],
+    screen: { components: [], initial: {} },
+  };
+  const blocks = JSON.stringify(slackModal(screen, 'key').blocks);
+  expect(blocks).toContain('Use this path');
+  expect(blocks).toContain('Stay on 7.0');
+  const pick = (value: string) => ({
+    _action: { value: { selected_option: { value } } },
+  });
+  expect(slackValues(screen, pick('1'))).toEqual({
+    values: {},
+    action: 'stay',
+  });
+  expect(slackValues(screen, pick('0'))).toEqual({ error: 'path' });
+  expect(slackValues(screen, pick('7'))).toEqual({ error: '_action' });
+  expect(slackValues(screen, {})).toEqual({ error: '_action' });
+  expect(
+    JSON.stringify(slackCard({ ...view, form: screen }, 'https://lcars.test')),
+  ).toContain('See the full question in LCARS');
+});

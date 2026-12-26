@@ -21,12 +21,14 @@ import {
   dispatchesContract,
   expandWorkflow,
   fallbackPipelinesSchema,
+  formSchema,
   githubDispatchAnchorSchema,
   issueLookupSchema,
   type ItemsContract,
   itemsContract,
   itemStateSchema,
   REPOSITORY_JOB_REQUEST_MAX_BYTES,
+  screenQuestionSchema,
   workflowsContract,
   workIdSchema,
   workReplyRequestIdSchema,
@@ -185,6 +187,21 @@ function readDescription(rest: string[]): string | undefined {
  * shared contract. A file over `WORK_PARAM_TEXT_MAX_BYTES` raw bytes cannot
  * fit that budget. Nonblocking open plus a regular-file check also rejects
  * FIFO input. */
+/** Names what is wrong with a question before sending it, because the API
+ * answers a malformed one with a bare 400. */
+function checkQuestion(document: unknown) {
+  const screen =
+    typeof document === 'object' && document !== null && 'surface' in document;
+  const checked = (screen ? screenQuestionSchema : formSchema).safeParse(
+    document,
+  );
+  if (checked.success) return;
+  const reasons = checked.error.issues.map(({ path, message }) =>
+    path.length ? `${path.join('.')}: ${message}` : message,
+  );
+  throw new Error('Invalid question. ' + reasons.slice(0, 5).join(' '));
+}
+
 function readReplyFile(file: string): string {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
@@ -428,6 +445,7 @@ export async function executeWorkCommand(
           values.file === undefined
             ? {}
             : JSON.parse(readReplyFile(values.file));
+        if (sub === 'ask') checkQuestion(document);
         const response = await deps.fetchImpl(
           deps.origin + '/api/work/v1/interactions',
           {
