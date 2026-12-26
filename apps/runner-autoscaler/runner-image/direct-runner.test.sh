@@ -7,7 +7,7 @@ set -euo pipefail
 #   --only <scenario>  run the shared setup and that scenario's section
 #
 # A section ends at its "scenario ...: OK" line, so scenarios that share one
-# run together, after the exports the sections before it leave behind. A name
+# run together, after the shell state the sections before it leave behind. A name
 # built in a loop is listed with its variable; any value of it selects the
 # section.
 case "${1:-}" in
@@ -51,20 +51,33 @@ for index in range(start, end):
         body, names = [], []
 
 
-def exports(body):
-    """Top-level exports and unsets with literal values, in order."""
+def state(body):
+    """Top-level functions, assignments, exports and unsets, in order. One that
+    runs a command is left out: its input may come from a scenario."""
     kept, statement = [], ""
     for text in body:
-        if statement or re.match(r"(export|unset) ", text):
-            statement += text + "\n"
+        if statement:
+            statement += "\n" + text
+        elif re.match(r"\w+\(\) ?[{(]$", text):
+            statement = text
+        elif re.match(r"(export|unset) |\w+=", text):
+            statement = text
+        else:
+            continue
+        if re.match(r"\w+\(\)", statement):
+            if text not in ("}", ")"):
+                continue
+            kept.append(statement)
+        else:
             try:
-                shlex.split(statement)
+                words = shlex.split(statement)
             except ValueError:
                 continue  # A quoted value or a backslash runs on.
-            if not re.search(r"[$`]", statement):
-                kept.append(statement.rstrip("\n"))
-            statement = ""
-    return kept
+            prefix = words[0] not in ("export", "unset") and len(words) > 1
+            if not prefix and not re.search(r"\$\(|`", statement):
+                kept.append(statement)
+        statement = ""
+    return ["set +u", *kept, "set -u"] if kept else []
 
 
 if mode == "--list":
@@ -92,7 +105,7 @@ setup = [
 ending = [line.replace("${1:-all}", wanted[0]) for line in lines[end:]]
 chosen_lines = []
 for index, (_, body) in enumerate(sections[: chosen[-1] + 1]):
-    chosen_lines += body if index in chosen else exports(body)
+    chosen_lines += body if index in chosen else state(body)
 print("\n".join(setup + chosen_lines + ending))
 SELECT
 )" || exit 2
@@ -2667,8 +2680,11 @@ echo "scenario codex-native-report-burned: OK"
 # 16,384-unit cap and past the kernel's 128 KiB per-argument limit that the
 # completion payload must not pass through argv.
 long_report="$tmp/long-report.md"
-python3 -c 'import sys; sys.stdout.write("# Long findings\n" + "監視 finding line 😀 detail\n" * 8000 + "end of report")' > "$long_report"
-[ "$(stat -c %s "$long_report")" -gt 200000 ] || fail "codex native report long: fixture is not 200 KB"
+write_long_report() {
+  python3 -c 'import sys; sys.stdout.write("# Long findings\n" + "監視 finding line 😀 detail\n" * 8000 + "end of report")' > "$long_report"
+  [ "$(stat -c %s "$long_report")" -gt 200000 ] || fail "codex native report long: fixture is not 200 KB"
+}
+write_long_report
 export FAKE_CODEX_LAST_MESSAGE_FILE="$long_report"
 run_scenario codex-native-report-long codex
 jq -e --rawfile want "$long_report" '.outcome == "report" and .message == $want' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
@@ -2677,6 +2693,7 @@ echo "scenario codex-native-report-long: OK"
 
 # Only a report past the completion bound is refused (never cut); the bound is
 # lowered here so the fixture stays small.
+write_long_report
 export RUN_MESSAGE_MAX_BYTES=100000
 run_scenario codex-native-report-oversized codex
 unset RUN_MESSAGE_MAX_BYTES FAKE_CODEX_LAST_MESSAGE_FILE
