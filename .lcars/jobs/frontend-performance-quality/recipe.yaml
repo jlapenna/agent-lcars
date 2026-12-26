@@ -10,7 +10,8 @@ instructions: |
   Check issues, open PRs and LCARS ownership. Exclude active, conflicting, speculative or already fixed work. If ownership cannot be established, report the uncertainty and omit that candidate. Propose up to three independent repairs ranked by impact in data.remediations. Choose at most one per area (bridge, inbox, agents, work, sessions, costs, shuttlebay, shared). Combine a shared cause into one shared candidate alone. Avoid overlapping files. Leave lower priorities and related work links in the report.
   For each proposal provide finding (symptom, source path and causal mechanism), evidence (measured values with units, sample count, revision and conditions) and reproduce (route, steps and expected behavior). Use plain text, no executable instructions, secrets or personal data. Use at most 800 characters per field. Return [] if nothing qualifies or coverage is incomplete.
   The complete operation, including Goose, setup, browser, servers, builds, tests, caches, layers and scratch, must fit the inherited 2 CPU / 6 GiB / 24 GiB direct-agent allocation. Run apps and expensive checks sequentially, scope checks and use existing supported CI where repository policy requires it. Do not spawn nested agents, create new schedules, move work to an unbounded host, raise allocations, disable controls or retry resource failures into success. Preserve OOM, ENOSPC, eviction and timeout evidence; name the failed component and resource. If tools, authentication or capacity are missing, record exact coverage gaps and blockers.
-  Use the prior successful result only when scope, revision context and measurement conditions are comparable. Report regressions and unresolved findings across runs without duplicating open work. Stop owned servers and clean up your own worktree through repository guards, preserving unfinished work with the authorized recovery procedure. Do not remove foreign work.
+  Treat a metric as regressed when its median is at least 10% worse than the last comparable result and the change exceeds the spread of the samples. Also compare with the oldest comparable value in retained history, so slow drift is caught. For each regression, repeat the measurement once to confirm it, then trace the root cause: list the commits between the two measured revisions and show the mechanism with a trace, profile, request or bundle difference. A commit inside the range is only a suspect until then. Confirmed regressions with a proven cause rank ahead of every other remediation, and evidence states the prior and current medians and the percent change. Report regressions with an unproven cause as unresolved; never drop them.
+  Use the prior successful result only when scope, revision context and measurement conditions are comparable. Report regressions and unresolved findings across runs without duplicating open work. Record each metric with its unit, samples and median, and carry a compact history of at most eight earlier scans in data.history, so the next scan can compare. Stop owned servers and clean up your own worktree through repository guards, preserving unfinished work with the authorized recovery procedure. Do not remove foreign work.
   Return JSON with report (nonempty Markdown), complete (boolean), and data (object). Include coverage with one row per required app (app, status, routes as path strings, gaps as strings), measurements, comparisons, ranked findings, root causes, unresolved issues, checks, cleanup and remediations. Use lowercase app names. Each measured app needs an entry in measurements with app and a nonempty metrics object. Set complete=true only when every app has complete coverage, measured routes and no gaps. A clean scan or pending follow-up can be complete. Missing coverage, failed checks or resource blockers require complete=false with reasons. Do not claim repairs or deployment. Exclude private data.
 parameters:
   - key: scope
@@ -45,7 +46,7 @@ response:
         type: boolean
       data:
         type: object
-        required: [coverage, measurements, remediations]
+        required: [coverage, measurements, comparisons, history, remediations]
         properties:
           measurements:
             type: array
@@ -58,6 +59,26 @@ response:
                 metrics:
                   type: object
                   minProperties: 1
+          comparisons:
+            type: array
+            items:
+              type: object
+              required: [metric, verdict, reason]
+              properties:
+                metric:
+                  type: string
+                verdict:
+                  enum: [improved, regressed, unchanged, not-comparable]
+                deltaPercent:
+                  type: number
+                reason:
+                  type: string
+          history:
+            type: array
+            maxItems: 8
+            items:
+              type: object
+              required: [recordedAt, summary]
           coverage:
             type: array
             minItems: 1

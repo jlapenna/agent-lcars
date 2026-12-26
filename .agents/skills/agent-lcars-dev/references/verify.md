@@ -35,25 +35,24 @@ workstation. The gate still runs exactly once as far as the merge
 requirement is concerned; running it a second time locally first only adds
 a serialized wait in front of a check that was going to happen regardless.
 
-That fast slice is the entire local gate **only when `apps/console` is not
-affected.** The hook's last step is `tools/console-build-smoke.sh`, which
-builds and probes the deployable Console bundle whenever `apps/console` is
-in the affected set: the real production `next build` through
-`@agent-lcars/console:bundle`, then `tools/console-standalone-smoke.sh`
-booting a copy of the standalone bundle from outside the repository, loading
-every external its server chunks traced, and expecting HTTP 401 from the
-webhook route. That is a deliberate, Console-scoped exception to the no
-local build rule — not a local copy of CI's whole-tree `build` target, and
-not a substitute for CI's required `Verify` or `E2E` checks. Describe the
-hook as the affected lint/typecheck slice plus this Console build exception;
-calling it "no local build" is wrong for a Console-affected push.
+That fast slice is the entire local gate for every push. The hook used to
+build and probe the Console bundle too; on a workstation shared by several
+agents that build was the slowest part of a push and competed for memory. CI's
+Console job owns that check now: the production `next build` through
+`@agent-lcars/console:bundle`, then `tools/console-standalone-smoke.sh`, which
+boots a copy of the standalone bundle from outside the repository, loads every
+external its server chunks traced, and expects HTTP 401 from the webhook route.
 
-Allow for the real `next build` in a Console-affected push. Use the supported
-worker control `LCARS_CONSOLE_BUILD_CPUS`
+After a change to a server/client boundary, a `'use client'` module or a
+server-only dependency, you can find a break before CI does:
+
+```bash
+./tools/nx run @agent-lcars/console:bundle && ./tools/console-standalone-smoke.sh
+```
+
+`LCARS_CONSOLE_BUILD_CPUS`
 ([apps/console/build-workers.cjs](../../../../apps/console/build-workers.cjs))
-when selecting build concurrency. A local push does not require a resource
-profile or cgroup quota. Planning it as "no local build" still omits work the
-normal hook will start.
+sets that build's worker concurrency.
 
 Run the full local gate only when you have a specific reason not to trust
 CI's answer for it — e.g. iterating on a change to the Nx config or task
@@ -75,10 +74,8 @@ enforcement, and ephemeral-storage requests/limits with kubelet accounting and
 eviction. Do not add a synchronous filesystem-quota requirement. Deployment
 and image-publisher operations retain their separate owning workflows.
 
-Normal local verification still includes the affected lint/typecheck gate and,
-when Console is affected, the production build and standalone smoke described
-in [CI delegation](#ci-delegation). Use `LCARS_CONSOLE_BUILD_CPUS` to control the
-build's worker concurrency when needed. Keep hooks, cache isolation and source
+Normal local verification still includes the affected lint/typecheck gate
+described in [CI delegation](#ci-delegation). Keep hooks, cache isolation and source
 ownership checks intact. Preserve actual command failures; do not label a
 stopped build or a successful setup as a passing verification gate.
 
@@ -241,19 +238,17 @@ shared no-op fixture so plain Node/Vite unit tests can import server modules;
 the production Next build does not use that alias and still fails if a marked
 module enters the client graph.
 
-An `apps/console`-affected push also gets a production `next build` smoke in
-the pre-push hook: `tools/console-build-smoke.sh` runs the real
-`@agent-lcars/console:bundle` build, then `tools/console-standalone-smoke.sh`
-boots an isolated copy of the standalone bundle, loads every external its
-server chunks traced, and probes the webhook route for HTTP 401. It catches
-class 1 and prerenderable cases of class 3 before you push, and the isolated
-boot additionally catches a dependency the build traced but did not execute.
-Budget it as the real build it is — see [CI delegation](#ci-delegation) for
-the affected-hook path and the `LCARS_CONSOLE_BUILD_CPUS` worker control. It
-is not a substitute for CI's E2E gate: a build can't see anything that only
-breaks at request time on a non-prerendered route or in a real browser
-(class 4 stays browser-e2e-only). Local E2E remains
-available for focused diagnosis, but is not required to deliver the change.
+CI's Console job also smoke-tests the production bundle: it builds
+`@agent-lcars/console:bundle`, then `tools/console-standalone-smoke.sh` boots
+an isolated copy, loads every external its server chunks traced, and probes
+the webhook route for HTTP 401. It catches class 1 and prerenderable cases of
+class 3, and the isolated boot also catches a dependency the build traced but
+did not execute. Run both locally when you want that answer before CI (see
+[CI delegation](#ci-delegation)). It is not a substitute for the E2E gate: a
+build can't see anything that only breaks at request time on a
+non-prerendered route or in a real browser (class 4 stays browser-e2e-only).
+Local E2E remains available for focused diagnosis, but is not required to
+deliver the change.
 
 Use that target, not `:e2e` directly. It sets up the same environment CI's
 "Prepare E2E environment" step does (materializing `.env.e2e` from

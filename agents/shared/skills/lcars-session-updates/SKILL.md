@@ -20,9 +20,6 @@ lcars session title "<current task>"
 lcars session status "<current state>"
 ```
 
-If your session has the `set_session_title` and `set_session_status` MCP tools,
-call those instead.
-
 Use `tmux-window-title` for terminal visibility. Console updates do not replace
 conversation updates or authorize sending messages through other channels.
 

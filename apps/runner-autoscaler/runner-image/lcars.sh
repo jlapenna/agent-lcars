@@ -33,7 +33,4 @@
 if [ "${1:-}" = hook ]; then
   exec node /usr/local/lib/agent-lcars/lcars-hook.cjs "$@"
 fi
-if [ "${1:-}" = mcp ]; then
-  exec node /usr/local/lib/agent-lcars/lcars-mcp.cjs "$@"
-fi
 exec node /usr/local/lib/agent-lcars/lcars-session-title.cjs "$@"

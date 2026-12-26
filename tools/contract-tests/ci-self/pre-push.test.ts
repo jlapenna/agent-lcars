@@ -43,7 +43,6 @@ it('forwards LFS refs and checks dependencies only after dependency inputs chang
     script('bin/repo-require-worktree', 'cat > guard-refs');
     script('tools/check-dependencies.sh', 'echo checked >> dependencies');
     script('tools/nx', 'exit 0');
-    script('tools/console-build-smoke.sh', 'exit 0');
     run('git', ['init', '--initial-branch=main']);
     run('git', ['config', 'user.email', 'test@example.com']);
     run('git', ['config', 'user.name', 'Test']);

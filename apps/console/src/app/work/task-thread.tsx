@@ -98,6 +98,7 @@ async function Delivery({
 }) {
   const { key, anchor, repo, pr, href } = pull;
   const item = actionItemFromGithubAnchorProjection(pr, anchor.repo);
+  const needsFix = pr.state === 'open' && !!pr.failingChecks?.length;
   const recorded = await readDeployStatus({
     item: work,
     prKey: key,
@@ -138,15 +139,16 @@ async function Delivery({
         {pr.state === 'open' && (
           <ReviewWait repo={repo} number={anchor.number} />
         )}
-        <RelatedWork
-          repos={watchedRepos}
-          kind="PR"
-          id={key}
-          title={pr.title}
-          repository={repo}
-        />
-        {!featured && pr.state === 'open' && !!pr.failingChecks?.length && (
-          <Fix pull={pull} repos={watchedRepos} />
+        {needsFix ? (
+          !featured && <Fix pull={pull} repos={watchedRepos} />
+        ) : (
+          <RelatedWork
+            repos={watchedRepos}
+            kind="PR"
+            id={key}
+            title={pr.title}
+            repository={repo}
+          />
         )}
       </div>
       {!!pr.checkRuns?.length && (
