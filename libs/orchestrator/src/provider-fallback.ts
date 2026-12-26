@@ -306,6 +306,22 @@ function mayRestartRound(
   );
 }
 
+/** Whether settling this failure picks a provider, for an unattempted
+ * alternative or for a restarted round, and so needs current cooldowns and
+ * occupancy. Other failures settle without those global reads. */
+export function settlementNeedsInventory(
+  failed: Run,
+  authorizedPipelines: readonly string[],
+  pipelines: readonly string[],
+): boolean {
+  return (
+    isFallbackFailure(failed) &&
+    (selectFallbackPipeline(failed, authorizedPipelines, pipelines) !==
+      undefined ||
+      (providerCooldownForRun(failed) !== undefined && mayRestartRound(failed)))
+  );
+}
+
 /** When every authorized provider of a GitHub PR review has stopped on its
  * limit or capacity, the review waits instead of failing (#3300): a deferred
  * successor on the round's first provider, the one the request was admitted
@@ -332,14 +348,20 @@ function waitForProvider(input: {
   const first = order[0];
   if (first === undefined || !input.authorizedPipelines.includes(first))
     return input.settled;
-  // Restart on the admission provider unless it is cooling down and another
-  // authorized one in policy order is not: a round restarted on a cooling
-  // provider only waits out the deferral to be rerouted again.
+  // Restart on the admission provider unless it is cooling down or turned off
+  // and another authorized one in policy order is not: a round restarted on a
+  // cooling provider only waits out the deferral to be rerouted again. The
+  // limit this result reports is not in the recorded cooldowns yet.
+  const limited =
+    providerCooldownForRun(previous) === undefined
+      ? undefined
+      : previous.pipeline;
   const pipeline =
     order.find(
       (candidate) =>
         input.authorizedPipelines.includes(candidate) &&
-        input.uncooledPipelines.includes(candidate),
+        input.uncooledPipelines.includes(candidate) &&
+        candidate !== limited,
     ) ?? first;
   const retryAt = new Date(
     Date.parse(input.now) +
@@ -483,6 +505,8 @@ export function rerouteStalledReview(input: {
   uncooledPipelines: readonly string[];
   /** Absent when no review budget is configured. */
   reviewBudgetWindow?: ReviewBudgetWindow;
+  /** When an operator last turned the run's agent back on. */
+  onSince?: string;
 }): Decision | Refusal {
   const { now, task, run } = input;
   if (task.activeRunId !== run.runId) return refused('stale-lease');
@@ -494,7 +518,7 @@ export function rerouteStalledReview(input: {
   )
     return refused('run-not-live');
   if (
-    !isStalledGithubReview(run, now) ||
+    !isStalledGithubReview(run, now, input.onSince) ||
     (input.reviewBudgetWindow !== undefined &&
       reviewWaitIsDeliberate(run, now, input.reviewBudgetWindow))
   )
@@ -580,8 +604,14 @@ function roundPipelines(run: Run): string[] {
     : [...new Set([...policy.attemptedPipelines, ...policy.allowedPipelines])];
 }
 
-/** A GitHub review run that has waited unclaimed past the stall window. */
-export function isStalledGithubReview(run: Run, now: string): boolean {
+/** A GitHub review run that has waited unclaimed past the stall window. While
+ * its agent was turned off nothing could claim it, so the window starts when
+ * the agent came back on. */
+export function isStalledGithubReview(
+  run: Run,
+  now: string,
+  onSince: string = run.createdAt,
+): boolean {
   return (
     !isWorkAnchor(run.task) &&
     run.params?.['mode'] === 'review' &&
@@ -591,6 +621,7 @@ export function isStalledGithubReview(run: Run, now: string): boolean {
       Math.max(
         Date.parse(run.createdAt),
         Date.parse(run.queue.deferredUntil ?? run.createdAt),
+        Date.parse(onSince),
       ) >=
       REVIEW_QUEUE_STALL_MS
   );

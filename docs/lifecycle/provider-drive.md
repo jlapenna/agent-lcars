@@ -4,12 +4,9 @@ Part of [Agent dispatch](../lifecycle-systems.md). Driven runs: modes, rounds, c
 
 ## Provider drive
 
-Status: the Console side of the [control stream](#control-stream) exists for
-events and replies, and the worker has a driver for all five harnesses. Claude
-runs use its driver, which has shown everything its proof needs except a live
-provider limit. Until a harness is turned on (see
-[Rollout](#rollout)) its runs use the one-shot CLI described in the
-[runner README](../../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
+Every run of the five harnesses uses its driver. The Console says so in each run
+brief for as long as a worker image that still has the one-shot CLI path can be
+running.
 
 The direct runner starts each provider round through a **driver**, a Node
 process that speaks the harness's own programmatic protocol. The driver
@@ -170,8 +167,6 @@ takes them.
 - At most eight messages, replies and events together, wait for a run when a
   reply arrives; one more is refused as busy.
 - A run accepts at most eight messages. Later ones wait for it to settle.
-- A run on the one-shot CLI is not steerable, and replies to it are refused as
-  busy exactly as today.
 
 ### Cancel
 
@@ -209,41 +204,33 @@ driven. A harness
 that does not fit its lane is a blocker to report, not a reason to raise the
 limit.
 
-### Rollout
+### Turning a coding agent off
 
-An operator chooses which runs use a driver on Console Settings, under
-**Runner drivers**. Each harness has one of three values:
+An operator can stop starting runs of a coding agent on Console Settings, under
+**Coding agents**. An agent that is off is left out of every claim:
 
-| Value            | Runs that use the driver              |
-| ---------------- | ------------------------------------- |
-| `off`            | None                                  |
-| `except-reviews` | Every run except pull request reviews |
-| `all`            | Every run                             |
+- Its queued and new runs wait, and start when it is turned on again. They are
+  not failed, canceled or moved to another agent, including by the stalled-review
+  and provider-cooldown reroutes. An operator can still cancel or redispatch
+  them.
+- Work that falls back from another agent goes to an agent that is off only when
+  every other one it may use is cooling down, and then waits there.
+- A run already started goes on. Cancel it if it has to stop.
+- Waiting runs count as deliberate provider waits in the queue metrics, so they
+  raise no stalled-queue alert. Their queue age and the 30-minute stall window
+  start when the agent is turned on again.
 
-The setting is `console-settings/runner-drive` in the application dispatch
-database, and its `revisions` subcollection holds each edit. The Console reads
-it for every run brief, so a save applies to the next run to start, without a
-deploy. That is how a misbehaving driver is turned off. A run already started
-keeps its path.
+The setting is `console-settings/agent-dispatch` in the application dispatch
+database, and its `revisions` subcollection holds each edit. Every claim reads
+it, so a save applies to the next claim, without a deploy.
 
-- Until the first save, Claude is `all` and every other harness is `off`.
-- After a save, a harness missing from the setting is `off`.
-- If the setting cannot be read within two seconds, or is invalid, the run uses
-  the CLI.
+- Until the first save every agent is on.
+- If the setting cannot be read within two seconds, or is invalid, that claim
+  starts nothing and the executor asks again on its next poll. No waiting run is
+  moved to another agent either.
 - Each edit compares the displayed revision and writes the new revision, actor,
   time and before and after values atomically, as the
   [review policy](../code-review-qualification.md#emergency-code-review-stop) does.
 
-The Console puts the decision in the run brief, so a run never changes path
-midway, and an older worker image ignores the field and uses the CLI. The worker reports the
-path it used with its provider-start heartbeat, and the Work API's item read
-shows it as the run's `queue.drive`.
-
-A harness is proven when real work, chosen under the
-[development proof policy](../testing-policy.md#development-proof-uses-real-work),
-has shown on the deployed image a verified deliverable, a steer that reached
-the running session, a cancel with a finalized archive, a same-provider resume,
-and correct classification of a provider limit from the harness's recorded
-error. Reviews move last: a harness stays at `except-reviews` until its
-implementation runs have shown the first four. Then its CLI path and its entry in the setting are deleted together. The driver never
-falls back to the CLI within a run.
+The worker reports that it used a driver with its provider-start heartbeat, and
+the Work API's item read shows it as the run's `queue.drive`.

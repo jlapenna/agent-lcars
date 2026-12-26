@@ -4,10 +4,10 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./review-policy-actions', () => ({ saveReviewPolicy: vi.fn() }));
-vi.mock('./runner-drive-actions', () => ({ saveRunnerDrive: vi.fn() }));
+vi.mock('./agent-dispatch-actions', () => ({ saveAgentDispatch: vi.fn() }));
 
+import { AgentDispatchForm } from './agent-dispatch-form';
 import { ReviewPolicyForm } from './review-policy-form';
-import { RunnerDriveForm } from './runner-drive-form';
 
 /** Every select and checkbox tag in the HTML the server sends. */
 function serverControls(form: ReactNode): string[] {
@@ -18,12 +18,13 @@ function serverControls(form: ReactNode): string[] {
 describe('Settings forms before the page is interactive', () => {
   it.each([
     [
-      'Runner drivers',
+      'Coding agents',
       5,
-      <RunnerDriveForm
-        key="drive"
+      <AgentDispatchForm
+        key="agents"
         initial={{
-          scopes: { claude: 'all' },
+          off: ['pi'],
+          onSince: {},
           revision: 0,
           updatedAt: null,
           updatedBy: null,

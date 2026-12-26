@@ -27,9 +27,15 @@ vi.mock('./src/lib/review-policy', async (importOriginal) => {
   };
 });
 
-vi.mock('./src/lib/runner-drive', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./src/lib/runner-drive')>()),
-  isRunDriven: vi.fn(async () => false),
+vi.mock('./src/lib/agent-dispatch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./src/lib/agent-dispatch')>()),
+  readAgentDispatchSetting: vi.fn(async () => ({
+    off: [],
+    onSince: {},
+    revision: 0,
+    updatedAt: null,
+    updatedBy: null,
+  })),
 }));
 
 // The real plugin spaces GitHub writes 1 to 3 seconds apart, which made a few

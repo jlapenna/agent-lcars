@@ -15,6 +15,7 @@ import {
   workPayloadSchema,
 } from '@agent-lcars/work';
 
+import { readAgentDispatchSetting } from './agent-dispatch';
 import { isControlPlaneRepository } from './deployment';
 import { readEffectiveReviewPolicy, reviewClaimPolicy } from './review-policy';
 import { repoKey, supportedAgentPipelines } from './watched-repo';
@@ -184,11 +185,13 @@ export async function readReviewQueueHolds(
   store: Pick<OrchestratorStore, 'readReviewBudget'>,
   now: string,
 ): Promise<ReviewQueueHolds> {
-  const [reviewPolicy, budget] = await Promise.all([
+  const [dispatch, reviewPolicy, budget] = await Promise.all([
+    readAgentDispatchSetting(),
     readReviewClaimPolicy(),
     store.readReviewBudget?.(now),
   ]);
   return {
+    ...(dispatch === undefined ? {} : { agentDispatch: dispatch }),
     ...(reviewPolicy === undefined ? {} : { reviewPolicy }),
     ...(budget?.window === undefined || budget.remaining === null
       ? {}
@@ -201,4 +204,5 @@ export const providerFallbackAuthority: ProviderFallbackAuthority = {
   allowedPipelines: (task, run) =>
     currentFallbackPipelines(task, run, workGrants(), isControlPlaneRepository),
   reviewClaimPolicy: readReviewClaimPolicy,
+  agentDispatch: readAgentDispatchSetting,
 };
