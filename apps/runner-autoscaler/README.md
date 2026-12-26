@@ -202,18 +202,14 @@ round whose exact-marker lookup reports no deliverable, after the runner
 rechecks its live lease, and within the round's original deadline (kernel
 monotonic uptime, not wall-clock time). Provider errors, lookup failures,
 terminal Work records and missing session identity never earn a correction.
-Claude resumes its preallocated session ID, Codex the CLI's `thread.started`
-thread, and OpenCode and Antigravity their discovered session.
+Claude resumes its preallocated session ID, and the other harnesses the session
+their driver reported.
 
-The [provider drive](../../docs/lifecycle-systems.md#provider-drive) moves a
-round from the one-shot CLI to the harness's programmatic mode, one harness at a
-time. When the brief says `drive: driver`, `runtime/provider-drive.mjs` runs the
-round with the harness's module in `runtime/drive/`; all five harnesses
-have one. It changes the command inside a round and adds steering and
-native interrupt. A worker Pod has 240 seconds after `SIGTERM` to interrupt the
-harness, drain telemetry and finalize. This executor and its limits do not
-change, and
-the driver and any harness server count toward the same 2 CPU / 6 GiB lane.
+`runtime/provider-drive.mjs` runs each round through the harness's programmatic
+mode, with the harness's module in `runtime/drive/`
+([provider drive](../../docs/lifecycle-systems.md#provider-drive)). A worker Pod has 240 seconds after `SIGTERM` to interrupt the
+harness, drain telemetry and finalize. The
+driver and any harness server count toward the same 2 CPU / 6 GiB lane.
 
 For a requested resume, the direct runner checks the restored file is
 nonempty or the OpenCode import returned the requested session ID. Empty
@@ -622,7 +618,7 @@ credential Secret as a read-only file, never an environment value; Codex
 receives no provider key and uses the run-token-authenticated Console broker
 for its repository auth.json. The Secret's `opencode-llm-api-key` must hold the LiteLLM virtual
 key (`OPENCODE_LLM_API_KEY`). The direct adapter
-uses the baked, trusted `/usr/local/bin/opencode run` entry point, not its
+uses the baked, trusted `/usr/local/bin/opencode` binary, not its
 GitHub Actions-only `github run` integration. `direct-runner.sh` defaults
 `OPENCODE_MODEL` to `homelab/default` from the worker container environment
 (the Kubernetes queue executor does not forward an `OPENCODE_MODEL` override

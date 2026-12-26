@@ -239,14 +239,13 @@ contract; the broader product goals do not become measured facts by inference.
 ### Provider-process start report
 
 The direct runner reports `Run.queue.providerProcessStartedAt` inside the
-existing workload timeout, after bootstrap and credential restore, around
-Claude's print workload, Codex's exec workload, OpenCode's run workload, and
-Antigravity's prompt workload (never session listing, import, credential waits,
+existing workload timeout, after bootstrap and credential restore, from
+the [provider driver](lifecycle-systems.md#provider-drive) of each round (never session listing, import, credential waits,
 or telemetry setup). The Goose job (`runtime/goose-job.mjs`) and the Claw job
 (`claw-image/claw-job.mjs`) send the same `providerProcessStarted: true`
 heartbeat; their runs are counted under `pipeline="unknown"`, because the label
 set is `DISPATCH_PIPELINES` plus `unknown`. After Node's OS `spawn` event succeeds for the provider
-executable, the supervisor posts `providerProcessStarted: true` to
+executable, the driver posts `providerProcessStarted: true` to
 `POST /api/work/v1/runs/{runId}/heartbeat` using its bearer token over `curl`
 stdin (no credential in `argv` or output), bounded to 5 seconds with a 6-second
 kill backstop. Failed OS `exec` emits nothing, and an unfinished callback is
