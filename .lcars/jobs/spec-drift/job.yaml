@@ -30,7 +30,7 @@ followUp:
         Use git show at the pinned commit for every comparison. Check the full domain,
         prioritizing files touched since the previous inventory when available.
         Compare `ARCHITECTURE.md`, `README.md`, `OPERATIONS.md`,
-        `docs/lifecycle-systems.md`, `docs/event-subscriptions.md`,
+        `docs/lifecycle-systems.md`, `docs/lifecycle/`, `docs/event-subscriptions.md`,
         `docs/api/tracker-sources.md`, `docs/linear.md`, `libs/work/README.md`,
         `libs/orchestrator/README.md`, `libs/dispatch-contracts/README.md` against
         `libs/work/`, `libs/orchestrator/`, `libs/dispatch-contracts/`,

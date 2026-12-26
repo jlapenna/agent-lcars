@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { withinDeadline } from './within-deadline';
 
 // Which runs use their harness's driver instead of the one-shot CLI
-// (docs/lifecycle-systems.md#rollout).
+// (docs/lifecycle/provider-drive.md#rollout).
 const DRIVE_SCOPES = ['off', 'except-reviews', 'all'] as const;
 export type DriveScope = (typeof DRIVE_SCOPES)[number];
 

@@ -7,7 +7,7 @@ const MAX_RECONNECT_MS = 60_000;
 
 /**
  * The worker's side of the control stream
- * (docs/lifecycle-systems.md#control-stream). Every failure here leaves the
+ * (docs/lifecycle/provider-drive.md#control-stream). Every failure here leaves the
  * run working without steering; none reaches the provider round.
  */
 export function openRunControl({ env, onSteer, onInterrupt }) {

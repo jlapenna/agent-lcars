@@ -1,6 +1,6 @@
 // Offline contract: the image's real harness CLIs, run through
 // runtime/provider-drive.mjs, take a message during a running tool and stop on
-// an interrupt (docs/lifecycle-systems.md#provider-drive). A CLI release that
+// an interrupt (docs/lifecycle/provider-drive.md#provider-drive). A CLI release that
 // changes its protocol must fail publication here. One localhost server stands
 // in for both the model provider and the Console; nothing leaves the container.
 import assert from 'node:assert/strict';

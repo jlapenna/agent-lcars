@@ -59,7 +59,7 @@ optional `fallbackHarnesses`, timeout up to `80m`, and `result.contract` of
 `report-v1` or `deliverable-v1`) mint standard Work items on the requested
 pipeline with `jobOccurrence` fencing and stage `report.md` from the settled
 run's full message on physical retirement. Where their harness is armed for the
-[provider drive](lifecycle-systems.md#provider-drive), these jobs use it too.
+[provider drive](lifecycle/provider-drive.md#provider-drive), these jobs use it too.
 They can be interrupted by a cancel but not steered: an occurrence runs its
 pinned definition and inputs. Goose jobs are not driven.
 

@@ -11,7 +11,7 @@ import { pi } from './drive/pi.mjs';
 import { openRunControl } from './drive/run-control.mjs';
 
 // One provider round through the harness's programmatic mode
-// (docs/lifecycle-systems.md#provider-drive). Like the one-shot CLI, it writes
+// (docs/lifecycle/provider-drive.md#provider-drive). Like the one-shot CLI, it writes
 // only the final message to stdout and answers with the round's exit status.
 const DRIVERS = { agy, claude, codex, opencode, pi };
 /** How long an interrupted turn may take to end before it is terminated. */
