@@ -6520,7 +6520,7 @@ a.lcars-readout .lcars-readout__detail {
 .desk-stages li {
   font-size: var(--lcars-text-md);
 }
-.desk-brief .mantine-Button-root {
+.desk-brief .mantine-Button-root:not([data-variant='default']) {
   background: var(--lcars-periwinkle);
   color: var(--lcars-ink-on-accent);
 }

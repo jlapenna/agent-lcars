@@ -12,6 +12,7 @@ import {
   type TaskId,
   taskKey,
 } from '@agent-lcars/orchestrator';
+import { interactionId } from '@agent-lcars/work';
 import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
 import { issueReferenceForTask } from './issue-trackers';
@@ -72,7 +73,7 @@ export interface ReplyResumeDeps {
   readonly orchestrator: Pick<Orchestrator, 'request'>;
   readonly sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
   readonly expireItemSessions?: WorkEventResumeDeps['expireItemSessions'];
-  readonly awaitingForm?: (workId: string, runId: string) => Promise<boolean>;
+  readonly awaitingForm?: (id: string, runId: string) => Promise<boolean>;
 }
 
 /** Starts the run for the oldest reply that a settled run never accepted. The
@@ -93,8 +94,7 @@ export async function admitWaitingReply(
   if (
     before === 'parked' &&
     latest !== undefined &&
-    isWorkAnchor(taskId) &&
-    (await deps.awaitingForm?.(taskId.workId, latest.runId))
+    (await deps.awaitingForm?.(interactionId(taskId), latest.runId))
   )
     return 'awaiting-form';
   const { continuation, native } = await replySession({

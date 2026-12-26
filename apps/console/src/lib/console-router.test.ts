@@ -342,6 +342,21 @@ describe('actions', () => {
     expect(detail).toMatchObject({ actions: ['snooze'], awaitingForm: true });
   });
 
+  it('names an issue whose question is open the same way', async () => {
+    inbox([githubCard]);
+    const ctx = context();
+    const awaitingForm = vi.fn(async () => true);
+    ctx.work = { ...ctx.work, awaitingForm };
+    const detail = await call(
+      `/inbox/item?item=${encodeURIComponent(`${REPO}#7`)}`,
+      undefined,
+      ctx,
+    );
+    expect(detail.body).toMatchObject({ awaitingForm: true });
+    expect(detail.body.actions).not.toContain('answer');
+    expect(awaitingForm).toHaveBeenCalledWith(`${REPO}#7`, `${REPO}#7/r1`);
+  });
+
   it('offers only a follow-up on a report that left the Inbox', async () => {
     inbox([nativeCard('report')], [], {
       queuedCards: [],

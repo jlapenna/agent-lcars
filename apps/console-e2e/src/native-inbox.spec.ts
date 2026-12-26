@@ -5,7 +5,7 @@ import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
 import {
   readNativeRuns,
   seedNativeHandoff,
-  seedNativeQuestion,
+  seedQuestion,
   workAdminHeaders,
 } from './util/native-work';
 
@@ -176,7 +176,7 @@ test.describe('native and GitHub human decisions', () => {
       await page.setViewportSize({ width, height: 900 });
       const prompt = 'How should the database get from 7.0 to 9.0?';
       await seedNativeHandoff(`Human ask: ${prompt}\n\nAgent context.`);
-      const cleanup = await seedNativeQuestion(upgradeScreen(prompt));
+      const cleanup = await seedQuestion(upgradeScreen(prompt));
       try {
         await page.goto(SELECTED);
         const form = page.getByRole('form', { name: prompt });

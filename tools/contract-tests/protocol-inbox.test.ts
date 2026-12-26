@@ -24,7 +24,7 @@ it('submits the worker guide’s Inbox choices through the CLI and Work schema',
     'utf8',
   );
   const example = guide
-    .split('### Native Work questions')[1]
+    .split('### Questions for a person')[1]
     ?.split('```json')[1]
     ?.split('```')[0];
   assert(example, 'Missing worker question example');
@@ -66,7 +66,7 @@ it('submits the worker guide’s Inbox choices through the CLI and Work schema',
 it.each([
   [
     'agents/shared/skills/agent-protocol/reference/implement.md',
-    '### Native Work questions',
+    '### Questions for a person',
     2,
   ],
   ['docs/work-interactions.md', '## Interactive screens', 1],

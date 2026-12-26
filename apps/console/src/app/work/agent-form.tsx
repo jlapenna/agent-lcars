@@ -37,7 +37,7 @@ async function interact(body: Interaction, signal?: AbortSignal) {
 export function useAgentQuestion(id: string, runId?: string) {
   const [view, setView] = useState<InteractionView>();
   useEffect(() => {
-    if (!runId || !runId.startsWith('work:')) return;
+    if (!runId) return;
     let request: AbortController | undefined;
     function load() {
       request?.abort();

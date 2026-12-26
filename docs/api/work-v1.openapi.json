@@ -16992,7 +16992,8 @@
                       },
                       "runId": {
                         "type": "string",
-                        "pattern": "^work:[0-9A-HJKMNP-TV-Z]{26}\\/r[1-9]\\d{0,15}$"
+                        "maxLength": 180,
+                        "pattern": "^(?:work:[0-9A-HJKMNP-TV-Z]{26}|[\\w.-]+\\/[\\w.-]+#[1-9]\\d{0,15})\\/r[1-9]\\d{0,15}$"
                       },
                       "form": {
                         "anyOf": [
@@ -17798,7 +17799,8 @@
                       },
                       "runId": {
                         "type": "string",
-                        "pattern": "^work:[0-9A-HJKMNP-TV-Z]{26}\\/r[1-9]\\d{0,15}$"
+                        "maxLength": 180,
+                        "pattern": "^(?:work:[0-9A-HJKMNP-TV-Z]{26}|[\\w.-]+\\/[\\w.-]+#[1-9]\\d{0,15})\\/r[1-9]\\d{0,15}$"
                       },
                       "requestId": {
                         "type": "string",
@@ -17983,7 +17985,8 @@
                       },
                       "runId": {
                         "type": "string",
-                        "pattern": "^work:[0-9A-HJKMNP-TV-Z]{26}\\/r[1-9]\\d{0,15}$"
+                        "maxLength": 180,
+                        "pattern": "^(?:work:[0-9A-HJKMNP-TV-Z]{26}|[\\w.-]+\\/[\\w.-]+#[1-9]\\d{0,15})\\/r[1-9]\\d{0,15}$"
                       },
                       "ack": {
                         "type": "string",
@@ -18002,7 +18005,8 @@
                       },
                       "id": {
                         "type": "string",
-                        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                        "maxLength": 160,
+                        "pattern": "^(?:[0-9A-HJKMNP-TV-Z]{26}|[\\w.-]+\\/[\\w.-]+#[1-9]\\d{0,15})$"
                       }
                     },
                     "required": ["op", "id"],
@@ -18017,11 +18021,13 @@
                       },
                       "id": {
                         "type": "string",
-                        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                        "maxLength": 160,
+                        "pattern": "^(?:[0-9A-HJKMNP-TV-Z]{26}|[\\w.-]+\\/[\\w.-]+#[1-9]\\d{0,15})$"
                       },
                       "runId": {
                         "type": "string",
-                        "pattern": "^work:[0-9A-HJKMNP-TV-Z]{26}\\/r[1-9]\\d{0,15}$"
+                        "maxLength": 180,
+                        "pattern": "^(?:work:[0-9A-HJKMNP-TV-Z]{26}|[\\w.-]+\\/[\\w.-]+#[1-9]\\d{0,15})\\/r[1-9]\\d{0,15}$"
                       },
                       "questionId": {
                         "type": "string",
@@ -18212,7 +18218,8 @@
                       },
                       "runId": {
                         "type": "string",
-                        "pattern": "^work:[0-9A-HJKMNP-TV-Z]{26}\\/r[1-9]\\d{0,15}$"
+                        "maxLength": 180,
+                        "pattern": "^(?:work:[0-9A-HJKMNP-TV-Z]{26}|[\\w.-]+\\/[\\w.-]+#[1-9]\\d{0,15})\\/r[1-9]\\d{0,15}$"
                       },
                       "questionId": {
                         "type": "string",
@@ -18325,7 +18332,8 @@
                   "properties": {
                     "id": {
                       "type": "string",
-                      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                      "maxLength": 160,
+                      "pattern": "^(?:[0-9A-HJKMNP-TV-Z]{26}|[\\w.-]+\\/[\\w.-]+#[1-9]\\d{0,15})$"
                     },
                     "runId": {
                       "type": "string"
