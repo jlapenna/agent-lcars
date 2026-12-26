@@ -23,9 +23,46 @@ import { downloadTranscript } from './transcript-upload';
  *  a small, fixed bound rather than reusing the much larger export caps. */
 const IMPORT_MAX_BYTES = 64 * 1024;
 
+const openCodeTool = z
+  .object({
+    type: z.literal('tool'),
+    name: z.string().optional(),
+    tool: z.string().optional(),
+    time: z.unknown().optional(),
+    input: z.unknown().optional(),
+    state: z
+      .object({ time: z.unknown().optional(), input: z.unknown().optional() })
+      .optional(),
+  })
+  .transform(({ input, state, ...part }) => {
+    const isPlan = (part.name ?? part.tool)?.toLowerCase() === 'todowrite';
+    return {
+      ...part,
+      ...(isPlan && { input }),
+      state: { time: state?.time, ...(isPlan && { input: state?.input }) },
+    };
+  });
+
+/** A message as the telemetry plugin keeps it (`outline` in its index.js):
+ *  what the reducer reads, without the conversation's text. */
+const openCodeOutline = z.object({
+  id: z.string(),
+  type: z.string(),
+  time: z.unknown().optional(),
+  model: z.unknown().optional(),
+  tokens: z.unknown().optional(),
+  cost: z.unknown().optional(),
+  content: z
+    .array(z.unknown())
+    .catch([])
+    .transform((parts) =>
+      parts.flatMap((part) => openCodeTool.safeParse(part).data ?? []),
+    ),
+});
+
 const openCodeExport = z.object({
   info: z.object({ id: z.string() }),
-  messages: z.array(z.looseObject({ type: z.string().optional() })).optional(),
+  messages: z.array(z.unknown()).optional(),
 });
 
 const codexHeader = z.object({
@@ -210,8 +247,11 @@ export async function resumeTranscript(
 function saveOpenCodeHistory(
   directory: string,
   sessionId: string,
-  messages: { type?: string }[],
+  exported: unknown[],
 ): void {
+  const messages = exported.flatMap(
+    (message) => openCodeOutline.safeParse(message).data ?? [],
+  );
   if (!messages.some(({ type }) => type === 'compaction')) return;
   try {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });

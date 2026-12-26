@@ -155,7 +155,7 @@ function createHistory() {
   async function load(sessionID) {
     try {
       const saved = await readFile(historyFile(sessionID), 'utf8');
-      return JSON.parse(saved).messages.map(outline);
+      return JSON.parse(saved).messages;
     } catch {
       return [];
     }
