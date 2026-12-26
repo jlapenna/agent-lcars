@@ -11,7 +11,6 @@ import {
 } from '@agent-lcars/telemetry';
 
 import { writeFileAtomic } from '../atomic-file';
-import { manageMcpRegistration } from '../mcp/registration';
 import { CLAUDE_NOTICES_MOD } from './claude-notices-source';
 import { HOOK_RUNTIMES, type HookRuntime, isHookRuntime } from './hook-payload';
 import {
@@ -20,6 +19,7 @@ import {
   OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
 } from './opencode-plugin-source';
 import { PI_EXTENSION } from './pi-extension-source';
+import { removeRetiredMcpServer } from './retired-mcp-server';
 
 /**
  * `lcars integration install|uninstall|status <runtime>`: the self-installing
@@ -208,7 +208,7 @@ export interface IntegrationStatus {
   readonly installed: boolean;
 }
 
-export const INTEGRATION_CLI_USAGE = `usage: lcars integration (install|uninstall|status) (${HOOK_RUNTIMES.join('|')}|all) [--only hooks|mcp]
+export const INTEGRATION_CLI_USAGE = `usage: lcars integration (install|uninstall|status) (${HOOK_RUNTIMES.join('|')}|all)
        lcars integration managed codex`;
 
 type JsonRecord = Record<string, unknown>;
@@ -889,7 +889,7 @@ export function executeIntegrationCommand(
     dependencies.stdout ?? ((line) => process.stdout.write(`${line}\n`));
   const stderr =
     dependencies.stderr ?? ((line) => process.stderr.write(`${line}\n`));
-  const [action, runtimeArg, onlyFlag, only] = argv;
+  const [action, runtimeArg] = argv;
   if (action === 'managed' && argv.length === 2 && isHookRuntime(runtimeArg)) {
     const file = managedHooksFile(runtimeArg);
     if (file !== undefined) {
@@ -905,50 +905,38 @@ export function executeIntegrationCommand(
   if (
     (action !== 'install' && action !== 'uninstall' && action !== 'status') ||
     runtimes.length === 0 ||
-    argv.length > 4 ||
-    (onlyFlag !== undefined &&
-      (onlyFlag !== '--only' || (only !== 'hooks' && only !== 'mcp')))
+    argv.length > 2
   ) {
     stderr(INTEGRATION_CLI_USAGE);
     return 1;
   }
   let exitCode = 0;
-  const attempt = (subject: string, run: () => boolean) => {
+  const attempt = (runtime: HookRuntime, run: () => boolean) => {
     try {
       if (!run() && action === 'status') exitCode = 1;
     } catch (error) {
-      stderr(`${subject}: ${action} failed: ${(error as Error).message}`);
+      stderr(`${runtime}: ${action} failed: ${(error as Error).message}`);
       exitCode = 1;
     }
   };
   for (const runtime of runtimes) {
-    if (only !== 'mcp')
+    attempt(runtime, () => {
+      const status =
+        action === 'install'
+          ? installIntegration(runtime, home, env, (line) =>
+              stderr(`${runtime}: ${line}`),
+            )
+          : action === 'uninstall'
+            ? uninstallIntegration(runtime, home, env)
+            : integrationStatus(runtime, home, env);
+      stdout(formatStatus(status));
+      return status.installed;
+    });
+    if (action !== 'status')
       attempt(runtime, () => {
-        const status =
-          action === 'install'
-            ? installIntegration(runtime, home, env, (line) =>
-                stderr(`${runtime}: ${line}`),
-              )
-            : action === 'uninstall'
-              ? uninstallIntegration(runtime, home, env)
-              : integrationStatus(runtime, home, env);
-        stdout(formatStatus(status));
-        return status.installed;
-      });
-    if (only !== 'hooks')
-      attempt(`${runtime} MCP server`, () => {
-        const state = manageMcpRegistration(action, runtime, {
-          homeDirectory: home,
-          env,
-        });
-        const note = {
-          custom: 'your own entry, left as it is',
-          unavailable: 'skipped, its CLI is not installed',
-        };
-        stdout(
-          `${runtime} MCP server: ${state === 'custom' || state === 'unavailable' ? note[state] : state}`,
-        );
-        return state !== 'missing' && state !== 'outdated';
+        if (removeRetiredMcpServer(runtime, { homeDirectory: home, env }))
+          stdout(`${runtime}: removed the retired lcars MCP server`);
+        return true;
       });
   }
   return exitCode;

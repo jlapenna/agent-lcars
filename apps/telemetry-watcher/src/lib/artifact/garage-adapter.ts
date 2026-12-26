@@ -71,9 +71,7 @@ function collectFiles(
 }
 
 /** The rclone configuration a job's secrets provisioned, if any. */
-export function provisionedRcloneConfig(
-  env: NodeJS.ProcessEnv,
-): string | undefined {
+function provisionedRcloneConfig(env: NodeJS.ProcessEnv): string | undefined {
   const secretDir = env['LCARS_JOB_SECRET_FILES_DIR']?.trim();
   if (!secretDir) return undefined;
   const config = path.join(secretDir, 'garage-rclone');

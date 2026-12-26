@@ -45,9 +45,6 @@ BUILT_BUNDLE="$REPO_ROOT/dist/apps/telemetry-watcher-session-title-cli/$BUNDLE_N
 # `lcars events agent` is its own bundle so other commands never load Pub/Sub.
 EVENTS_NAME=lcars-events-agent.cjs
 BUILT_EVENTS="$REPO_ROOT/dist/apps/telemetry-watcher-events-agent/$EVENTS_NAME"
-# `lcars mcp` is its own bundle so other commands never load the MCP SDK.
-MCP_NAME=lcars-mcp.cjs
-BUILT_MCP="$REPO_ROOT/dist/apps/telemetry-watcher-mcp/$MCP_NAME"
 
 # Homegit links $BIN_DIR/lcars to the published archive's launcher, and a
 # write to that link lands in the archive. The archive also carries
@@ -60,7 +57,7 @@ if [ -e "$LIB_DIR/REVISION" ] || [ -L "$BIN_DIR/lcars" ]; then
 fi
 
 cd "$REPO_ROOT"
-./tools/nx run-many -t session-title-cli hook-cli hook-flush-cli events-agent-cli mcp-cli -p @agent-lcars/telemetry-watcher
+./tools/nx run-many -t session-title-cli hook-cli hook-flush-cli events-agent-cli -p @agent-lcars/telemetry-watcher
 
 if [ ! -f "$BUILT_HOOK" ]; then
   echo "$BUILT_HOOK was not produced by the hook-cli build." >&2
@@ -74,10 +71,6 @@ if [ ! -f "$BUILT_EVENTS" ]; then
   echo "$BUILT_EVENTS was not produced by the events-agent-cli build." >&2
   exit 1
 fi
-if [ ! -f "$BUILT_MCP" ]; then
-  echo "$BUILT_MCP was not produced by the mcp-cli build." >&2
-  exit 1
-fi
 if [ ! -f "$BUILT_BUNDLE" ]; then
   echo "$BUILT_BUNDLE was not produced by the session-title-cli build -- check apps/telemetry-watcher/project.json's outputPath/outputFileName for that target." >&2
   exit 1
@@ -88,7 +81,6 @@ install -m 0644 "$BUILT_BUNDLE" "$LIB_DIR/$BUNDLE_NAME"
 install -m 0644 "$BUILT_HOOK" "$LIB_DIR/$HOOK_NAME"
 install -m 0644 "$BUILT_FLUSHER" "$LIB_DIR/$FLUSHER_NAME"
 install -m 0644 "$BUILT_EVENTS" "$LIB_DIR/$EVENTS_NAME"
-install -m 0644 "$BUILT_MCP" "$LIB_DIR/$MCP_NAME"
 
 # The launcher's shape, and why it resolves Node the way it does, live with
 # its one definition in lcars-launcher.sh.

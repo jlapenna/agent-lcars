@@ -31,6 +31,7 @@ export const ARTIFACT_CLI_USAGE = [
   '  lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open] [--json]',
   '  lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--limit <n>] [--json]',
   '  lcars artifact get <id> [--json]',
+  'Inside a dispatched run, register and list always work. publish outline and feedback need OUTLINE_AGENT_API_KEY, and publish garage needs the garage-rclone file; a job has them only if its recipe grants them.',
 ].join('\n');
 
 export interface ArtifactCommandDeps {

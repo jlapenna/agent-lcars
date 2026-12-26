@@ -187,7 +187,8 @@ Inside a dispatched LCARS run (LCARS_RUN_ID and LCARS_RUN_TOKEN set), the
 subscription belongs to the run's native Work instead: the run ends its turn
 with a waiting deliverable (agent-protocol "Waiting on an event"), and a
 matching event starts a new run of the Work with the notice as its input.
-watches and unwatch then see that Work's subscriptions.`;
+watches and unwatch then see that Work's subscriptions. A run of a GitHub
+issue or pull request cannot watch: LCARS already resumes it on reviews and CI.`;
 }
 
 export interface SessionEventsCommandDeps {

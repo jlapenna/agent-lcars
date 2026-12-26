@@ -764,7 +764,7 @@ if [[ "$*" == *" --mode rpc" ]]; then
 fi
 test -s "$PI_CODING_AGENT_DIR/models.json"
 test -d "$PI_CODING_AGENT_SESSION_DIR"
-[[ "$*" == *"--no-approve --provider homelab --model default"* ]]
+[[ "$*" == *"--no-approve --no-mcp --provider homelab --model default"* ]]
 [[ "$*" == *"--skill $HOME/.claude/plugins/marketplaces/egm/skills "* ]]
 if [[ "$*" == *"--session-id "* ]]; then
   args="$*"
@@ -1918,10 +1918,8 @@ for hook_pipeline in claude codex opencode; do
     grep -qx "$HOOK_TELEMETRY_CREDENTIALS_FILE|[^|][^|]*/[^|][^|]*" "$OPENCODE_ENV_LOG.hook" ||
       fail "hook telemetry opencode: opencode did not see the hook client context ($(cat "$OPENCODE_ENV_LOG.hook"))"
   else
-    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline --only hooks" "$NODE_ARGS_LOG" ||
+    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline" "$NODE_ARGS_LOG" ||
       fail "hook telemetry $hook_pipeline: hook entries were not installed ($(cat "$NODE_ARGS_LOG"))"
-    grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline --only mcp" "$NODE_ARGS_LOG" ||
-      fail "hook telemetry $hook_pipeline: the MCP server was not registered ($(cat "$NODE_ARGS_LOG"))"
   fi
   drain_line="$(grep -nx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
   finalize_line="$(grep -n -- 'runner finalize' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
@@ -1943,11 +1941,9 @@ run_scenario hook-telemetry-unavailable claude
 [ "$rc" -eq 0 ] || fail "hook telemetry unavailable: expected exit 0, got $rc"
 grep -q '^::warning::hook telemetry install failed; this run has no live telemetry' "$scenario_log" ||
   fail "hook telemetry unavailable: no warning annotation ($(cat "$scenario_log"))"
-if grep -q 'integration install claude --only hooks' "$NODE_ARGS_LOG"; then
+if grep -q 'integration install' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: installed hooks without a readable credentials file"
 fi
-grep -q 'integration install claude --only mcp' "$NODE_ARGS_LOG" ||
-  fail "hook telemetry unavailable: the MCP server needs no telemetry credentials but was not registered"
 if grep -qx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: drained a hook spool that was never enabled"
 fi

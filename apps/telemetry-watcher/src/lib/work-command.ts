@@ -70,7 +70,8 @@ export const WORK_CLI_USAGE =
   '       work review park --body-file <path> | work review resolve-threads <thread-id>... (inside an LCARS review run: publish through Console)\n' +
   '       --watch polls every 15 seconds until done, parked, failed, or canceled.\n' +
   '       status exits 1 for failed work (with or without --watch); other states exit 0.\n' +
-  '       owner exits 0 with any verdict (fleet-run, interactive-session, none); 1 when session telemetry was unavailable.';
+  '       owner exits 0 with any verdict (fleet-run, interactive-session, none); 1 when session telemetry was unavailable.\n' +
+  '       Inside a dispatched run only ask, say, inbox, source and review work; the rest need an operator credential, and a run already owns its own work.';
 
 const execFileAsync = promisify(execFile);
 
@@ -100,7 +101,9 @@ export function defaultWorkCommandDeps(
       const sa = env['LCARS_SERVICE_ACCOUNT'];
       if (!sa) {
         throw new Error(
-          'set LCARS_TOKEN, or LCARS_SERVICE_ACCOUNT for gcloud impersonation',
+          env['LCARS_RUN_ID']
+            ? 'this command needs an operator credential, which a dispatched run does not hold; the run already owns the work it was dispatched for'
+            : 'set LCARS_TOKEN, or LCARS_SERVICE_ACCOUNT for gcloud impersonation',
         );
       }
       const { stdout } = await execFileAsync('gcloud', [

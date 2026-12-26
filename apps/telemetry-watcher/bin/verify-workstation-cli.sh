@@ -26,7 +26,7 @@ fail() {
   exit 1
 }
 
-expected='REVISION SHA256SUMS lcars lcars-events-agent.cjs lcars-hook-flush.cjs lcars-hook.cjs lcars-mcp.cjs lcars-session-title.cjs'
+expected='REVISION SHA256SUMS lcars lcars-events-agent.cjs lcars-hook-flush.cjs lcars-hook.cjs lcars-session-title.cjs'
 actual="$(cd "$lib" && find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort | tr '\n' ' ')"
 [ "${actual% }" = "$expected" ] || fail "holds '${actual% }', expected '$expected'"
 
@@ -52,15 +52,6 @@ events_usage="$(run events agent --help)" ||
   fail 'the events-agent bundle exited non-zero for --help'
 grep -q 'Usage: lcars events agent' <<<"$events_usage" ||
   fail 'the launcher did not reach the events-agent bundle'
-# A harness that opens a session and lists tools gets the whole catalog.
-mcp_reply="$(printf '%s\n' \
-  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"verify","version":"1"}}}' \
-  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' |
-  env -i PATH="$PATH" HOME="$home" timeout 30 "$lib/lcars" mcp claude 2>&1)" ||
-  fail 'the MCP bundle exited non-zero'
-grep -q '"name":"get_work_owner"' <<<"$mcp_reply" ||
-  fail 'the MCP bundle did not list its tools'
 # The flusher holds the Firestore client and is only ever started by the
 # other bundles, from the file beside them. `session archive --help` starts
 # it that way and prints its usage without touching the network, which

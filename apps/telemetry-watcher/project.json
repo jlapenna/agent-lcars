@@ -140,34 +140,6 @@
           }
         }
       }
-    },
-    "mcp-cli": {
-      "executor": "@nx/esbuild:esbuild",
-      "outputs": ["{options.outputPath}"],
-      "defaultConfiguration": "production",
-      "options": {
-        "platform": "node",
-        "outputPath": "dist/apps/telemetry-watcher-mcp",
-        "outputFileName": "lcars-mcp.cjs",
-        "format": ["cjs"],
-        "bundle": true,
-        "thirdParty": true,
-        "target": "node24",
-        "main": "apps/telemetry-watcher/src/mcp-cli.ts",
-        "tsConfig": "apps/telemetry-watcher/tsconfig.build.json",
-        "skipTypeCheck": true,
-        "esbuildOptions": {
-          "sourcemap": false
-        }
-      },
-      "configurations": {
-        "development": {},
-        "production": {
-          "esbuildOptions": {
-            "sourcemap": false
-          }
-        }
-      }
     }
   }
 }
