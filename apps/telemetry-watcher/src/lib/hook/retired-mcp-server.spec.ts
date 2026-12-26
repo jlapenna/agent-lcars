@@ -114,6 +114,14 @@ ${CODEX_AFTER}`,
 });
 
 describe("a person's own lcars server", () => {
+  it('keeps a Codex launcher configured in Antigravity', () => {
+    const file = '.gemini/config/mcp_config.json';
+    const body = JSON.stringify({ mcpServers: { lcars: entry('codex') } });
+    put(file, body);
+    expect(remove('agy')).toBe(false);
+    expect(read(file)).toBe(body);
+  });
+
   const MINE = '{"mcpServers":{"lcars":{"command":"mine"}}}';
   const PINNED = `[mcp_servers.lcars]
 command = "sh"
