@@ -8,8 +8,7 @@ export interface ProgramResult {
   readonly stderr: string;
 }
 
-/** Runs a program without blocking: `lcars mcp` serves other calls while an
- *  upload runs. */
+/** Runs a program and collects what it prints. */
 export function runProgram(
   program: string,
   args: readonly string[],

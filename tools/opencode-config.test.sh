@@ -54,10 +54,6 @@ jq -e '.enabled_providers == ["homelab"] and .small_model == "homelab/default"' 
 jq -e '(.provider.homelab.models.default.options.reasoningEffort // null) == null' "$config" >/dev/null ||
   fail "opencode.json must leave reasoning effort to the model default; review mode adds its own budget"
 
-# --- LCARS MCP server ----------------------------------------------------------
-jq -e '.mcp.lcars == {type: "local", command: ["lcars", "mcp", "opencode"], enabled: true}' "$config" >/dev/null ||
-  fail "opencode.json must register the LCARS MCP server"
-
 # --- plugin folders & permissions --------------------------------------------
 jq -e '.plugin == ["./context-lifecycle", "./lcars-telemetry", "./hindsight"]' "$config" >/dev/null ||
   fail "opencode.json must load the three folder plugins (./context-lifecycle, ./lcars-telemetry, ./hindsight)"

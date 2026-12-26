@@ -54,14 +54,12 @@ const HOOK = 'telemetry-watcher-hook/lcars-hook.cjs';
 const FLUSH = 'telemetry-watcher-hook-flush/lcars-hook-flush.cjs';
 const TITLE = 'telemetry-watcher-session-title-cli/lcars-session-title.cjs';
 const EVENTS = 'telemetry-watcher-events-agent/lcars-events-agent.cjs';
-const MCP = 'telemetry-watcher-mcp/lcars-mcp.cjs';
 const print = (usage: string) =>
   `console.log(${JSON.stringify(usage)}, JSON.stringify(process.argv.slice(2)));\n`;
 const BUNDLES: Record<string, string> = {
   [HOOK]: print('usage: lcars hook claude'),
   [FLUSH]: "console.log('usage: lcars session archive');\n",
   [EVENTS]: print('Usage: lcars events agent'),
-  [MCP]: print('{"name":"get_work_owner"}'),
   [TITLE]: `if (process.argv.slice(2).join(' ') === 'session archive --help')
   require(require('node:path').join(__dirname, 'lcars-hook-flush.cjs'));
 else ${print('usage: session title')}`,
@@ -90,7 +88,7 @@ function unpack(root: string, archive: string): string {
 }
 
 describe('package-workstation-cli.sh', () => {
-  it('packs the launcher, the five bundles, their checksums and the revision', () => {
+  it('packs the launcher, the four bundles, their checksums and the revision', () => {
     const root = tempRoot();
     const { out, result, archive } = pack(root);
     expect(result.status, result.stderr).toBe(0);
@@ -103,7 +101,6 @@ describe('package-workstation-cli.sh', () => {
       'lcars-events-agent.cjs',
       'lcars-hook-flush.cjs',
       'lcars-hook.cjs',
-      'lcars-mcp.cjs',
       'lcars-session-title.cjs',
     ]);
 
@@ -160,9 +157,6 @@ describe('package-workstation-cli.sh', () => {
     expect(run(link, ['events', 'agent', '--help'], env).stdout).toBe(
       'Usage: lcars events agent ["events","agent","--help"]\n',
     );
-    expect(run(link, ['mcp', 'pi'], env).stdout).toBe(
-      '{"name":"get_work_owner"} ["mcp","pi"]\n',
-    );
     expect(run(link, ['session', 'title', 'a b'], env).stdout).toBe(
       'usage: session title ["session","title","a b"]\n',
     );
@@ -197,14 +191,6 @@ describe('verify-workstation-cli.sh', () => {
     const result = run(VERIFY, [pack(root, SOURCE, 'out', from).archive]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('did not reach the hook bundle');
-  });
-
-  it('rejects an MCP bundle that lists no tools', () => {
-    const root = tempRoot();
-    const from = dist(root, { [MCP]: 'process.exit(0);\n' });
-    const result = run(VERIFY, [pack(root, SOURCE, 'out', from).archive]);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('did not list its tools');
   });
 
   it.each([
