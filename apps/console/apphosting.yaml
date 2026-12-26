@@ -1,8 +1,9 @@
 # Settings for Agent LCARS Frontend (on Cloud Run).
 # See https://firebase.google.com/docs/app-hosting/configure#cloud-run
 scripts:
-  # A workflow_run build has passed Verify for the checked-out revision.
-  # Keep the Nx prerequisite checks for builds without that guarantee.
+  # An image from a workflow_run build is imported only after Verify passed for
+  # its revision; CI builds one that way beside Verify. Keep the Nx prerequisite
+  # checks for builds without that guarantee.
   buildCommand: |-
     if [ "${GITHUB_EVENT_NAME:-}" = workflow_run ]; then
       pnpm exec tsc --noEmit -p apps/console/tsconfig.typecheck.json &&

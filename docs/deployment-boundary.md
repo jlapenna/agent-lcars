@@ -223,7 +223,19 @@ when a caller omits or empties the legacy override variables.
 
 `deploy-console.yml` runs admission, native container construction, and
 App Hosting import as three separate jobs. Admission runs on the
-`agent-lcars-ci-control` lane and import on `agent-lcars-ci`. Construction
+`agent-lcars-ci-control` lane and import on `agent-lcars-ci-light`.
+
+CI's `Build Console image` job on a push to main builds the same image while
+`Verify` runs, and construction reuses it. Reuse needs an unexpired artifact
+named for the source commit, in the CI run that triggered the deployment, whose
+manifest names that commit and whose archive matches its recorded checksum.
+Anything else, including a manual or recovered deployment, builds from source.
+An early image grants nothing: it holds no deployment credential, `Verify`
+ignores the job's result, and nothing is imported until admission has seen
+`Verify` succeed. The CI run does not end until this job does, so a deployment
+and the next main run wait for it; it stops after 8 minutes.
+
+Construction
 stays on GitHub-hosted `ubuntu-slim` because the production image is native
 amd64 and ARC lanes can place a job on the arm64 overflow nodes; it uses that
 lane's 1 CPU, 5 GiB RAM, 14 GiB storage envelope and a 15-minute deadline. The build uploads an immutable container artifact;
