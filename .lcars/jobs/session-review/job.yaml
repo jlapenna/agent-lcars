@@ -1,0 +1,12 @@
+version: 1
+uses: session-review
+triggers:
+  manual: true
+  schedule:
+    cron: '0 6 * * 1'
+    timezone: America/Los_Angeles
+with:
+  instructions: >-
+    Dispatched runs of every repository follow
+    `agents/shared/skills/agent-protocol`, so a fix there reaches the whole
+    fleet. Its reading budget is enforced by a contract test.
