@@ -379,8 +379,38 @@ it('logs whether a renewed Codex login was saved, without token text', async () 
     unknown.fake.afterSave = undefined;
     unknown.now.setTime(unknown.now.getTime() + 6 * 60 * 1000);
     await recoverCodexCredentialOperations(unknown.context);
-    expect(events('lcars-codex-login').map((e) => e['outcome'])).toEqual([
-      'renewed',
+    expect(events('lcars-codex-login')).toEqual([
+      expect.objectContaining({
+        outcome: 'renewed',
+        refreshDueAt: REFRESH_DUE_AT,
+      }),
+    ]);
+    expect(
+      (await unknown.store.readCredentialWindow('codex'))?.refreshDueAt,
+    ).toBe(REFRESH_DUE_AT);
+
+    // The save and its receipt are stored, but the answer to the latter is lost.
+    structured.mockClear();
+    const confirmed = await recipeFixture();
+    const transactRun = confirmed.store.transactRun.bind(confirmed.store);
+    let lost = false;
+    vi.spyOn(confirmed.store, 'transactRun').mockImplementation(
+      async (input) => {
+        const decided = await transactRun(input);
+        const stored = await confirmed.store.readRun(confirmed.runId);
+        if (!lost && stored?.credentialWriteReceipt !== undefined) {
+          lost = true;
+          throw new Error('lost acknowledgement');
+        }
+        return decided;
+      },
+    );
+    expect((await confirmed.call('PUT', renewed)).status).toBe(500);
+    expect(events('lcars-codex-login')).toEqual([
+      expect.objectContaining({
+        outcome: 'renewed',
+        refreshDueAt: REFRESH_DUE_AT,
+      }),
     ]);
 
     structured.mockClear();

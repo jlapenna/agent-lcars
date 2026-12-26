@@ -810,12 +810,19 @@ export async function persistCodexCredential(
   // let another owner rotate while the original request is still in flight.
   const current = await context.store.readRun(run.runId);
   // A write with no answer may still have landed: recovery settles it and
-  // reports the result.
-  if (
-    operationError !== undefined &&
-    current?.credentialOperation?.mutation?.kind !== 'auth-write'
-  )
-    recordSaveFailure();
+  // reports the result. A stored receipt proves it landed even though the
+  // answer to recording that was lost.
+  if (operationError !== undefined && !persisted) {
+    if (current !== undefined && confirmedSave(current))
+      recordCodexLoginOutcome({
+        outcome: 'renewed',
+        runId: run.runId,
+        restoredGeneration: input.generation,
+        refreshDueAt: await recordCodexWindow(context, input.authBase64),
+      });
+    else if (current?.credentialOperation?.mutation?.kind !== 'auth-write')
+      recordSaveFailure();
+  }
   if (
     lease !== undefined &&
     current?.credentialOperation?.id === operation.id &&
@@ -895,6 +902,14 @@ export async function recoverCodexCredentialOperations(
             outcome: fenced.receipt === undefined ? 'save_failed' : 'renewed',
             runId: run.runId,
             restoredGeneration: operation.mutation.expectedGeneration,
+            // The reservation is still held, so this is the login it saved.
+            refreshDueAt:
+              fenced.receipt === undefined
+                ? undefined
+                : await context.codexAuth.read().then(
+                    (saved) => recordCodexWindow(context, saved.authBase64),
+                    () => undefined,
+                  ),
           });
       }
       const current = await context.store.readRun(run.runId);
