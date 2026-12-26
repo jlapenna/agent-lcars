@@ -291,7 +291,10 @@ test('one Work follow-up dialog creates a linked task while retaining the origin
   ).toBeVisible();
   await expect(
     page.getByRole('link', { name: 'original task', exact: true }),
-  ).toHaveAttribute('href', '/work/' + NATIVE_WORK_ID);
+  ).toHaveAttribute(
+    'href',
+    new URL('/work/' + NATIVE_WORK_ID, page.url()).href,
+  );
   expect((await readNativeRuns()).map((run) => run.runId)).toEqual(
     originalRuns.map((run) => run.runId),
   );

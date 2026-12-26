@@ -96,6 +96,8 @@ export interface QuickTaskFollowUp {
   sourceHref: string;
   /** Reuse the owning reply path; false keeps the draft open on refusal. */
   continueTask?: (text: string, fresh: boolean) => Promise<boolean>;
+  /** Owned above a round's dialog so a live round update cannot discard it. */
+  draft?: { text: string; onChange: (text: string) => void };
 }
 
 /**
@@ -133,7 +135,9 @@ export function QuickTaskDialog({
 }) {
   const router = useRouter();
   const [opened, setOpened] = useState(false);
-  const [description, setDescription] = useState('');
+  const [localDescription, setLocalDescription] = useState('');
+  const description = followUp?.draft?.text ?? localDescription;
+  const setDescription = followUp?.draft?.onChange ?? setLocalDescription;
   const [screenshot, setScreenshot] = useState<File | null>(null);
   const [source, setSource] =
     useState<QuickTaskSourceContext>(emptySourceContext);
@@ -157,7 +161,7 @@ export function QuickTaskDialog({
   const requestDescription = followUp
     ? description.trim() +
       '\n\nFollow-up to [original task](' +
-      followUp.sourceHref +
+      new URL(followUp.sourceHref, window.location.origin).href +
       ')'
     : description;
 
@@ -420,16 +424,20 @@ export function QuickTaskDialog({
       return;
     }
     const text = description.trim();
-    if (!text || continueInFlightRef.current || !followUp?.continueTask) return;
+    if (
+      !text ||
+      screenshot ||
+      continueInFlightRef.current ||
+      !followUp?.continueTask
+    )
+      return;
     continueInFlightRef.current = true;
     setContinuing(true);
     const continueTask = followUp.continueTask;
     startTransition(async () => {
       try {
         if (await continueTask(text, fresh)) {
-          setDescription('');
-          setFresh(false);
-          setSource(emptySourceContext());
+          resetDraft();
           setOpened(false);
         }
       } catch (error) {
@@ -443,6 +451,18 @@ export function QuickTaskDialog({
         setContinuing(false);
       }
     });
+  };
+
+  const resetDraft = () => {
+    setDescription('');
+    setPriority('normal');
+    setFallbackPipelines([]);
+    setReadOnlyReport(false);
+    setFresh(false);
+    setSeparateTask(!followUp?.continueTask);
+    setScreenshot(null);
+    setFileGithubIssue(false);
+    setSource(emptySourceContext());
   };
 
   const handleCreate = () => {
@@ -498,15 +518,7 @@ export function QuickTaskDialog({
       ...(screenshot ? { file: screenshot } : {}),
       ...(fileGithubIssue && !readOnlyReport ? { fileGithubIssue: true } : {}),
     };
-    setDescription('');
-    setPriority('normal');
-    setFallbackPipelines([]);
-    setReadOnlyReport(false);
-    setFresh(false);
-    setSeparateTask(!followUp?.continueTask);
-    setScreenshot(null);
-    setFileGithubIssue(false);
-    setSource(emptySourceContext());
+    resetDraft();
     close();
     notifications.show(pendingNotification(request));
     launchSubmission(request);
@@ -650,11 +662,28 @@ export function QuickTaskDialog({
           maxRows={10}
         />
         {continuingTask && (
-          <NewSessionCheckbox
-            checked={fresh}
-            onChange={setFresh}
-            disabled={continuing}
-          />
+          <>
+            {screenshot && (
+              <Stack gap="xs">
+                <Text role="alert" size="sm">
+                  Screenshots can only be sent with a separate task. Remove the
+                  screenshot to continue this task.
+                </Text>
+                <Button
+                  variant="default"
+                  disabled={continuing}
+                  onClick={() => setScreenshot(null)}
+                >
+                  Remove screenshot
+                </Button>
+              </Stack>
+            )}
+            <NewSessionCheckbox
+              checked={fresh}
+              onChange={setFresh}
+              disabled={continuing}
+            />
+          </>
         )}
         {!continuingTask && (
           <>
@@ -804,6 +833,7 @@ export function QuickTaskDialog({
           <Button
             disabled={
               continuing ||
+              (continuingTask && screenshot !== null) ||
               !description.trim() ||
               (!continuingTask &&
                 (!selectedRepo || pipelineOptions.length === 0))

@@ -331,6 +331,7 @@ export function WorkActions({
                 context: context ?? { title: label ?? id },
                 sourceHref: itemHref({ workId: id }),
                 continueTask,
+                draft: { text: replyText, onChange: setReplyText },
               }}
             />
           ) : (

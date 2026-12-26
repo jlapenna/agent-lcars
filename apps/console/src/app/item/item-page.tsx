@@ -38,6 +38,7 @@ import {
 import { DeployStatus } from '../work/deploy-status';
 import { EditWork } from '../work/edit-work';
 import { WorkSourceEvents } from '../work/event-work-activity';
+import { RelatedWork } from '../work/related-work';
 import { WorkActions } from '../work/work-actions';
 import { AcceptancePanel } from './acceptance-panel';
 import { ItemHandoff, takeoverAnchor } from './item-handoff';
@@ -126,9 +127,26 @@ export function nativeItemActions(
   workspace = false,
   watchedRepos: WatchedRepo[] = [],
 ) {
-  return isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
+  if (
+    isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
     item.state === 'canceled' ||
-    (item.spec.pipeline === 'goose' && item.state === 'done') ? undefined : (
+    (item.spec.pipeline === 'goose' && item.state === 'done')
+  ) {
+    return item.state === 'done' &&
+      watchedRepos.some(
+        (repo) => repoKey(repo) === workRepository(item.spec),
+      ) ? (
+      <RelatedWork
+        repos={watchedRepos}
+        repository={workRepository(item.spec)}
+        kind="task"
+        id={item.id}
+        title={item.spec.title}
+        message={latestRun(item.runs)?.result?.message}
+      />
+    ) : undefined;
+  }
+  return (
     <WorkActions
       key={item.id}
       workspace={workspace}

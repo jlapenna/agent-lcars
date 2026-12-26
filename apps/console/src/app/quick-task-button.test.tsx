@@ -41,6 +41,8 @@ describe('Task follow-up', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:follow-up');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     window.history.replaceState(null, '', '/work?focus=' + id);
     (createItem as Mock).mockResolvedValue([null, { id: 'created' }]);
   });
@@ -121,7 +123,9 @@ describe('Task follow-up', () => {
     const request = (createItem as Mock).mock.calls[0][0];
     expect(request.spec.target.repo).toBe('supersprinklesracing/sprinkles');
     expect(request.spec.description).toContain('Add a snapshot report.');
-    expect(request.spec.description).toContain('](/work/' + id + ')');
+    expect(request.spec.description).toContain(
+      '](' + window.location.origin + '/work/' + id + ')',
+    );
     expect(options.continueTask).not.toHaveBeenCalled();
   });
 
@@ -190,6 +194,81 @@ describe('Task follow-up', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create task' }));
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+  });
+
+  it('requires removing creation-only evidence before continuing and clears creation options on success', async () => {
+    const options = followUp();
+    await openFollowUp(options);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Check snapshots too.' },
+    });
+    fireEvent.click(
+      screen.getByRole('radio', { name: 'Create a separate task' }),
+    );
+    fireEvent.change(screen.getByLabelText('Screenshot file'), {
+      target: {
+        files: [new File(['image'], 'failure.png', { type: 'image/png' })],
+      },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'File a GitHub issue to track this work',
+      }),
+    );
+    fireEvent.click(screen.getByRole('radio', { name: 'Continue this task' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Screenshots can only be sent with a separate task.',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Continue task' }),
+    ).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole('textbox'), {
+      key: 'Enter',
+      ctrlKey: true,
+    });
+    expect(options.continueTask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove screenshot' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue task' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Follow up', exact: true }),
+    );
+    await screen.findByRole('dialog');
+    fireEvent.click(
+      screen.getByRole('radio', { name: 'Create a separate task' }),
+    );
+    expect(
+      screen.queryByRole('img', { name: /Screenshot preview/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'File a GitHub issue to track this work',
+      }),
+    ).not.toBeChecked();
+    expect(createItemWithEvidence).not.toHaveBeenCalled();
+  });
+
+  it('retains an absolute source link when a separate task is also filed on GitHub', async () => {
+    (createTrackingIssue as Mock).mockResolvedValue([
+      null,
+      { number: 123, url: 'https://github.com/example/repo/issues/123' },
+    ]);
+    await openFollowUp();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Add a new report.' },
+    });
+    fireEvent.click(
+      screen.getByRole('radio', { name: 'Create a separate task' }),
+    );
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'File a GitHub issue to track this work',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Create task' }));
+    await waitFor(() => expect(createTrackingIssue).toHaveBeenCalledTimes(1));
+    const { body } = (createTrackingIssue as Mock).mock.calls[0][0];
+    expect(body).toContain('](' + window.location.origin + '/work/' + id + ')');
   });
 });
 

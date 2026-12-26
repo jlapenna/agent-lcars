@@ -104,6 +104,54 @@ const sectionOrder = () =>
   screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 describe('native item page', () => {
+  it.each(['source-managed', 'recipe'] as const)(
+    'offers separate follow-up on a completed %s item in Full details',
+    async (kind) => {
+      const item: ItemView = {
+        ...parkedItem,
+        state: 'done',
+        ...(kind === 'source-managed'
+          ? { origin: { ...parkedItem.origin, principal: 'svc:fleet-triage' } }
+          : {
+              spec: {
+                title: parkedItem.spec.title,
+                description: parkedItem.spec.description,
+                target: { repo: 'jlapenna/agent-lcars' },
+                pipeline: 'goose',
+                priority: 'background',
+                jobOccurrence: 'a'.repeat(64),
+              },
+            }),
+      };
+      render(
+        <MantineProvider>
+          <ItemPageContent
+            detail={{ status: 'ok', item }}
+            canViewSessions={false}
+            watchedRepos={[{ owner: 'jlapenna', name: 'agent-lcars' }]}
+          />
+        </MantineProvider>,
+      );
+      const followUp = screen.getByRole('button', {
+        name: 'Follow up',
+        exact: true,
+      });
+      fireEvent.click(followUp);
+      const dialog = await screen.findByRole(
+        'dialog',
+        { name: 'Follow up' },
+        { timeout: 5_000 },
+      );
+      expect(
+        within(dialog).getByText(
+          'Create a separate task linked to the original.',
+        ),
+      ).toBeVisible();
+      expect(
+        within(dialog).queryByRole('button', { name: 'Continue task' }),
+      ).toBeNull();
+    },
+  );
   it('shows one acceptance panel per PR and preserves the workflow merge anchor across runs', () => {
     const mergeCommit = 'c'.repeat(40);
     function run(
