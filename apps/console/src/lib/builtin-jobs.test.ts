@@ -69,6 +69,17 @@ describe('built-in jobs', () => {
     },
   );
 
+  it.each(['ci-times', 'dev-speed', 'session-review'])(
+    "%s does not park on another repository's problem",
+    (name) => {
+      // Every repository runs these, so one shared cause would otherwise ask
+      // the maintainer the same question once per repository.
+      expect(prompt(use(name))).toMatch(
+        /belong to another repository are not a reason to park/,
+      );
+    },
+  );
+
   it('applies parameters and overrides and keeps the rest', () => {
     const base = use('ci-times');
     const changed = use('ci-times', {
