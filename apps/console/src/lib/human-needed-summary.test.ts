@@ -59,6 +59,7 @@ describe('human-needed summarization', () => {
     expect(JSON.parse(init.body)).toMatchObject({
       model: 'small-summary-model',
       reasoning_effort: 'none',
+      response_format: { type: 'json_schema' },
       messages: [
         { role: 'system', content: expect.any(String) },
         { role: 'user', content: result.message },
@@ -116,15 +117,6 @@ describe('human-needed summarization', () => {
   });
 
   it.each([
-    {
-      output: {
-        actions: [
-          { text: 'Invented command', command: 'deployctl apply --force' },
-          actions[0],
-        ],
-      },
-      reason: 'invented-command',
-    },
     { output: { actions: [actions[0]] }, reason: 'invalid-summary' },
     {
       output: { actions: [...actions, ...actions] },
@@ -151,6 +143,81 @@ describe('human-needed summarization', () => {
       );
     },
   );
+
+  const fenced = {
+    ...result,
+    message: [
+      'Human ask: restart the exporter, then run `git status`.',
+      '',
+      '1. On the host:',
+      '',
+      '   ```bash',
+      '   cd /srv/exporter',
+      '   rm -rf ./cache/tmp',
+      '   systemctl restart exporter',
+      '   ```',
+    ].join('\n'),
+  };
+  it.each([
+    'git status',
+    'systemctl restart exporter',
+    'cd /srv/exporter\nrm -rf ./cache/tmp',
+  ])('keeps a command the handoff gives as code: %s', async (command) => {
+    fetchMock.mockResolvedValue(
+      response({ actions: [{ text: 'Run it.', command }, actions[0]] }),
+    );
+    expect(
+      (await summarizeHumanNeeded(fenced)).humanNeededActions?.[0],
+    ).toEqual({ text: 'Run it.', command });
+  });
+
+  it.each([
+    ['a blank', ''],
+    ['a placeholder', 'N/A'],
+    ['an invented command', 'deployctl apply --force'],
+    ['handoff prose', 'restart the exporter'],
+    ['a shortened command', 'rm -rf ./cache'],
+  ])(
+    'drops %s from the command field and keeps the action',
+    async (_, command) => {
+      fetchMock.mockResolvedValue(
+        response({ actions: [{ text: 'Do it.', command }, actions[0]] }),
+      );
+      expect((await summarizeHumanNeeded(fenced)).humanNeededActions).toEqual([
+        { text: 'Do it.' },
+        actions[0],
+      ]);
+    },
+  );
+
+  it.each([
+    ['a comment marker', '  ```\n# rm -rf ./cache\n  ```', 'rm -rf ./cache'],
+    ['the first characters', '  ```\ngit status\n  ```', 't status'],
+  ])(
+    'never strips %s from an under-indented line',
+    async (_, message, command) => {
+      fetchMock.mockResolvedValue(
+        response({ actions: [{ text: 'Run it.', command }, actions[0]] }),
+      );
+      expect(
+        (await summarizeHumanNeeded({ ...result, message })).humanNeededActions,
+      ).toEqual([{ text: 'Run it.' }, actions[0]]);
+    },
+  );
+
+  it.each([
+    ['an under-indented line', '  ```\ngit status\n  ```'],
+    ['CRLF line endings', '```\r\ncd /srv\r\ngit status\r\n```\r\n'],
+  ])('keeps a whole command from a block with %s', async (_, message) => {
+    const command = 'git status';
+    fetchMock.mockResolvedValue(
+      response({ actions: [{ text: 'Run it.', command }, actions[0]] }),
+    );
+    expect(
+      (await summarizeHumanNeeded({ ...result, message }))
+        .humanNeededActions?.[0],
+    ).toEqual({ text: 'Run it.', command });
+  });
 
   it('rejects content that is not JSON as an invalid summary', async () => {
     fetchMock.mockResolvedValue(

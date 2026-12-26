@@ -9,8 +9,12 @@ message: for an overflowed handoff it is a head-and-tail preview, so its digest
 differs from the full message's, and actions in the omitted middle are not
 available to the summary. That Work's result holds 2–3 short actions
 (`humanNeededActions`); the parked run's original result is never rewritten.
-Commands sort first and must be exact excerpts from the handoff. The summary is
-a reading aid, never an authorization or an executable action.
+Commands sort first. A command is kept only when it is copied exactly from code
+in the handoff: a whole inline code span, or whole lines of a fenced block.
+Console drops anything else the model puts in the command field and keeps the
+action's text, so a blank, a link or invented wording never appears as a
+command and never costs the summary. The summary is a reading aid, never an
+authorization or an executable action.
 
 Readers project the actions onto a finished parked run with
 `readHandoffActions` (`apps/console/src/lib/handoff-summary-work.ts`). Its
@@ -56,7 +60,7 @@ Configure these three settings together on the Console runtime:
 | Setting                               | Value                                                                         |
 | ------------------------------------- | ----------------------------------------------------------------------------- |
 | `AGENT_LCARS_HANDOFF_SUMMARY_URL`     | Full HTTPS URL of a trusted OpenAI-compatible `/v1/chat/completions` endpoint |
-| `AGENT_LCARS_HANDOFF_SUMMARY_MODEL`   | An endpoint-supported small model with JSON object response support           |
+| `AGENT_LCARS_HANDOFF_SUMMARY_MODEL`   | An endpoint-supported small model with JSON schema response support           |
 | `AGENT_LCARS_HANDOFF_SUMMARY_API_KEY` | Dedicated server credential from Secret Manager                               |
 
 This deployment uses the existing local-only LiteLLM `default` route at
@@ -78,7 +82,8 @@ source publication alone does not enable this feature in production. Never
 put secret values in application configuration or Terraform.
 
 The request sends only the bounded final handoff message preview (up to 16,384 characters, `RUN_MESSAGE_PREVIEW_MAX`),
-requests JSON with a 1,200-token output cap, permits no tools or redirects,
+requests JSON in the action schema's shape (`response_format: json_schema`)
+with a 1,200-token output cap, permits no tools or redirects,
 disables model reasoning for this short extraction task,
 and allows at most 120 seconds per attempt. Before calling the model, the
 attempt rechecks that the source run is still parked with the same message
@@ -87,7 +92,7 @@ before the tick's deadline for settlement; with five seconds or less
 remaining, the attempt is not started or its claim is released. The streamed response
 is capped at 64 KiB before decoding or JSON parsing, and must contain exactly
 one choice. Unread response data is canceled on failure. Non-park outcomes make
-no LLM call. Invalid output, invented commands, timeout and upstream failure
+no LLM call. Invalid output, timeout and upstream failure
 report the summary attempt as `summary-unavailable` and leave the parked run and
 its complete original message untouched. The failed attempt's `result.message`
 carries exactly one bounded reason (`SummaryFailureReason` in
@@ -103,7 +108,6 @@ redirect, so both are `upstream-unavailable`:
 | `upstream-refused`     | Any other non-2xx status, such as 401, 403 or 404                           |
 | `invalid-response`     | Missing, oversized, undecodable or non-JSON body, or not exactly one choice |
 | `invalid-summary`      | The choice's content is not JSON matching the summary schema                |
-| `invented-command`     | A handoff action's command is not copied byte-for-byte from the handoff     |
 | `source-changed`       | The handoff source run is no longer parked with the same message hash       |
 | `internal`             | Any other Console failure                                                   |
 
