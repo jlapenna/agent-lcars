@@ -1797,6 +1797,21 @@ Distinguish CI test evidence from isolated observations and unknowns.
 Never override stale or contradictory live checks. One reproducible
 application failure may start one protected correction proposal per head.
 
+An admin can turn verification off on Console Settings, under **Merge
+verification**. It is on until the first save. While it is off, LCARS starts no
+verification report, so no correction follows from one. A pull request that
+would have needed a report ends as `verification off` and is not verified if
+the setting is turned on again later. A report already started finishes and is
+used. Reading named checks, regression capture, failure investigation and
+pre-merge review and CI are unaffected.
+
+The setting is `console-settings/merge-verification` in the application
+dispatch database. Its `revisions` subcollection holds each edit, written the
+way [Runner drivers](#rollout) are. The Console reads it before starting each
+report, so a save needs no deploy. If it cannot be read within two seconds, or
+is invalid, LCARS starts no report and tries again five minutes later, within
+the admission window below.
+
 A prior marked change request with a failed criterion followed by a
 different approved merged revision qualifies for automatic regression
 capture. Reuse the manual case identity and spec. Check existing coverage,

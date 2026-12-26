@@ -220,6 +220,13 @@ save. The next run to start uses the one-shot CLI. Runs already started keep
 their driver; cancel one with `lcars work cancel` if it is stuck. Read a run's
 `queue.drive` from the Work API to confirm its path.
 
+### Turn off merge verification
+
+On Console Settings, clear **Verify merged pull requests automatically** under
+**Merge verification** and save. LCARS starts no more verification reports.
+Cancel one already running with `lcars work cancel`. Pull requests merged while
+it is off are not verified later.
+
 ### Verify a code-review pause
 
 Use the Console Review policy setting and reload it to confirm the saved revision
