@@ -254,6 +254,17 @@ repository scope in New work, group links and the return path from a
 conversation.
 
 **Actions.** Open creation, edits, replies and follow-ups in dialogs.
+Use **Retry** for the same native retry action in Work, stopped-work rows and
+Full details, with **Retry requested** as its acceptance feedback. Keep the
+existing admission and session choices. The creation dialog is **New work**;
+its submission says **Start work** for a change or **Start report** for a
+read-only report. Follow-up submission retains **Continue task** and
+**Create task**, which distinguish its two outcomes.
+For each open pull request with failing checks, offer one **Request a fix**
+contextual start and omit the competing **Start from PR** control. If that
+request is featured above Progress, do not repeat it in the same pull
+request's Progress section. Passing and closed pull requests keep their
+ordinary contextual start. Keep source references, drafts and permissions.
 Let the developer start a separate task from a previous task, issue, pull
 request or failing check. Prefill the repository and source reference in
 an editable New work draft. Only submission starts work.
@@ -344,7 +355,7 @@ The idle section is drawn under "All work" as it is under the default.
    decide which actions are available. Keep evidence and run records
    available for investigation without interleaving them with the reply.
    Offer **Start a new session** beside Work and Inbox agent replies,
-   GitHub issue Retrigger and Run, and issue-backed Redispatch. It starts
+   GitHub issue Retrigger and Run, and issue-backed Retry. It starts
    unchecked and applies only to that submission. Keep the choice with
    the draft through sign-in or a dispatch retry. Omit it for comment-only
    replies, pull requests and actions that always start fresh.
