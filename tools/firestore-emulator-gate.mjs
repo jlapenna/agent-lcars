@@ -1,4 +1,4 @@
-// The owning gate for @agent-lcars/orchestrator:test-firestore (issue #2592).
+// The owning gate for @agent-lcars/console:test-firestore (issue #2592).
 //
 // The required Verify step runs the Store and authenticated HTTP contracts inside
 // `firebase emulators:exec`, which downloads the Firestore emulator jar from

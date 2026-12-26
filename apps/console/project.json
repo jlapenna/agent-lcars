@@ -140,6 +140,49 @@
         "command": "node tools/saved-session/verify.mjs",
         "forwardAllArgs": true
       }
+    },
+    "test-firestore": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^default",
+        "{workspaceRoot}/.lcars/**/*",
+        "{workspaceRoot}/**/tsconfig*.json",
+        "{workspaceRoot}/vitest.config.base.mts",
+        "{workspaceRoot}/pnpm-workspace.yaml",
+        "{workspaceRoot}/firebase.json",
+        "{workspaceRoot}/tools/firestore-emulator-gate.mjs",
+        "{workspaceRoot}/tools/test-firestore-contracts.sh",
+        {
+          "env": "CI"
+        },
+        {
+          "env": "FIRESTORE_EMULATOR_BINARY_PATH"
+        },
+        {
+          "env": "FIRESTORE_EMULATOR_VERSION"
+        },
+        {
+          "env": "FIRESTORE_GATE_EXEC_CMD"
+        },
+        {
+          "env": "FIRESTORE_GATE_INFO_JSON"
+        },
+        {
+          "env": "FIRESTORE_GATE_SETUP_CMD"
+        },
+        {
+          "runtime": "node --version && \"${JAVA_HOME:+$JAVA_HOME/bin/}java\" -version 2>&1"
+        },
+        {
+          "runtime": "git ls-files -s tools/test-firestore-contracts.sh | cut -c1-6"
+        }
+      ],
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "node tools/firestore-emulator-gate.mjs run"
+      }
     }
   }
 }

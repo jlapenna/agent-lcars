@@ -4,14 +4,5 @@
   "sourceRoot": "libs/orchestrator/src",
   "projectType": "library",
   "tags": ["platform:shared", "scope:shared"],
-  "targets": {
-    "test-firestore": {
-      "executor": "nx:run-commands",
-      "cache": false,
-      "options": {
-        "cwd": "{workspaceRoot}",
-        "command": "node tools/firestore-emulator-gate.mjs run"
-      }
-    }
-  }
+  "targets": {}
 }

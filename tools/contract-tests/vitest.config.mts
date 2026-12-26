@@ -7,11 +7,11 @@ import { vitestTsconfigPaths } from '../../vitest.config.base.mts';
 // Standalone config for repository tooling and cross-project contracts.
 // These tests span the repo root (.github/workflows/*.yml),
 // apps/console/src/lib, and operator-only tools that do not belong to an Nx
-// application/library project. They run directly via `pnpm check:contracts`
-// (see package.json) from the CI Verify job, not through
-// `nx run-many -t test`. CI policy contracts live in the same required
-// contract lane: every check must have a consumer, so there is no separate
-// advisory self-test lane.
+// application/library project. The CI Verify job runs them through
+// `pnpm check:contracts`, a cached root target whose input is every tracked
+// file (docs/nx-remote-cache.md), not through `nx run-many -t test`. CI policy
+// contracts live in the same required contract lane: every check must have a
+// consumer, so there is no separate advisory self-test lane.
 export default defineConfig({
   root: path.resolve(import.meta.dirname, '../..'),
   plugins: [

@@ -163,6 +163,31 @@ absent-hash GET above from the CI network, then start a fresh run so it receives
 the updated secret. The local file setup and its authentication probe do not
 validate or replace an explicitly exported CI token.
 
+Two checks span projects, so their inputs are declared rather than inferred
+from one project:
+
+- **`@agent-lcars/console:test-firestore`** runs the Firestore store and
+  authenticated HTTP contracts. Console depends on every project those tests
+  import, so its inputs are all files of Console and of its dependency
+  projects, the scheduled job definitions in `.lcars/`, the shared Vitest and
+  TypeScript configuration, the emulator gate and contract scripts,
+  `firebase.json`, the lockfile (which fixes the emulator version), the Node
+  and Java versions, and the environment variables that change what the gate
+  runs. The emulator starts empty and local, so nothing else decides the
+  result.
+- **`@repo/source:check-contracts`** (`pnpm check:contracts`) reads workflows,
+  docs, scripts and source across the repository. Its input is every tracked
+  file, so any change at all runs it again. It replays only for an identical
+  tree, such as `main` right after a pull request that was tested on the
+  current base. Do not narrow it to a list of paths: a new contract test could
+  read a file outside the list and a stale pass would hide the failure.
+
+Nx hashes file contents only, not symlinks or executable bits. Both targets
+therefore also hash what the Git index records for the ones they depend on.
+
+A test that starts reading a file outside its target's inputs must add that
+file to the inputs in the same change.
+
 The E2E targets are explicitly `cache: false`, so a prior green test run can
 never be replayed while Nx still restores cached deterministic dependency
 artifacts. Its hermetic environment forwards only the complete L2
