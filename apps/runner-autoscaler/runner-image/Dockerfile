@@ -138,8 +138,7 @@ RUN node -e 'require("node:fs").writeFileSync("/playwright-package.json", JSON.s
 RUN ./tools/nx bundle @agent-lcars/telemetry-watcher && \
     ./tools/nx session-title-cli @agent-lcars/telemetry-watcher && \
     ./tools/nx hook-cli @agent-lcars/telemetry-watcher && \
-    ./tools/nx hook-flush-cli @agent-lcars/telemetry-watcher && \
-    ./tools/nx mcp-cli @agent-lcars/telemetry-watcher
+    ./tools/nx hook-flush-cli @agent-lcars/telemetry-watcher
 
 # packages/anthropic-code-review pins Anthropic's code-review command as a pnpm
 # dependency, installed above under the lockfile's integrity hash. Package the
@@ -733,10 +732,6 @@ COPY --from=telemetry-watcher-build \
 COPY --from=telemetry-watcher-build --chown=runner:runner \
     /repo/dist/apps/telemetry-watcher-hook-flush/lcars-hook-flush.cjs \
     /usr/local/lib/agent-lcars/lcars-hook-flush.cjs
-# The stdio MCP server a harness starts through `lcars mcp <runtime>`.
-COPY --from=telemetry-watcher-build --chown=runner:runner \
-    /repo/dist/apps/telemetry-watcher-mcp/lcars-mcp.cjs \
-    /usr/local/lib/agent-lcars/lcars-mcp.cjs
 
 # Agent-runtime commands are single-sourced from packages/fleet-tools and
 # installed globally from the same fresh-`main` checkout the telemetry stage

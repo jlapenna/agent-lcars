@@ -50,6 +50,11 @@ task**, shows the latest agent response, and names the submission **Continue
 task** or **Create task**. Continuing keeps the conversation; a separate task
 links back to its source. Session choice applies only to continuation.
 
+Use **Retry** consistently in Work and Full details. The **New work** dialog
+submits **Start work** or **Start report** according to the chosen outcome.
+A pull request with failing checks offers one **Request a fix** contextual
+start; omit its generic PR start and avoid repeating the fix in Progress.
+
 `fleet-console.html` owns the remaining console routes: its elbow rail,
 header, workspace frame, panels and tables are what the routes are built to,
 at three widths — desktop (64em and up), tablet (48–64em: compact elbow,

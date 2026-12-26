@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { Readable } from 'node:stream';
 
 import {
   isNewerHookWrite,
@@ -10,6 +11,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  defaultHookCommandDependencies,
   executeHookCommand,
   type HookCommandDependencies,
   opencodeSnapshotDirectory,
@@ -27,6 +29,27 @@ const FIXTURE = path.join(
 );
 const SESSION_ID = 'session-normal-1';
 const STATE_DIR = '.local/state/agent-lcars';
+
+it('reads the complete stdin payload through the default hook dependencies', async () => {
+  const payload = Buffer.from('{"session_id":"owned-µ"}');
+  const stdin = Object.assign(
+    Readable.from([
+      payload.subarray(0, payload.length - 3),
+      payload.subarray(payload.length - 3),
+    ]),
+    { isTTY: false },
+  );
+  const stream = vi
+    .spyOn(process, 'stdin', 'get')
+    .mockReturnValue(stdin as typeof process.stdin);
+  try {
+    expect(await defaultHookCommandDependencies().readStdin()).toBe(
+      payload.toString(),
+    );
+  } finally {
+    stream.mockRestore();
+  }
+});
 
 const homes: string[] = [];
 afterEach(() => {

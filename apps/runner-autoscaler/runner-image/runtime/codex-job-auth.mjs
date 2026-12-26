@@ -5,11 +5,17 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+// A heartbeat briefly holds the run's credential reservation. Console refuses
+// a save that meets it before changing anything, so the same save may repeat.
+const RESERVED = 'Credential operation pending recovery';
+const SAVE_ATTEMPTS = 12;
+
 export async function codexJobAuth({
   request,
   signal,
   environment,
   root = '/dev/shm',
+  retryDelayMs = 5000,
 }) {
   let restored;
   while (true) {
@@ -54,15 +60,25 @@ export async function codexJobAuth({
       const current = await readFile(file);
       if (!current.length || current.length > 131072)
         throw new Error('Codex auth missing after recipe');
-      const response = await request('PUT', {
+      const body = {
         generation: restored.generation,
         restoredSha256: restored.sha256,
         authBase64: current.toString('base64'),
-      });
-      if (!response.ok)
-        throw new Error(
-          `Codex credential persistence refused (HTTP ${response.status})`,
-        );
+      };
+      for (let attempt = 1; ; attempt++) {
+        const response = await request('PUT', body);
+        if (response.ok) return;
+        const refusal = await response.json().catch(() => undefined);
+        if (
+          attempt === SAVE_ATTEMPTS ||
+          response.status !== 409 ||
+          refusal?.message !== RESERVED
+        )
+          throw new Error(
+            `Codex credential persistence refused (HTTP ${response.status})`,
+          );
+        await delay(retryDelayMs);
+      }
     },
     get persistenceAttempted() {
       return attempted;

@@ -741,6 +741,41 @@ if [ "$BRIEF_JOB_SECRETS" = true ]; then
   rm -f -- "$JOB_SECRETS_DIR/env.sh"
 fi
 
+# Save the login this run may have renewed. Console refuses while a heartbeat
+# of the same run holds the credential reservation; that answer changed
+# nothing, so the same save is sent again. Every other refusal is final. All
+# attempts share the 60 seconds one request may take, which leaves most of the
+# Pod's 240-second termination grace for the rest of finalization.
+save_codex_login() {
+  local payload="$1" delay response status remaining deadline
+  deadline=$(($(monotonic_seconds) + 60))
+  for delay in 2 4 8 8 8 ''; do
+    remaining=$((deadline - $(monotonic_seconds)))
+    [ "$remaining" -gt 0 ] || return 1
+    # Neither the login nor the response body may reach argv or the logs.
+    response="$(curl -sS --write-out '\n%{http_code}' --config - <<CURLCFG
+url = "$RUNS_API/codex-auth"
+request = "PUT"
+header = "$AUTH_HEADER"
+header = "content-type: application/json"
+connect-timeout = 10
+max-time = $remaining
+data-binary = "@$payload"
+CURLCFG
+)" || return 1
+    status="${response##*$'\n'}"
+    [[ "$status" != 2[0-9][0-9] ]] || return 0
+    [[ "$status" =~ ^[0-9]{3}$ ]] || status=unknown
+    if [ -z "$delay" ] || [ "$status" != 409 ] ||
+      [[ "$response" != *'Credential operation pending recovery'* ]]; then
+      echo "Codex login save refused (HTTP $status)" >&2
+      return 1
+    fi
+    echo "Codex login save met another credential operation; retrying in $delay seconds" >&2
+    sleep "$delay"
+  done
+}
+
 # Restore uses the telemetry writer's own store. A caller that asked to
 # resume must never silently become a fresh dispatch: that loses the exact
 # conversation state the Work API persisted for this run.
@@ -929,9 +964,6 @@ HOOK_TELEMETRY_STATE=pending
 
 activate_lcars_integration() {
   [ "$HOOK_TELEMETRY_STATE" = pending ] || return 0
-  if ! register_lcars_mcp; then
-    echo "::warning::the LCARS MCP server was not registered; the lcars CLI still works"
-  fi
   if hook_telemetry_bootstrap; then
     HOOK_TELEMETRY_STATE=on
   else
@@ -1328,16 +1360,11 @@ CURLCFG
       '{generation:$generation,restoredSha256:$restoredSha256,authBase64:$authBase64}
        + (if $authFailure == "" then {} else {authFailure:$authFailure} end)' \
       > "$codex_persist_payload"
-    if ! curl -sf --config - >/dev/null <<CURLCFG
-url = "$RUNS_API/codex-auth"
-request = "PUT"
-header = "$AUTH_HEADER"
-header = "content-type: application/json"
-$CURL_TIMEOUT_CONFIG
-data-binary = "@$codex_persist_payload"
-CURLCFG
-    then
+    if ! save_codex_login "$codex_persist_payload"; then
       echo "FATAL: Codex authentication persistence failed; refusing a successful outcome" >&2
+      if [ "$(sha256sum < "$CODEX_AUTH_FILE" | cut -d' ' -f1)" != "$CODEX_RESTORED_SHA256" ]; then
+        echo "FATAL: this run changed the Codex login and no save was confirmed; treat the new login as lost (restored generation $CODEX_RESTORED_GENERATION)" >&2
+      fi
       AGENT_EXIT=1
       RUNNER_FORCED_FAILURE=codex-auth-persist-failed
     fi
@@ -1394,7 +1421,7 @@ elif [ "$PIPELINE" = "pi" ]; then
     remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
     [ "$remaining" -gt 0 ] || return 124
     local -r command=("${RUNNER_PI_BIN:-/usr/local/bin/pi}"
-      --offline --no-approve --provider homelab --model default
+      --offline --no-approve --no-mcp --provider homelab --model default --thinking medium
       --skill "$HOME/.claude/plugins/marketplaces/egm/skills"
       --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}")
     run_timed_provider run_driven_round pi "$remaining" "$1" "$LAST_MESSAGE_FILE" "${command[@]}"

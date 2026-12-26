@@ -121,7 +121,7 @@ describe('ParkedWorkPanel', () => {
     );
     expect(screen.getAllByText('outcome-gate-failure')).toHaveLength(2);
     const redispatchButtons = screen.getAllByRole('button', {
-      name: /redispatch/i,
+      name: /retry/i,
     });
     expect(redispatchButtons).toHaveLength(2);
     expect(
@@ -131,7 +131,7 @@ describe('ParkedWorkPanel', () => {
       'Stopped work2',
     );
 
-    // Rows render oldest-first (asserted above), so the first Redispatch
+    // Rows render oldest-first (asserted above), so the first Retry
     // button belongs to the older row.
     fireEvent.click(redispatchButtons[0]);
     await waitFor(() =>
@@ -143,7 +143,7 @@ describe('ParkedWorkPanel', () => {
   });
 
   it('names the item each row’s controls act on (#1816)', async () => {
-    // The visible label is just "Redispatch" on every row, so with several
+    // The visible label is just "Retry" on every row, so with several
     // parked items a reader could not tell whether it dispatched that row or
     // the whole section. The accessible name carries the scope.
     const { redispatch } = renderPanel([
@@ -159,7 +159,7 @@ describe('ParkedWorkPanel', () => {
       }),
     ]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Redispatch newer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry newer' }));
     await waitFor(() =>
       expect(redispatch).toHaveBeenCalledWith({
         id: '01M107KR3X6VDH7NZ4JDXZNSS3',
