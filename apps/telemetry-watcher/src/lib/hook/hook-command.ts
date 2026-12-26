@@ -71,6 +71,7 @@ import {
   isHookFenced,
   markSessionOutside,
   markSubagentOutside,
+  openQuestionAfter,
   readHookSessionState,
   recordSessionScope,
   SESSION_ITSELF,
@@ -899,6 +900,12 @@ async function handleRuntimeHook(
       ...(payload.stopFailureReason && {
         stopFailureReason: payload.stopFailureReason,
       }),
+      // Nobody can answer a dispatched run, and a subagent has no prompt.
+      asksOpenQuestion:
+        payload.asksOpenQuestion === true &&
+        !payload.isSubagent &&
+        !config.runner,
+      interrupted: payload.hookEventName === 'Interrupt',
     };
     if (parentLiveness && state?.outsideAt) {
       log('skipped-unlisted', `session=${sessionTag} parent outside`);
@@ -939,10 +946,15 @@ async function handleRuntimeHook(
     }
     // Liveness has its own, longer window so a busy subagent never takes
     // the window the parent's own summary-bearing events ship in.
+    const openQuestion = openQuestionAfter(state, observed);
+    const asksNow =
+      openQuestion.openQuestionAt !== undefined &&
+      openQuestion.openQuestionAt !== state?.openQuestionAt;
     if (
-      parentLiveness && !attention
+      !asksNow &&
+      (parentLiveness && !attention
         ? !shouldShipSubagentLiveness(state, now)
-        : !shouldShipEvent(kind, state, now)
+        : !shouldShipEvent(kind, state, now))
     ) {
       writeHookSessionState(stateDirectory, {
         version: 1,
@@ -953,6 +965,7 @@ async function handleRuntimeHook(
         ...(state?.lastLivenessAt && { lastLivenessAt: state.lastLivenessAt }),
         ...(state?.lastKind && { lastKind: state.lastKind }),
         ...(state?.blocked && { blocked: state.blocked }),
+        ...openQuestion,
         ...answeredAfter(state, observed),
         ...stillOutside(state, observed),
         ...(state?.repoScoped && { repoScoped: true }),
@@ -1137,6 +1150,14 @@ async function handleRuntimeHook(
           ...(payload.blockAsk && { ask: payload.blockAsk }),
         },
       }),
+      ...(openQuestion.openQuestionAt !== undefined && {
+        blocked: {
+          reason: 'question' as const,
+          ...(!asksNow
+            ? { standing: true as const }
+            : payload.blockAsk && { ask: payload.blockAsk }),
+        },
+      }),
       ...(stopFailureReason && { stopFailure: { reason: stopFailureReason } }),
       // A liveness-only event has no summary to carry the terminal, so a
       // session resumed in another pane would keep the stored one.
@@ -1166,6 +1187,7 @@ async function handleRuntimeHook(
       runtime,
       lastKind: recordedKind,
       ...(kind === 'blocked' && { blocked: { at: now, by: observed.by } }),
+      ...openQuestion,
       ...answeredAfter(state, observed),
       ...stillOutside(state, observed),
       // Only a summary carries the repository to the stored doc.

@@ -160,6 +160,19 @@ export function attentionFromHooks(
     : { attention: 'none' };
 }
 
+/** The attention of a question the session asked without stopping for it. No
+ * dialog shows it, so it stands whatever a live terminal says, for as long as
+ * the Console shows a block. */
+export function attentionFromOpenQuestion(
+  state: HookSessionState,
+  now: number,
+): { attention: SessionAttention; sinceMs?: number } {
+  const since = Date.parse(state.openQuestionAt ?? '');
+  return now - since <= DISPLAY_BLOCKED_THRESHOLD_MS
+    ? { attention: 'blocked', sinceMs: since }
+    : { attention: 'none' };
+}
+
 export interface SessionAttentionReporterDeps {
   /** Recently updated hook states on this host. */
   readonly listSessions: () => readonly HookSessionState[];
@@ -306,7 +319,7 @@ export class SessionAttentionReporter {
     if (check.kind === 'gone') {
       // A block this look ends stays in the hook state until its end is
       // recorded, which can fail, so it is looked at again until then.
-      if (state.lastKind !== 'blocked')
+      if (state.lastKind !== 'blocked' && !state.openQuestionAt)
         this.gone.set(state.sessionId, state.updatedAt);
       if (
         check.reason === 'terminal-gone' ||
@@ -316,7 +329,8 @@ export class SessionAttentionReporter {
       return { attention: 'none' };
     }
     this.gone.delete(state.sessionId);
-    if (!check.address) return { attention: 'none' };
+    const open = attentionFromOpenQuestion(state, this.deps.now());
+    if (!check.address) return open;
     const answer = await this.deps.getTerminal(check.address);
     // Only herdr-core's own word that the terminal is gone clears a wait; a
     // core that does not answer (restarting, say) leaves what stands.
@@ -330,7 +344,12 @@ export class SessionAttentionReporter {
       terminal: answer.result,
     });
     const read = attentionFromTerminal(answer.result);
-    return read && { ...read, terminal: check.address };
+    if (!read) return undefined;
+    const live = asRecord(answer.result)?.['state'] === 'live';
+    return {
+      ...(read.attention === 'none' && live ? open : read),
+      terminal: check.address,
+    };
   }
 
   /** What to tell LCARS about a session now, if anything. */

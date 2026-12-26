@@ -47,6 +47,9 @@ export interface HookSessionState {
   readonly lastKind?: SessionEventKind;
   /** Set exactly while `lastKind` is `blocked`. */
   readonly blocked?: HookSessionBlock;
+  /** When the session asked the question that still waits for an answer while
+   * it works on or its turn is over, ISO. Its text is never kept here. */
+  readonly openQuestionAt?: string;
   /** Prompts raised up to this time are answered, ISO. Kept because an
    * answer's hook can be recorded before the prompt's own. */
   readonly answeredAt?: string;
@@ -291,6 +294,7 @@ export function readHookSessionState(
     const lastDeliveredAt = record['lastDeliveredAt'];
     const lastKind = record['lastKind'];
     const answeredAt = record['answeredAt'];
+    const openQuestionAt = record['openQuestionAt'];
     const outsideAt = record['outsideAt'];
     const repoScoped = record['repoScoped'] === true;
     const herdrPaneId = record['herdrPaneId'];
@@ -313,6 +317,8 @@ export function readHookSessionState(
       ...(lastKind === 'blocked' && {
         blocked: parseBlock(record['blocked']) ?? { at: updatedAt },
       }),
+      ...(typeof openQuestionAt === 'string' &&
+        Number.isFinite(Date.parse(openQuestionAt)) && { openQuestionAt }),
       ...(typeof answeredAt === 'string' && { answeredAt }),
       ...(typeof outsideAt === 'string' && { outsideAt }),
       ...(repoScoped && { repoScoped }),
@@ -451,6 +457,10 @@ export interface ObservedEvent {
   /** How long a finished tool ran, when the harness says. */
   readonly durationMs?: number;
   readonly stopFailureReason?: SessionStopFailureReason;
+  /** It asks a question that does not stop the session. */
+  readonly asksOpenQuestion?: boolean;
+  /** The user stopped the turn. */
+  readonly interrupted?: boolean;
 }
 
 /** A failed turn can fire both its failure event and an ordinary stop. */
@@ -529,6 +539,32 @@ export function answeredAfter(
   if (ms !== undefined && !(known && Date.parse(known) >= ms))
     return { answeredAt: new Date(ms).toISOString() };
   return known ? { answeredAt: known } : {};
+}
+
+/** The state's `openQuestionAt` once this event is known
+ * (docs/hooks-telemetry-design.md §4.8, "Open questions"). The session working
+ * on or ending its turn leaves its question open; everything else that ends a
+ * block closes it. An answer can be recorded before its question. */
+export function openQuestionAfter(
+  state: HookSessionState | undefined,
+  event: ObservedEvent,
+): { openQuestionAt?: string } {
+  const known = state?.openQuestionAt;
+  const at = Date.parse(event.at);
+  if (event.asksOpenQuestion) {
+    const answered =
+      state?.lastKind === 'end' ||
+      (state?.answeredAt !== undefined && at <= Date.parse(state.answeredAt));
+    if (!answered && !(known && Date.parse(known) >= at))
+      return { openQuestionAt: event.at };
+  }
+  if (!known) return {};
+  const keeps =
+    event.kind === 'tool' ||
+    event.kind === 'start' ||
+    (event.kind === 'stop' && !event.interrupted) ||
+    (event.kind === 'prompt' && at < Date.parse(known));
+  return keeps ? { openQuestionAt: known } : {};
 }
 
 /** Whether a subagent's liveness-only event for its parent should be

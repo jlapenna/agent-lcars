@@ -21,6 +21,20 @@ describe('blockAsk', () => {
       'Which?\nOptions: A · B\n\nWhy?',
     ],
     [
+      'Codex questions that do not stop it',
+      'PostToolUse',
+      {
+        tool_name: 'request_user_input_async',
+        tool_input: {
+          questions: [
+            { title: 'North or south?', options: ['North', 'South'] },
+            { title: 'Why?' },
+          ],
+        },
+      },
+      'North or south?\nOptions: North · South\n\nWhy?',
+    ],
+    [
       'a command',
       'PermissionRequest',
       {

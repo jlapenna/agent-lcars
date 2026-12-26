@@ -89,6 +89,19 @@ describe('terminalStatusRecorder', () => {
     expect(record.mock.calls[0]?.[1]).toEqual({ kind: 'gone' });
   });
 
+  it('ends an open question with its terminal, not with a turn', async () => {
+    const { record, see } = recorder();
+    const open = session({
+      lastKind: 'stop',
+      openQuestionAt: '2026-12-25T11:59:00.000Z',
+    });
+    await see(open, look('working'));
+    await see(open, look('done'));
+    expect(record).not.toHaveBeenCalled();
+    await see(open, { kind: 'gone' });
+    expect(record.mock.calls[0]?.[1]).toEqual({ kind: 'gone' });
+  });
+
   it('records a standing block once, and the next one again', async () => {
     const { see, record } = recorder();
     const unplaced = session({ herdrPaneId: undefined });

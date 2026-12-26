@@ -112,7 +112,10 @@ export async function recordPaneChange(
       // Only that stop: an error older than a new prompt is the last turn's.
       const slack = state.lastKind === 'stop' ? FAILURE_SLACK_MS : 0;
       if (Date.parse(occurredAt) < lastEventMs(state) - slack) return false;
-    } else if (!wasBlocked) {
+    } else if (
+      !wasBlocked &&
+      !(change.kind === 'gone' && state.openQuestionAt)
+    ) {
       return false;
     }
     if (!isCurrentEvent(state, { kind, at })) return false;
@@ -147,7 +150,8 @@ export async function recordPaneChange(
       ...(change.kind === 'failed' && { stopFailure: { reason: 'unknown' } }),
     };
     appendToSpool(spoolPath(stateDirectory), event);
-    const { blocked, ...rest } = state;
+    // A dialog, a failure or the terminal's end closes an open question.
+    const { blocked, openQuestionAt: _closed, ...rest } = state;
     writeHookSessionState(stateDirectory, {
       ...rest,
       seq,

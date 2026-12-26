@@ -124,7 +124,8 @@ export function sessionWriteForEvent(
   const summary =
     event.summary ?? (existing ? lifecycleSummary(existing, event) : undefined);
   if (!summary) return undefined;
-  const liveness = livenessForSessionEvent(event.kind);
+  const blocked = event.kind === 'blocked' || event.blocked !== undefined;
+  const liveness = blocked ? 'blocked' : livenessForSessionEvent(event.kind);
   const standing =
     existing?.liveness === 'blocked' ? existing.blocked : undefined;
   const ask =
@@ -147,7 +148,7 @@ export function sessionWriteForEvent(
   const write = buildSessionWrite({ ...summary, host: event.host }, liveness, {
     observedAt: now,
     ...archive,
-    ...(event.kind === 'blocked' && {
+    ...(blocked && {
       blocked: {
         reason: event.blocked?.reason ?? 'unknown',
         since: standing?.since || event.occurredAt,

@@ -104,7 +104,8 @@ function changeFor(
 ): PaneChange | undefined {
   if (!session.runtime) return undefined;
   const wasBlocked = session.lastKind === 'blocked';
-  if (look.kind === 'gone') return wasBlocked ? { kind: 'gone' } : undefined;
+  if (look.kind === 'gone')
+    return wasBlocked || session.openQuestionAt ? { kind: 'gone' } : undefined;
   const { permission, question, failedStop } =
     HARNESS_ATTENTION[session.runtime];
   switch (status?.['state']) {

@@ -143,6 +143,19 @@ describe('recordPaneChange', () => {
     expect(spooled().blocked).toEqual({ reason: 'permission', standing: true });
   });
 
+  it.each([
+    [{ kind: 'gone' }, 'end'],
+    [{ kind: 'failed' }, 'stop-failed'],
+    [{ kind: 'blocked', reason: 'permission' }, 'blocked'],
+  ] as const)('closes an open question on %o', async (change, kind) => {
+    store('stop', { openQuestionAt: T0 });
+    expect(await record(change, at(20))).toBe(true);
+    expect(spooled().kind).toBe(kind);
+    expect(
+      readHookSessionState(stateDirectory, 's1')?.openQuestionAt,
+    ).toBeUndefined();
+  });
+
   it('ends a block and forgets it', async () => {
     store('blocked');
     expect(await record({ kind: 'answered' }, at(1))).toBe(true);

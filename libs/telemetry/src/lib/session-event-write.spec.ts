@@ -450,6 +450,22 @@ describe('sessionWriteForEvent blocked and failed stops', () => {
     ).toBeUndefined();
   });
 
+  it('stores an open question beside the work that goes on', () => {
+    const asked = apply(apply(undefined, 0, {}), 1, {
+      kind: 'tool',
+      blocked: { reason: 'question', ask: 'North or south?' },
+    });
+    const stopped = apply(asked, 2, {
+      kind: 'stop',
+      blocked: { reason: 'question', standing: true },
+    });
+    expect(stopped).toMatchObject({
+      liveness: 'blocked',
+      blocked: { reason: 'question', since: at(1), ask: 'North or south?' },
+    });
+    expect(apply(stopped, 3, { kind: 'prompt' }).blocked).toBeUndefined();
+  });
+
   it.each([
     'prompt',
     'tool',
