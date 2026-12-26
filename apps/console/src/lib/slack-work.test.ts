@@ -1064,8 +1064,10 @@ it('shows a screen’s content and its own buttons in the thread', () => {
     'mongodump',
   ];
   expect(said(card.blocks)).toEqual(content);
-  for (const block of card.blocks as Block[])
-    if (block.type === 'section') expect(block.text?.type).toBe('plain_text');
+  const sections = (card.blocks as Block[]).filter((b) => b.type === 'section');
+  expect(new Set(sections.map((b) => b.text?.type))).toEqual(
+    new Set(['plain_text']),
+  );
   const all = JSON.stringify(card.blocks);
   expect(all).toContain(
     '<https://docs.test/a%7Cb?x=1&amp;y=2|Guide &lt;a|b&gt; (docs.test)>',
