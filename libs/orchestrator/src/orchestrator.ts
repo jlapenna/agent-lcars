@@ -35,6 +35,7 @@ import {
 import { advanceDelivery, type DeliveryObservation } from './delivery';
 import { usesCodexCredentials } from './model';
 import {
+  type AgentDispatchHolds,
   type DeliveryBinding,
   type FreshSessionReason,
   type GithubAnchorProjection,
@@ -106,7 +107,12 @@ export interface ProviderFallbackAuthority {
   /** The current code-review claim policy, or undefined when it cannot be
    * read. Omitted, rerouting treats every review as claimable. */
   reviewClaimPolicy?(): Promise<ReviewClaimPolicy | undefined>;
+  /** The coding agents turned off, or undefined when the setting cannot be
+   * read. Omitted, every agent is on. */
+  agentDispatch?(): Promise<AgentDispatchHolds | undefined>;
 }
+
+const EVERY_AGENT_ON: AgentDispatchHolds = { off: [], onSince: {} };
 
 /**
  * Read → decide → apply, with one retry on a lost compare-and-set. The
@@ -620,6 +626,7 @@ export class Orchestrator {
       };
     }
     if (this.fallbackAuthority !== undefined && !result.ok) {
+      const targets = await this.fallbackTargets(this.fallbackAuthority);
       return this.transactOnRun(
         runId,
         (task, run, queueEligibility) => {
@@ -639,7 +646,7 @@ export class Orchestrator {
                 ? []
                 : availableQueuePipelines({
                     ...queueEligibility,
-                    pipelines: this.fallbackAuthority?.pipelines ?? [],
+                    pipelines: targets,
                     now: decisionNow,
                   }),
             uncooledPipelines:
@@ -647,7 +654,7 @@ export class Orchestrator {
                 ? []
                 : uncooledQueuePipelines({
                     ...queueEligibility,
-                    pipelines: this.fallbackAuthority?.pipelines ?? [],
+                    pipelines: targets,
                     now: decisionNow,
                   }),
           });
@@ -716,6 +723,8 @@ export class Orchestrator {
     now: () => string;
   }): Promise<Decision | Refusal> {
     const authority = this.fallbackAuthority;
+    const targets =
+      authority === undefined ? [] : await this.fallbackTargets(authority);
     return this.store.transactRun({
       runId: input.runId,
       ...(authority === undefined
@@ -777,7 +786,7 @@ export class Orchestrator {
               ? []
               : availableQueuePipelines({
                   ...queueEligibility,
-                  pipelines: authority.pipelines,
+                  pipelines: targets,
                   now,
                 }),
           uncooledPipelines:
@@ -785,7 +794,7 @@ export class Orchestrator {
               ? []
               : uncooledQueuePipelines({
                   ...queueEligibility,
-                  pipelines: authority.pipelines,
+                  pipelines: targets,
                   now,
                 }),
         });
@@ -824,12 +833,24 @@ export class Orchestrator {
     );
   }
 
+  /** The providers a failed run's work may move to at once. An agent an
+   * operator turned off is not one of them. A result must settle even while
+   * the setting cannot be read, so every agent then counts as on. */
+  private async fallbackTargets(
+    authority: ProviderFallbackAuthority,
+  ): Promise<readonly string[]> {
+    const off = (await authority.agentDispatch?.())?.off ?? [];
+    return authority.pipelines.filter((pipeline) => !off.includes(pipeline));
+  }
+
   /** Only fresh unclaimed attempts can be rerouted, never a live provider
    * conversation. Each target stays within the deployment's fallback
    * pipelines and the requester's grant; an executor claims only the
    * pipelines it serves. An automatic review the code-review policy holds is
    * never rerouted: no provider will claim it, so it settles as canceled
-   * instead (#4070). */
+   * instead (#4070). A run of an agent an operator turned off keeps its place
+   * until the agent is on again; while that setting cannot be read, nothing
+   * moves. */
   async rerouteQueued(
     limit = 30,
   ): Promise<{ fromRunId: string; newRunId: string }[]> {
@@ -838,14 +859,21 @@ export class Orchestrator {
       return [];
     const batchLimit = Math.min(limit, 30);
     const selectionTime = this.clock.now();
-    const [queued, cooldowns, reviewPolicy, reviewBudget] = await Promise.all([
-      this.store.listQueuedRuns(),
-      this.store.readProviderCooldowns(authority.pipelines),
-      authority.reviewClaimPolicy === undefined
-        ? ({} satisfies ReviewClaimPolicy)
-        : authority.reviewClaimPolicy(),
-      this.store.readReviewBudget?.(selectionTime).catch(() => undefined),
-    ]);
+    const [queued, cooldowns, reviewPolicy, reviewBudget, agentDispatch] =
+      await Promise.all([
+        this.store.listQueuedRuns(),
+        this.store.readProviderCooldowns(authority.pipelines),
+        authority.reviewClaimPolicy === undefined
+          ? ({} satisfies ReviewClaimPolicy)
+          : authority.reviewClaimPolicy(),
+        this.store.readReviewBudget?.(selectionTime).catch(() => undefined),
+        authority.agentDispatch === undefined
+          ? EVERY_AGENT_ON
+          : authority.agentDispatch(),
+      ]);
+    const targets = authority.pipelines.filter(
+      (pipeline) => !agentDispatch?.off.includes(pipeline),
+    );
     // Read once per pass so reviews waiting on the budget do not fill the
     // batch on every admission at the top of the hour. Each transaction
     // rereads the window before it decides.
@@ -868,10 +896,16 @@ export class Orchestrator {
       const kind = disposition(run);
       if (kind !== 'routable') return kind === 'held';
       return (
+        targets.includes(run.pipeline) &&
+        agentDispatch !== undefined &&
         run.providerFallback !== undefined &&
         ((providerIsCoolingDown(cooldowns[run.pipeline], selectionTime) &&
           !(isReview(run) && budgetWindow?.exhausted === true)) ||
-          (isStalledGithubReview(run, selectionTime) &&
+          (isStalledGithubReview(
+            run,
+            selectionTime,
+            agentDispatch.onSince[run.pipeline],
+          ) &&
             !(
               budgetWindow !== undefined &&
               reviewWaitIsDeliberate(run, selectionTime, budgetWindow)
@@ -927,7 +961,7 @@ export class Orchestrator {
             .filter((pipeline) => authority.pipelines.includes(pipeline));
           const availablePipelines = availableQueuePipelines({
             ...queueEligibility,
-            pipelines: authority.pipelines,
+            pipelines: targets,
             now,
           });
           const cooldown = queueEligibility.cooldowns[run.pipeline];
@@ -939,9 +973,10 @@ export class Orchestrator {
             availablePipelines,
             uncooledPipelines: uncooledQueuePipelines({
               ...queueEligibility,
-              pipelines: authority.pipelines,
+              pipelines: targets,
               now,
             }),
+            onSince: agentDispatch?.onSince[run.pipeline],
             ...(queueEligibility.reviewBudgetWindow === undefined
               ? {}
               : { reviewBudgetWindow: queueEligibility.reviewBudgetWindow }),
@@ -954,7 +989,10 @@ export class Orchestrator {
             queueEligibility.reviewBudgetExhausted !== true
           ) {
             const reroute = rerouteQueuedRun({ ...routing, cooldown });
-            if (!isRefusal(reroute) || !isStalledGithubReview(run, now))
+            if (
+              !isRefusal(reroute) ||
+              !isStalledGithubReview(run, now, routing.onSince)
+            )
               return reroute;
           }
           return rerouteStalledReview(routing);

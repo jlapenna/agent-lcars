@@ -28,6 +28,7 @@ import {
 const saved = (off: string[]) => ({
   data: () => ({
     off,
+    onSince: {},
     revision: 1,
     updatedAt: '2026-12-26T00:00:00.000Z',
     updatedBy: 'operator',
@@ -71,5 +72,12 @@ describe('coding agent dispatch', () => {
       setting: result.setting,
     });
     expect(db.tx.set).toHaveBeenCalledTimes(1);
+  });
+
+  it('records when an agent that was off is turned on again', async () => {
+    db.get.mockResolvedValue(saved(['claude', 'pi']));
+    await writeAgentDispatchSetting({ revision: 1, off: ['pi'] }, 'operator');
+    const after = db.tx.set.mock.calls[0]![1];
+    expect(after.onSince).toEqual({ claude: after.updatedAt });
   });
 });

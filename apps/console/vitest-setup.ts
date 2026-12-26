@@ -31,6 +31,7 @@ vi.mock('./src/lib/agent-dispatch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./src/lib/agent-dispatch')>()),
   readAgentDispatchSetting: vi.fn(async () => ({
     off: [],
+    onSince: {},
     revision: 0,
     updatedAt: null,
     updatedBy: null,

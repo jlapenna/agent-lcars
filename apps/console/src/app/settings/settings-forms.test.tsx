@@ -24,6 +24,7 @@ describe('Settings forms before the page is interactive', () => {
         key="agents"
         initial={{
           off: ['pi'],
+          onSince: {},
           revision: 0,
           updatedAt: null,
           updatedBy: null,

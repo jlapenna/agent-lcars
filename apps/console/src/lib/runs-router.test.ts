@@ -726,7 +726,12 @@ describe('claim', () => {
       workId: wid('agent-off'),
       now: NOW,
     });
-    const setting = { revision: 1, updatedAt: NOW, updatedBy: 'operator' };
+    const setting = {
+      onSince: {},
+      revision: 1,
+      updatedAt: NOW,
+      updatedBy: 'operator',
+    };
     const claim = () =>
       call(
         {

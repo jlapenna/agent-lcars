@@ -4,6 +4,7 @@ import { decidedRun, isRefusal } from './decide';
 import { FirestoreStore } from './firestore-store';
 import { MemoryStore } from './memory-store';
 import {
+  type AgentDispatchHolds,
   providerFallbackSchema,
   type QueuePriority,
   type ReviewClaimPolicy,
@@ -35,6 +36,10 @@ function runFallbackContract(
     let grants = [...PIPELINES];
     let currentTime = NOW;
     let reviewPolicy: ReviewClaimPolicy | undefined = {};
+    let agentDispatch: AgentDispatchHolds | undefined = {
+      off: [],
+      onSince: {},
+    };
     const orchestrator = new Orchestrator(
       store,
       { now: () => currentTime },
@@ -43,6 +48,7 @@ function runFallbackContract(
         allowedPipelines: (_task, run) =>
           run.providerFallback?.principal === 'user:operator' ? grants : [],
         reviewClaimPolicy: async () => reviewPolicy,
+        agentDispatch: async () => agentDispatch,
       },
     );
     return {
@@ -51,6 +57,9 @@ function runFallbackContract(
       now: () => currentTime,
       setReviewPolicy(policy: ReviewClaimPolicy | undefined) {
         reviewPolicy = policy;
+      },
+      setAgentDispatch(holds: AgentDispatchHolds | undefined) {
+        agentDispatch = holds;
       },
       advanceMinutes(minutes: number) {
         currentTime = new Date(
@@ -220,6 +229,43 @@ function runFallbackContract(
       // Without a configured budget the stall window alone decides.
       expect(isRefusal(reroute(MINUTE_02))).toBe(false);
     });
+    it('keeps the review of an agent that is off, then gives that agent a full window', async () => {
+      const f = fixture();
+      const queued = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: queued.runId, now: NOW });
+      f.advanceMinutes(120);
+      for (const holds of [undefined, { off: ['claude'], onSince: {} }]) {
+        f.setAgentDispatch(holds);
+        expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+        expect(await f.store.readActiveRun(TASK)).toMatchObject({
+          runId: queued.runId,
+          queue: { state: 'queued' },
+        });
+      }
+      f.setAgentDispatch({ off: ['codex'], onSince: { claude: f.now() } });
+      f.advanceMinutes(29);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      f.advanceMinutes(1);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      // Codex comes first in the policy but is off.
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'opencode',
+      });
+    });
+
+    it('hands a limited run to an agent that is on', async () => {
+      const f = fixture();
+      const run = await f.request({ alternatives: ['codex', 'opencode'] });
+      f.setAgentDispatch({ off: ['codex'], onSince: {} });
+      await f.limit(run);
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'opencode',
+      });
+    });
+
     it('moves a review left unclaimed for the stall window to a free provider, once per provider', async () => {
       const f = fixture();
       const original = await f.request({

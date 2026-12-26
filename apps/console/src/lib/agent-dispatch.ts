@@ -13,11 +13,11 @@ import { withinDeadline } from './within-deadline';
 
 // Coding agents whose runs an operator stopped starting
 // (docs/lifecycle-systems.md#turning-a-coding-agent-off).
-const off = z.array(
-  z.enum(DISPATCH_PIPELINES as [AgentPipeline, ...AgentPipeline[]]),
-);
+const agent = z.enum(DISPATCH_PIPELINES as [AgentPipeline, ...AgentPipeline[]]);
+const off = z.array(agent);
 const storedSetting = z.strictObject({
   off,
+  onSince: z.partialRecord(agent, z.iso.datetime()),
   revision: z.number().int().positive(),
   updatedAt: z.iso.datetime(),
   updatedBy: z.string().min(1),
@@ -29,6 +29,8 @@ export const agentDispatchEdit = z.strictObject({
 
 export interface AgentDispatchSetting {
   off: AgentPipeline[];
+  /** When each agent that was off was last turned on again. */
+  onSince: Partial<Record<AgentPipeline, string>>;
   revision: number;
   updatedAt: string | null;
   updatedBy: string | null;
@@ -45,7 +47,7 @@ function document() {
 
 function decode(data: unknown): AgentDispatchSetting {
   return data === undefined
-    ? { off: [], revision: 0, updatedAt: null, updatedBy: null }
+    ? { off: [], onSince: {}, revision: 0, updatedAt: null, updatedBy: null }
     : storedSetting.parse(data);
 }
 
@@ -78,10 +80,19 @@ export async function writeAgentDispatchSetting(
     const before = decode((await tx.get(ref)).data());
     if (before.revision !== edit.revision)
       return { kind: 'conflict' as const, setting: before };
+    const updatedAt = new Date().toISOString();
     const after = storedSetting.parse({
       off: edit.off,
+      onSince: {
+        ...before.onSince,
+        ...Object.fromEntries(
+          before.off
+            .filter((pipeline) => !edit.off.includes(pipeline))
+            .map((pipeline) => [pipeline, updatedAt]),
+        ),
+      },
       revision: before.revision + 1,
-      updatedAt: new Date().toISOString(),
+      updatedAt,
       updatedBy: actor,
     });
     tx.set(ref, after);

@@ -65,9 +65,23 @@ describe('priority inside provider-fair selection', () => {
         [manual],
         '2026-10-10T01:00:00.000Z',
         {},
-        { offPipelines: ['opencode'] },
+        { agentDispatch: { off: ['opencode'], onSince: {} } },
       ).find((row) => row.pipeline === 'opencode'),
     ).toMatchObject({ providerWaitRuns: 1, oldestQueuedSeconds: 0 });
+    // Turned on again, its runs age from that moment, not from admission.
+    expect(
+      projectQueuedBacklog(
+        [manual],
+        '2026-10-10T01:00:00.000Z',
+        {},
+        {
+          agentDispatch: {
+            off: [],
+            onSince: { opencode: '2026-10-10T00:55:00.000Z' },
+          },
+        },
+      ).find((row) => row.pipeline === 'opencode'),
+    ).toMatchObject({ providerWaitRuns: 0, oldestQueuedSeconds: 300 });
     expect(select([dream, review])).toBe(review);
     expect(select([dream, manual])).toBe(manual);
     expect(select([dream], false)).toBe(dream);

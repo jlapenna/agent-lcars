@@ -191,7 +191,7 @@ export async function readReviewQueueHolds(
     store.readReviewBudget?.(now),
   ]);
   return {
-    offPipelines: dispatch?.off,
+    ...(dispatch === undefined ? {} : { agentDispatch: dispatch }),
     ...(reviewPolicy === undefined ? {} : { reviewPolicy }),
     ...(budget?.window === undefined || budget.remaining === null
       ? {}
@@ -204,4 +204,5 @@ export const providerFallbackAuthority: ProviderFallbackAuthority = {
   allowedPipelines: (task, run) =>
     currentFallbackPipelines(task, run, workGrants(), isControlPlaneRepository),
   reviewClaimPolicy: readReviewClaimPolicy,
+  agentDispatch: readAgentDispatchSetting,
 };

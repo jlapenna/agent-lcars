@@ -483,6 +483,8 @@ export function rerouteStalledReview(input: {
   uncooledPipelines: readonly string[];
   /** Absent when no review budget is configured. */
   reviewBudgetWindow?: ReviewBudgetWindow;
+  /** When an operator last turned the run's agent back on. */
+  onSince?: string;
 }): Decision | Refusal {
   const { now, task, run } = input;
   if (task.activeRunId !== run.runId) return refused('stale-lease');
@@ -494,7 +496,7 @@ export function rerouteStalledReview(input: {
   )
     return refused('run-not-live');
   if (
-    !isStalledGithubReview(run, now) ||
+    !isStalledGithubReview(run, now, input.onSince) ||
     (input.reviewBudgetWindow !== undefined &&
       reviewWaitIsDeliberate(run, now, input.reviewBudgetWindow))
   )
@@ -580,8 +582,14 @@ function roundPipelines(run: Run): string[] {
     : [...new Set([...policy.attemptedPipelines, ...policy.allowedPipelines])];
 }
 
-/** A GitHub review run that has waited unclaimed past the stall window. */
-export function isStalledGithubReview(run: Run, now: string): boolean {
+/** A GitHub review run that has waited unclaimed past the stall window. While
+ * its agent was turned off nothing could claim it, so the window starts when
+ * the agent came back on. */
+export function isStalledGithubReview(
+  run: Run,
+  now: string,
+  onSince: string = run.createdAt,
+): boolean {
   return (
     !isWorkAnchor(run.task) &&
     run.params?.['mode'] === 'review' &&
@@ -591,6 +599,7 @@ export function isStalledGithubReview(run: Run, now: string): boolean {
       Math.max(
         Date.parse(run.createdAt),
         Date.parse(run.queue.deferredUntil ?? run.createdAt),
+        Date.parse(onSince),
       ) >=
       REVIEW_QUEUE_STALL_MS
   );
