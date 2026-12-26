@@ -12,6 +12,47 @@ available through Git history.
 | Runner platform | Direct-runner launch capacity, host readiness preflight, and loss recovery.   | `apps/runner-autoscaler/`; live configuration belongs to Homelab |
 | Worker runtime  | Bootstrap, agent invocation, credential separation, and deliverable evidence. | QueueExecutor direct-runner image and native runtime helpers     |
 
+## Hidden journey admission
+
+Proposed [ten-PR trial](testing-policy.md#hidden-console-journey-trial).
+Use the existing implementation Task, Work admission and review remediation
+paths. Add no executor, queue or service.
+
+1. Before releasing a candidate to the coding worker, Console reserves its
+   task and calls a separate writer agent once with the
+   admitted issue and supported fixture vocabulary only. Give it no checkout,
+   coding conversation or publishing tools. Freeze one to three journeys
+   before coding starts. Require the worker to register its branch against
+   the Task through authenticated Work before publishing a draft.
+   A failed or empty writer response records unavailable,
+   never a passing suite. Bound the call to two minutes.
+2. Store the reservation, immutable version and attempt counters in a private
+   dispatch database collection. In one transaction at browser selection,
+   compare the setting revision, validate the task and branch against the PR,
+   enforce uniqueness by repository and PR, and increment the trial count
+   only below ten. Concurrent losers run ordinary CI. Reconcile duplicate
+   events by PR, head and workflow attempt. Enrollment survives subsequent
+   scope changes. A missing decision for a reserved branch blocks the
+   [browser gate](e2e-reliability.md#hidden-journey-verdicts).
+3. Feed a confirmed failure through existing exact-head PR remediation as a
+   required-check failure with the [redacted symptom](e2e-security-boundary.md#private-journeys).
+   Deduplicate against review feedback. Suppress generic code retries for
+   unavailable or disputed results. Use the existing operator Inbox for
+   adjudication. Never publish an approval on behalf of a journey.
+
+### Trial switch
+
+Use the [Runner drivers revision model](#rollout) for a separate admin-only
+`console-settings/hidden-journeys` Off/On value and atomic revision history.
+Read at reservation, enrollment, execution and verdict. Default Off before
+first save. Invalid or unreadable state stops new admissions and holds
+existing decisions as unavailable. Only a confirmed Off save stops pending
+work, fences late results by revision and withdraws outstanding trial gates.
+Re-evaluate affected heads through ordinary E2E on a fresh attempt, recording
+withdrawal separately from success. Preserve known product findings for
+ordinary review. Re-enabling resumes unused capacity only. Neither toggling
+nor a deploy resets the count or reopens a withdrawn PR.
+
 ## Dispatch contract
 
 1. A webhook request creates a task-scoped run only when no live run exists.

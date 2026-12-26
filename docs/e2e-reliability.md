@@ -81,6 +81,42 @@ Agent LCARS currently requires `E2E` and `Verify`, declared in Homelab's
 [`terraform/github_rulesets.tf`](https://github.com/jlapenna/homelab/blob/main/terraform/github_rulesets.tf). A change
 there is a reviewed Homelab pull request, applied by Homelab's deploy.
 
+## Hidden journey verdicts
+
+For the proposed [trial](testing-policy.md#hidden-console-journey-trial),
+extend the selected `interactions` partition of Console browser CI after its
+ordinary tests. Reuse its hermetic build of the PR merge revision, single
+browser worker budget, local GitHub fixture and reset `demo-no-project`
+emulators under the [private boundary](e2e-security-boundary.md#private-journeys).
+Allow at most three minutes within the existing job timeout. No additional
+shard, larger runner, live credentials, production traffic or wider selection.
+
+The required `E2E` aggregate must check the trusted controller's verdict
+independently of PR output. For registered trial branches, require an authenticated lookup
+even on an unaffected result. Only a confirmed nonparticipant may take the
+ordinary skip path. An enrolled PR that no longer selects browsers stays
+blocked as unavailable. Bind it to enrollment, suite version, PR head,
+tested merge SHA and workflow attempt. Preserve ordinary partition results
+separately for comparison. Require all ordinary checks and every active
+journey to pass on that revision. A new head invalidates prior evidence.
+A partial retry without matching evidence requires a full matrix rerun.
+Draft results must already include this gate because readying an unchanged
+head does not rerun CI. An approval cannot override a failed check.
+
+| Observation                                          | Action                                                                                                                                                                                                     |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| User expectation fails                               | Fail E2E. After comparison send the confirmed symptom for correction and rerun the frozen suite on the new head.                                                                                           |
+| Disputed or wrong expectation                        | Keep blocked for maintainer adjudication against the issue. Record a false alarm and version the corrected expectation with a reason. Rerun independently on the same head. Never silently drop a failure. |
+| Missing, stale, skipped, timed out or broken harness | Record unavailable and fail the gate. Retry once on the same revision for infrastructure failure. Never request a product fix for missing evidence.                                                        |
+
+Allow **two correction rounds and four total browser evaluations per PR**,
+including the initial run, retries, replacements and interrupted starts.
+Reserve a run atomically before execution. Apply any tighter Work limits.
+At exhaustion hold for the maintainer to withdraw the trial explicitly or
+close the PR. No automatic waiver. Require working trusted verdict delivery
+and enabled browser CI before activation. Withdraw the trial before an
+emergency E2E pause. A skipped check never supplies trial evidence.
+
 ## Browser prerequisites for local diagnostics
 
 The generic direct-worker/JIT image

@@ -1244,6 +1244,12 @@ when, and rejects a save made against an older revision.
 | Review policy  | Automatic reviews, manual review labels and approval while paused ([policy](code-review-qualification.md#emergency-code-review-stop)) |
 | Runner drivers | One select per coding agent: Off, All except reviews or All runs ([rollout](lifecycle-systems.md#rollout))                            |
 
+The proposed **Hidden journeys** admin panel follows Runner drivers with
+an Off/On select, Save and the enrolled count out of ten. Explain that Off
+withdraws pending trial gates without a deploy. Show an unavailable state
+without controls on read failure. Show no journey content. See the
+[trial switch](lifecycle-systems.md#trial-switch).
+
 When Runner drivers cannot be read, the panel says that new runs use the
 one-shot CLI and offers no controls. The design prototype has no Settings
 screen; these panels use the shared `OpsPanel` and form controls.
