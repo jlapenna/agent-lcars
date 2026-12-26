@@ -2,13 +2,114 @@
 set -euo pipefail
 # Start from the same clean environment in both halves, before installing
 # any fake commands or creating the per-process image. Always reap both.
+#
+#   --list             print every scenario name
+#   --only <scenario>  run the shared setup and that scenario's section
+#
+# A section ends at its "scenario ...: OK" line, so scenarios that share one
+# run together, after the exports the sections before it leave behind. A name
+# built in a loop is listed with its variable; any value of it selects the
+# section.
 case "${1:-}" in
+  --list|--only)
+    selected="$(python3 - "$0" "$@" <<'SELECT'
+import os
+import re
+import shlex
+import sys
+
+path, mode, *wanted = sys.argv[1:]
+lines = open(path).read().split("\n")
+start = lines.index("if [[ ${1:-} != --delivery ]]; then")
+middle = lines.index("if [[ ${1:-} != --providers ]]; then")
+end = lines.index("# A runner that ends must take its background loops with it.")
+group = {start, middle - 1, middle}
+sections, body, names = [], [], []
+for index in range(start, end):
+    line = lines[index]
+    if index in group:
+        continue
+    body.append(line)
+    names += re.findall(r"(?:^|\s)run_scenario \"?([^\" ]+)", line)
+    if re.match(r"echo [\"']scenario ", line) or (
+        line == "done" and re.match(r"\s+echo [\"']scenario ", lines[index - 1])
+    ):
+        # Assertions ahead of the first run are about the section before.
+        ahead = []
+        for text in body:
+            if re.search(r"(^|\s)run_scenario |^for ", text):
+                break
+            ahead.append(text)
+        setup_only = all(
+            re.match(r"(#|export |unset |  |$|\w+=)", text) for text in ahead
+        )
+        if sections and not (names and setup_only):
+            sections[-1][0].extend(names)
+            sections[-1][1].extend(body)
+        else:
+            sections.append((names, body))
+        body, names = [], []
+
+
+def exports(body):
+    """Top-level exports and unsets with literal values, in order."""
+    kept, statement = [], ""
+    for text in body:
+        if statement or re.match(r"(export|unset) ", text):
+            statement += text + "\n"
+            try:
+                shlex.split(statement)
+            except ValueError:
+                continue  # A quoted value or a backslash runs on.
+            if not re.search(r"[$`]", statement):
+                kept.append(statement.rstrip("\n"))
+            statement = ""
+    return kept
+
+
+if mode == "--list":
+    print("\n".join(dict.fromkeys(name for names, _ in sections for name in names)))
+    sys.exit()
+if len(wanted) != 1:
+    sys.exit("usage: --only <scenario>")
+
+
+def matches(name):
+    parts = re.split(r"\$(?:\{[^}]*\}|\w+)", name)
+    return re.fullmatch(".+".join(map(re.escape, parts)), wanted[0])
+
+
+chosen = [i for i, (names, _) in enumerate(sections) if wanted[0] in names] or [
+    i for i, (names, _) in enumerate(sections) if any(map(matches, names))
+]
+if not chosen:
+    sys.exit(f"unknown scenario: {wanted[0]} (see --list)")
+here = os.path.dirname(os.path.abspath(path))
+setup = [
+    f'here="{here}"' if line.startswith('here="$(cd ') else line
+    for line in lines[:start]
+]
+ending = [line.replace("${1:-all}", wanted[0]) for line in lines[end:]]
+chosen_lines = []
+for index, (_, body) in enumerate(sections[: chosen[-1] + 1]):
+    chosen_lines += body if index in chosen else exports(body)
+print("\n".join(setup + chosen_lines + ending))
+SELECT
+)" || exit 2
+    if [ "$1" = --list ]; then
+      printf '%s\n' "$selected"
+      exit 0
+    fi
+    exec bash /dev/fd/3 3<<<"$selected"
+    ;;
   --parallel)
     bash "$0" --providers &
     providers=$!
     bash "$0" --delivery &
     delivery=$!
     status=0
+    # Keep the single-scenario path working.
+    bash "$0" --only brief-401 || status=$?
     wait "$providers" || status=$?
     wait "$delivery" || status=$?
     exit "$status"

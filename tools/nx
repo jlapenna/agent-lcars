@@ -13,4 +13,21 @@ configure_agent_lcars_nx_native_file_cache "$ROOT"
 find "$ROOT/apps" "$ROOT/libs" "$ROOT/dist" -name node_modules -prune -o \
   -name '*.tsbuildinfo' -type f -exec rm -f {} + 2>/dev/null || true
 
+# shellcheck source=nx-workstation-lock.sh
+. "$ROOT/tools/nx-workstation-lock.sh"
+if [ -z "${CI:-}" ] && [ -z "${AGENT_LCARS_NX_SLOT:-}" ] &&
+  command -v flock >/dev/null 2>&1 && nx_command_is_heavy "$@"; then
+  # A target that calls tools/nx again already runs inside this slot.
+  export AGENT_LCARS_NX_SLOT=1
+  if nx_acquire_workstation_slot; then
+    nx_bound_workers
+    # Not exec: this shell holds the slot. The command must not inherit it,
+    # or a process it leaves behind would keep the slot.
+    status=0
+    pnpm exec repo-nx "$@" 9>&- || status=$?
+    exit "$status"
+  fi
+  nx_bound_workers
+fi
+
 exec pnpm exec repo-nx "$@"

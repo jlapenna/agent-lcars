@@ -227,6 +227,9 @@ jobs:
       - name: Test bounded Nx native binding cache (#1458)
         run: bash tools/nx-native-file-cache.test.sh
 
+      - name: Test that heavy Nx commands take turns on a workstation
+        run: bash tools/nx-workstation-lock.test.sh
+
       - name: Detect matching baked uv and Python
         id: python-tooling
         env:
