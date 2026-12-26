@@ -1473,6 +1473,9 @@ failure or unresolved review requests one deterministic same-provider successor
 only while the original intake principal still holds the applicable operator,
 repository and provider authority. Accepted label intent, rather than the immutable
 initial provider or incidental execution, determines correction authority.
+A correction starts a new provider session. It keeps the corrected run's
+harness, model, target and other parameters, but not a reply's text or the
+session that reply resumed: that archive predates the work being corrected.
 Temporary provider fallback still requires its existing current source grant
 and repository policy. Credential debt and physically retained
 claims remain owned by the existing queue/capacity barriers.
