@@ -129,6 +129,18 @@ describe("a person's own lcars server", () => {
   });
 });
 
+it('keeps an explicit [mcp_servers] header that only held our entry', () => {
+  const header = '[mcp_servers]\n';
+  put(
+    '.codex/config.toml',
+    `${header}\n[mcp_servers.lcars]\ncommand = "sh"\nargs = ["-c", "exec lcars mcp codex"]\n`,
+  );
+  expect(remove('codex')).toBe(true);
+  expect(read('.codex/config.toml')).toBe(header);
+  expect(remove('codex')).toBe(false);
+  expect(read('.codex/config.toml')).toBe(header);
+});
+
 it('writes through a symlink', () => {
   const server = `[mcp_servers.lcars]\ncommand = "sh"\nargs = ["-c", "exec lcars mcp codex"]\n`;
   put('real.toml', server);

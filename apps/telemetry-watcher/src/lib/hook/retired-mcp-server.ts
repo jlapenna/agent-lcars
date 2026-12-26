@@ -163,10 +163,13 @@ function removeFromCodex(deps: RetiredMcpServerDeps): boolean {
   const servers = expected['mcp_servers'];
   if (!isOurs(servers)) return false;
   delete (servers as JsonRecord)[SERVER];
-  if (Object.keys(servers as JsonRecord).length === 0)
-    delete expected['mcp_servers'];
   const edited = withoutCodexServer(source);
-  if (!isDeepStrictEqual(plain(parseConfig(edited)), plain(expected)))
+  const actual = parseConfig(edited);
+  // An explicit [mcp_servers] header stays in the file; an implied one goes.
+  for (const config of [expected, actual])
+    if (isDeepStrictEqual(plain(config['mcp_servers']), {}))
+      delete config['mcp_servers'];
+  if (!isDeepStrictEqual(plain(actual), plain(expected)))
     throw new Error(
       `cannot safely remove [mcp_servers.${SERVER}] from ${file}; remove it by hand`,
     );
