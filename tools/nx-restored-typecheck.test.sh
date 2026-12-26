@@ -50,6 +50,9 @@ shift 2
 exec "$REPO/node_modules/.bin/repo-nx" "\$@"
 EOS
 chmod +x "$TEST_DIR/bin/pnpm"
+# As in this repository, build output must not feed Nx cache keys. Without this,
+# the result depends on the global gitignore of whoever runs the test.
+printf '%s\n' node_modules dist '*.tsbuildinfo' >"$FIXTURE/.gitignore"
 echo '{"name":"fixture","version":"0.0.0","private":true,"workspaces":["libs/*"],"devDependencies":{"typescript":"*"}}' \
   >"$FIXTURE/package.json"
 # Nx hashes the compiler version, which it reads from a lock file.
