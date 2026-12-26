@@ -28,6 +28,8 @@ Read `AGENTS.md` and the development, verification and pull request instructions
    - **No-op**: no real regression, or all of them already have an owner. Include the measured windows, workflow medians, each row you set aside with its reason, and links to the owning work.
    - **Park**: a real regression remains that this repository cannot fix, or its cause is unproven, or the fix needs a maintainer's decision. Runner capacity and queueing belong to `jlapenna/homelab`. State the cause, the evidence and the one action needed. If you can also fix something here, open the PR and put this in its body instead.
 
+   The next run gets only this run's final message as its previous outcome, not the PR body. After a PR, repeat there the regressed rows, the PR link, and every regression left unfixed with its reason.
+
 Everything runs inside this one 2 CPU / 6 GiB / 24 GiB allocation. Run one expensive command at a time, do not run the whole test suite locally, and do not start other agents. Stop by 70 minutes with the evidence you have.
 
 Rules for this repository, which win over the general steps above:

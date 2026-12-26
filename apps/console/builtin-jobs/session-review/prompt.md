@@ -33,6 +33,8 @@ Read `AGENTS.md` and the development, verification and pull request instructions
    - **No-op**: no recurring pattern has a proven cause that can be fixed here, or all of them already have an owner. Include the ranked patterns and links to the owning work.
    - **Park**: only when the evidence could not be collected, or the best fix needs a decision only the maintainer can make. Findings that belong to another repository are not a reason to park.
 
+   The next run gets only this run's final message as its previous outcome, not the PR body. After a PR, repeat there the ranked patterns with their counts, the PR link, which patterns it prevents, and every unfinished item.
+
 Everything runs inside this one 2 CPU / 6 GiB / 24 GiB allocation. Do not start other agents. Stop by 70 minutes with the evidence you have.
 
 Rules for this repository, which win over the general steps above:

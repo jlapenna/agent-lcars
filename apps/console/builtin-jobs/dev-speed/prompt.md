@@ -25,6 +25,8 @@ Read `AGENTS.md` and the development, verification and pull request instructions
    - **No-op**: nothing worth changing here is left, or everything found already has an owner. Include the ranked table and links to the owning work.
    - **Park**: only when the evidence could not be collected, or the best fix needs a decision only the maintainer can make. Findings that belong to another repository are not a reason to park.
 
+   The next run gets only this run's final message as its previous outcome, not the PR body. After a PR, repeat there the ranked table, the PR link, the times it promises, and every unfinished item.
+
 Everything runs inside this one 2 CPU / 6 GiB / 24 GiB allocation. Run one expensive command at a time and do not start other agents. Stop by 70 minutes with the evidence you have.
 
 Rules for this repository, which win over the general steps above:
