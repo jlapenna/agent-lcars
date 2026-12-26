@@ -193,7 +193,7 @@ describe('event-driven triage effects', () => {
     expect(
       (await f.store.readTask({ workId: f.workId }))?.task.work,
     ).toMatchObject({
-      origin: { principal: 'svc:fleet-triage', internal: true },
+      origin: { principal: 'svc:fleet-triage', internal: 'triage' },
     });
     f.source.body = 'Additional reproduction evidence.';
     await admitFleetTriage(f.runtime, f.anchor, f.load);

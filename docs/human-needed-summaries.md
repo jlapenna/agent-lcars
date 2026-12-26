@@ -145,9 +145,14 @@ item's Work is admitted. Without the summary settings, the summary reader
 (`getInboxDecisionSummary` in `apps/console/src/lib/inbox-decision-summary.ts`)
 returns before admitting Work. The Work's
 revision key hashes the bounded context and the decision's observation times,
-so an unchanged source is a duplicate request. Changed comments, handoffs or
+so an unchanged source is a duplicate request. Displaying an item whose context
+already is the desired revision writes nothing: a later observation of the same
+context is not recorded. Changed comments, handoffs or
 decision state become the desired revision only when at least one source
-observation advances and none is older than the recorded one. Only the latest finished revision whose
+observation advances and none is older than the recorded one. A display that
+read the source before such an unrecorded observation can therefore still
+replace the desired revision; the next display of the current context restores
+it. Only the latest finished revision whose
 context matches is shown. When work is pending, the request's `after` callback
 drains the outbox and runs summary attempts once the response is sent;
 the maintenance tick recovers any that callback did not finish.
@@ -159,6 +164,13 @@ instance runs one background pass at a time: every pending card of a render
 joins it, because separate passes would only contend for the same claims. The
 queue's live-claim ceilings are 3 for `inbox-summary` and 1 for
 `handoff-summary` (`QUEUE_PIPELINE_MAX_LIVE_CLAIMS`).
+
+A `console-model-call` claim leases its run for the 120-second call cap plus
+60 seconds to settle (`MODEL_CALL_LEASE_MS`), not the ordinary two hours. A
+Console instance that stops mid-call therefore holds its slot for at most
+three minutes before the claim expires; the existing maintenance tick then
+settles it `lost` with the usual bounded retry. A call that uses its whole cap
+still holds a live lease, so no other pass can claim it.
 
 An `upstream-unavailable` failure (network error, HTTP 5xx or 429) does not
 settle the attempt. Console releases its claim with a 10-minute queue

@@ -321,6 +321,13 @@ env:
     value: 'true'
     availability:
       - RUNTIME
+  # Runs of an armed harness use its driver, which takes messages during a run.
+  # Remove the entry to return new runs to the one-shot CLI. See
+  # docs/lifecycle-systems.md#rollout.
+  - variable: AGENT_LCARS_RUNNER_DRIVE_CLAUDE_ARMED
+    value: 'true'
+    availability:
+      - RUNTIME
   # Each review reserves two provider rounds, so 200 rounds fund 100 review
   # starts per UTC hour fleet-wide. See docs/code-review-qualification.md.
   - variable: AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR
