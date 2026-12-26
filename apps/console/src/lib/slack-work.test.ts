@@ -1183,7 +1183,7 @@ it('shows a screen’s content and its own buttons in the thread', () => {
   ]);
   expect(said(slackModal(screen, 'key', 'go').blocks)).toEqual([
     ...content,
-    'Your answer: Use this path',
+    'Not sent yet. Submit to answer: Use this path',
   ]);
 });
 
@@ -1316,4 +1316,58 @@ it('answers with the button pressed in the thread and no other', async () => {
     expect.objectContaining({ op: 'slack-answer', action: 'stay', values: {} }),
     expect.anything(),
   );
+});
+
+it('answers on the press when the button has nothing to fill in', async () => {
+  vi.mocked(fetch).mockImplementation(async () => respond({ channel }));
+  // `stay` uses no input once the only optional one is gone; `go` still does.
+  const short = {
+    ...screen,
+    fields: screen.fields.filter((field) => field.required),
+  };
+  vi.mocked(interact).mockResolvedValue({ ...view, form: short });
+  const press = (name: string) =>
+    receive(
+      request(
+        {
+          api_app_id: 'A',
+          team: { id: 'T' },
+          user: { id: 'U' },
+          type: 'block_actions',
+          channel: { id: 'C' },
+          message: { ts: '124.000000', thread_ts: event.ts },
+          trigger_id: 'trigger',
+          actions: [
+            {
+              action_id: 'lcars_answer:' + name,
+              value: JSON.stringify([view.runId, 'mongo', name]),
+            },
+          ],
+        },
+        0,
+        false,
+        true,
+      ),
+    );
+  const answers = () =>
+    vi
+      .mocked(interact)
+      .mock.calls.flatMap(([input]) =>
+        input.op === 'slack-answer' ? [input] : [],
+      );
+  await press('go');
+  expect(sent('views.open')).toHaveLength(1);
+  expect(answers()).toEqual([]);
+  expect((await press('stay')).status).toBe(200);
+  await press('stay');
+  expect(sent('views.open')).toHaveLength(1);
+  const [first, repeat] = answers();
+  expect(first).toMatchObject({
+    user: 'U',
+    runId: view.runId,
+    questionId: 'mongo',
+    action: 'stay',
+    values: {},
+  });
+  expect(repeat).toEqual(first);
 });

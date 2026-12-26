@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { logger } from '@agent-lcars/logging';
 import { required } from '@agent-lcars/util-server';
 import {
+  type FormValues,
   type Interaction,
   interactionSchema,
   type InteractionView,
@@ -20,6 +21,7 @@ import {
 } from './orchestrator-runtime';
 import {
   closedQuestion,
+  fieldsFor,
   slackCard,
   slackModal,
   slackNotice,
@@ -567,33 +569,61 @@ export async function slackAction(
     verifyChannel(token, channel),
   ]);
   const { form, runId } = view;
+  const reply = (
+    questionId: string,
+    values: FormValues,
+    pressed: string | undefined,
+    delivery: string,
+  ) =>
+    interact(
+      interactionSchema.parse({
+        ...input,
+        op: 'slack-answer',
+        runId,
+        user,
+        questionId,
+        requestId: digest([user, delivery]),
+        values,
+        ...(pressed ? { action: pressed } : {}),
+      }),
+      { ...context, defer },
+    );
   if (p.type === 'block_actions') {
     const button = p.actions[0];
     if (button.action_id === 'lcars_open') return;
     const answer = button.action_id.startsWith('lcars_answer');
     const pressed = button.action_id.split(':')[1];
-    const modal =
+    const open =
       answer &&
       form &&
       !view.answeredBy &&
       offersAction(form, pressed) &&
       button.value ===
         JSON.stringify([runId, form.requestId, ...(pressed ? [pressed] : [])])
-        ? slackModal(
-            form,
-            JSON.stringify({
-              channel,
-              root,
-              user,
-              runId,
-              questionId: form.requestId,
-              action: pressed,
-            }),
-            pressed,
-          )
-        : !answer && button.value === view.id
-          ? statusDialog(view, consoleUrl(), source)
-          : slackNotice(view, consoleUrl(), answer);
+        ? form
+        : undefined;
+    // With nothing to fill in, the press is the whole answer. The value names
+    // the run, question and button, so a repeated delivery changes nothing.
+    if (open && pressed && !fieldsFor(open, pressed).length) {
+      await reply(open.requestId, {}, pressed, button.value ?? '');
+      return;
+    }
+    const modal = open
+      ? slackModal(
+          open,
+          JSON.stringify({
+            channel,
+            root,
+            user,
+            runId,
+            questionId: open.requestId,
+            action: pressed,
+          }),
+          pressed,
+        )
+      : !answer && button.value === view.id
+        ? statusDialog(view, consoleUrl(), source)
+        : slackNotice(view, consoleUrl(), answer);
     const result = await slackApi(token, 'views.open', {
       trigger_id: p.trigger_id,
       view: modal,
@@ -642,18 +672,6 @@ export async function slackAction(
       response_action: 'errors',
       errors: { [parsed.error]: 'Check this value.' },
     };
-  await interact(
-    interactionSchema.parse({
-      ...input,
-      op: 'slack-answer',
-      runId,
-      user,
-      questionId: form.requestId,
-      requestId: digest([user, p.view.id]),
-      values: parsed.values,
-      ...(source.action ? { action: source.action } : {}),
-    }),
-    { ...context, defer },
-  );
+  await reply(form.requestId, parsed.values, source.action, p.view.id);
   return { response_action: 'clear' };
 }

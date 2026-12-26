@@ -247,7 +247,7 @@ function control(f: WorkForm['fields'][number]) {
 
 /** The inputs a button uses. A required input belongs to the primary button,
  * so any other button leaves it out rather than calling it optional. */
-function fieldsFor(form: WorkForm, action?: string) {
+export function fieldsFor(form: WorkForm, action?: string) {
   const pressed = form.actions?.find(({ name }) => name === action);
   return pressed && !pressed.primary
     ? form.fields.filter((f) => !f.required)
@@ -266,7 +266,9 @@ export function slackModal(form: WorkForm, metadata: string, action?: string) {
     blocks: [
       section(form.prompt),
       ...screenContent(form),
-      ...(pressed ? [section('Your answer: ' + pressed.label)] : []),
+      ...(pressed
+        ? [section('Not sent yet. Submit to answer: ' + pressed.label)]
+        : []),
       ...fieldsFor(form, action).map((f) => ({
         type: 'input',
         block_id: f.id,
