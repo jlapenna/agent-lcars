@@ -63,7 +63,7 @@ with the [local console/control-plane SUT](playbooks/local-console-sut.md).
 | Fleet testing policy             | [`testing-policy.md`](testing-policy.md)                                     |
 | E2E reliability and triage       | [`e2e-reliability.md`](e2e-reliability.md)                                   |
 | Native code review qualification | [`code-review-qualification.md`](code-review-qualification.md)               |
-| OpenCode context limits          | [`opencode-context-limit.md`](opencode-context-limit.md)                     |
+| OpenCode and Pi model limits     | [`opencode-context-limit.md`](opencode-context-limit.md)                     |
 | Hooks-based session telemetry    | [`hooks-telemetry-design.md`](hooks-telemetry-design.md)                     |
 | Session plans and EGM proofs     | [`session-plans.md`](session-plans.md)                                       |
 

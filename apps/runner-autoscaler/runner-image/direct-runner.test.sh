@@ -764,7 +764,7 @@ if [[ "$*" == *" --mode rpc" ]]; then
 fi
 test -s "$PI_CODING_AGENT_DIR/models.json"
 test -d "$PI_CODING_AGENT_SESSION_DIR"
-[[ "$*" == *"--no-approve --provider homelab --model default"* ]]
+[[ "$*" == *"--no-approve --provider homelab --model default --thinking medium "* ]]
 [[ "$*" == *"--skill $HOME/.claude/plugins/marketplaces/egm/skills "* ]]
 if [[ "$*" == *"--session-id "* ]]; then
   args="$*"
