@@ -2172,6 +2172,151 @@ describe('blocked sessions and failed stops', () => {
     expect(JSON.stringify(spooledEvents(home).at(-1))).not.toContain('secret');
   });
 
+  describe('a Codex question that does not stop it', () => {
+    const QUESTION = {
+      tool_name: 'request_user_input_async',
+      tool_input: { questions: [{ title: 'Up?', options: ['Up', 'Down'] }] },
+    };
+    const codex = (
+      home: string,
+      time: string,
+      event: string,
+      extra: Record<string, unknown> = {},
+      owner = 'jlapenna',
+    ) => run(home, time, event, extra, 'codex', owner);
+    const last = (home: string) => spooledEvents(home).at(-1);
+    const open = (home: string) =>
+      readHookSessionState(path.join(home, STATE_DIR), SESSION_ID)
+        ?.openQuestionAt;
+
+    it('stays open while Codex works on and ends its turn, until the next message', async () => {
+      const home = tempHome();
+      await codex(home, '12:00:00', 'UserPromptSubmit');
+      // Within the throttle window of the last event.
+      await codex(home, '12:00:03', 'PostToolUse', QUESTION);
+      expect(last(home)).toMatchObject({
+        kind: 'tool',
+        blocked: { reason: 'question', ask: 'Up?\nOptions: Up · Down' },
+      });
+      expect(last(home)?.summary).toBeDefined();
+      expect((await codex(home, '12:00:05', 'PostToolUse')).action).toBe(
+        'throttled',
+      );
+      await codex(home, '12:00:30', 'PostToolUse');
+      await codex(home, '12:00:31', 'Stop');
+      for (const event of spooledEvents(home).slice(-2))
+        expect(event.blocked).toEqual({
+          reason: 'question',
+          since: '2026-10-10T12:00:03.000Z',
+          standing: true,
+        });
+      expect(kinds(home)).toEqual(['prompt', 'tool', 'tool', 'stop']);
+      const kept = path.join(home, STATE_DIR);
+      expect(
+        JSON.stringify(readHookSessionState(kept, SESSION_ID)) +
+          fs.readFileSync(path.join(kept, 'hook.log'), 'utf8'),
+      ).not.toContain('Up?');
+      await codex(home, '12:01:00', 'UserPromptSubmit');
+      expect(last(home)?.blocked).toBeUndefined();
+      await codex(home, '12:01:30', 'PostToolUse');
+      expect(last(home)?.blocked).toBeUndefined();
+    });
+
+    it.each(['Interrupt', 'SessionEnd'])('is closed by %s', async (event) => {
+      const home = tempHome();
+      await codex(home, '12:00:00', 'UserPromptSubmit');
+      await codex(home, '12:00:03', 'PostToolUse', QUESTION);
+      expect(open(home)).toBeDefined();
+      await codex(home, '12:00:20', event, { tool_name: 'Bash' });
+      expect(open(home)).toBeUndefined();
+      expect(last(home)?.blocked?.standing).toBeUndefined();
+    });
+
+    it.each([
+      ['asked before', '12:00:03', '12:00:10'],
+      ['asked beside', '12:00:11', '12:00:10'],
+    ])(
+      'waits behind an approval it was %s',
+      async (_order, asked, requested) => {
+        const home = tempHome();
+        await codex(home, '12:00:00', 'UserPromptSubmit');
+        const steps: [string, string, Record<string, unknown>][] = [
+          [asked, 'PostToolUse', QUESTION],
+          [requested, 'PermissionRequest', { tool_name: 'Bash' }],
+        ];
+        for (const step of steps.sort(([a], [b]) => a.localeCompare(b)))
+          await codex(home, ...step);
+        expect(last(home)).toMatchObject({
+          kind: 'blocked',
+          blocked: { reason: 'permission' },
+        });
+        await codex(home, '12:00:30', 'PostToolUse', { tool_name: 'Bash' });
+        expect(last(home)).toMatchObject({
+          kind: 'tool',
+          blocked: {
+            reason: 'question',
+            since: `2026-10-10T${asked}.000Z`,
+            standing: true,
+          },
+        });
+      },
+    );
+
+    it('is closed by an answer sent from outside the allowlist', async () => {
+      const home = tempHome();
+      await codex(home, '12:00:00', 'UserPromptSubmit');
+      await codex(home, '12:00:03', 'PostToolUse', QUESTION);
+      await codex(home, '12:00:20', 'PostToolUse', {}, 'someone');
+      expect(open(home)).toBeDefined();
+      await codex(home, '12:00:30', 'UserPromptSubmit', {}, 'someone');
+      expect(open(home)).toBeUndefined();
+      await codex(home, '12:01:00', 'PostToolUse');
+      expect(last(home)?.blocked).toBeUndefined();
+    });
+
+    it('is dropped when its answer was recorded first', async () => {
+      const home = tempHome();
+      await codex(home, '12:00:05', 'UserPromptSubmit');
+      await codex(home, '12:00:03', 'PostToolUse', QUESTION);
+      expect(open(home)).toBeUndefined();
+    });
+
+    it('counts when the stop that followed it was recorded first', async () => {
+      const home = tempHome();
+      await codex(home, '12:00:00', 'UserPromptSubmit');
+      await codex(home, '12:00:05', 'Stop');
+      await codex(home, '12:00:03', 'PostToolUse', QUESTION);
+      expect(last(home)?.blocked?.reason).toBe('question');
+    });
+
+    it('is not shipped from outside the allowlist or by a subagent', async () => {
+      const home = tempHome();
+      await codex(home, '12:00:00', 'UserPromptSubmit');
+      await codex(home, '12:00:03', 'PostToolUse', QUESTION, 'someone');
+      await codex(home, '12:00:04', 'PostToolUse', {
+        ...QUESTION,
+        agent_id: 'child-1',
+      });
+      expect(open(home)).toBeUndefined();
+      expect(JSON.stringify(spooledEvents(home))).not.toContain('Up?');
+    });
+
+    it('is not a block of a dispatched run', async () => {
+      const home = tempHome();
+      const env = { LCARS_RUN_ID: 'run-9', LCARS_REPO: 'jlapenna/agent-lcars' };
+      for (const [event, extra] of [
+        ['UserPromptSubmit', {}],
+        ['PostToolUse', QUESTION],
+      ] as const)
+        await executeHookCommand(
+          ['codex'],
+          deps(home, payload(event, extra), { env }),
+        );
+      expect(open(home)).toBeUndefined();
+      expect(JSON.stringify(spooledEvents(home))).not.toContain('Up?');
+    });
+  });
+
   it.each([
     ['jlapenna', `Bash: ${SECRET}`],
     ['someone', undefined],

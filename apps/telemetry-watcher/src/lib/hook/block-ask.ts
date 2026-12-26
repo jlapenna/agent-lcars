@@ -3,6 +3,10 @@ import { asRecord, sessionAsk } from '@agent-lcars/telemetry';
 /** Claude Code asks its questions through the permission prompt of this tool. */
 export const QUESTION_TOOL = 'AskUserQuestion';
 
+/** Codex asks its questions through this tool, which does not stop it
+ * (docs/hooks-telemetry-design.md §4.8, "Open questions"). */
+export const OPEN_QUESTION_TOOL = 'request_user_input_async';
+
 /** The input that says what a tool call would do, most telling first. */
 const TELLING_INPUTS = [
   'command',
@@ -26,9 +30,11 @@ const records = (value: unknown): Record<string, unknown>[] =>
 
 function withOptions(question: string | undefined, options: unknown) {
   if (!question) return undefined;
-  const labels = records(options).flatMap(
-    (option) => text(option['label']) ?? [],
-  );
+  const labels = Array.isArray(options)
+    ? options.flatMap(
+        (option) => text(option) ?? text(asRecord(option)?.['label']) ?? [],
+      )
+    : [];
   return labels.length > 0
     ? `${question}\nOptions: ${labels.join(' · ')}`
     : question;
@@ -76,17 +82,20 @@ export function blockAsk(
         text(form?.['title']),
     );
   }
-  if (hookEventName !== 'PermissionRequest') return undefined;
   const tool = text(payload['tool_name']);
   const input = payload['tool_input'];
-  if (tool === QUESTION_TOOL)
-    return sessionAsk(
+  const questions = (name: 'question' | 'title') =>
+    sessionAsk(
       joined(
         records(asRecord(input)?.['questions']).map((question) =>
-          withOptions(text(question['question']), question['options']),
+          withOptions(text(question[name]), question['options']),
         ),
       ),
     );
+  if (hookEventName === 'PostToolUse' && tool === OPEN_QUESTION_TOOL)
+    return questions('title');
+  if (hookEventName !== 'PermissionRequest') return undefined;
+  if (tool === QUESTION_TOOL) return questions('question');
   return sessionAsk(
     message ?? [tool, toolInputText(input)].filter(Boolean).join(': '),
   );

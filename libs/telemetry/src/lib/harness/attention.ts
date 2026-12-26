@@ -34,6 +34,7 @@ export const HARNESS_ATTENTION: Readonly<
   },
   codex: {
     permission: 'event',
+    // A question that does not stop Codex is its own tool's PostToolUse.
     question: { gap: 'Codex 0.180.0 has no hook for its question dialog.' },
     answered: {
       gap: 'Codex 0.180.0 has no hook for a closed prompt; only the approved tool or the next event shows it.',

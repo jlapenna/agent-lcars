@@ -10,7 +10,7 @@ import {
   sessionStopFailureReason,
 } from '@agent-lcars/telemetry';
 
-import { blockAsk, QUESTION_TOOL } from './block-ask';
+import { blockAsk, OPEN_QUESTION_TOOL, QUESTION_TOOL } from './block-ask';
 
 /** Runtimes whose hooks the `lcars hook <runtime>` client understands. */
 export const HOOK_RUNTIMES = DISPATCH_PIPELINES;
@@ -28,8 +28,8 @@ export function isHookRuntime(value: unknown): value is HookRuntime {
  * under `codex exec`) to fire `SessionStart`, `UserPromptSubmit`,
  * `PostToolUse`, `Stop`, and `SessionEnd` with `session_id`, `cwd`, and
  * `transcript_path`. `prompt`, `tool_response`, and `last_assistant_message`
- * are deliberately not read, and `tool_input` only while it waits for a person
- * (`blockAsk`): otherwise the client ships summaries, never bodies.
+ * are deliberately not read, and `tool_input` only when it asks a person
+ * something (`blockAsk`): otherwise the client ships summaries, never bodies.
  */
 export interface HookPayload {
   readonly hookEventName: string;
@@ -59,6 +59,8 @@ export interface HookPayload {
   readonly blockReason?: SessionBlockReason;
   /** What a blocking event asks, bounded. */
   readonly blockAsk?: string;
+  /** The event asks a question that does not stop the session. */
+  readonly asksOpenQuestion?: true;
   /** `StopFailure.error`, reduced to the known words. */
   readonly stopFailureReason?: SessionStopFailureReason;
   /** `PostToolUse.duration_ms`: the tool's own run, without any prompt. */
@@ -143,7 +145,11 @@ export function parseHookPayload(
   const agentId = optionalString(record['agent_id']);
   const agentTranscriptPath = optionalString(record['agent_transcript_path']);
   const blockReason = blockReasonOf(hookEventName, record['tool_name']);
-  const ask = blockReason && blockAsk(hookEventName, record);
+  const asksOpenQuestion =
+    hookEventName === 'PostToolUse' &&
+    record['tool_name'] === OPEN_QUESTION_TOOL;
+  const ask =
+    (blockReason || asksOpenQuestion) && blockAsk(hookEventName, record);
   const durationMs = record['duration_ms'];
   const occurredAt = optionalString(record['occurred_at']);
   return {
@@ -162,6 +168,7 @@ export function parseHookPayload(
     ...(agentTranscriptPath && { agentTranscriptPath }),
     ...(blockReason && { blockReason }),
     ...(ask && { blockAsk: ask }),
+    ...(asksOpenQuestion && { asksOpenQuestion }),
     ...(hookEventName === 'StopFailure' && {
       stopFailureReason: sessionStopFailureReason(record['error']),
     }),

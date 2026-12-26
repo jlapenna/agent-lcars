@@ -202,6 +202,67 @@ describe('SessionAttentionReporter', () => {
     expect(h.looks).toHaveLength(2);
   });
 
+  describe('an open Codex question', () => {
+    const asked = (seconds: number) =>
+      new Date(T0 + seconds * 1000).toISOString();
+    const open = (openQuestionAt?: string) =>
+      state({ runtime: 'codex', openQuestionAt });
+
+    it.each(['working', 'done', 'idle'])(
+      'is a wait while its terminal says %s, until it is answered',
+      async (status) => {
+        const t = harness({ sessions: [open(asked(-20))] });
+        t.setTerminal(terminal(status));
+        await t.reporter.tick();
+        t.advance(ATTENTION_SETTLE_MS);
+        await t.reporter.tick();
+        expect(t.reports).toEqual([[SESSION, 'blocked', asked(-20)]]);
+        expect(t.terminals).toEqual(['t1']);
+        t.setSessions([open()]);
+        await t.reporter.tick();
+        expect(t.reports.at(-1)).toEqual([SESSION, 'none', asked(10)]);
+      },
+    );
+
+    it('is a new wait when another question follows', async () => {
+      const t = harness({ sessions: [open(asked(-20))] });
+      await t.reporter.tick();
+      t.advance(ATTENTION_SETTLE_MS);
+      await t.reporter.tick();
+      t.setSessions([open(asked(5))]);
+      await t.reporter.tick();
+      t.advance(ATTENTION_SETTLE_MS);
+      await t.reporter.tick();
+      expect(t.reports).toEqual([
+        [SESSION, 'blocked', asked(-20)],
+        [SESSION, 'blocked', asked(5)],
+      ]);
+    });
+
+    it('is a wait in a session with no terminal', async () => {
+      const t = harness({ sessions: [open(asked(-20))] });
+      t.setCheck({ kind: 'ready', codex: true, turn: 3 });
+      await t.reporter.tick();
+      t.advance(ATTENTION_SETTLE_MS);
+      await t.reporter.tick();
+      expect(t.reports).toEqual([[SESSION, 'blocked', asked(-20)]]);
+      expect(t.terminals).toEqual([undefined]);
+    });
+
+    it.each([
+      ['a finished terminal', { state: 'finished' }, {}],
+      ['an old question', {}, { openQuestionAt: asked(-13 * 3600) }],
+      ['a session outside the allowlist', {}, { outsideAt: asked(0) }],
+    ])('is no wait for %s', async (_name, extra, more) => {
+      const t = harness({ sessions: [{ ...open(asked(-20)), ...more }] });
+      t.setTerminal(terminal('done', extra));
+      await t.reporter.tick();
+      t.advance(ATTENTION_SETTLE_MS);
+      await t.reporter.tick();
+      expect(t.reports).toEqual([]);
+    });
+  });
+
   it('reports a wait once it has held for the settle time, with when it began', async () => {
     const t = harness({});
     t.setTerminal(terminal('blocked', { status_ms: T0 - 4_000 }));

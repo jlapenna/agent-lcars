@@ -16,8 +16,11 @@ import {
   isCurrentEvent,
   isHookFenced,
   lastEventMs,
+  openQuestionAfter,
+  openQuestionBlock,
   readHookSessionState,
   SESSION_ITSELF,
+  sinceAboveQuestion,
   writeHookSessionState,
 } from './hook-state';
 import { appendToSpool, spoolPath } from './spool';
@@ -112,11 +115,18 @@ export async function recordPaneChange(
       // Only that stop: an error older than a new prompt is the last turn's.
       const slack = state.lastKind === 'stop' ? FAILURE_SLACK_MS : 0;
       if (Date.parse(occurredAt) < lastEventMs(state) - slack) return false;
-    } else if (!wasBlocked) {
+    } else if (
+      !wasBlocked &&
+      !(change.kind === 'gone' && state.openQuestionAt)
+    ) {
       return false;
     }
     if (!isCurrentEvent(state, { kind, at })) return false;
 
+    const { openQuestionAt } =
+      kind === 'blocked'
+        ? state
+        : openQuestionAfter(state, { kind, at, by: SESSION_ITSELF });
     const seq = state.seq + 1;
     const event: SessionEventV1 = {
       version: 1,
@@ -135,6 +145,7 @@ export async function recordPaneChange(
       ...(change.kind === 'blocked' && {
         blocked: {
           reason: change.reason,
+          ...sinceAboveQuestion(state, at),
           ...(standing
             ? { standing: true as const }
             : change.ask &&
@@ -144,14 +155,16 @@ export async function recordPaneChange(
         },
         ...(change.paneId && { herdrPane: { paneId: change.paneId } }),
       }),
+      ...(kind !== 'blocked' && openQuestionBlock(openQuestionAt)),
       ...(change.kind === 'failed' && { stopFailure: { reason: 'unknown' } }),
     };
     appendToSpool(spoolPath(stateDirectory), event);
-    const { blocked, ...rest } = state;
+    const { blocked, openQuestionAt: _open, ...rest } = state;
     writeHookSessionState(stateDirectory, {
       ...rest,
       seq,
       lastKind: kind,
+      ...(openQuestionAt && { openQuestionAt }),
       ...(kind === 'blocked' && {
         blocked: { at, ...(standing && blocked?.by && { by: blocked.by }) },
       }),

@@ -124,9 +124,17 @@ export function sessionWriteForEvent(
   const summary =
     event.summary ?? (existing ? lifecycleSummary(existing, event) : undefined);
   if (!summary) return undefined;
-  const liveness = livenessForSessionEvent(event.kind);
-  const standing =
+  const blocked = event.kind === 'blocked' || event.blocked !== undefined;
+  const liveness = blocked ? 'blocked' : livenessForSessionEvent(event.kind);
+  const stored =
     existing?.liveness === 'blocked' ? existing.blocked : undefined;
+  // A block that names its own time is no continuation of an earlier one.
+  const since = event.blocked?.since;
+  const standing =
+    since === undefined ||
+    (stored?.since === since && stored.reason === event.blocked?.reason)
+      ? stored
+      : undefined;
   const ask =
     sessionAsk(event.blocked?.ask) ??
     (event.blocked?.standing ? standing?.ask : undefined);
@@ -147,10 +155,10 @@ export function sessionWriteForEvent(
   const write = buildSessionWrite({ ...summary, host: event.host }, liveness, {
     observedAt: now,
     ...archive,
-    ...(event.kind === 'blocked' && {
+    ...(blocked && {
       blocked: {
         reason: event.blocked?.reason ?? 'unknown',
-        since: standing?.since || event.occurredAt,
+        since: since ?? (standing?.since || event.occurredAt),
         ...(ask && { ask }),
       },
     }),
