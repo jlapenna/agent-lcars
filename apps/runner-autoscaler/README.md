@@ -752,7 +752,7 @@ The metrics endpoint exposes the queue worker's own health:
   reviews, queued runs under an unexpired provider cooldown, and reviews
   waiting on an exhausted hourly review budget).
   `lcars_product_review_turn_wait_runs{pipeline}` counts the reviews that wait
-  only for one of their provider's active reviews to finish; it is absent until the
+  for an active review to finish, on their provider or in total; it is absent until the
   Console reports it. A missing
   or invalid observation drops the `lcars_product_*` series rather than
   reporting an idle queue.
