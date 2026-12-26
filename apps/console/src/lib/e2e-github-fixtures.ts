@@ -427,7 +427,7 @@ export function populatedGithubAnchorProjections(): GithubAnchorProjection[] {
     }));
     const linkedIssueNumbers = Array.from(
       item.body.matchAll(
-        /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)/giu,
+        /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:)?\s+#(\d+)/giu,
       ),
       (match) => Number(match[1]),
     );
