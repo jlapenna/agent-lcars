@@ -153,18 +153,29 @@ each provider request has a five-second socket timeout. Source reads retain
 their existing datastore deadlines. This is best-effort delivery, not an SLA.
 
 Push has a 60-second TTL and high urgency, and carries only the user
-identifier, attempt timestamp, and expiry timestamp (`principalId`,
-`attemptAt`, `expiresAt`). High urgency matters on phones: push
+identifier and attempt timestamp (`principalId`, `attemptAt`). High urgency matters on phones: push
 services defer normal-urgency messages while a device idles, so a 60-second
 message would expire before delivery. Candidate identifiers/generations stay in the bounded server ledger
 until the authenticated receiver retrieves them. Before display, the worker POSTs to the same-origin,
 private `/api/inbox-push` endpoint with its current browser endpoint. That route
 rechecks cookie identity, current consent, grants, snoozes and fresh decisions;
 a transaction consumes the receive attempt once, so duplicate provider delivery
-cannot request another display. The route judges attempt and snapshot freshness
-on the server clock; the worker never compares server timestamps with the
-device clock, so ordinary clock skew cannot silently drop a push. Account
-changes, expired messages and missing subscriptions suppress previews. Clicks retain the authenticated Inbox link.
+cannot request another display. The route judges snapshot freshness on the
+server clock; the worker never compares server timestamps with the device
+clock, so ordinary clock skew cannot silently drop a push.
+
+The TTL limits only how long the push service holds a message. A device can
+still wake its worker minutes after that, so a check-in has no age limit: it is
+accepted while its attempt is the browser's latest and was not received yet,
+and it shows only decisions that still wait. A later send supersedes an earlier
+attempt. When the earlier one was never received (the device slept, or the
+check-in failed or timed out), the later send carries its decisions that still
+wait along with the new ones. That never causes a send of its own, so a missed
+push is neither retried nor shown twice.
+
+Account changes, superseded attempts and missing subscriptions suppress
+previews. A refused check-in returns 503 and logs its reason and the attempt's
+age, never the endpoint. Clicks retain the authenticated Inbox link.
 
 ### Rollout and qualification
 
