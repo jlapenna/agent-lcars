@@ -3,7 +3,6 @@ import 'server-only';
 import {
   type AgentPipeline,
   DISPATCH_PIPELINES,
-  isDispatchPipeline,
 } from '@agent-lcars/dispatch-contracts';
 import { logger } from '@agent-lcars/logging';
 import { required } from '@agent-lcars/util-server';
@@ -12,28 +11,26 @@ import { z } from 'zod';
 
 import { withinDeadline } from './within-deadline';
 
-// Which runs use their harness's driver instead of the one-shot CLI
-// (docs/lifecycle-systems.md#rollout).
-const DRIVE_SCOPES = ['off', 'except-reviews', 'all'] as const;
-export type DriveScope = (typeof DRIVE_SCOPES)[number];
-
-const scopes = z.partialRecord(
-  z.enum(DISPATCH_PIPELINES as [AgentPipeline, ...AgentPipeline[]]),
-  z.enum(DRIVE_SCOPES),
-);
+// Coding agents whose runs an operator stopped starting
+// (docs/lifecycle/provider-drive.md#turning-a-coding-agent-off).
+const agent = z.enum(DISPATCH_PIPELINES as [AgentPipeline, ...AgentPipeline[]]);
+const off = z.array(agent);
 const storedSetting = z.strictObject({
-  scopes,
+  off,
+  onSince: z.partialRecord(agent, z.iso.datetime()),
   revision: z.number().int().positive(),
   updatedAt: z.iso.datetime(),
   updatedBy: z.string().min(1),
 });
-export const runnerDriveEdit = z.strictObject({
-  scopes,
+export const agentDispatchEdit = z.strictObject({
+  off,
   revision: z.number().int().nonnegative(),
 });
 
-export interface RunnerDriveSetting {
-  scopes: z.infer<typeof scopes>;
+export interface AgentDispatchSetting {
+  off: AgentPipeline[];
+  /** When each agent that was off was last turned on again. */
+  onSince: Partial<Record<AgentPipeline, string>>;
   revision: number;
   updatedAt: string | null;
   updatedBy: string | null;
@@ -45,51 +42,37 @@ function document() {
     projectId: required('PROJECT_ID'),
     databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
   });
-  return database.collection('console-settings').doc('runner-drive');
+  return database.collection('console-settings').doc('agent-dispatch');
 }
 
-function decode(data: unknown): RunnerDriveSetting {
+function decode(data: unknown): AgentDispatchSetting {
   return data === undefined
-    ? {
-        scopes: { claude: 'all' },
-        revision: 0,
-        updatedAt: null,
-        updatedBy: null,
-      }
+    ? { off: [], onSince: {}, revision: 0, updatedAt: null, updatedBy: null }
     : storedSetting.parse(data);
 }
 
 /** Undefined when the setting cannot be read or is invalid. */
-export async function readRunnerDriveSetting(): Promise<
-  RunnerDriveSetting | undefined
+export async function readAgentDispatchSetting(): Promise<
+  AgentDispatchSetting | undefined
 > {
   try {
     const snapshot = await withinDeadline(
       document().get(),
       2000,
-      'Runner driver setting read timed out',
+      'Coding agent setting read timed out',
     );
     return decode(snapshot.data());
   } catch (error) {
     logger.warn(
-      'agent-lcars: runner driver setting unavailable; runs use the one-shot CLI:',
+      'agent-lcars: coding agent setting unavailable; no runs start:',
       error,
     );
     return undefined;
   }
 }
 
-export async function isRunDriven(
-  pipeline: string,
-  mode: string,
-): Promise<boolean> {
-  if (!isDispatchPipeline(pipeline)) return false;
-  const scope = (await readRunnerDriveSetting())?.scopes[pipeline];
-  return scope === 'all' || (scope === 'except-reviews' && mode !== 'review');
-}
-
-export async function writeRunnerDriveSetting(
-  edit: z.infer<typeof runnerDriveEdit>,
+export async function writeAgentDispatchSetting(
+  edit: z.infer<typeof agentDispatchEdit>,
   actor: string,
 ) {
   const ref = document();
@@ -97,10 +80,19 @@ export async function writeRunnerDriveSetting(
     const before = decode((await tx.get(ref)).data());
     if (before.revision !== edit.revision)
       return { kind: 'conflict' as const, setting: before };
+    const updatedAt = new Date().toISOString();
     const after = storedSetting.parse({
-      scopes: edit.scopes,
+      off: edit.off,
+      onSince: {
+        ...before.onSince,
+        ...Object.fromEntries(
+          before.off
+            .filter((pipeline) => !edit.off.includes(pipeline))
+            .map((pipeline) => [pipeline, updatedAt]),
+        ),
+      },
       revision: before.revision + 1,
-      updatedAt: new Date().toISOString(),
+      updatedAt,
       updatedBy: actor,
     });
     tx.set(ref, after);

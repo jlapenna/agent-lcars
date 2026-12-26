@@ -31,7 +31,7 @@ function unauthorized(): Response {
 
 /**
  * Server-sent instructions for the worker holding a run
- * (docs/lifecycle-systems.md#control-stream). The run token authenticates it.
+ * (docs/lifecycle/provider-drive.md#control-stream). The run token authenticates it.
  * Unlike the other run routes, a token whose run already settled still gets
  * its `interrupt`, so a driver that reconnects late stops its harness.
  */

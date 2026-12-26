@@ -22,7 +22,7 @@ export interface InteractiveChannel {
 }
 
 /** How the runner's driver talks to a session it started
- * (docs/lifecycle-systems.md#provider-drive). */
+ * (docs/lifecycle/provider-drive.md#provider-drive). */
 export interface DriveChannel {
   /** The command whose protocol the driver speaks. */
   readonly mode: string;

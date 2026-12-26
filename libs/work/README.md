@@ -30,7 +30,7 @@ fails when it is stale.
 `GET /api/work/v1/items/{id}?timeline=full` includes a `timeline` array on
 the authorized item read. Each entry has the recorded `at` timestamp, an
 event `label`, and optional `detail` and `runId`. Entries follow the
-[Console item timeline](../../docs/console-information-architecture.md#one-detail-page-per-thing)
+[Console item timeline](../../docs/console-ia/lists-and-pages.md#one-detail-page-per-thing)
 order. The projection uses the item's existing records, so it can only show
 retained observations. It omits raw run parameters, credentials, notices and
 transcripts. Ordinary reads, lists and mutations omit the array.
@@ -52,7 +52,7 @@ and the unapplied Homelab monitoring handoff live in
 `GET /api/work/v1/anchors/github/owner?repo=&issue=` reports who Console says
 is working a GitHub issue or pull request: the anchor's orchestrator task and
 runs, recent CLI session telemetry, and the anchor's
-[handoff record](../../docs/lifecycle-systems.md#local-and-fleet-handoff)
+[handoff record](../../docs/lifecycle/handoff.md#local-and-fleet-handoff)
 when it has one. It is read-only and records no claim; Console remains the
 claim source of truth. It accepts `work.operator`
 or `work.reader` and answers only for control-plane repositories.
@@ -111,7 +111,7 @@ name is retained; only the maintainer's Google account may impersonate it. See
 
 Three commands record which side holds an anchor, a native Work id or
 `<owner/repo>#<n>`
-([contract](../../docs/lifecycle-systems.md#local-and-fleet-handoff)). Run
+([contract](../../docs/lifecycle/handoff.md#local-and-fleet-handoff)). Run
 them inside the session they speak for; they need `work.operator`.
 
 ```bash
@@ -150,7 +150,7 @@ A dispatched run of native Work calls them with its run token as the bearer
 and its `runId` in the request (#3570). Its subscriptions target its own
 Work, a `workId` naming any other is refused, and it sees and removes only
 its Work's. A matching event resumes the Work with a new run; see
-[event-resume](../../docs/lifecycle-systems.md#event-resume-for-dispatched-work).
+[event-resume](../../docs/lifecycle/events.md#event-resume-for-dispatched-work).
 
 The console's `routeAgentEvent` publishes one message per matching
 subscription to `AGENT_LCARS_AGENT_EVENTS_TOPIC`, with `host` and
@@ -161,7 +161,7 @@ for a subscription.
 Native Work items are a source: each change of an item's state is routed as
 an `lcars:work:<workId>` event through the orchestrator outbox
 (`work-agent-events.ts` maps states to kinds; see
-[Work state events](../../docs/lifecycle-systems.md#work-state-events)).
+[Work state events](../../docs/lifecycle/events.md#work-state-events)).
 
 ## Replying from the CLI
 
@@ -204,7 +204,7 @@ from subsequent provider activity and omits restore URIs.
 
 Success prints the immutable `admittedRunId` and whether resume or a fresh
 session was requested. Admission does not prove an executor has started.
-A reply to a [driven run](../../docs/lifecycle-systems.md#what-can-steer-a-run)
+A reply to a [driven run](../../docs/lifecycle/provider-drive.md#what-can-steer-a-run)
 that is still working prints that run's ID and `queued` instead.
 The API records the verified principal and ingress channel, rather than
 accepting either from CLI input. Invalid input, busy work, and denied grants

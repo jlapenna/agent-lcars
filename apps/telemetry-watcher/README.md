@@ -48,7 +48,7 @@ printed only for `--help`.
   ([Standing consent](#standing-consent)).
 - `lcars session messages on|off|status`: whether this host types messages
   an admin sends from the Console into its sessions' terminals
-  ([operator messages](../../docs/lifecycle-systems.md#operator-messages-to-local-sessions)).
+  ([operator messages](../../docs/lifecycle/operator-messages.md#operator-messages-to-local-sessions)).
   Off by default. The switch is the owner-only file
   `~/.config/agent-lcars/session-messages.json`, which is never uploaded.
 - `lcars watch` / `lcars watches` / `lcars unwatch`: subscribe the current
@@ -131,12 +131,13 @@ publish-then-pin scheme whose pin silently went stale for months (#29).
    authoritative final doc with `transcriptGcsUri` attached — see
    `src/lib/finalize.ts`. It runs whether or not live hooks were active, so
    every run still gets an ended doc and a browsable archived transcript.
-   Every transcript and OpenCode resume export is read through
-   `redactSecrets` first: the Pod's own credentials (the files
+   Every transcript, OpenCode resume export and Antigravity conversation copy
+   passes through `redactSecrets` first: the Pod's own credentials (the files
    `direct-runner.sh`'s `runner_secret_files` lists in
    `LCARS_REDACT_SECRET_FILES`, including the Codex auth restored at run
    start as well as the one Codex may have refreshed since, the secret
-   environment variables, and GitHub token shapes) become `[REDACTED]` in the archive and the session doc
+   environment variables, and GitHub token shapes) become `[REDACTED]` (same-length filler inside an
+   Antigravity database) in the archive and the session doc
    (jlapenna/homelab#4683). This keeps the runner's own bearers out of the
    archive; it is not a boundary against a credential the agent fetched
    from elsewhere.
@@ -539,11 +540,11 @@ launcher sends `lcars events ...` to its own bundle
   PR streams, runs Outline API jobs on pike (`LCARS_OUTLINE_API_KEY`,
   `LCARS_OUTLINE_AGENT_USER_ID`), reports this host's sessions going idle or
   ending as `lcars:session` events, reports which of them are blocked on
-  a dialog ([session attention](../../docs/lifecycle-systems.md#session-attention)),
+  a dialog ([session attention](../../docs/lifecycle/session-attention.md#session-attention)),
   runs the transcript sharer while the operator's
   [standing consent](#standing-consent) is in force, types messages an admin
   sends from the Console when the host has turned them on
-  ([operator messages](../../docs/lifecycle-systems.md#operator-messages-to-local-sessions)),
+  ([operator messages](../../docs/lifecycle/operator-messages.md#operator-messages-to-local-sessions)),
   and serves `lcars watch|watches|unwatch` on the socket at
   `LCARS_EVENTS_SOCKET`. `lcars events agent --help`
   (`EVENTS_AGENT_USAGE`) lists every environment variable;
@@ -608,4 +609,4 @@ launcher sends `lcars events ...` to its own bundle
   (`LCARS_EVENTS_METRICS_PORT`), `/healthz`, and JSON log lines on stdout that
   never carry notice text. A delivery's `channel`, in its log line and in
   `lcars_events_agent_deliveries_total`, says how it arrived
-  ([values](../../docs/lifecycle-systems.md#host-delivery-outcomes)).
+  ([values](../../docs/lifecycle/events.md#host-delivery-outcomes)).

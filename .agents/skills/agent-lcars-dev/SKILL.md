@@ -92,21 +92,13 @@ These override any default behavior:
   fleet (GitHub-hosted for fork PRs). Running that same gate again locally
   first just serializes your own workstation in front of a check that's
   going to happen anyway — push once the fast layer passes and let CI do
-  the rest. **The one local build exception is an `apps/console`-affected
-  push.** The hook always calls `tools/console-build-smoke.sh`, which runs
-  the real production `@agent-lcars/console:bundle` build and
-  `tools/console-standalone-smoke.sh` (isolated boot, traced-externals load,
-  webhook HTTP 401 probe) whenever `apps/console` is affected. That build is
-  intentional and Console-scoped; it neither makes the whole-tree `build`
-  target a local step nor duplicates CI's `Verify` gate, and Nx caches it
-  like any other task. Allow for that real build when publishing; use the
-  supported worker control `LCARS_CONSOLE_BUILD_CPUS`
-  ([apps/console/build-workers.cjs](../../../apps/console/build-workers.cjs))
-  when selecting concurrency. Local publication does not require k3s CI
-  resource admission, a supervisor or a storage quota. Never plan a
-  Console-affected publication as "no local build". See
-  [references/verify.md](references/verify.md#ci-delegation) for the full
-  reasoning. **Local E2E is optional, never a delivery prerequisite.** CI's
+  the rest. **No push builds locally**, including an `apps/console` one: CI's
+  Console job builds the production `@agent-lcars/console:bundle` and runs
+  `tools/console-standalone-smoke.sh` on it (isolated boot, traced-externals
+  load, webhook HTTP 401 probe). Run those two commands yourself only to
+  reproduce a failure or to check a risky server/client boundary change
+  early. See [references/verify.md](references/verify.md#ci-delegation) for
+  the full reasoning. **Local E2E is optional, never a delivery prerequisite.** CI's
   required E2E check selects affected console and harness changes. Run the
   slow local suite
   (`tools/e2e-local.sh`'s hermetic build + Firebase emulator startup) only

@@ -20,8 +20,8 @@ concurrency:
 
 env:
   # Split test, typecheck and build by project (#2082). The workspace
-  # excludes exactly the projects the Console matrix covers. Race tests
-  # run once across all projects in the DOM job.
+  # excludes exactly the projects the Console job covers. Race tests run
+  # once across all projects in the Console job.
   NX_CONSOLE_SHARD_PROJECTS: '@agent-lcars/console,@agent-lcars/console-e2e'
 
 jobs:
@@ -198,7 +198,7 @@ jobs:
       # used to run in an advisory `ci-tooling.yml` lane, which meant no person
       # or system acted on failure. Keep the earned coverage in the required
       # Verify path; policy/config assertions run through `check:contracts`
-      # in the Console matrix. The optional cache diagnostic had no shipping
+      # below. The optional cache diagnostic had no shipping
       # consumer and was deleted with that advisory lane (#1605).
       - name: Test repository symlink integrity
         run: bash tools/check-repo-symlinks.test.sh
@@ -226,6 +226,9 @@ jobs:
 
       - name: Test bounded Nx native binding cache (#1458)
         run: bash tools/nx-native-file-cache.test.sh
+
+      - name: Test that heavy Nx commands take turns on a workstation
+        run: bash tools/nx-workstation-lock.test.sh
 
       - name: Detect matching baked uv and Python
         id: python-tooling
@@ -260,6 +263,9 @@ jobs:
       - name: Check circular dependencies
         run: pnpm lint:circular
 
+      - name: Check contracts
+        run: pnpm check:contracts
+
       - name: Test, typecheck, and build (all but the console partition)
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -277,11 +283,7 @@ jobs:
           --exclude="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
 
   verify-full-console:
-    name: Full verification (console ${{ matrix.environment }})
-    strategy:
-      fail-fast: false
-      matrix:
-        environment: [node, dom]
+    name: Full verification (console)
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci' }}
     timeout-minutes: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 15 || 60 }}
 
@@ -295,7 +297,7 @@ jobs:
           url: ${{ vars.NX_CACHE_URL }}
           write-token: ${{ secrets.NX_CACHE_TOKEN }}
 
-      # Both groups need Go for the project graph. DOM also runs race tests.
+      # Nx needs Go for the project graph, and the race tests build with it.
       - name: Detect baked Go
         id: go-tooling
         env:
@@ -311,16 +313,20 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm
 
-      # Start both test environments first. Keep the inferred default
-      # target intact for local runs and give each selection its own Nx key.
-      - name: Test Console (${{ matrix.environment }})
+      # One runner covers both test environments. A second one cost another
+      # checkout, install and place in the queue for about a minute of tests.
+      # Each environment runs by name so that losing all its tests fails.
+      - name: Test Console
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/console-node-compile
-        run: ./tools/nx run @agent-lcars/console:test:ci-${{ matrix.environment }}
+        run: |
+          status=0
+          ./tools/nx run @agent-lcars/console:test:ci-node || status=1
+          ./tools/nx run @agent-lcars/console:test:ci-dom || status=1
+          exit "$status"
 
       # Run the Console build once, including any future console-e2e tests.
       - name: Typecheck and build Console
-        if: matrix.environment == 'node'
         env:
           NODE_OPTIONS: --max-old-space-size=6144
           NX_MAX_PARALLEL: 2
@@ -328,23 +334,20 @@ jobs:
           ./tools/nx run-many -t typecheck build --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
           ./tools/nx run-many -t test --projects=@agent-lcars/console-e2e --parallel=2
 
-      - name: Check formatting
-        if: matrix.environment == 'node'
-        run: pnpm format:check
+      # Catches server/client boundary breaks and packages missing from the
+      # standalone trace (#537, #736).
+      - name: Smoke test the deployable Console bundle
+        run: |
+          ./tools/nx run @agent-lcars/console:bundle
+          ./tools/console-standalone-smoke.sh
 
       - name: Test the claw runner launcher (#3349)
-        if: matrix.environment == 'dom'
         run: ./tools/nx run @agent-lcars/runner-autoscaler:test-claw
-
-      - name: Check contracts
-        if: matrix.environment == 'dom'
-        run: pnpm check:contracts
 
       # Race instrumentation needs a separate Go build and a C compiler
       # (#410). Run it here so it can overlap the ordinary workspace build
       # without competing for the same two CPUs.
       - name: Race tests (all projects)
-        if: matrix.environment == 'dom'
         env:
           CGO_ENABLED: '1'
         run: ./tools/nx run-many -t test-race --all --parallel=2
@@ -410,6 +413,9 @@ jobs:
             exit 1
           fi
 
+      - name: Check formatting
+        run: pnpm format:check
+
       - name: OpenAPI document is current
         run: ./tools/nx run @agent-lcars/work:openapi-check
 
@@ -466,6 +472,50 @@ jobs:
             echo "::error::Repository validation concluded '$VALIDATION_RESULT'."
             exit 1
           fi
+
+  # Build the production image while Verify runs, so an admitted deployment
+  # only has to import it. deploy-console.yml checks it and builds from source
+  # when it is missing, so this job never decides CI's result.
+  console-image:
+    name: Build Console image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-slim
+    # The whole run, and the deployment after it, wait for this job to end.
+    # Recent builds took 147-307 s; past this, building in the deployment
+    # is the better choice.
+    timeout-minutes: 8
+    continue-on-error: true
+    env:
+      CI: 'true'
+      NX_DAEMON: 'false'
+      NX_PARALLEL: '1'
+      LCARS_CONSOLE_BUILD_CPUS: '1'
+      NODE_OPTIONS: --max-old-space-size=3072
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-pnpm
+      - name: Install pinned OCI tooling
+        run: |
+          image=apps/runner-autoscaler/runner-image
+          version="$(jq -r '[.releases[] | select(.repository == "google/go-containerregistry")][0].version' "$image/runtime-releases.json")"
+          TARGETARCH=amd64 bash "$image/install-github-release.sh" google/go-containerregistry "$version" crane "$RUNNER_TEMP/console-bin"
+          echo "$RUNNER_TEMP/console-bin" >> "$GITHUB_PATH"
+      - name: Build and verify the Console image
+        # The event name selects apphosting.yaml's direct build, as in the
+        # deployment itself. A push takes the Nx path, which is about twice as
+        # slow here and once ran out the job's time (#3669). Skipping its
+        # typecheck is safe: the image is imported only if Verify succeeds.
+        # GitHub ignores an `env:` override of its own variables.
+        run: GITHUB_EVENT_NAME=workflow_run node tools/build-console-container.mjs .console-deploy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-image-${{ github.sha }}
+          path: .console-deploy
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
 
   manual-browser:
     if: github.event_name == 'workflow_dispatch'

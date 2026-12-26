@@ -1,5 +1,5 @@
 /** How agy shows a failed model call, which is otherwise a completed turn. */
-const ERROR_TEXT = /^\s*⚠ (.+?)\s*$/su;
+const ERROR_TEXT = /^\s*⚠ (.+)$/su;
 
 /**
  * `agy acp`, the Agent Client Protocol over stdio. A message sent during a
@@ -148,7 +148,7 @@ export const agy = {
           const text = update.content.text ?? '';
           message += text;
           // One chunk of its own, also after a partly streamed answer.
-          errorText = ERROR_TEXT.exec(text)?.[1] ?? errorText;
+          errorText = ERROR_TEXT.exec(text)?.[1].trimEnd() ?? errorText;
         }
         // Text the model wrote is always followed by its usage; agy's own
         // error text never is, so quoting an error cannot fail the round.

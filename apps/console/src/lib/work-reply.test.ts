@@ -118,11 +118,11 @@ describe('selectResumeSession', () => {
     });
   });
 
-  it('selects an antigravity session for an agy reply using transcriptGcsUri', () => {
+  it('selects an antigravity session for an agy reply by its resume archive', () => {
     const doc = session({
       agent: 'antigravity',
       transcriptGcsUri: 'gs://b/runs/work:01ABC%2Fr1/antigravity/s1.jsonl',
-      resumeGcsUri: undefined,
+      resumeGcsUri: 'gs://b/runs/work:01ABC%2Fr1/antigravity/s1.export.json',
     });
     expect(selectResumeSession([doc], runIds, 'agy')?.sessionId).toBe(
       doc.sessionId,
@@ -198,7 +198,7 @@ describe('resumeUriFor', () => {
     expect(resumeUriFor(doc)).toBe('gs://b/runs/r1/opencode/s1.export.json');
   });
 
-  it('falls back to transcriptGcsUri for claude, codex, and antigravity', () => {
+  it('falls back to transcriptGcsUri for claude and codex, never antigravity', () => {
     expect(resumeUriFor(session({ agent: 'claude-code' }))).toBe(
       'gs://b/runs/work:01ABC%2Fr1/claude-code/s1.jsonl',
     );
@@ -209,7 +209,7 @@ describe('resumeUriFor', () => {
           transcriptGcsUri: 'gs://b/runs/work:01ABC%2Fr1/antigravity/s1.jsonl',
         }),
       ),
-    ).toBe('gs://b/runs/work:01ABC%2Fr1/antigravity/s1.jsonl');
+    ).toBeUndefined();
   });
 });
 

@@ -27,10 +27,34 @@ vi.mock('./src/lib/review-policy', async (importOriginal) => {
   };
 });
 
-vi.mock('./src/lib/runner-drive', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./src/lib/runner-drive')>()),
-  isRunDriven: vi.fn(async () => false),
+vi.mock('./src/lib/agent-dispatch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./src/lib/agent-dispatch')>()),
+  readAgentDispatchSetting: vi.fn(async () => ({
+    off: [],
+    onSince: {},
+    revision: 0,
+    updatedAt: null,
+    updatedBy: null,
+  })),
 }));
+
+// The real plugin spaces GitHub writes 1 to 3 seconds apart, which made a few
+// server test files spend minutes asleep. Tests of the client's own throttle
+// options replace this mock with one that captures them.
+vi.mock('@octokit/plugin-throttling', () => ({ throttling: () => ({}) }));
+
+// Keep the real retry decisions and counts, but back off in milliseconds:
+// a read that keeps failing otherwise sleeps 1 s and then 4 s per call.
+vi.mock('@octokit/plugin-retry', async (importOriginal) => {
+  const { retry } =
+    await importOriginal<typeof import('@octokit/plugin-retry')>();
+  const fastRetry: typeof retry = (octokit, options) =>
+    retry(octokit, {
+      ...options,
+      retry: { ...options.retry, retryAfterBaseValue: 1 },
+    });
+  return { retry: fastRetry };
+});
 
 const TEST_HOME_REPOSITORY = 'jlapenna/agent-lcars';
 const TEST_WATCHED_REPOS = JSON.stringify([

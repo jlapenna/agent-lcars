@@ -1,9 +1,10 @@
 import nx from '@nx/eslint-plugin';
 
-import baseConfig from '../../eslint.config.mjs';
+import baseConfig, { librarySource } from '../../eslint.config.mjs';
 
 export default [
   ...baseConfig,
+  librarySource,
   ...nx.configs['flat/react-typescript'],
   {
     files: ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx'],

@@ -65,7 +65,7 @@ const pullRequestPayloadSchema = z.object({
 });
 
 const CLOSING_KEYWORD_RE =
-  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)/gi;
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:)?\s+#(\d+)/gi;
 const MERGE_STATES = new Set([
   'clean',
   'dirty',

@@ -3,6 +3,7 @@ import 'server-only';
 import type { IssueReference } from '@agent-lcars/dispatch-contracts';
 import {
   formatAttemptId,
+  isDispatchPipeline,
   parseRunGeneration,
   recordRunEvidence,
   REVIEWER_BOT_LOGIN,
@@ -51,6 +52,7 @@ import { implement, ORPCError } from '@orpc/server';
 import { z } from 'zod';
 
 import { readAcceptance } from './acceptance';
+import { readAgentDispatchSetting } from './agent-dispatch';
 import { anchorTarget } from './anchor-target';
 import { CODE_REVIEW_DISABLED_MESSAGE } from './code-review-control';
 import { type CodexAuthStore, CodexAuthStoreError } from './codex-auth-store';
@@ -122,7 +124,6 @@ import {
 import { readEffectiveReviewPolicy } from './review-policy';
 import { toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
-import { isRunDriven } from './runner-drive';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
 import { sessionsForRuns } from './work-sessions';
@@ -1297,7 +1298,15 @@ export const runsRouter = os.router({
     // by its credential adapter after a run is claimed; it never changes the
     // shared executor grant or the route used to claim any provider.
     if (context.principal.pipelines.length === 0) return undefined;
-    const policy = await readEffectiveReviewPolicy();
+    const [policy, dispatch] = await Promise.all([
+      readEffectiveReviewPolicy(),
+      readAgentDispatchSetting(),
+    ]);
+    if (dispatch === undefined) return undefined;
+    const pipelines = context.principal.pipelines.filter(
+      (pipeline) => !dispatch.off.some((off) => off === pipeline),
+    );
+    if (pipelines.length === 0) return undefined;
     const excludeReviews =
       !policy.available || !policy.automaticModelReviewsEnabled;
     const allowOperatorReviewRequests =
@@ -1322,7 +1331,7 @@ export const runsRouter = os.router({
       // One call, one transaction, no store signature change.
       const token = mintRunToken();
       const claimed = await context.store.claimQueuedRun({
-        pipelines: context.principal.pipelines,
+        pipelines,
         now: context.now().toISOString(),
         claimedBy: input.runner,
         placementAware: input.placementAware,
@@ -1637,7 +1646,7 @@ export const runsRouter = os.router({
       ...(run.params?.['jobSecrets'] === 'true'
         ? { jobSecrets: true as const }
         : {}),
-      ...(mode !== 'claw' && (await isRunDriven(run.pipeline, mode))
+      ...(mode !== 'claw' && isDispatchPipeline(run.pipeline)
         ? { drive: 'driver' as const }
         : {}),
     };

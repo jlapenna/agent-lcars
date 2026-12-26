@@ -52,8 +52,8 @@ intentional and the assertion itself is worth preserving.
   make it a delivery prerequisite.
 - Selected CI runs partition whole spec files across four isolated jobs.
   Each runs a single browser worker against its own server and emulators.
-  Keep slow polling scenarios on separate jobs and include every unassigned
-  spec in the remaining partition. All four must pass, even on drafts.
+  Give the jobs about equal test time: group by measured duration, not spec
+  count, and include every unassigned spec in the remaining partition. All four must pass, even on drafts.
   Preserve diagnostics per partition. Compare wall time from the first job
   start through the last finish, never the mean of the four job durations.
   Local runs without a filter still execute the full suite.

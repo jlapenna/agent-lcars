@@ -2,13 +2,137 @@
 set -euo pipefail
 # Start from the same clean environment in both halves, before installing
 # any fake commands or creating the per-process image. Always reap both.
+#
+#   --list             print every scenario name
+#   --only <scenario>  run the shared setup and that scenario's section
+#
+# A section ends at its "scenario ...: OK" line, so scenarios that share one
+# run together, after the shell state the sections before it leave behind. A name
+# built in a loop is listed with its variable; any value of it selects the
+# section.
 case "${1:-}" in
+  --list|--only)
+    selected="$(python3 - "$0" "$@" <<'SELECT'
+import os
+import re
+import shlex
+import sys
+
+path, mode, *wanted = sys.argv[1:]
+lines = open(path).read().split("\n")
+start = lines.index("if [[ ${1:-} != --delivery ]]; then")
+middle = lines.index("if [[ ${1:-} != --providers ]]; then")
+end = lines.index("# A runner that ends must take its background loops with it.")
+group = {start, middle - 1, middle}
+sections, body, names = [], [], []
+for index in range(start, end):
+    line = lines[index]
+    if index in group:
+        continue
+    body.append(line)
+    names += re.findall(r"(?:^|\s)run_scenario \"?([^\" ]+)", line)
+    if re.match(r"echo [\"']scenario ", line) or (
+        line == "done" and re.match(r"\s+echo [\"']scenario ", lines[index - 1])
+    ):
+        # Assertions ahead of the first run are about the section before.
+        ahead = []
+        for text in body:
+            if re.search(r"(^|\s)run_scenario |^for ", text):
+                break
+            ahead.append(text)
+        setup_only = all(
+            re.match(r"(#|export |unset |  |$|\w+=)", text) for text in ahead
+        )
+        if sections and not (names and setup_only):
+            sections[-1][0].extend(names)
+            sections[-1][1].extend(body)
+        else:
+            sections.append((names, body))
+        body, names = [], []
+
+
+def state(body):
+    """Top-level functions, assignments, exports and unsets, in order. One that
+    runs a command is left out: its input may come from a scenario."""
+    kept, statement = [], ""
+    for text in body:
+        if statement:
+            statement += "\n" + text
+        elif re.match(r"\w+\(\) ?[{(]$", text):
+            statement = text
+        elif re.match(r"(export|unset) |\w+=", text):
+            statement = text
+        else:
+            continue
+        if re.match(r"\w+\(\)", statement):
+            if text not in ("}", ")"):
+                continue
+            kept.append(statement)
+        else:
+            try:
+                words = shlex.split(statement)
+            except ValueError:
+                continue  # A quoted value or a backslash runs on.
+            prefix = words[0] not in ("export", "unset") and len(words) > 1
+            if not prefix and not re.search(r"\$\(|`", statement):
+                kept.append(statement)
+        statement = ""
+    return ["set +u", *kept, "set -u"] if kept else []
+
+
+if mode == "--list":
+    print("\n".join(dict.fromkeys(name for names, _ in sections for name in names)))
+    sys.exit()
+if len(wanted) != 1:
+    sys.exit("usage: --only <scenario>")
+
+
+def matches(name):
+    parts = re.split(r"\$(?:\{[^}]*\}|\w+)", name)
+    return re.fullmatch(".+".join(map(re.escape, parts)), wanted[0])
+
+
+chosen = [i for i, (names, _) in enumerate(sections) if wanted[0] in names] or [
+    i for i, (names, _) in enumerate(sections) if any(map(matches, names))
+]
+if not chosen:
+    sys.exit(f"unknown scenario: {wanted[0]} (see --list)")
+here = os.path.dirname(os.path.abspath(path))
+setup = [
+    f'here="{here}"' if line.startswith('here="$(cd ') else line
+    for line in lines[:start]
+]
+# A listed name can hold a loop's `$variable`; keep it from being expanded.
+ending = [f"only_scenario={shlex.quote(wanted[0])}"] + [
+    line.replace("${1:-all}", "$only_scenario") for line in lines[end:]
+]
+chosen_lines = []
+for index, (_, body) in enumerate(sections[: chosen[-1] + 1]):
+    chosen_lines += body if index in chosen else state(body)
+print("\n".join(setup + chosen_lines + ending))
+SELECT
+)" || exit 2
+    if [ "$1" = --list ]; then
+      printf '%s\n' "$selected"
+      exit 0
+    fi
+    exec bash /dev/fd/3 3<<<"$selected"
+    ;;
   --parallel)
     bash "$0" --providers &
     providers=$!
     bash "$0" --delivery &
     delivery=$!
     status=0
+    # Keep the single-scenario path working.
+    bash "$0" --only brief-401 || status=$?
+    # The footer must preserve the listed template even after the loop sets status=500.
+    # shellcheck disable=SC2016
+    selector='codex-auth-refused-$status'
+    bash "$0" --only "$selector" | grep -Fx "direct-runner.sh $selector: OK" || {
+      echo "expected a successful run with literal selector $selector" >&2
+      status=1
+    }
     wait "$providers" || status=$?
     wait "$delivery" || status=$?
     exit "$status"
@@ -2460,8 +2584,11 @@ echo "scenario codex-native-report-burned: OK"
 # 16,384-unit cap and past the kernel's 128 KiB per-argument limit that the
 # completion payload must not pass through argv.
 long_report="$tmp/long-report.md"
-python3 -c 'import sys; sys.stdout.write("# Long findings\n" + "監視 finding line 😀 detail\n" * 8000 + "end of report")' > "$long_report"
-[ "$(stat -c %s "$long_report")" -gt 200000 ] || fail "codex native report long: fixture is not 200 KB"
+write_long_report() {
+  python3 -c 'import sys; sys.stdout.write("# Long findings\n" + "監視 finding line 😀 detail\n" * 8000 + "end of report")' > "$long_report"
+  [ "$(stat -c %s "$long_report")" -gt 200000 ] || fail "codex native report long: fixture is not 200 KB"
+}
+write_long_report
 export FAKE_CODEX_LAST_MESSAGE_FILE="$long_report"
 run_scenario codex-native-report-long codex
 jq -e --rawfile want "$long_report" '.outcome == "report" and .message == $want' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
@@ -2470,6 +2597,7 @@ echo "scenario codex-native-report-long: OK"
 
 # Only a report past the completion bound is refused (never cut); the bound is
 # lowered here so the fixture stays small.
+write_long_report
 export RUN_MESSAGE_MAX_BYTES=100000
 run_scenario codex-native-report-oversized codex
 unset RUN_MESSAGE_MAX_BYTES FAKE_CODEX_LAST_MESSAGE_FILE

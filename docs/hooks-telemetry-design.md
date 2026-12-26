@@ -16,7 +16,7 @@ and, for Claude Code and Codex, hands them to the `PostToolUse` `notice`
 handler (section 5.1). Hook telemetry supplies what it checks before
 delivering: the session's host, its herdr-core terminal and foreground
 process, and whether it is live, idle or ended. Routing, sources and delivery
-rules are in [lifecycle-systems.md](lifecycle-systems.md#github-agent-events)
+rules are in [lifecycle-systems.md](lifecycle/events.md#github-agent-events)
 and [event-subscriptions.md](event-subscriptions.md).
 
 ## GitHub actor observation for spend attribution
@@ -172,7 +172,7 @@ Rules:
   and a declined Claude or Codex permission prompt.
 - `channel` records what a harness offers, not what LCARS already uses.
   `interactive` covers a session LCARS did not start, for workstation notices.
-  The runner's [provider drive](lifecycle-systems.md#provider-drive) adds its
+  The runner's [provider drive](lifecycle/provider-drive.md#provider-drive) adds its
   own entry to the same facet.
 - A new capability is a new facet file plus one line in
   `HARNESS_CAPABILITIES`. TypeScript rejects a facet that omits a harness, and
@@ -388,7 +388,7 @@ runtime, clientVersion }` records provenance.
 In-Flight UI latency improves from a 10 s tick to the hook (seconds).
 
 **Driven runs (specified, not yet implemented).** On a run started through the
-[provider drive](lifecycle-systems.md#provider-drive), the driver already
+[provider drive](lifecycle/provider-drive.md#provider-drive), the driver already
 receives every message, tool call, tool result and usage record. It feeds each
 one once into the harness's existing adapter, which gains an incremental form
 (`push` one record, read the current summary), and writes the resulting
@@ -684,7 +684,7 @@ idle, as before. A dispatched run is headless and never waits on a prompt, so
 runners report failed stops only.
 
 An OpenCode or Pi session outside a terminal still reaches the Inbox, from its
-hooks ([session attention](lifecycle-systems.md#session-attention)). A Claude
+hooks ([session attention](lifecycle/session-attention.md#session-attention)). A Claude
 Code or Codex session outside one shows as blocked in session lists only,
 except for a Codex open question (below), which reaches the Inbox.
 
@@ -719,7 +719,7 @@ The question still waits for a person, so the session is `blocked` with reason
 
 **The terminal join.** Every harness above reports its program status to its
 terminal, and herdr-core publishes it. The host events agent already reads that
-status for [session attention](lifecycle-systems.md#session-attention), which
+status for [session attention](lifecycle/session-attention.md#session-attention), which
 lists the blocked sessions in the Inbox. In the same look it compares the status
 with the session's last recorded event and appends what the hooks missed:
 

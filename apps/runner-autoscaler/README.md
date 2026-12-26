@@ -207,7 +207,7 @@ their driver reported.
 
 `runtime/provider-drive.mjs` runs each round through the harness's programmatic
 mode, with the harness's module in `runtime/drive/`
-([provider drive](../../docs/lifecycle-systems.md#provider-drive)). A worker Pod has 240 seconds after `SIGTERM` to interrupt the
+([provider drive](../../docs/lifecycle/provider-drive.md#provider-drive)). A worker Pod has 240 seconds after `SIGTERM` to interrupt the
 harness, drain telemetry and finalize. The
 driver and any harness server count toward the same 2 CPU / 6 GiB lane.
 

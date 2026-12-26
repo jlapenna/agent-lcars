@@ -9,6 +9,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { z } from 'zod';
 
+import { importAntigravityConversation } from './antigravity-conversation';
 import { defaultAntigravityBrainDir } from './config';
 import {
   defaultRunOpenCode,
@@ -87,17 +88,6 @@ function destinationFor(options: ResumeTranscriptOptions): string | undefined {
     const dir = process.env['PI_CODING_AGENT_SESSION_DIR'];
     return dir ? path.join(dir, options.sessionId + '.jsonl') : undefined;
   }
-  if (options.agent === 'antigravity') {
-    const brainRoot =
-      options.antigravityBrainDir ?? defaultAntigravityBrainDir();
-    return path.join(
-      brainRoot,
-      options.sessionId,
-      '.system_generated',
-      'logs',
-      'transcript.jsonl',
-    );
-  }
   return path.join(
     options.claudeProjectsDir,
     claudeProjectSlugFor(options.cwd),
@@ -144,6 +134,24 @@ export async function resumeTranscript(
 
   if (options.agent === 'opencode') {
     return resumeOpenCodeSession(options, download);
+  }
+
+  if (options.agent === 'antigravity') {
+    try {
+      return importAntigravityConversation({
+        brainDir: options.antigravityBrainDir ?? defaultAntigravityBrainDir(),
+        conversationId: options.sessionId,
+        contents: await download(options.transcriptGcsUri, {
+          projectId: options.projectId,
+        }),
+      });
+    } catch (error) {
+      logger.warn(
+        `agent-lcars-telemetry-watcher: resume-transcript failed for session ${options.sessionId}`,
+        error,
+      );
+      return undefined;
+    }
   }
 
   const file = destinationFor(options);

@@ -143,7 +143,7 @@ export function sessionPRReferences(
       comment.replace(/[^\n]/gu, ' '),
     );
     for (const line of body.split('\n')) {
-      const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line);
+      const delimiter = /^ {0,3}(`{3,}(?!`)|~{3,}(?!~))(.*)$/u.exec(line);
       if (delimiter) {
         if (!fence)
           fence = { character: delimiter[1][0], length: delimiter[1].length };
