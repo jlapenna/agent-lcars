@@ -626,6 +626,10 @@ if [[ "$*" == *"--input-format stream-json"* ]]; then
     echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["interrupted"]}'
     exit 1
   fi
+  if [ -n "${FAKE_LIMIT_RECORDINGS:-}" ]; then
+    cat "$FAKE_LIMIT_RECORDINGS/claude-stream-json.jsonl"
+    exit 1
+  fi
   jq -nc --arg text "${FAKE_CLAUDE_STDOUT:-}" --argjson failed "${FAKE_CLAUDE_FAILED:-false}" \
     '{type: "result", subtype: "success", is_error: $failed, result: $text}'
   exit "${FAKE_WORKER_EXIT:-0}"
@@ -773,7 +777,10 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const send = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
-const threadId = 'thread-codex-fixture';
+const recorded = process.env.FAKE_LIMIT_RECORDINGS
+  ? readFileSync(`${process.env.FAKE_LIMIT_RECORDINGS}/codex-app-server.jsonl`, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  : undefined;
+const threadId = recorded?.[0].params.threadId ?? 'thread-codex-fixture';
 let resumed = [];
 const completed = (status, error = null) =>
   send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-1', status, error } } });
@@ -783,6 +790,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (id !== undefined) send({ id, result: method.startsWith('thread/') ? { thread: { id: threadId } } : {} });
   if (method === 'turn/interrupt') return completed('interrupted');
   if (method !== 'turn/start') return;
+  if (recorded) return recorded.forEach(send);
   send({ method: 'turn/started', params: { threadId, turn: { id: 'turn-1' } } });
   if (process.env.FAKE_CODEX_HOLD) {
     if (process.env.FAKE_CODEX_BURNED) send({ method: 'error', params: { threadId, turnId: 'turn-1', willRetry: false, error: { message: 'refresh token was already used' } } });
@@ -3291,6 +3299,39 @@ for case in CAPACITY:provider-capacity USAGE_LIMIT_EVENT:provider-limit BURNED:a
   jq -e --arg outcome "${case#*:}" '.outcome == $outcome' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
     fail "$name: expected ${case#*:} ($(cat "$COMPLETE_LOG"))"
 done
+# A recorded limit (fixtures/provider-limits) gives the same outcome and the
+# same provider hold through the driver as through the one-shot CLI.
+export FAKE_LIMIT_RECORDINGS="$repo_root/apps/runner-autoscaler/runner-image/fixtures/provider-limits"
+# Arguments: pipeline, when the recorded run settled, its reset.
+assert_recorded_limit() {
+  local pipeline="$1" settled="$2" reset="$3" path hold
+  for path in cli driver; do
+    export FAKE_DRIVE="$path"
+    run_scenario "$pipeline-recorded-limit-$path" "$pipeline"
+    [ "$rc" -ne 0 ] || fail "$name: expected failure"
+    # shellcheck disable=SC2016 # JavaScript, not shell
+    hold="$(tail -n1 "$COMPLETE_LOG" | "$real_node" --input-type=module -e '
+      const [cooldowns, pipeline, updatedAt] = process.argv.slice(1);
+      const { providerCooldownForRun } = await import(cooldowns);
+      const { outcome, message } = JSON.parse((await import("node:fs")).readFileSync(0, "utf8"));
+      const { cause, expiresAt, probeQuota } = providerCooldownForRun({
+        runId: "recorded/r1", state: "finished", pipeline, updatedAt,
+        result: { ok: false, summary: outcome, message },
+      }) ?? {};
+      console.log([cause, expiresAt, probeQuota].join(" "));
+    ' "$repo_root/libs/orchestrator/src/provider-cooldown.ts" "$pipeline" "$settled")"
+    [ "$hold" = "provider-limit $reset true" ] ||
+      fail "$name: wrong provider hold: $hold ($(cat "$COMPLETE_LOG"))"
+    echo "scenario $name: OK"
+  done
+}
+export FAKE_CODEX_EVENTS_FILE="$FAKE_LIMIT_RECORDINGS/codex-exec.jsonl"
+assert_recorded_limit codex 2026-12-04T19:09:00.000Z 2026-12-10T07:27:00.000Z
+FAKE_CLAUDE_STDOUT="$(cat "$FAKE_LIMIT_RECORDINGS/claude-print.stdout")"
+export FAKE_CLAUDE_STDOUT FAKE_WORKER_EXIT=1
+assert_recorded_limit claude 2026-12-19T06:00:23.452Z 2026-12-20T00:00:00.000Z
+unset FAKE_LIMIT_RECORDINGS FAKE_CODEX_EVENTS_FILE FAKE_CLAUDE_STDOUT FAKE_WORKER_EXIT
+export FAKE_DRIVE=driver
 export FAKE_CODEX_HOLD=1 FAKE_CANCEL_AT='fake codex is holding its turn'
 run_scenario codex-driven-cancel codex
 assert_driven_termination
