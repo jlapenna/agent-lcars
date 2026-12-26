@@ -383,7 +383,7 @@ describe('claw agent run detail', () => {
     );
     expect(screen.getAllByText('Claw job · claw-investigator')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /Reply/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Redispatch/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Retry/i })).toBeNull();
   });
 });
 

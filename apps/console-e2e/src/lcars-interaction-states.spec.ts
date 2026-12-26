@@ -257,7 +257,7 @@ test.describe('overlays inherit the LCARS theme', () => {
         dialog.getByRole('img', { name: `Screenshot preview: ${filename}` }),
       ).toBeVisible();
       const create = dialog.getByRole('button', {
-        name: 'Create work item',
+        name: 'Start work',
         exact: true,
       });
       await create.evaluate((button) =>
@@ -302,13 +302,13 @@ test.describe('overlays inherit the LCARS theme', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await expect(
-      dialog.getByRole('heading', { name: 'Create work item' }),
+      dialog.getByRole('heading', { name: 'New work' }),
     ).toBeVisible();
     // The dispatch button starts disabled until a description is typed —
     // the modal's own contract, worth pinning now that it's actually opened
     // in a browser rather than only in jsdom.
     await expect(
-      dialog.getByRole('button', { name: 'Create work item' }),
+      dialog.getByRole('button', { name: 'Start work' }),
     ).toBeDisabled();
 
     // Inherited, not defaulted: a modal rendered outside the theme provider
@@ -335,7 +335,7 @@ test.describe('overlays inherit the LCARS theme', () => {
     await expect(priority).toHaveValue('normal');
     await priority.selectOption('urgent');
     await dialog.getByLabel('Description').fill('Verify urgent Work priority');
-    await dialog.getByRole('button', { name: 'Create work item' }).click();
+    await dialog.getByRole('button', { name: 'Start work' }).click();
     const receipt = page.getByRole('link', {
       name: /^Open work item/,
     });
@@ -366,7 +366,7 @@ test.describe('overlays inherit the LCARS theme', () => {
     await page.getByRole('button', { name: 'New work' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Description').fill('Verify native Work contract');
-    await dialog.getByRole('button', { name: 'Create work item' }).click();
+    await dialog.getByRole('button', { name: 'Start work' }).click();
 
     const receipt = page.getByRole('link', {
       name: /^Open work item/,

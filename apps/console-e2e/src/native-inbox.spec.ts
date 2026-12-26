@@ -119,7 +119,7 @@ test.describe('native and GitHub human decisions', () => {
       detail.getByRole('button', { name: 'Reply', exact: true }),
     ).toBeDisabled();
     await expect(
-      detail.getByRole('button', { name: /GitHub|Close|Assign|Redispatch/ }),
+      detail.getByRole('button', { name: /GitHub|Close|Assign|Retry/ }),
     ).toHaveCount(0);
     await page.goto('/inbox');
     await expect(page.getByTestId(`queue-row-${OTHER_KEY}`)).toBeVisible();

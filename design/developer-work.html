@@ -646,7 +646,7 @@ function sourceOptions(t){
 }
 function origins(t){
   const follow=t.kind==='done'?'':`<button class="btn" data-action="follow-up" data-id="${t.id}" aria-haspopup="dialog">Follow up</button>`;
-  const buttons=Object.entries(sourceOptions(t)).filter(([key])=>key!=='fix'&&key!=='task').map(([key,item])=>
+  const buttons=Object.entries(sourceOptions(t)).filter(([key])=>key!=='fix'&&key!=='task'&&(key!=='pr'||!deliveries[t.pr]?.failedCheck)).map(([key,item])=>
     `<button class="btn" aria-haspopup="dialog" data-action="derive" data-from="${key}" data-od-id="from-${key}" aria-label="New work from ${item.label}">${icon(key==='pr'?'pull':key==='issue'?'source':'file')}${item.label}</button>`);
   return `<div class="origins" data-od-id="new-work-from">${follow}<span class="meta">New work from</span>${buttons.join('')}</div>`;
 }
@@ -828,12 +828,15 @@ function newWork(from){
     <details ${draft.branch?'open':''}><summary data-od-id="optional-settings">Optional settings</summary>
       <div class="field"><label for="branch">Base branch</label><input name="branch" class="input" data-od-id="branch" id="branch" maxlength="120" placeholder="Repository default" value="${escapeText(draft.branch)}"></div>
     </details>`;
-  showDialog('New work',body,'Start work',data=>{
+  showDialog('New work',body,draft.type==='Report'?'Start report':'Start work',data=>{
     const text=data.text.trim(), first=text.split('\n')[0];
     const t={id:Math.max(...state.items.map(item=>item.id))+1,repo:+data.repo,kind:'running',stage:'Queued',type:data.type,branch:data.branch.trim(),origin:data.origin?.trim(),title:first.length>86?first.slice(0,85)+'…':first,request:text,updated:Date.now()};
     state.items.unshift(t);save();collapsed.delete('progress');
     go(url('overview',repo===-1?-1:t.repo,option?t.id:'',false,''));notify(data.type+' queued in '+repos[t.repo]);
   },key);
+  modal.querySelector('form').addEventListener('change',()=>{
+    modal.querySelector('[type=submit]').textContent=modal.querySelector('[name=type]:checked')?.value==='Report'?'Start report':'Start work';
+  });
 }
 function cancelWork(t){
   if(t.kind!=='running')return;
