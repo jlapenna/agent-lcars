@@ -101,6 +101,10 @@ cp -R \
   "$source_config_dir/lcars-telemetry" \
   "$source_config_dir/hindsight" \
   "$tmp/home/.config/opencode/"
+# The contract provider keeps the shipped output limit and thinking budget.
+shipped_limits="$(jq -c '.provider.homelab.models.default
+  | {output: .limit.output, thinking: .options.thinking_token_budget}' \
+  "$source_config_dir/opencode.json")"
 mkdir -p "$tmp/workspace/.claude/worktrees/task/app"
 python3 - "$tmp/workspace" <<'PY'
 import sys
@@ -162,7 +166,10 @@ cat > "$tmp/workspace/opencode.json" <<JSON
           "limit": {
             "context": $model_input_limit,
             "input": $model_input_limit,
-            "output": 8192
+            "output": $(jq .output <<< "$shipped_limits")
+          },
+          "options": {
+            "thinking_token_budget": $(jq .thinking <<< "$shipped_limits")
           }
         }
       }
@@ -217,7 +224,7 @@ for installed in node_modules package.json package-lock.json bun.lock bun.lockb;
     fail "OpenCode installed $installed into its configuration directory during the run"
 done
 
-python3 - "$tmp/observations.ndjson" "$tmp/data/opencode/opencode.db" <<'PY'
+python3 - "$tmp/observations.ndjson" "$tmp/data/opencode/opencode.db" "$shipped_limits" <<'PY'
 import json
 import sqlite3
 import sys
@@ -268,6 +275,9 @@ assert finished["toolHasLine200"], finished
 assert compaction["maxTokens"] is not None and compaction["maxTokens"] <= 4096, compaction
 assert compaction["reasoningEffort"] == "none", compaction
 assert working["reasoningEffort"] is None, working
+shipped = json.loads(sys.argv[3])
+assert working["maxTokens"] == shipped["output"], (working, shipped)
+assert working["thinkingTokenBudget"] == shipped["thinking"], (working, shipped)
 for item in observations:
     if item["tools"] and not item["isCompaction"]:
         assert item["rootInstructionCount"] == 1, item
