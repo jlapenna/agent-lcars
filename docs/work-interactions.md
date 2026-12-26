@@ -163,9 +163,15 @@ credential is refused in review as a form is.
 - **Console:** in place in the Inbox detail and the task page, not behind a
   dialog. In the Inbox detail the open question comes before the handoff. When it is answered, the controls give way to who answered and which
   button they pressed.
-- **Slack:** the thread shows the prompt with the existing Answer button. The
-  dialog lists the compiled fields and one choice of the screen's buttons.
-  Slack shows no `Comparison`, `Code` or `Link`; it links to the item.
+- **Slack:** the thread shows the prompt, the screen's `Text`, `Comparison`,
+  `Code` and `Link` content in order, then the screen's own buttons and a link
+  to the item. Pressing a button opens a dialog that repeats the content, names
+  the button pressed and lists the inputs that button uses; submitting sends
+  that button's reply. The primary button lists every input and marks only the
+  ones without a `required` check as optional. Any other button lists only
+  those optional inputs, because a required input belongs to the primary
+  button. Nothing is sent by the first press. Content past 9,000 characters is
+  cut with a note that it continues in LCARS.
 - **Inbox API and older clients:** the prompt and compiled fields.
 
 ### Runs that work on a GitHub issue or pull request
@@ -244,13 +250,14 @@ put the controls first and keep them off that content.
 Show progress as the agent's text without a running label. A change in state
 alone must not repost that text. If the update has already appeared, send
 only the final status. Keep agent text in plain text blocks. Each open question
-has one thread message with a single Answer button attached to the prompt.
+has one thread message. A form has a single Answer button attached to the
+prompt; a screen has its own buttons below its content.
 Parking the run, retrying delivery or sending progress must not repeat the
 question. Once answered, superseded or closed, edit that message in place to
-retire the button. Preserve the public question and omit submitted values.
+retire its buttons. Preserve the public question and omit submitted values.
 Track only the public prompt and delivery metadata needed for the edit.
 
-An authorized click on an obsolete Answer button explains privately that
+An authorized click on an obsolete question's button explains privately that
 the question is closed and links to the item. Never open a newer question
 from an older button. Older Status buttons use the same private view.
 Continue to enforce actor, thread, run and question checks at submission.

@@ -2,12 +2,12 @@ import {
   type FormValues,
   type InteractionView,
   invalidField,
-  offersAction,
   type UpdateBlock,
   type WorkForm,
 } from '@agent-lcars/work';
 import { z } from 'zod';
 
+const ANSWER = 'lcars_answer';
 const plain = (text: string) => ({ type: 'plain_text', text, emoji: false });
 const section = (text: string) => ({ type: 'section', text: plain(text) });
 
@@ -70,8 +70,114 @@ function contentBlock(block: UpdateBlock) {
   }
 }
 
+// Slack caps a section at 3,000 characters and refuses a message whose blocks
+// are too long in total, which would lose the question.
+const SECTION_LIMIT = 3_000;
+const CONTENT_LIMIT = 9_000;
+
+const escaped = (text: string) =>
+  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+/** What an agent's screen says around its inputs and buttons, in order. Each
+ * component is one block, plus one for each 3,000 characters it runs over, so
+ * a 40-component screen stays under Slack's 50 blocks a message. */
+function screenContent(form: WorkForm): object[] {
+  const byId = new Map(form.screen?.components.map((c) => [c.id, c]));
+  const blocks: object[] = [];
+  let left = CONTENT_LIMIT;
+  const say = (text: string) => {
+    const shown = text.slice(0, Math.max(left, 0));
+    left -= text.length;
+    for (let at = 0; at < shown.length; at += SECTION_LIMIT)
+      blocks.push(section(shown.slice(at, at + SECTION_LIMIT)));
+  };
+  const draw = (id: string) => {
+    const component = byId.get(id);
+    switch (component?.component) {
+      case 'Column':
+      case 'Row':
+        component.children.forEach(draw);
+        break;
+      case 'Text':
+      case 'Code':
+        say(component.text);
+        break;
+      case 'Comparison':
+        say(
+          component.rows
+            .map((row) => row.label + '\n' + row.detail)
+            .join('\n\n'),
+        );
+        break;
+      case 'Link': {
+        const url = new URL(component.url);
+        const href = url.href.replaceAll('|', '%7C');
+        const text = component.text + ' (' + url.host + ')';
+        left -= href.length + text.length;
+        if (left < 0) break;
+        blocks.push({
+          type: 'context',
+          elements: [
+            {
+              type: 'mrkdwn',
+              text: '<' + escaped(href) + '|' + escaped(text) + '>',
+              verbatim: true,
+            },
+          ],
+        });
+      }
+    }
+  };
+  draw('root');
+  if (left < 0)
+    blocks.push({
+      type: 'context',
+      elements: [plain('This question continues in LCARS.')],
+    });
+  return blocks;
+}
+
+function questionBlocks(
+  { id, runId }: InteractionView,
+  form: WorkForm,
+  url: string,
+): object[] {
+  if (!form.actions)
+    return [
+      {
+        ...section(form.prompt),
+        accessory: {
+          type: 'button',
+          text: plain('Answer'),
+          action_id: ANSWER,
+          style: 'primary',
+          value: JSON.stringify([runId, form.requestId]),
+        },
+      },
+    ];
+  return [
+    section(form.prompt),
+    ...screenContent(form),
+    {
+      type: 'actions',
+      elements: form.actions.map(({ name, label, primary }) => ({
+        type: 'button',
+        text: plain(label),
+        // Slack wants distinct action IDs within a block.
+        action_id: ANSWER + ':' + name,
+        ...(primary ? { style: 'primary' } : {}),
+        value: JSON.stringify([runId, form.requestId, name]),
+      })),
+    },
+    {
+      type: 'context',
+      elements: [workLink(id, url, 'See the full question in LCARS')],
+    },
+  ];
+}
+
 export function slackCard(view: InteractionView, url: string) {
-  const { form, id, runId, state, update } = view;
+  const { form, id, state, update } = view;
   if (form && view.answeredBy) return closedQuestion(form.prompt, true);
   if (!form && !update && state === 'running') {
     return {
@@ -94,21 +200,7 @@ export function slackCard(view: InteractionView, url: string) {
   if (update)
     blocks.push(section(update), ...(view.blocks ?? []).map(contentBlock));
   if (form) {
-    blocks.push({
-      ...section(form.prompt),
-      accessory: {
-        type: 'button',
-        text: plain('Answer'),
-        action_id: 'lcars_answer',
-        style: 'primary',
-        value: JSON.stringify([runId, form.requestId]),
-      },
-    });
-    if (form.screen)
-      blocks.push({
-        type: 'context',
-        elements: [workLink(id, url, 'See the full question in LCARS')],
-      });
+    blocks.push(...questionBlocks(view, form, url));
     return { text: 'LCARS · Question', blocks };
   }
   if (state === 'running') return { text: 'LCARS · Update', blocks };
@@ -164,51 +256,35 @@ function control(f: WorkForm['fields'][number]) {
   }
 }
 
-// Block Kit has one submit button with a fixed label, so a screen's buttons
-// become a choice. One button is still listed: the person must see what
-// submitting says.
-// The leading underscore keeps it apart from every field ID.
-const ACTION_BLOCK = '_action';
-
-function actionInput({ actions }: WorkForm) {
-  if (!actions) return [];
-  return [
-    {
-      type: 'input',
-      block_id: ACTION_BLOCK,
-      label: plain('Your answer'),
-      optional: false,
-      element: {
-        action_id: 'value',
-        type: 'static_select',
-        options: actions.map((action, i) => ({
-          text: plain(action.label),
-          value: String(i),
-        })),
-      },
-    },
-  ];
+/** The inputs a button uses. A required input belongs to the primary button,
+ * so any other button leaves it out rather than calling it optional. */
+function fieldsFor(form: WorkForm, action?: string) {
+  const pressed = form.actions?.find(({ name }) => name === action);
+  return pressed && !pressed.primary
+    ? form.fields.filter((f) => !f.required)
+    : form.fields;
 }
 
-export function slackModal(form: WorkForm, metadata: string) {
+export function slackModal(form: WorkForm, metadata: string, action?: string) {
+  const pressed = form.actions?.find(({ name }) => name === action);
   return {
     type: 'modal',
-    callback_id: 'lcars_answer',
+    callback_id: ANSWER,
     private_metadata: metadata,
     title: plain('Answer LCARS'),
     submit: plain('Submit answer'),
     close: plain('Cancel'),
     blocks: [
       section(form.prompt),
-      ...form.fields.map((f) => ({
+      ...screenContent(form),
+      ...(pressed ? [section('Your answer: ' + pressed.label)] : []),
+      ...fieldsFor(form, action).map((f) => ({
         type: 'input',
         block_id: f.id,
         label: plain(f.label),
-        // A screen's required fields bind only its primary button.
-        optional: !f.required || !!form.actions,
+        optional: !f.required,
         element: { action_id: 'value', ...control(f) },
       })),
-      ...actionInput(form),
     ],
   };
 }
@@ -226,18 +302,16 @@ const fields = z.record(
   }),
 );
 
-export function slackValues(form: WorkForm, raw: unknown) {
+export function slackValues(form: WorkForm, raw: unknown, action?: string) {
   const data = fields.safeParse(raw);
   const values: FormValues = {};
-  const first = form.fields[0]?.id ?? ACTION_BLOCK;
+  const shown = fieldsFor(form, action);
   if (
     !data.success ||
-    Object.keys(data.data).some(
-      (k) => k !== ACTION_BLOCK && !form.fields.some((f) => f.id === k),
-    )
+    Object.keys(data.data).some((k) => !shown.some((f) => f.id === k))
   )
-    return { error: first };
-  for (const f of form.fields) {
+    return { error: shown[0]?.id ?? '' };
+  for (const f of shown) {
     const field = data.data[f.id]?.value;
     if (!field) continue;
     if (f.kind === 'multiple') {
@@ -260,9 +334,6 @@ export function slackValues(form: WorkForm, raw: unknown) {
       values[f.id] = f.kind === 'number' ? Number(v) : v;
     }
   }
-  const chosen = data.data[ACTION_BLOCK]?.value.selected_option?.value;
-  const action = form.actions?.[Number(chosen ?? NaN)]?.name;
-  if (!offersAction(form, action)) return { error: ACTION_BLOCK };
   const error = invalidField(form, values, action);
-  return error ? { error } : { values, action };
+  return error ? { error } : { values };
 }

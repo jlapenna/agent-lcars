@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createHmac } from 'node:crypto';
 
-import { type WorkForm } from '@agent-lcars/work';
+import { type ScreenComponent, type WorkForm } from '@agent-lcars/work';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { POST as processTask } from '@/app/api/control-plane/slack/process/route';
@@ -981,46 +981,232 @@ it('keeps rich content in plain sections with fixed link labels', () => {
   expect(JSON.stringify(card)).not.toMatch(/lcars_status|lcars_answer/);
 });
 
-it('offers a screen as its fields plus one choice of its buttons', () => {
-  const screen: WorkForm = {
-    requestId: 'mongo',
-    prompt: 'How should it upgrade?',
-    fields: [
+const screen: WorkForm = {
+  requestId: 'mongo',
+  prompt: 'How should it upgrade?',
+  fields: [
+    {
+      id: 'path',
+      label: 'Upgrade path',
+      kind: 'choice',
+      options: ['Step', 'Fresh'],
+      required: true,
+    },
+    { id: 'notes', label: 'Notes', kind: 'text', required: false },
+  ],
+  actions: [
+    { name: 'go', label: 'Use this path', primary: true },
+    { name: 'stay', label: 'Stay on 7.0', primary: false },
+  ],
+  screen: {
+    initial: {},
+    components: [
+      {
+        id: 'root',
+        component: 'Column',
+        children: ['why', 'compare', 'run', 'docs', 'path', 'go'],
+      },
+      { id: 'why', component: 'Text', text: 'The data is <!channel> small.' },
+      {
+        id: 'compare',
+        component: 'Comparison',
+        rows: [
+          { label: 'Step', detail: 'Keeps the data' },
+          { label: 'Fresh', detail: 'Starts empty' },
+        ],
+      },
+      { id: 'run', component: 'Code', text: 'mongodump' },
+      {
+        id: 'docs',
+        component: 'Link',
+        text: 'Guide <a|b>',
+        url: 'https://docs.test/a|b?x=1&y=2',
+      },
       {
         id: 'path',
+        component: 'ChoicePicker',
         label: 'Upgrade path',
-        kind: 'choice',
-        options: ['Step', 'Fresh'],
-        required: true,
+        value: { '@path': '/path' },
+        options: [
+          { label: 'Step', value: 'Step' },
+          { label: 'Fresh', value: 'Fresh' },
+        ],
+      },
+      { id: 'go-label', component: 'Text', text: 'Use this path' },
+      {
+        id: 'go',
+        component: 'Button',
+        child: 'go-label',
+        action: { event: { name: 'go' } },
       },
     ],
-    actions: [
-      { name: 'go', label: 'Use this path', primary: true },
-      { name: 'stay', label: 'Stay on 7.0', primary: false },
-    ],
-    screen: { components: [], initial: {} },
-  };
-  const blocks = JSON.stringify(slackModal(screen, 'key').blocks);
-  expect(blocks).toContain('Use this path');
-  expect(blocks).toContain('Stay on 7.0');
-  const pick = (value: string) => ({
-    _action: { value: { selected_option: { value } } },
-  });
-  expect(slackValues(screen, pick('1'))).toEqual({
-    values: {},
-    action: 'stay',
-  });
-  expect(slackValues(screen, pick('0'))).toEqual({ error: 'path' });
-  expect(slackValues(screen, pick('7'))).toEqual({ error: '_action' });
-  expect(slackValues(screen, {})).toEqual({ error: '_action' });
-  // A lone button is shown and chosen too, never submitted unseen.
-  const lone = { ...screen, fields: [], actions: screen.actions?.slice(0, 1) };
-  expect(JSON.stringify(slackModal(lone, 'key').blocks)).toContain(
-    'Use this path',
+  },
+};
+interface Block {
+  type: string;
+  text?: { type: string; text: string };
+  elements?: { type: string; text: string; action_id: string }[];
+  label?: { text: string };
+  optional?: boolean;
+}
+const said = (blocks: object[]) =>
+  (blocks as Block[]).flatMap((b) =>
+    b.type === 'section' ? [b.text?.text] : [],
   );
-  expect(slackValues(lone, {})).toEqual({ error: '_action' });
-  expect(slackValues(lone, pick('0'))).toEqual({ values: {}, action: 'go' });
-  expect(
-    JSON.stringify(slackCard({ ...view, form: screen }, 'https://lcars.test')),
-  ).toContain('See the full question in LCARS');
+
+it('shows a screen’s content and its own buttons in the thread', () => {
+  const card = slackCard({ ...view, form: screen }, 'https://lcars.test');
+  const content = [
+    'How should it upgrade?',
+    'The data is <!channel> small.',
+    'Step\nKeeps the data\n\nFresh\nStarts empty',
+    'mongodump',
+  ];
+  expect(said(card.blocks)).toEqual(content);
+  const sections = (card.blocks as Block[]).filter((b) => b.type === 'section');
+  expect(new Set(sections.map((b) => b.text?.type))).toEqual(
+    new Set(['plain_text']),
+  );
+  const all = JSON.stringify(card.blocks);
+  expect(all).toContain(
+    '<https://docs.test/a%7Cb?x=1&amp;y=2|Guide &lt;a|b&gt; (docs.test)>',
+  );
+  expect(all).toContain('See the full question in LCARS');
+  const actions = (card.blocks as Block[]).find((b) => b.type === 'actions');
+  expect(actions?.elements).toMatchObject([
+    {
+      action_id: 'lcars_answer:go',
+      text: { text: 'Use this path' },
+      style: 'primary',
+    },
+    { action_id: 'lcars_answer:stay', text: { text: 'Stay on 7.0' } },
+  ]);
+  expect(said(slackModal(screen, 'key', 'go').blocks)).toEqual([
+    ...content,
+    'Your answer: Use this path',
+  ]);
+});
+
+it('keeps any valid screen within Slack’s limits and says where it continues', () => {
+  const card = (content: ScreenComponent[]) =>
+    slackCard(
+      {
+        ...view,
+        form: {
+          ...screen,
+          screen: {
+            initial: {},
+            components: [
+              {
+                id: 'root',
+                component: 'Column',
+                children: content.map(({ id }) => id),
+              },
+              ...content,
+            ],
+          },
+        },
+      },
+      'https://lcars.test',
+    ).blocks;
+  // Every component a 40-component screen can spend on content.
+  const many = Array.from({ length: 36 }, (_, i) => ({
+    id: 'c' + i,
+    component: 'Comparison' as const,
+    rows: Array.from({ length: 8 }, () => ({ label: 'a', detail: 'b' })),
+  }));
+  expect(card(many).length).toBeLessThanOrEqual(50);
+  expect(JSON.stringify(card(many))).not.toContain('continues in LCARS');
+
+  const code = (id: string, length: number) => ({
+    id,
+    component: 'Code' as const,
+    text: 'x'.repeat(length),
+  });
+  const long = card([code('a', 4_000), code('b', 4_000), code('c', 4_000)]);
+  const texts = said(long)
+    .slice(1)
+    .map((text) => text ?? '');
+  expect(Math.max(...texts.map((t) => t.length))).toBe(3_000);
+  expect(texts.join('')).toHaveLength(9_000);
+  expect(JSON.stringify(long)).toContain('continues in LCARS');
+
+  const link = {
+    id: 'l',
+    component: 'Link' as const,
+    text: 'Guide',
+    url: 'https://docs.test/',
+  };
+  const full = [code('a', 4_000), code('b', 4_000), code('c', 1_000), link];
+  expect(JSON.stringify(card(full))).not.toContain('docs.test');
+  expect(JSON.stringify(card(full))).toContain('continues in LCARS');
+});
+
+it('asks only for the inputs the pressed button uses', () => {
+  const inputs = (action: string) =>
+    (slackModal(screen, 'key', action).blocks as Block[])
+      .filter((b) => b.type === 'input')
+      .map((b) => [b.label?.text, b.optional]);
+  expect(inputs('go')).toEqual([
+    ['Upgrade path', false],
+    ['Notes', true],
+  ]);
+  expect(inputs('stay')).toEqual([['Notes', true]]);
+  const path = { value: { selected_option: { value: '0' } } };
+  expect(slackValues(screen, { path }, 'go')).toEqual({
+    values: { path: 'Step' },
+  });
+  expect(slackValues(screen, {}, 'go')).toEqual({ error: 'path' });
+  expect(slackValues(screen, {}, 'stay')).toEqual({ values: {} });
+  expect(slackValues(screen, { path }, 'stay')).toHaveProperty('error');
+});
+
+it('answers with the button pressed in the thread and no other', async () => {
+  vi.mocked(fetch).mockImplementation(async () => respond({ channel }));
+  vi.mocked(interact).mockResolvedValue({ ...view, form: screen });
+  const actor = { api_app_id: 'A', team: { id: 'T' }, user: { id: 'U' } };
+  const click = (name: string, sentName = name) => ({
+    ...actor,
+    type: 'block_actions',
+    channel: { id: 'C' },
+    message: { ts: '124.000000', thread_ts: event.ts },
+    trigger_id: 'trigger',
+    actions: [
+      {
+        action_id: 'lcars_answer:' + name,
+        value: JSON.stringify([view.runId, 'mongo', sentName]),
+      },
+    ],
+  });
+  for (const stale of [click('gone'), click('go', 'stay')])
+    await receive(request(stale, 0, false, true));
+  expect(sent('views.open').map((opened) => opened.view.title.text)).toEqual([
+    'Question closed',
+    'Question closed',
+  ]);
+  await receive(request(click('stay'), 0, false, true));
+  const modal = sent('views.open')[2].view;
+  const submit = (private_metadata: string) =>
+    request(
+      {
+        ...actor,
+        type: 'view_submission',
+        view: { ...modal, private_metadata, id: 'V', state: { values: {} } },
+      },
+      0,
+      false,
+      true,
+    );
+  const forged = JSON.stringify({
+    ...JSON.parse(modal.private_metadata),
+    action: 'gone',
+  });
+  expect((await receive(submit(forged))).status).toBe(403);
+  expect(await (await receive(submit(modal.private_metadata))).json()).toEqual({
+    response_action: 'clear',
+  });
+  expect(interact).toHaveBeenLastCalledWith(
+    expect.objectContaining({ op: 'slack-answer', action: 'stay', values: {} }),
+    expect.anything(),
+  );
 });
