@@ -1,0 +1,14 @@
+version: 1
+uses: dev-speed
+triggers:
+  manual: true
+  schedule:
+    cron: '0 6 * * 2'
+    timezone: America/Los_Angeles
+with:
+  instructions: >-
+    Reproduce a slow test or build with its single Nx target through
+    `./tools/nx`. Do not run the whole test suite locally. Review dispatch,
+    queueing and auto-merge are this repository's own code, so waits there can
+    be fixed here. Runner capacity belongs to `jlapenna/homelab`. The weekly
+    `ci-times` job owns CI regressions.
