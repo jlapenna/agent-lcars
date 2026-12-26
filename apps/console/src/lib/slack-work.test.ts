@@ -1270,7 +1270,9 @@ it('puts every input in the thread and only what a button uses in the dialog', (
   ];
   const card = slackCard({ ...view, form: screen }, 'https://lcars.test');
   expect(inputs(card.blocks)).toEqual(both);
-  const go = slackModal(screen, 'key', 'go', { notes: 'after lunch' });
+  const go = slackModal(screen, 'key', 'go', {
+    notes: { value: { value: 'after lunch' } },
+  });
   expect(inputs(go.blocks)).toEqual(both);
   expect(go.submit.text).toBe('Use this path');
   expect(JSON.stringify(go.blocks)).toContain('"initial_value":"after lunch"');
@@ -1376,6 +1378,37 @@ it('answers with the button pressed in the thread and no other', async () => {
     expect.objectContaining({ op: 'slack-answer', action: 'stay', values: {} }),
     expect.anything(),
   );
+});
+
+it('keeps a cleared suggestion cleared and always names the answer', () => {
+  const label = 'Proceed with the staged rollout';
+  const form: WorkForm = {
+    ...screen,
+    fields: [
+      ...screen.fields,
+      {
+        id: 'hosts',
+        label: 'Hosts',
+        kind: 'multiple',
+        options: ['A', 'B'],
+        required: false,
+      },
+    ],
+    actions: [{ name: 'go', label, primary: true }],
+    screen: { components: [], initial: { hosts: ['A'], notes: 'Suggested' } },
+  };
+  const cleared = slackModal(form, 'key', 'go', {
+    path: { value: { selected_option: null } },
+    notes: { value: { value: null } },
+    hosts: { value: { selected_options: [] } },
+  });
+  expect(JSON.stringify(cleared.blocks)).not.toContain('initial_');
+  expect(cleared.submit.text).toBe('Send answer');
+  expect(said(cleared.blocks)).toContain('Your answer: ' + label);
+  // A message without inputs never offered the suggestions.
+  const older = JSON.stringify(slackModal(form, 'key', 'go').blocks);
+  expect(older).toContain('"initial_value":"Suggested"');
+  expect(older).toContain('initial_options');
 });
 
 it('answers on one press, and opens the dialog only when it cannot', async () => {

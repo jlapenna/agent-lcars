@@ -169,7 +169,9 @@ credential is refused in review as a form is.
   button sends the answer, as in Console; there is no second step. Only when a
   required input is empty or a value does not fit does the press open a dialog
   instead. It keeps what was entered, lists the inputs that button uses, and
-  its submit button carries the pressed button's label. Nothing is sent before
+  its submit button carries the pressed button's label. Slack limits that to 24
+  characters, so a longer label is shown in full above a Send answer button. An
+  input the person cleared stays cleared. Nothing is sent before
   that. A message posted before inputs were shown in the thread uses the same
   dialog. An input is marked optional only when it has no `required` check.
   Content past 9,000 characters is cut with a note that it continues in LCARS.

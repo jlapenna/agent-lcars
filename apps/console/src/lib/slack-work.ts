@@ -623,7 +623,7 @@ export async function slackAction(
             action: pressed,
           }),
           pressed,
-          given?.values,
+          raw,
         )
       : !answer && button.value === view.id
         ? statusDialog(view, consoleUrl(), source)

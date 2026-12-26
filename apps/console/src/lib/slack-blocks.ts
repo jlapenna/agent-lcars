@@ -300,31 +300,39 @@ export function slackModal(
   form: WorkForm,
   metadata: string,
   action?: string,
-  given: FormValues = {},
+  raw: unknown = {},
 ) {
+  // Suggest a value only for an input the message did not have, so one the
+  // person cleared stays cleared.
+  const sent = fields.safeParse(raw).data ?? {};
+  const { values } = slackValues(form, raw, action);
   const pressed = form.actions?.find(({ name }) => name === action);
   // A required input belongs to the primary button, so any other button leaves
   // it out rather than calling it optional.
-  const fields =
+  const shown =
     pressed && !pressed.primary
       ? form.fields.filter((f) => !f.required)
       : form.fields;
   // Slack's limit for a submit label.
-  const label =
-    pressed && pressed.label.length <= 24 ? pressed.label : 'Send answer';
+  const fits = !pressed || pressed.label.length <= 24;
   return {
     type: 'modal',
     callback_id: ANSWER,
     private_metadata: metadata,
     title: plain('Not sent yet'),
-    submit: plain(label),
+    submit: plain(pressed && fits ? pressed.label : 'Send answer'),
     close: plain('Cancel'),
     blocks: [
       section(form.prompt),
       ...screenContent(form),
-      ...fields.map((f) =>
-        input(f, given[f.id] ?? form.screen?.initial[f.id], 'modal'),
+      ...shown.map((f) =>
+        input(
+          f,
+          f.id in sent ? values[f.id] : form.screen?.initial[f.id],
+          'modal',
+        ),
       ),
+      ...(fits ? [] : [section('Your answer: ' + pressed.label)]),
     ],
   };
 }
