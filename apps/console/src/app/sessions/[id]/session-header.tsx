@@ -1,11 +1,11 @@
 import type { SessionDoc } from '@agent-lcars/telemetry';
-import type { ArtifactSummary } from '@agent-lcars/work';
 import {
   displayLiveness,
   isClaudeSubagentSessionId,
   totalTokens,
   watchableHerdrPaneId,
 } from '@agent-lcars/telemetry';
+import type { ArtifactSummary } from '@agent-lcars/work';
 import { Anchor, Button, Group, SimpleGrid, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 
