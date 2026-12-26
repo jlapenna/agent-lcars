@@ -369,6 +369,19 @@ Five minutes schedules recovery; elapsed time never unlocks an unknown RPC.
 Recovery acknowledges the exact action only after observing its write receipt
 or establishing a conditional generation barrier. Action IDs are never reused.
 
+A canceled run can still save its login once. The refresh token is single-use,
+so a login the run had already refreshed exists nowhere else, and losing it
+logs the whole fleet out of Codex. Cancellation reserves the run's lease cleanup
+in the same transaction that makes the run terminal. For five minutes from that
+reservation, the run's token is accepted by `PUT .../codex-auth` and by no other
+route. The save runs inside the reserved cleanup: it needs the same claim
+fingerprint, the same live lease and the restored generation as any other save,
+so it cannot replace a newer login. It then releases the lease and ends the
+reservation, which closes the route. If no save arrives, recovery
+releases the lease as before. A cancel that arrives while a save is already
+reserved is refused until that save resolves. Runs that end any other way get
+no late save (#4401).
+
 Lease cleanup writes an expired, generation-conditional tombstone rather than
 deleting the live object. Retaining this live tombstone prevents a delayed
 create-if-generation-zero request from becoming valid after later owners finish.
