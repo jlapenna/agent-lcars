@@ -64,6 +64,71 @@ Explain the trade-off in the prompt. Add optional free text only if useful.
 Other field kinds are `number`, `date` and `boolean`. Reuse the same request
 ID and identical form on retry. Keep one question open at a time.
 
+When the person needs context beside the controls, or should be able to answer
+in more than one way, send an interactive screen. It is one A2UI 1.0
+`createSurface` message using the catalog in
+[Interactive screens](https://github.com/jlapenna/agent-lcars/blob/main/docs/work-interactions.md#interactive-screens):
+
+```json
+{
+  "requestId": "mongo-upgrade",
+  "prompt": "How should the database get from 7.0 to 9.0?",
+  "surface": {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "mongo-upgrade",
+      "catalogId": "lcars.jlapenna.net:question/v1",
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": ["paths", "notes", "actions"]
+        },
+        {
+          "id": "paths",
+          "component": "Comparison",
+          "rows": [
+            {
+              "label": "Step through 8.0",
+              "detail": "Keeps the data. About an hour of downtime."
+            },
+            {
+              "label": "Start fresh",
+              "detail": "Deletes the data. Ready in minutes."
+            }
+          ]
+        },
+        {
+          "id": "notes",
+          "component": "TextField",
+          "label": "Notes",
+          "value": { "@path": "/notes" }
+        },
+        { "id": "actions", "component": "Row", "children": ["step", "fresh"] },
+        { "id": "step-label", "component": "Text", "text": "Step through 8.0" },
+        {
+          "id": "step",
+          "component": "Button",
+          "variant": "primary",
+          "child": "step-label",
+          "action": { "event": { "name": "step" } }
+        },
+        { "id": "fresh-label", "component": "Text", "text": "Start fresh" },
+        {
+          "id": "fresh",
+          "component": "Button",
+          "child": "fresh-label",
+          "action": { "event": { "name": "fresh" } }
+        }
+      ]
+    }
+  }
+}
+```
+
+The answer carries `action`, the name of the button the person pressed, with
+`values`. A screen is refused with the reason when it breaks a catalog rule.
+
 - Continue independent work. Check `lcars work inbox` at a safe checkpoint
   and before parking or finishing. Do not poll. Use the returned `values`,
   then acknowledge with `lcars work inbox --ack export-scope` (substitute the

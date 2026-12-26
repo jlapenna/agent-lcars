@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import {
+  compileScreen,
   type FormValues,
   type Interaction,
   type InteractionView,
   invalidField,
+  offersAction,
   type UpdateBlock,
   type WorkForm,
 } from '@agent-lcars/work';
@@ -17,6 +19,7 @@ export interface Answer {
   actor: string;
   channel: 'slack' | 'console';
   values: FormValues;
+  action?: string;
 }
 export interface ConversationState {
   runId: string;
@@ -42,26 +45,29 @@ export function transition(
 ): ConversationState {
   const running = state === 'running';
   switch (input.op) {
-    case 'ask':
+    case 'ask': {
       if (!running) conflict();
-      if (current.form?.requestId === input.form.requestId) {
-        if (!isDeepStrictEqual(current.form, input.form))
+      const form =
+        'surface' in input.form ? compileScreen(input.form) : input.form;
+      if (current.form?.requestId === form.requestId) {
+        if (!isDeepStrictEqual(current.form, form))
           conflict('Question ID already used.');
         return current;
       }
-      if (current.retired?.includes(input.form.requestId))
+      if (current.retired?.includes(form.requestId))
         conflict('Question ID already used.');
       if (current.form && !current.seen)
         conflict('Read the previous answer before asking another question.');
       return {
         runId: current.runId,
-        form: input.form,
+        form,
         ...(current.form
           ? { retired: [...(current.retired ?? []), current.form.requestId] }
           : {}),
         ...(current.notes ? { notes: current.notes } : {}),
         ...(current.update ? { update: current.update } : {}),
       };
+    }
     case 'say':
       if (!running) conflict();
       if (current.update?.requestId === input.requestId) {
@@ -96,7 +102,11 @@ export function transition(
       )
         conflict();
       if (!running && state !== 'parked') conflict();
-      const bad = invalidField(form, input.values);
+      if (!offersAction(form, input.action))
+        throw new ORPCError('BAD_REQUEST', {
+          message: 'Choose one of the offered answers.',
+        });
+      const bad = invalidField(form, input.values, input.action);
       if (bad)
         throw new ORPCError('BAD_REQUEST', {
           message: 'Check the field ' + bad + '.',
@@ -106,6 +116,7 @@ export function transition(
         actor,
         channel: input.op === 'answer' ? 'console' : 'slack',
         values: input.values,
+        ...(input.action ? { action: input.action } : {}),
       };
       if (current.answer) {
         if (!isDeepStrictEqual(answer, current.answer))
@@ -174,7 +185,12 @@ export function project(
     ...(answer
       ? {
           answeredBy: slack ? answer.channel : answer.actor,
-          ...(slack ? {} : { values: answer.values }),
+          ...(slack
+            ? {}
+            : {
+                values: answer.values,
+                ...(answer.action ? { action: answer.action } : {}),
+              }),
         }
       : {}),
     ...(update ? { update: update.text } : {}),

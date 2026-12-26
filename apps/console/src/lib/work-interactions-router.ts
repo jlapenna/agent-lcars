@@ -58,6 +58,7 @@ function answerDigest(input: Extract<Interaction, { values: unknown }>) {
         input.runId,
         input.questionId,
         Object.entries(input.values).sort(([a], [b]) => a.localeCompare(b)),
+        ...(input.action ? [input.action] : []),
       ]),
     )
     .digest('hex');
@@ -380,7 +381,11 @@ async function resumeAnswer(
       principal: answer.actor,
       expectedParkedRunId: runId,
       requestId,
-      text: JSON.stringify({ question: form.prompt, values: answer.values }),
+      text: JSON.stringify({
+        question: form.prompt,
+        ...(answer.action ? { action: answer.action } : {}),
+        values: answer.values,
+      }),
     },
   );
   if (!outcome.ok) conflict(outcome.message);
