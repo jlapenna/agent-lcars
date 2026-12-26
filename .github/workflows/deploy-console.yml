@@ -157,9 +157,10 @@ jobs:
       queue: max
     # Import and rollout only: the independent build job owns construction.
     # Architecture-neutral (the crane install and setup-gcloud pick the host
-    # arch), so it runs on the repository's own lane; setup-gcloud needs the
-    # shared runner image's Python, which the control image lacks.
-    runs-on: agent-lcars-ci
+    # arch), so it runs on the repository's light lane (under 1 GiB and half
+    # a CPU); setup-gcloud needs the shared runner image's Python, which the
+    # control image lacks.
+    runs-on: agent-lcars-ci-light
     timeout-minutes: 15
     environment: production
 

@@ -26,7 +26,8 @@ available through Git history.
 5. A lease is renewed while the run is live. When a worker terminates
    without reporting, the QueueExecutor reports the exit and the run is
    settled `lost` at once; reconciliation settles expired leases as the
-   backstop. Claims that never deliver a first heartbeat have a separate
+   backstop. A model call Console makes itself has a
+   [shorter lease](human-needed-summaries.md) bounded by its call cap. Claims that never deliver a first heartbeat have a separate
    fifteen-minute startup deadline (normally settled within twenty minutes
    by the five-minute maintenance tick), followed by the same bounded retry.
    Normal executor recovery retires the exact settled claim's original Job
@@ -612,8 +613,8 @@ Some undeliverable notices and reports are expected:
 
 ## Session attention
 
-The host events agent also reports which of its host's sessions need their
-operator, so the Console can list them as
+The host events agent also reports which of its host's sessions are blocked
+on a dialog, so the Console can list them as
 [Inbox decisions](console-information-architecture.md#local-sessions-that-need-you).
 This is a state, not an event: nothing is routed to subscribers, and
 `lcars:session` keeps its `idle` and `ended` kinds.
@@ -623,22 +624,33 @@ runs in, after the same identity check a delivery makes (the terminal's
 foreground is still the session's recorded process; a Codex thread is the one
 its status line names):
 
-| herdr-core status                     | Attention | Reported for              |
-| ------------------------------------- | --------- | ------------------------- |
-| `blocked` (approval or question UI)   | `blocked` | every terminal            |
-| `done` or `error` (unseen, at prompt) | `waiting` | a terminal with no parent |
-| anything else, ended, terminal gone   | `none`    | a session reported before |
+| herdr-core status                   | Attention | Reported for              |
+| ----------------------------------- | --------- | ------------------------- |
+| `blocked` (approval or question UI) | `blocked` | every terminal            |
+| anything else, ended, terminal gone | `none`    | a session reported before |
 
-herdr-core decides what "seen" means: looking at the terminal in Herdr or
-Ovis turns `done` into `idle`, which clears the wait. A session outside a
-herdr-core terminal has no status to read and is never reported, and neither
-is a Claude Code subagent, which shares its parent's terminal. A session whose
+A session at its prompt (`done`, `error` or `idle`) needs nobody, whether or
+not anyone has read its last turn. A Claude Code subagent is
+never reported, because it shares its parent's terminal.
+
+A session with no herdr-core terminal has no status to read. OpenCode 2 is
+usually one, even when its window is in a terminal: its plugins run in a
+background server, so the hook cannot tell which terminal shows the session.
+For such a session the agent reports the block its hooks recorded, from the time
+the prompt opened and without a `terminal`, and clears it when they record
+anything else. It does so only for a harness whose
+[capability record](hooks-telemetry-design.md#31-harness-capability-record) says
+an event reports every closed prompt (`attention.answered`): OpenCode and Pi. A
+declined Claude Code or Codex prompt can fire no hook, so a wait taken from
+their hooks alone could outlive the prompt. A block taken from hooks stands for
+twelve hours, as long as the Console shows it, since a server that was killed
+reports nothing more. A session whose
 own last hook event came from a checkout outside the telemetry allowlist
 ([hooks-telemetry-design.md](hooks-telemetry-design.md#41-client-lcars-hook))
 reports `none`, so a wait it already had is cleared, until an admitted event of
 its own shows that it came back.
 
-A new `blocked` or `waiting` must hold for ten seconds before it is reported,
+A new `blocked` must hold for ten seconds before it is reported,
 with the time it began; `none` is reported at once. The agent keeps what it
 last reported in `session-attention.json` in its state directory, so a
 restart neither repeats a report nor strands a wait it can no longer see: a
@@ -649,12 +661,14 @@ fifteen minutes by sending the same report again.
 `POST /events/session/attention` (`reportSessionAttention`, `events.deliver`)
 takes `{ sessionId, attention, occurredAt, terminal? }`. The host comes from
 the caller's verified identity. `terminal` is the herdr-core terminal the
-agent just found the session in, sent with `blocked` and `waiting`; when the
+agent just found the session in, sent with `blocked` when there is one; when the
 session moves to another terminal while its wait stands, the agent sends the
-report again at once. `blocked` and `waiting` are accepted for a CLI
-session the telemetry attributes to that host and has not recorded as ended.
+report again at once. `blocked` is accepted for a CLI session the
+telemetry attributes to that host and has not recorded as ended.
 `none` clears only a wait that host itself reported, and is accepted when
-there is none. The Console keeps one `sessionAttention/<sessionId>` document
+there is none. Older host agents also send `waiting` for a finished turn. The
+Console stores it like `blocked`, so a late report of the dialog before it is
+still ignored as older, and never lists it. The Console keeps one `sessionAttention/<sessionId>` document
 per waiting session in the dispatch database, with when the wait began, the
 terminal and when its host last confirmed it, and deletes it on `none`; a
 report older than the stored one is ignored. A wait the Console refuses for
@@ -685,8 +699,8 @@ its status. These repeats are kept in memory only; a restart drops them,
 and the wait then leaves the Inbox when it goes unconfirmed.
 `lcars_events_agent_session_attention_reports_total{attention,outcome}`
 counts the reports, confirmations included, and
-`lcars_events_agent_session_attention_waiting{attention}` is how many of the
-host's sessions LCARS currently holds as waiting; zero is nobody waiting.
+`lcars_events_agent_session_attention_waiting{attention="blocked"}` is how many
+of the host's sessions LCARS currently holds as blocked; zero is nobody waiting.
 
 The Inbox reads the waiting documents with each session's own telemetry
 document and lists a session only while that document is a CLI session of
@@ -1047,10 +1061,9 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events and replies, and the worker has a driver for all five harnesses. The
-Console's own reply control for a live run is not yet implemented. Until a
-harness is armed (see [Rollout](#rollout)) its runs use the one-shot CLI
-described in the
+events and replies, and the worker has a driver for all five harnesses. Claude
+is armed, to be proven on real work. Until a harness is armed (see
+[Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
 The direct runner starts each provider round through a **driver**, a Node

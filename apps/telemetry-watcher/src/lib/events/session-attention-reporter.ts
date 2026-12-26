@@ -1,6 +1,11 @@
 import * as fs from 'node:fs';
 
-import { asRecord, isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
+import {
+  asRecord,
+  DISPLAY_BLOCKED_THRESHOLD_MS,
+  HARNESS_ATTENTION,
+  isClaudeSubagentSessionId,
+} from '@agent-lcars/telemetry';
 import {
   agentEventSessionIdSchema,
   type SessionAttention,
@@ -16,15 +21,17 @@ import type { TerminalLook } from './terminal-status';
 import type { TargetCheck } from './terminal-target';
 
 /**
- * Reports which of this host's sessions wait on their operator, so the
+ * Reports which of this host's sessions are blocked on a dialog, so the
  * Console can list them in the Inbox (docs/lifecycle-systems.md, "Session
  * attention").
  *
  * herdr-core already decides this for the terminal a session runs in:
- * `blocked` is an approval or question dialog, and `done` is a finished turn
- * nobody has looked at (looking at the terminal turns it into `idle`). The
- * reporter reads that status after the same identity check a delivery makes
- * and reports the state, not its transitions: `blocked`, `waiting` or `none`.
+ * `blocked` is an approval or question dialog. Any other status, a session at
+ * its prompt included, needs nobody. The reporter reads that status after the
+ * same identity check a delivery makes and reports the state, not its
+ * transitions: `blocked` or `none`.
+ * A session with no terminal is read from its hooks instead, where they report
+ * every closed prompt too ({@link attentionFromHooks}).
  *
  * What it last reported is kept in a small file, so a restart neither
  * repeats a report nor strands a wait: a remembered session is looked at on
@@ -49,7 +56,9 @@ export const SESSION_ATTENTION_FILE = 'session-attention.json';
 /** A wait LCARS holds for a session, as far as this host knows. A session
  * with no entry has none there. */
 export interface ReportedAttention {
-  readonly attention: Exclude<SessionAttention, 'none'>;
+  /** `waiting` is a finished turn an older agent reported. It is never
+   * reported now, and is cleared or replaced on the next look. */
+  readonly attention: 'blocked' | 'waiting';
   /** When the session entered the state, as reported. */
   readonly since: string;
   /** When LCARS last took the report or its confirmation. */
@@ -127,11 +136,27 @@ export function attentionFromTerminal(
     typeof statusMs === 'number' && Number.isFinite(statusMs) && statusMs > 0
       ? statusMs
       : undefined;
-  if (status === 'blocked') return { attention: 'blocked', sinceMs };
-  // A worker's parent session reads its result; only a dialog needs a person.
-  const root = record['parent'] === null || record['parent'] === undefined;
-  return root && (status === 'done' || status === 'error')
-    ? { attention: 'waiting', sinceMs }
+  // Only a dialog needs a person: a session at its prompt, read or unread,
+  // does not.
+  return status === 'blocked'
+    ? { attention: 'blocked', sinceMs }
+    : { attention: 'none' };
+}
+
+/** The attention a session's own hooks give when no terminal shows it. A
+ * harness that can close a prompt without a hook would leave a wait standing,
+ * and so would a server that was killed, which the time limit ends. */
+export function attentionFromHooks(
+  state: HookSessionState,
+  now: number,
+): { attention: SessionAttention; sinceMs?: number } {
+  const since = Date.parse(state.blocked?.at ?? '');
+  return state.herdrPaneResolved &&
+    state.lastKind === 'blocked' &&
+    state.runtime !== undefined &&
+    HARNESS_ATTENTION[state.runtime].answered === 'event' &&
+    now - since <= DISPLAY_BLOCKED_THRESHOLD_MS
+    ? { attention: 'blocked', sinceMs: since }
     : { attention: 'none' };
 }
 
@@ -169,7 +194,7 @@ interface Candidate {
   /** When this reporter first saw it. */
   readonly seenAt: number;
   /** When herdr-core says the status began, when it says. A later time with
-   * the same attention is a new wait: the next dialog, the next turn. */
+   * the same attention is a new wait: the next dialog. */
   readonly herdrSinceMs?: number;
   /** When the state began, for the report. */
   readonly sinceMs: number;
@@ -232,9 +257,10 @@ export class SessionAttentionReporter {
 
   /** The waits LCARS took and has not been told are over. */
   private publishWaiting(): void {
-    const waiting = { blocked: 0, waiting: 0 };
+    const waiting = { blocked: 0 };
     for (const entry of this.deps.store.entries.values())
-      if (!entry.uncertain) waiting[entry.attention] += 1;
+      if (!entry.uncertain && entry.attention === 'blocked')
+        waiting.blocked += 1;
     this.deps.metrics.sessionAttentionWaiting = waiting;
   }
 
@@ -268,7 +294,7 @@ export class SessionAttentionReporter {
       state.runtime !== 'codex' &&
       (!state.herdrPaneId || !state.herdrForeground)
     )
-      return { attention: 'none' };
+      return attentionFromHooks(state, this.deps.now());
     if (this.gone.get(state.sessionId) === state.updatedAt)
       return { attention: 'none' };
     const check = await this.deps.checkTarget(state.sessionId);

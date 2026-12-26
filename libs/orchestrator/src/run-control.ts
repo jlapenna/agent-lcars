@@ -42,6 +42,21 @@ function isSteerable(run: Run): boolean {
   );
 }
 
+const waitingCount = (task: Task) =>
+  (task.waitingReplies?.length ?? 0) + (task.eventResumes?.pending.length ?? 0);
+
+/** Whether a reply sent now would be offered to this run: the task has room
+ * to hold it, and the run can still accept it after those already waiting. */
+export function takesReply(task: Task, run: Run): boolean {
+  const waiting = waitingCount(task);
+  return (
+    task.activeRunId === run.runId &&
+    isSteerable(run) &&
+    waiting < MAX_WAITING_MESSAGES &&
+    waiting + (run.acceptedSteers?.length ?? 0) < MAX_ACCEPTED_STEERS
+  );
+}
+
 type WaitingSteer =
   | { kind: 'event'; event: PendingEventResume }
   | { kind: 'reply'; reply: WaitingReply };
@@ -99,8 +114,7 @@ export function queueReply(input: {
     !isSteerable(activeRun) ||
     activeRun.pipeline !== reply.pipeline ||
     Buffer.byteLength(reply.params['reply'] ?? '') > STEER_REPLY_MAX_BYTES ||
-    waiting.length + (task.eventResumes?.pending.length ?? 0) >=
-      MAX_WAITING_MESSAGES
+    waitingCount(task) >= MAX_WAITING_MESSAGES
   )
     return refused('task-busy', activeRun);
   return {

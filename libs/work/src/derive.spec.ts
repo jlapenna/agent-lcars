@@ -210,6 +210,20 @@ describe('latestRun', () => {
 });
 
 describe('toItemView', () => {
+  it('says when the working agent reads replies', () => {
+    const view = (over: Partial<Run>) =>
+      toItemView({
+        workId: WORK_ID,
+        task: task({ activeRunId: `work:${WORK_ID}/r1` }),
+        runs: [run(1, 'running', { params: { mode: 'implement' }, ...over })],
+      }).takesReplies;
+    const queue = { drive: 'driver' } as Run['queue'];
+    expect(view({ queue })).toBe(true);
+    expect(view({})).toBeUndefined();
+    expect(view({ queue, params: { mode: 'review' } })).toBeUndefined();
+    expect(view({ queue, state: 'finished' })).toBeUndefined();
+  });
+
   it('projects task, runs, and sessions', () => {
     const view = toItemView({
       workId: WORK_ID,

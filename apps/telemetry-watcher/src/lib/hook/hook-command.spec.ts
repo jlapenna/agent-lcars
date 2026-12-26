@@ -2202,6 +2202,64 @@ describe('blocked sessions and failed stops', () => {
     },
   );
 
+  it.each([
+    ['a listed checkout', 'jlapenna', '/child', 'bash: git push'],
+    ['an unlisted checkout', 'someone', '/child', undefined],
+    ['an unknown directory', 'jlapenna', undefined, undefined],
+  ])(
+    'treats what an OpenCode subagent asks from %s by its own directory',
+    async (_, childOwner, cwd, ask) => {
+      const home = tempHome();
+      const report = (time: string, event: string, extra: object) =>
+        executeHookCommand(
+          ['opencode'],
+          deps(
+            home,
+            JSON.stringify({
+              hook_event_name: event,
+              session_id: SESSION_ID,
+              cwd: '/root',
+              ...extra,
+            }),
+            {
+              now: at(time),
+              resolveGitRepo: async (directory) => ({
+                owner: directory === '/child' ? childOwner : 'jlapenna',
+                name: 'agent-lcars',
+              }),
+            },
+          ),
+        );
+      const state = () =>
+        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID);
+      await report('12:00:00', 'UserPromptSubmit', {
+        transcript_path: path.join(
+          __dirname,
+          '../../../../../libs/telemetry/src/lib/fixtures/opencode-export.json',
+        ),
+      });
+      await report('12:00:05', 'PermissionRequest', {
+        agent_id: 'ses_child',
+        cwd,
+        tool_name: 'bash',
+        tool_input: { command: 'git push' },
+      });
+      expect(spooledEvents(home).at(-1)).toMatchObject({ kind: 'blocked' });
+      expect(spooledEvents(home).at(-1)?.blocked).toEqual({
+        reason: 'permission',
+        ...(ask && { ask }),
+      });
+      expect(hadSubagentOutside(path.join(home, STATE_DIR), SESSION_ID)).toBe(
+        !ask,
+      );
+      // The session itself never left the allowlist, and its answer clears.
+      expect(state()?.outsideAt).toBeUndefined();
+      await report('12:00:09', 'ElicitationResult', {});
+      expect(kinds(home)).toEqual(['prompt', 'blocked', 'heartbeat']);
+      expect(state()?.blocked).toBeUndefined();
+    },
+  );
+
   it('never starts a session from a block', async () => {
     const home = tempHome();
     expect((await run(home, '12:00:00', 'PermissionRequest')).action).toBe(

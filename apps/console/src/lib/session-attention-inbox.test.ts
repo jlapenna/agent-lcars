@@ -46,6 +46,7 @@ async function read(
     host?: string;
     confirmedAt?: Date;
     terminal?: string;
+    attention?: 'blocked' | 'waiting';
   }[],
 ) {
   const store = new MemorySessionAttentionStore();
@@ -53,7 +54,7 @@ async function read(
     await store.report({
       sessionId: entry.sessionId,
       host: entry.host ?? 'pike',
-      attention: 'waiting',
+      attention: entry.attention ?? 'blocked',
       occurredAt: '2026-11-25T09:00:10.000Z',
       ...(entry.terminal !== undefined && { terminal: entry.terminal }),
       now: entry.confirmedAt ?? NOW,
@@ -72,7 +73,7 @@ async function read(
 }
 
 describe('readSessionAttentionCards', () => {
-  it('lists a waiting session and keeps its live view offered past the idle hour', async () => {
+  it('lists a blocked session and keeps its live view offered past the idle hour', async () => {
     // Three hours since its last hook event: telemetry alone would show it
     // as ended, but its host still reports the wait.
     const { result } = await read(
@@ -83,7 +84,6 @@ describe('readSessionAttentionCards', () => {
     expect(result.cards).toHaveLength(1);
     expect(result.cards[0]).toMatchObject({
       host: 'pike',
-      attention: 'waiting',
       since: '2026-11-25T09:00:10.000Z',
       session: {
         sessionId: 's1',
@@ -92,6 +92,14 @@ describe('readSessionAttentionCards', () => {
         herdrPaneId: 't1mb',
       },
     });
+  });
+
+  it('never lists a session at its prompt, which an older host agent still reports', async () => {
+    const { result } = await read(
+      [cliSession('s1')],
+      [{ sessionId: 's1', attention: 'waiting' }],
+    );
+    expect(result).toMatchObject({ available: true, cards: [] });
   });
 
   it('opens the terminal the host reported, never the one telemetry recorded', async () => {

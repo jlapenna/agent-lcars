@@ -137,8 +137,7 @@ const sessionCard = {
     liveness: 'idle',
   },
   host: 'pike',
-  attention: 'waiting',
-  since: '2026-12-25T09:00:00.000Z',
+  since: '2026-12-25T11:00:00.000Z',
 } as unknown as InboxCard;
 
 function inbox(

@@ -161,6 +161,45 @@ describe('WorkActions', () => {
     expect(container.querySelector('textarea')).toBeNull();
   });
 
+  it('sends a reply to an agent at work and says what happens to it', async () => {
+    const reply = vi.fn().mockResolvedValue([
+      null,
+      {
+        id: 'ID1',
+        spec: { title: 'Choose decision storage' },
+        admittedRunId: 'work:ID1/r1',
+        resumed: false,
+        steered: true,
+      },
+    ]);
+    render(
+      <MantineProvider>
+        <WorkActions
+          id="ID1"
+          state="running"
+          latestRunId="work:ID1/r1"
+          takesReplies
+          cancel={vi.fn()}
+          redispatch={vi.fn()}
+          reply={reply}
+        />
+      </MantineProvider>,
+    );
+    await draftReply('Also cover the empty case.');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+    });
+    expect(reply).toHaveBeenCalledWith({
+      id: 'ID1',
+      text: 'Also cover the empty case.',
+    });
+    expect(
+      await screen.findByTestId('work-reply-confirmation'),
+    ).toHaveTextContent('The agent reads it while it works.');
+    expect(screen.getByRole('button', { name: /Cancel/ })).toBeEnabled();
+  });
+
   it('offers a reply box on a parked item and calls reply({ id, text })', async () => {
     const reply = vi.fn().mockResolvedValue([
       null,

@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   isRefusal,
+  MODEL_CALL_CLAIMANT,
   type RunResult,
   workRevisionSchema,
 } from '@agent-lcars/orchestrator';
@@ -41,22 +42,22 @@ export const UPSTREAM_DEFERRAL_MS = 10 * 60_000;
  * like any other failure, so no run is deferred without bound. */
 export const UPSTREAM_DEFERRAL_CEILING_MS = 24 * 60 * 60_000;
 
-export async function admitInboxSummary(
+async function requestSummary(
   runtime: OrchestratorRouteDeps,
-  context: string,
-  observedAt: Record<string, string>,
-): Promise<{ description?: string; pending: boolean }> {
-  const source = sourceSchema.parse(JSON.parse(context));
-  // A native card carries the console task key, which already reads
-  // `work:<ulid>`; prefixing it again made an unlinkable `work:work:<ulid>`.
-  const sourceKey =
-    'workId' in source
-      ? `work:${source.workId.replace(/^work:/u, '')}`
-      : `${source.repo}#${source.number}`;
-  const workId = await runtime.store.resolveSourceWorkId(
-    `inbox-summary:${sourceKey}`,
-    ulid(),
-  );
+  {
+    workId,
+    sourceKey,
+    title,
+    context,
+    observedAt,
+  }: {
+    workId: string;
+    sourceKey: string;
+    title: string | undefined;
+    context: string;
+    observedAt: Record<string, string>;
+  },
+): Promise<void> {
   const revision = workRevisionSchema.parse({
     key: createHash('sha256')
       .update(JSON.stringify([context, observedAt]))
@@ -65,7 +66,7 @@ export async function admitInboxSummary(
     observedAt,
   });
   const spec = summaryWorkSpecSchema.parse({
-    title: summaryTitle('Inbox summary', source.title, sourceKey),
+    title: summaryTitle('Inbox summary', title, sourceKey),
     description:
       'Explain the current decision or report using its original source context.',
     pipeline: 'inbox-summary',
@@ -81,7 +82,7 @@ export async function admitInboxSummary(
       origin: {
         principal: 'svc:inbox-summary',
         channel: 'console',
-        internal: true,
+        internal: 'summary',
       },
       spec,
     },
@@ -93,7 +94,37 @@ export async function admitInboxSummary(
   });
   if (isRefusal(outcome) && outcome.reason !== 'duplicate-request')
     throw new Error(`Inbox summary admission refused: ${outcome.reason}`);
-  const task = (await runtime.store.readTask({ workId }))?.task;
+}
+
+export async function admitInboxSummary(
+  runtime: OrchestratorRouteDeps,
+  context: string,
+  observedAt: Record<string, string>,
+): Promise<{ description?: string; pending: boolean }> {
+  const source = sourceSchema.parse(JSON.parse(context));
+  // A native card carries the console task key, which already reads
+  // `work:<ulid>`; prefixing it again made an unlinkable `work:work:<ulid>`.
+  const sourceKey =
+    'workId' in source
+      ? `work:${source.workId.replace(/^work:/u, '')}`
+      : `${source.repo}#${source.number}`;
+  const summaryKey = `inbox-summary:${sourceKey}`;
+  const workId =
+    (await runtime.store.readSourceWorkId(summaryKey)) ??
+    (await runtime.store.resolveSourceWorkId(summaryKey, ulid()));
+  let task = (await runtime.store.readTask({ workId }))?.task;
+  // Every render observes every card again. Only a changed context is worth a
+  // write; a later observation of the same one is not recorded.
+  if (task?.desiredRevision?.input['context'] !== context) {
+    await requestSummary(runtime, {
+      workId,
+      sourceKey,
+      title: source.title,
+      context,
+      observedAt,
+    });
+    task = (await runtime.store.readTask({ workId }))?.task;
+  }
   if (task === undefined) throw new Error('Admitted summary is missing');
   const latest = await runtime.store.readRun(
     `work:${workId}/r${task.runCount}`,
@@ -134,7 +165,7 @@ export async function executeSummaries(
     const run = await runtime.store.claimQueuedRun({
       pipelines: ['inbox-summary', 'handoff-summary'],
       now: new Date().toISOString(),
-      claimedBy: 'console-model-call',
+      claimedBy: MODEL_CALL_CLAIMANT,
       claimedBySubject: 'svc:summary',
       tokenHash: fingerprint,
     });
@@ -152,7 +183,7 @@ export async function executeSummaries(
     if (timeoutMs <= 0) {
       await runtime.store.releaseQueuedRunClaim({
         runId: run.runId,
-        claimedBy: 'console-model-call',
+        claimedBy: MODEL_CALL_CLAIMANT,
         tokenHash: fingerprint,
         now: new Date().toISOString(),
       });
@@ -174,7 +205,7 @@ export async function executeSummaries(
         if (Date.now() >= modelDeadline) {
           await runtime.store.releaseQueuedRunClaim({
             runId: run.runId,
-            claimedBy: 'console-model-call',
+            claimedBy: MODEL_CALL_CLAIMANT,
             tokenHash: fingerprint,
             now: new Date().toISOString(),
           });
@@ -208,7 +239,7 @@ export async function executeSummaries(
         // and its retry budget for the route's recovery, and stop the pass.
         await runtime.store.releaseQueuedRunClaim({
           runId: run.runId,
-          claimedBy: 'console-model-call',
+          claimedBy: MODEL_CALL_CLAIMANT,
           tokenHash: fingerprint,
           now: new Date(now).toISOString(),
           deferredUntil: new Date(now + UPSTREAM_DEFERRAL_MS).toISOString(),

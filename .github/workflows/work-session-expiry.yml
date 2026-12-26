@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   expire:
-    runs-on: ['agent-lcars-ci']
+    runs-on: ['agent-lcars-ci-light']
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7

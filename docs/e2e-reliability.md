@@ -70,8 +70,12 @@ intentional and the assertion itself is worth preserving.
 - Selectors must identify stable, resolved UI state. Do not solve streaming
   races with arbitrary sleeps.
 - If E2E is expected to protect merges, its aggregate check must be required by
-  branch policy. A post-merge run is a safety net, not a substitute for a PR
-  gate.
+  branch policy.
+- The browser suite runs on pull requests, where `E2E` is required, and on
+  manual dispatch. It does not run again on `main` after a merge: nothing
+  consumed that result (console delivery waits only for `Verify`, and no alert
+  read it), and in the eight days to 2026-12-25 its 216 browser jobs on `main`
+  used 26 runner-hours on the shared fleet without one failure.
 
 Agent LCARS currently requires `E2E` and `Verify`, declared in Homelab's
 [`terraform/github_rulesets.tf`](https://github.com/jlapenna/homelab/blob/main/terraform/github_rulesets.tf). A change

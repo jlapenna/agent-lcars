@@ -51,7 +51,6 @@ export const INBOX_REASONS = [
   'blocked',
   'report-ready',
   'session-blocked',
-  'session-waiting',
 ] as const;
 export type InboxReason = (typeof INBOX_REASONS)[number];
 

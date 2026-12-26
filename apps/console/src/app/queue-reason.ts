@@ -56,19 +56,12 @@ const QUEUE_REASONS: Record<ActionType, QueueReason> = {
     color: 'gray',
     rank: 6,
   },
-  // A dialog holds a session mid-turn, so it sorts with the human decisions;
-  // a finished turn waits like a review does.
+  // A dialog holds a session mid-turn, so it sorts with the human decisions.
   'session-blocked': {
     type: 'session-blocked',
     label: 'Session blocked',
     color: 'blue',
     rank: 0,
-  },
-  'session-waiting': {
-    type: 'session-waiting',
-    label: 'Session waiting',
-    color: 'grape',
-    rank: 1,
   },
   // Below every decision: a report is read, never answered.
   'report-ready': {

@@ -1,5 +1,10 @@
 // @vitest-environment node
-import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
+import {
+  MemoryStore,
+  MODEL_CALL_LEASE_MS,
+  MODEL_CALL_MAX_MS,
+  Orchestrator,
+} from '@agent-lcars/orchestrator';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { summaryTitle } from './handoff-summary-work';
@@ -78,6 +83,51 @@ describe('Inbox summaries through Work', () => {
     vi.stubEnv('AGENT_LCARS_HANDOFF_SUMMARY_MODEL', '');
     await expect(execute(runtime)).resolves.toBeUndefined();
     expect(drain).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when a render shows unchanged cards again', async () => {
+    const { runtime } = fixture();
+    const render = (at: string) =>
+      Promise.all(
+        [1, 2, 3].map((number) =>
+          admitInboxSummary(runtime, context('a', number), at),
+        ),
+      );
+    await render('2026-10-25T00:00:00.000Z');
+
+    const called = new Set<string>();
+    const { store } = runtime;
+    const orchestrator = vi.spyOn(runtime.orchestrator, 'request');
+    runtime.store = new Proxy(store, {
+      get(target, name) {
+        const value = Reflect.get(target, name, target);
+        if (typeof value !== 'function') return value;
+        called.add(String(name));
+        return value.bind(target);
+      },
+    });
+    // Waiting for its summary, then settled: neither state needs a write.
+    expect(await render('2026-10-25T00:01:00.000Z')).toEqual(
+      Array(3).fill({ pending: true }),
+    );
+    expect([...called].sort()).toEqual([
+      'readRun',
+      'readSourceWorkId',
+      'readTask',
+    ]);
+    expect(orchestrator).not.toHaveBeenCalled();
+
+    runtime.store = store;
+    await executeSummaries(runtime, async () => 'Choose a.');
+    orchestrator.mockClear();
+    expect(await render('2026-10-25T00:02:00.000Z')).toEqual(
+      Array(3).fill({ pending: false, description: 'Choose a.' }),
+    );
+    expect(orchestrator).not.toHaveBeenCalled();
+
+    // A changed input is still admitted.
+    await admitInboxSummary(runtime, context('b'), '2026-10-25T00:03:00.000Z');
+    expect(orchestrator).toHaveBeenCalledTimes(1);
   });
 
   it('limits maintenance inference to one item and the remaining HTTP budget', async () => {
@@ -232,6 +282,55 @@ describe('Inbox summaries through Work', () => {
     expect(generate).toHaveBeenCalledTimes(3);
   });
 
+  it('frees the slots of claimants that die mid-call once the call cap and margin pass', async () => {
+    vi.useFakeTimers();
+    const { runtime } = fixture();
+    for (let number = 1; number <= 4; number++)
+      await admitInboxSummary(runtime, context('a', number));
+    const died = vi.fn(() => new Promise<string>(() => undefined));
+    for (let worker = 0; worker < 3; worker++)
+      void executeSummaries(runtime, died);
+    await vi.waitFor(() => expect(died).toHaveBeenCalledTimes(3));
+    const next = vi.fn(async () => 'Choose a.');
+    await executeSummaries(runtime, next);
+    expect(next).not.toHaveBeenCalled();
+
+    vi.setSystemTime(Date.now() + MODEL_CALL_LEASE_MS);
+    const swept = await runtime.orchestrator.sweepExpired();
+    expect(swept.lost).toHaveLength(3);
+    expect(swept.retried).toHaveLength(3);
+    await executeSummaries(runtime, next);
+    expect(next).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the claim of a call that uses its whole cap', async () => {
+    vi.useFakeTimers();
+    const { runtime } = fixture();
+    await admitInboxSummary(runtime, context('a'));
+    let finish: (value: string) => void = () => undefined;
+    const slow = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pass = executeSummaries(runtime, slow);
+    await vi.waitFor(() => expect(slow).toHaveBeenCalledOnce());
+
+    vi.setSystemTime(Date.now() + MODEL_CALL_MAX_MS);
+    expect((await runtime.orchestrator.sweepExpired()).lost).toEqual([]);
+    const second = vi.fn(async () => 'Claimed twice.');
+    await executeSummaries(runtime, second);
+    expect(second).not.toHaveBeenCalled();
+
+    finish('Choose a.');
+    await pass;
+    expect(await admitInboxSummary(runtime, context('a'))).toEqual({
+      pending: false,
+      description: 'Choose a.',
+    });
+  });
+
   it('enforces the shared claim limit across concurrent executors and recovers queued work', async () => {
     const { runtime } = fixture();
     for (let number = 1; number <= 5; number++)
@@ -290,7 +389,7 @@ describe('Inbox summaries through Work', () => {
       ),
     );
     expect(specs[0]).toMatchObject({
-      origin: { principal: 'svc:inbox-summary', internal: true },
+      origin: { principal: 'svc:inbox-summary', internal: 'summary' },
       spec: {
         title: 'Inbox summary: Reconcile the parked dispatch',
         sourceKey: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G',

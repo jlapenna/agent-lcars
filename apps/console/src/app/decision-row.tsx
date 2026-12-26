@@ -17,7 +17,6 @@ import {
   type NativeDecisionCard,
   type SessionAttentionCard,
   sessionCardAsk,
-  sessionCardReason,
   sessionCardTitle,
 } from './inbox-card';
 import { ItemOverflowMenu } from './item-overflow-menu';
@@ -40,7 +39,7 @@ import { RelativeTime } from './relative-time';
  * - a native work item's decision or report (`NativeDecisionCard`): its
  *   reason, ask, reference, pipeline and wait or settle time, with Snooze
  *   (Dismiss for a report).
- * - a local session waiting on its operator (`SessionAttentionCard`): its
+ * - a local session blocked on a dialog (`SessionAttentionCard`): its
  *   reason, title, question or status line, repository or host, harness, host and wait,
  *   with Snooze. It is answered in its terminal, so its action is Open.
  *
@@ -280,7 +279,6 @@ function SessionDecision({
   onSnooze,
 }: Extract<DecisionRowProps, { card: SessionAttentionCard }>) {
   const { session } = card;
-  const reason = sessionCardReason(card);
   const title = sessionCardTitle(card);
   const preview = sessionCardAsk(card) ?? session.status;
   const agent = inboxCardAgent(card);
@@ -288,7 +286,7 @@ function SessionDecision({
     <div
       className="decision-row decision-row--native"
       data-selected={selected ? '' : undefined}
-      data-reason={reason}
+      data-reason="session-blocked"
       data-testid={`queue-row-session-${session.sessionId}`}
     >
       <Link
@@ -299,7 +297,9 @@ function SessionDecision({
         onClick={onNavigate}
       >
         <div className="decision-row__text">
-          <div className="ops-inbox__kind">{actionTypeMeta(reason).label}</div>
+          <div className="ops-inbox__kind">
+            {actionTypeMeta('session-blocked').label}
+          </div>
           <span className="ops-inbox__title decision-row__title" title={title}>
             {title}
           </span>

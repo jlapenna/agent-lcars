@@ -1,5 +1,5 @@
 import type { RunResult } from '@agent-lcars/orchestrator';
-import { type SessionAttentionNeed, workRepository } from '@agent-lcars/work';
+import { workRepository } from '@agent-lcars/work';
 import { type WorkSummary, workTitle } from '@agent-lcars/work/derive';
 import type { ReactNode } from 'react';
 
@@ -47,7 +47,8 @@ export function nativeReportRun(work: NativeWork) {
 }
 
 /**
- * A workstation session waiting on its operator, as its own host reports it
+ * A workstation session blocked on an approval or question dialog, as its
+ * own host reports it
  * (docs/console-information-architecture.md, "Local sessions that need
  * you"). It is answered in its terminal, never from the Inbox.
  */
@@ -55,10 +56,7 @@ export interface SessionAttentionCard {
   session: CliSession;
   /** The host that reported the wait, from its verified identity. */
   host: string;
-  /** `blocked`: an approval or question dialog. `waiting`: a finished turn
-   * nobody has looked at. */
-  attention: SessionAttentionNeed;
-  /** When the session entered that state. */
+  /** When the dialog appeared. */
   since: string;
   /** The session set its own title (`lcars session title`). A title its
    * harness inferred or generated comes from the conversation, so only a
@@ -83,7 +81,7 @@ export function sessionCardTitle(card: SessionAttentionCard): string {
 
 /** What a blocked session asks, when its harness reported it. */
 export function sessionCardAsk(card: SessionAttentionCard): string | undefined {
-  return card.attention === 'blocked' ? card.session.blocked?.ask : undefined;
+  return card.session.blocked?.ask;
 }
 
 /** What an OS notification may call the session: the title it declared,
@@ -96,12 +94,6 @@ export function sessionCardNotificationTitle(
   return card.session.repo
     ? `${repoDisplayName(card.session.repo)} session on ${card.host}`
     : `Session on ${card.host}`;
-}
-
-export function sessionCardReason(card: SessionAttentionCard) {
-  return card.attention === 'blocked'
-    ? ('session-blocked' as const)
-    : ('session-waiting' as const);
 }
 
 /** The agent a decision belongs to: a native item's pipeline, a session's
@@ -125,9 +117,9 @@ export function inboxCardKey(card: InboxCard): string {
 /** Any new human activity or derived CI/action classification interrupts the
  * old snooze. Native decisions also bind to the latest parked run, and
  * native reports to their report run. A session's snooze binds to that one
- * wait: its next dialog or finished turn brings it back. */
+ * dialog: its next one brings it back. */
 export function inboxCardSignature(card: InboxCard): string {
-  if ('session' in card) return [card.attention, card.since].join('|');
+  if ('session' in card) return ['blocked', card.since].join('|');
   if ('work' in card) {
     const report = card.kind === 'report' && nativeReportRun(card.work);
     // Bound to the report's own run: only a new report brings back a
@@ -215,13 +207,12 @@ export function inboxCardMetadata(card: InboxCard): {
 } {
   if ('session' in card) {
     const { session } = card;
-    const reason = sessionCardReason(card);
     return {
       ...(session.repo && { repo: session.repo }),
       updatedAt: card.since,
       waitingSince: card.since,
-      actionTypes: [reason],
-      rank: actionTypeMeta(reason).rank,
+      actionTypes: ['session-blocked'],
+      rank: actionTypeMeta('session-blocked').rank,
       search: [
         sessionCardTitle(card),
         session.status,

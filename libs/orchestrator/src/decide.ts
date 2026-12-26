@@ -156,8 +156,18 @@ function placementStartDeadlineAt(now: string, claimedAt?: string): string {
 
 export const RUN_LEASE_MS = 2 * 60 * 60 * 1_000;
 
-export function runLeaseExpiresAt(now: string): string {
-  return new Date(Date.parse(now) + RUN_LEASE_MS).toISOString();
+/** Claimant name for a model call Console makes in its own process. */
+export const MODEL_CALL_CLAIMANT = 'console-model-call';
+/** Longest a Console model call may run. */
+export const MODEL_CALL_MAX_MS = 120_000;
+/** The call cap plus time to settle, so a claimant that dies mid-call does
+ * not hold a claim slot for the ordinary lease. */
+export const MODEL_CALL_LEASE_MS = MODEL_CALL_MAX_MS + 60_000;
+
+function runLeaseExpiresAt(now: string, claimedBy?: string): string {
+  const leaseMs =
+    claimedBy === MODEL_CALL_CLAIMANT ? MODEL_CALL_LEASE_MS : RUN_LEASE_MS;
+  return new Date(Date.parse(now) + leaseMs).toISOString();
 }
 
 /** Pure queued-to-claimed transition shared by the transactional stores and
@@ -174,7 +184,7 @@ export function claimQueuedRun(
 ): Run {
   return {
     ...run,
-    leaseExpiresAt: runLeaseExpiresAt(input.now),
+    leaseExpiresAt: runLeaseExpiresAt(input.now, input.claimedBy),
     updatedAt: input.now,
     queue: {
       state: 'claimed',
@@ -758,7 +768,7 @@ export function confirmDispatch(input: {
     run: {
       ...run,
       state: 'running',
-      leaseExpiresAt: runLeaseExpiresAt(now),
+      leaseExpiresAt: runLeaseExpiresAt(now, run.queue?.claimedBy),
       events: [...run.events, { at: now, to: 'running', by: 'dispatch' }],
       updatedAt: now,
     },
@@ -822,7 +832,7 @@ export function observeStartupPlacement(input: {
           ? runStartDeadlineAt(now)
           : placementStartDeadlineAt(now, queue.claimedAt),
       },
-      leaseExpiresAt: runLeaseExpiresAt(now),
+      leaseExpiresAt: runLeaseExpiresAt(now, run.queue?.claimedBy),
       updatedAt: now,
     },
     outbox: [],
@@ -905,7 +915,7 @@ export function renewLease(input: {
             ],
           }
         : {}),
-      leaseExpiresAt: runLeaseExpiresAt(now),
+      leaseExpiresAt: runLeaseExpiresAt(now, run.queue?.claimedBy),
       updatedAt: now,
     },
     outbox:

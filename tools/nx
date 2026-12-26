@@ -7,4 +7,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT/tools/nx-native-file-cache.sh"
 configure_agent_lcars_nx_native_file_cache "$ROOT"
 
+# Nx restores cached files with their original modification times, which can
+# make `tsc --build` treat leftover output as current and skip a real type error
+# (#4371). Without its .tsbuildinfo, a project is always compiled.
+find "$ROOT/apps" "$ROOT/libs" "$ROOT/dist" -name node_modules -prune -o \
+  -name '*.tsbuildinfo' -type f -exec rm -f {} + 2>/dev/null || true
+
 exec pnpm exec repo-nx "$@"

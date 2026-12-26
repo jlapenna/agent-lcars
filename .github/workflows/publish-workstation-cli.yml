@@ -73,11 +73,11 @@ jobs:
     name: Build and verify the archive
     needs: gate
     if: needs.gate.outputs.verify_passed == 'true'
-    # Three esbuild bundles and a dependency install, inside the
-    # agent-lcars-ci lane's 2 CPU / 5 GiB envelope. The bundles are plain
+    # Three esbuild bundles and a dependency install, inside the light
+    # lane's 1 CPU / 2 GiB envelope (1.22 GiB peak). The bundles are plain
     # JavaScript, so an arm64 placement builds the same archive. This job has
     # no write access to the repository.
-    runs-on: agent-lcars-ci
+    runs-on: agent-lcars-ci-light
     timeout-minutes: 15
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}

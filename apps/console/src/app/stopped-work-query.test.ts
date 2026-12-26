@@ -123,7 +123,7 @@ describe('matchesStoppedWork', () => {
       origin: {
         channel: 'console' as const,
         principal: 'svc:inbox-summary',
-        internal: true as const,
+        internal: 'summary' as const,
       },
     };
     const scheduler = {
@@ -133,7 +133,7 @@ describe('matchesStoppedWork', () => {
     // Marked at admission; the title says nothing about it.
     const followUp = {
       ...item,
-      origin: { ...scheduler, internal: true as const },
+      origin: { ...scheduler, internal: 'verification' as const },
     };
     for (const hidden of [summary, followUp]) {
       expect(matchesStoppedWork(hidden, {})).toBe(false);

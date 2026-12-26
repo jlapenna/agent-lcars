@@ -7,6 +7,7 @@ export const pi = {
     const steers = [];
     let open = true;
     let prompted = false;
+    let settled = false;
     let answer;
 
     const close = () => {
@@ -51,6 +52,7 @@ export const pi = {
         )
           write({ type: 'extension_ui_response', id, cancelled: true });
         if (type === 'agent_settled') {
+          settled = true;
           // A failed model call settles normally and Pi still exits 0.
           if (answer?.stopReason === 'error')
             onFailure(answer.errorMessage ?? 'Pi reported a model error');
@@ -62,7 +64,9 @@ export const pi = {
       close,
       outcome() {
         // As in `--print`: a truncated answer is shown but is not a success.
+        // Until the session settles, the last text may be progress.
         const answered =
+          settled &&
           answer !== undefined &&
           !['error', 'aborted'].includes(answer.stopReason);
         const text = answered

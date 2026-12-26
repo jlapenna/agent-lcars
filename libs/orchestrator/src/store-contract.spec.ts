@@ -463,8 +463,8 @@ describe('FirestoreStore (emulator)', emulator, () => {
     const rewrite = (work: Record<string, unknown>) => {
       const origin = work['origin'] as Record<string, unknown>;
       const spec = work['spec'] as { title: string };
-      return spec.title === 'Mark' && origin['internal'] !== true
-        ? { ...work, origin: { ...origin, internal: true } }
+      return spec.title === 'Mark' && origin['internal'] === undefined
+        ? { ...work, origin: { ...origin, internal: 'triage' } }
         : undefined;
     };
     async function scan(apply: boolean) {
@@ -501,9 +501,9 @@ describe('FirestoreStore (emulator)', emulator, () => {
       rewritten: 2,
     });
     expect(await origins()).toEqual([
-      { ...unmarked, internal: true },
+      { ...unmarked, internal: 'triage' },
       unmarked,
-      { ...unmarked, internal: true },
+      { ...unmarked, internal: 'triage' },
     ]);
     const after = await store.readTask(ids[0]);
     expect(after?.revision).toBe((before?.revision ?? 0) + 1);

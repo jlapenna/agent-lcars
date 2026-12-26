@@ -16,7 +16,7 @@ const SELECTED = `/inbox?item=${encodeURIComponent(`session:${SESSION}`)}`;
 /** What the session's host reports, as its events agent would. */
 async function report(
   request: APIRequestContext,
-  attention: 'blocked' | 'waiting' | 'none',
+  attention: 'blocked' | 'none',
 ) {
   const reported = await request.post('/api/e2e/seed', {
     data: { action: 'session-attention', attention },
@@ -32,7 +32,7 @@ test.beforeEach(clearSnoozeFixtures);
 test.afterEach(clearSnoozeFixtures);
 
 test.describe('local sessions that need their operator', () => {
-  test('lists a session that finished a turn, opens its preview and leaves when its host clears it', async ({
+  test('lists a session blocked on a dialog, opens its preview and leaves when its host clears it', async ({
     page,
     request,
   }) => {
@@ -40,9 +40,9 @@ test.describe('local sessions that need their operator', () => {
     const row = page.getByTestId(`queue-row-session-${SESSION}`);
     await expect(row).toHaveCount(0);
 
-    await report(request, 'waiting');
+    await report(request, 'blocked');
     await page.goto('/inbox');
-    await expect(row).toContainText('Session waiting');
+    await expect(row).toContainText('Session blocked');
     await expect(row).toContainText(TITLE);
     await expect(row).toContainText('e2e-fixture-host-2');
 
@@ -50,12 +50,14 @@ test.describe('local sessions that need their operator', () => {
     await expect(page).toHaveURL(SELECTED);
     const detail = page.getByTestId(`session-attention-${SESSION}`);
     await expect(detail).toContainText(TITLE);
-    await expect(detail).toContainText('finished a turn on e2e-fixture-host-2');
+    await expect(detail).toContainText(
+      'terminal on e2e-fixture-host-2 shows an approval',
+    );
     await expect(
       detail.getByRole('link', { name: 'Open session' }),
     ).toHaveAttribute('href', `/sessions/${SESSION}`);
-    // The reply is a dialog (session-messages.spec.ts), never a field here.
-    await expect(detail.getByRole('textbox')).toHaveCount(0);
+    // A dialog takes a choice, so it is answered in its terminal.
+    await expect(detail.getByRole('button', { name: 'Reply' })).toHaveCount(0);
 
     await report(request, 'none');
     await page.goto('/inbox');
@@ -81,9 +83,9 @@ test.describe('local sessions that need their operator', () => {
 
     // Its next wait is a new one: the snooze does not cover it.
     await report(request, 'none');
-    await report(request, 'waiting');
+    await report(request, 'blocked');
     await page.goto('/inbox');
-    await expect(row).toContainText('Session waiting');
+    await expect(row).toContainText('Session blocked');
   });
 
   test('fits a phone: the row and its preview stay inside the viewport', async ({

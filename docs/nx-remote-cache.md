@@ -51,6 +51,17 @@ come from `apphosting.yaml`. The existing serialized source-order guard and
 exact-build, rollout and 100% traffic checks remain the deployment boundary.
 The former managed-build and `locallyBuilt` archive production paths are retired.
 
+### Restored files and `tsc --build`
+
+Nx restores cached files with their original modification times. `tsc --build`
+uses those times to decide whether a dependent project is stale, so a restored
+declaration can look older than output built from different source. tsc then
+compiles nothing, and Nx caches the pass for every checkout (#4371).
+
+`tools/nx` therefore removes leftover `.tsbuildinfo` files before it starts Nx,
+so a task that runs always compiles its own project. This changes no cache key.
+Run Nx through `tools/nx`; a direct `nx` call does not have this protection.
+
 ## How a checkout gets configured
 
 `tools/setup-nx-remote-cache.sh` writes the gitignored `.nx-remote-cache.env`

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { humanNeededActionsSchema } from '@agent-lcars/dispatch-contracts';
 import { logger } from '@agent-lcars/logging';
-import type { RunResult } from '@agent-lcars/orchestrator';
+import { MODEL_CALL_MAX_MS, type RunResult } from '@agent-lcars/orchestrator';
 import { z } from 'zod';
 
 const responseSchema = z.object({
@@ -14,7 +14,7 @@ const responseSchema = z.object({
 // Bound the wire body before UTF-8 decoding or either JSON parse, including
 // ignored provider fields. The requested token limit is not a trust boundary.
 const MAX_RESPONSE_BYTES = 65_536;
-export const MAX_SUMMARY_MS = 120_000;
+export const MAX_SUMMARY_MS = MODEL_CALL_MAX_MS;
 const SETTLEMENT_HEADROOM_MS = 5_000;
 
 /** The closed set of reasons a failed summary attempt records in its

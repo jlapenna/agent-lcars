@@ -27,13 +27,13 @@ env:
 jobs:
   # The same actionlint, runner-label and schedule checks every fleet
   # repository runs, from this repository's own published workflow. Trusted
-  # refs use the shared runner image's baked scanners on the CI lane (the
-  # control image carries none); fork PRs install them on ubuntu-slim
+  # refs use the shared runner image's baked scanners on the light CI lane
+  # (the control image carries none); fork PRs install them on ubuntu-slim
   # (jlapenna/homelab#3284).
   validation:
     uses: ./.github/workflows/repo-validation.yml
     with:
-      runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-slim"]' || '["agent-lcars-ci"]' }}
+      runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-slim"]' || '["agent-lcars-ci-light"]' }}
       tool-source: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'install' || 'baked' }}
 
   # Keep the two complementary Nx project partitions (#2082). The independent
@@ -220,6 +220,9 @@ jobs:
 
       - name: Test Nx remote-cache read failure is non-fatal (#942)
         run: bash tools/nx-remote-cache-read-failure.test.sh
+
+      - name: Test that a restored cache entry cannot hide a type error (#4371)
+        run: bash tools/nx-restored-typecheck.test.sh
 
       - name: Test bounded Nx native binding cache (#1458)
         run: bash tools/nx-native-file-cache.test.sh

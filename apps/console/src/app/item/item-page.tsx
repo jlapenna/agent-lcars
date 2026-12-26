@@ -131,6 +131,7 @@ export function nativeItemActions(item: ItemView, workspace = false) {
       id={item.id}
       latestRunId={latestRun(item.runs)?.runId}
       state={item.state}
+      takesReplies={item.takesReplies}
       cancel={cancelItem}
       redispatch={redispatchItem}
       reply={replyToWorkItem}

@@ -24,7 +24,6 @@ import {
   queueSelectionHref,
   QueueWorkspace,
 } from './queue-workspace';
-import { sendSessionMessageAction } from './sessions/session-message-actions';
 
 let mockSearch = 'repo=agent%2Flcars';
 // Identity-stable per value, matching the real hook: useSearchParams only
@@ -42,12 +41,6 @@ vi.mock('./decision-snooze-actions', () => ({
   readDecisionSnoozes: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
   snoozeDecision: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
   unsnoozeDecision: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
-}));
-vi.mock('./sessions/session-message-actions', () => ({
-  sendSessionMessageAction: vi
-    .fn()
-    .mockResolvedValue({ ok: true, messages: [] }),
-  readSessionMessagesAction: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => {
@@ -620,7 +613,7 @@ describe('QueueWorkspace', () => {
     const menu = await screen.findByRole('menu');
     expect(
       within(menu).getAllByRole('menuitem', { hidden: true }),
-    ).toHaveLength(13);
+    ).toHaveLength(12);
     expect(
       within(menu).getByRole('menuitem', {
         name: 'Pending decisions',
@@ -1036,7 +1029,7 @@ describe('QueueWorkspace native reports', () => {
 });
 
 describe('QueueWorkspace local sessions that need their operator', () => {
-  const waiting: SessionAttentionCard = {
+  const first: SessionAttentionCard = {
     session: {
       sessionId: 's1',
       liveness: 'idle',
@@ -1052,14 +1045,12 @@ describe('QueueWorkspace local sessions that need their operator', () => {
       repo: { owner: 'agent', name: 'lcars' },
     },
     host: 'pike',
-    attention: 'waiting',
     since: '2026-10-09T00:30:00Z',
     detail: <p>Server preview</p>,
   };
-  const blocked: SessionAttentionCard = {
-    ...waiting,
-    session: { ...waiting.session, sessionId: 's2', title: 'Rotate the key' },
-    attention: 'blocked',
+  const second: SessionAttentionCard = {
+    ...first,
+    session: { ...first.session, sessionId: 's2', title: 'Rotate the key' },
     since: '2026-10-09T00:40:00Z',
   };
   const renderCards = (cards: InboxCard[], selectedItemKey?: string) =>
@@ -1074,68 +1065,36 @@ describe('QueueWorkspace local sessions that need their operator', () => {
       </MantineProvider>,
     );
 
-  it('lists them among pending decisions, a dialog before a finished turn', () => {
+  it('lists them among pending decisions, with the human ones', () => {
     mockSearch = '';
-    renderCards([waiting, blocked, makeCard({ actionTypes: ['run-failed'] })]);
+    renderCards([makeCard({ actionTypes: ['run-failed'] }), first, second]);
     const rows = [...document.querySelectorAll('.decision-row')].map((row) =>
       row.getAttribute('data-testid'),
     );
-    expect(rows).toEqual([
-      'queue-row-session-s2',
-      'queue-row-session-s1',
-      'queue-row-249',
-    ]);
+    expect(rows).toHaveLength(3);
+    expect(rows.at(-1)).toBe('queue-row-249');
   });
 
-  it('shows the preview with Open session, and Reply for a waiting session only', async () => {
+  it('shows the preview with Open session and no Reply: the dialog is answered in its terminal', () => {
     mockSearch = '';
-    const first = renderCards([waiting], 'session:s1');
+    renderCards([first], 'session:s1');
     const detail = screen.getByTestId('session-attention-s1');
     expect(within(detail).getByText('Server preview')).toBeTruthy();
     expect(
       within(detail).getByRole('link', { name: 'Open session' }),
     ).toHaveAttribute('href', '/sessions/s1');
-    expect(detail).toHaveTextContent('finished a turn on pike');
+    expect(detail).toHaveTextContent('terminal on pike shows an approval');
     // No pane to open, no button.
     expect(
       within(detail).queryByRole('link', { name: /Open live/ }),
     ).toBeNull();
-    // The reply is a dialog, never a field in the preview.
-    expect(within(detail).queryByRole('textbox')).toBeNull();
-    fireEvent.click(within(detail).getByRole('button', { name: 'Reply' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent(
-      "pike types this into the session's terminal as its next turn.",
-    );
-    fireEvent.change(within(dialog).getByRole('textbox'), {
-      target: { value: 'Rebase onto main.' },
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
-    await waitFor(() =>
-      expect(sendSessionMessageAction).toHaveBeenCalledWith({
-        sessionId: 's1',
-        messageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        text: 'Rebase onto main.',
-      }),
-    );
-    expect(await within(detail).findByRole('status')).toHaveTextContent(
-      'Sent to pike.',
-    );
-    first.unmount();
-
-    // A dialog takes a choice, not text: it is answered in its terminal.
-    renderCards([blocked], 'session:s2');
-    expect(
-      within(screen.getByTestId('session-attention-s2')).queryByRole('button', {
-        name: 'Reply',
-      }),
-    ).toBeNull();
+    expect(within(detail).queryByRole('button', { name: 'Reply' })).toBeNull();
   });
 
   it('offers Open live as a button when the session has a pane to open', () => {
     mockSearch = '';
     const liveViewUrl = 'https://ovis.example/?pane=t36&view=chat';
-    renderCards([{ ...blocked, liveViewUrl }], 'session:s2');
+    renderCards([{ ...second, liveViewUrl }], 'session:s2');
     const link = within(screen.getByTestId('session-attention-s2')).getByRole(
       'link',
       { name: 'Open live ↗' },
@@ -1144,77 +1103,23 @@ describe('QueueWorkspace local sessions that need their operator', () => {
     expect(link).toHaveAttribute('target', '_blank');
   });
 
-  it('keeps a reply with its session when a live update reorders or removes the default decision', async () => {
-    mockSearch = '';
-    const workspace = (cards: InboxCard[]) => (
-      <MantineProvider>
-        <QueueWorkspace
-          cards={cards}
-          watchedRepos={[]}
-          replyToWorkItem={vi.fn()}
-        />
-      </MantineProvider>
-    );
-    // Nothing is selected: the waiting session is the default decision.
-    const view = render(workspace([waiting]));
-    fireEvent.click(
-      within(screen.getByTestId('session-attention-s1')).getByRole('button', {
-        name: 'Reply',
-      }),
-    );
-    const typed = 'Rebase onto main.';
-    fireEvent.change(
-      within(await screen.findByRole('dialog')).getByRole('textbox'),
-      { target: { value: typed } },
-    );
-    // Another session now sorts first, then the first one stops waiting,
-    // then it leaves the Inbox.
-    for (const cards of [
-      [waiting, blocked],
-      [{ ...waiting, attention: 'blocked' as const }, blocked],
-      [blocked],
-    ]) {
-      view.rerender(workspace(cards));
-      expect(screen.getByTestId('session-attention-s1')).toBeTruthy();
-      expect(screen.queryByTestId('session-attention-s2')).toBeNull();
-      expect(
-        within(screen.getByRole('dialog')).getByRole('textbox'),
-      ).toHaveValue(typed);
-    }
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'The selected item left the queue. Your pending reply is preserved.',
-    );
-    // It is sent to the session it was written for, under one id.
-    vi.mocked(sendSessionMessageAction).mockClear();
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' }),
-    );
-    await waitFor(() =>
-      expect(sendSessionMessageAction).toHaveBeenCalledWith({
-        sessionId: 's1',
-        messageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        text: typed,
-      }),
-    );
-    // Sent: the Inbox moves on to what waits now.
-    expect(await screen.findByTestId('session-attention-s2')).toBeTruthy();
-    expect(screen.queryByTestId('session-attention-s1')).toBeNull();
-  });
-
   it('narrows by reason, by harness as the agent, and by host or branch', () => {
     mockSearch = 'reason=session-blocked';
-    const blockedOnly = renderCards([waiting, blocked]);
-    expect(screen.getByTestId('queue-row-session-s2')).toBeTruthy();
-    expect(screen.queryByTestId('queue-row-session-s1')).toBeNull();
+    const blockedOnly = renderCards([
+      first,
+      makeCard({ actionTypes: ['run-failed'] }),
+    ]);
+    expect(screen.getByTestId('queue-row-session-s1')).toBeTruthy();
+    expect(screen.queryByTestId('queue-row-249')).toBeNull();
     blockedOnly.unmount();
 
     mockSearch = 'agent=claude';
-    const otherAgent = renderCards([waiting]);
+    const otherAgent = renderCards([first]);
     expect(screen.queryByTestId('queue-row-session-s1')).toBeNull();
     otherAgent.unmount();
 
     mockSearch = 'agent=codex&q=fix%2Fimporter';
-    renderCards([waiting]);
+    renderCards([first]);
     expect(screen.getByTestId('queue-row-session-s1')).toBeTruthy();
   });
 
@@ -1224,20 +1129,20 @@ describe('QueueWorkspace local sessions that need their operator', () => {
       ok: true as const,
       entries: {
         'session:s1': {
-          signature: inboxCardSignature(waiting),
+          signature: inboxCardSignature(first),
           snoozedAt: '2026-10-09T01:00:00.000Z',
           expiresAt: '2099-01-01T00:00:00.000Z',
         },
       },
     };
     vi.mocked(readDecisionSnoozes).mockResolvedValueOnce(snoozed);
-    const first = renderCards([waiting]);
+    const view = renderCards([first]);
     await screen.findByText('Snoozed (1)');
     expect(screen.queryByTestId('queue-row-session-s1')).toBeNull();
-    first.unmount();
+    view.unmount();
 
     vi.mocked(readDecisionSnoozes).mockResolvedValueOnce(snoozed);
-    renderCards([{ ...waiting, since: '2026-10-09T02:00:00Z' }]);
+    renderCards([{ ...first, since: '2026-10-09T02:00:00Z' }]);
     await waitFor(() => expect(readDecisionSnoozes).toHaveBeenCalledTimes(2));
     expect(await screen.findByTestId('queue-row-session-s1')).toBeTruthy();
     expect(screen.queryByText(/Snoozed \(/u)).toBeNull();
@@ -1245,7 +1150,7 @@ describe('QueueWorkspace local sessions that need their operator', () => {
 
   it('asks how long when Snooze is pressed, with the session as the anchor', async () => {
     mockSearch = '';
-    renderCards([waiting]);
+    renderCards([first]);
     fireEvent.click(
       screen.getByRole('button', { name: 'Snooze Fix the importer' }),
     );
@@ -1253,7 +1158,7 @@ describe('QueueWorkspace local sessions that need their operator', () => {
     await waitFor(() =>
       expect(snoozeDecision).toHaveBeenCalledWith({
         anchor: 'session:s1',
-        signature: 'waiting|2026-10-09T00:30:00Z',
+        signature: 'blocked|2026-10-09T00:30:00Z',
         minutes: 15,
       }),
     );
@@ -1265,7 +1170,7 @@ describe('QueueWorkspace local sessions that need their operator', () => {
       ok: true,
       entries: {
         'session:s1': {
-          signature: inboxCardSignature(waiting),
+          signature: inboxCardSignature(first),
           snoozedAt: '2026-10-09T01:00:00.000Z',
           expiresAt: '2099-01-01T00:00:00.000Z',
         },

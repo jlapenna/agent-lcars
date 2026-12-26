@@ -8,6 +8,7 @@ import {
   type DeliveryBinding,
   type ProviderFallback,
   type Run,
+  takesReply,
   type Task,
   type TaskId,
   taskKey,
@@ -88,6 +89,8 @@ export interface ItemView {
   updatedAt: string;
   closedAt?: string;
   providerRouting?: Task['providerRouting'];
+  /** The working agent reads a reply during its current run. */
+  takesReplies?: true;
   runs: ItemRunView[];
   sessions: ItemSessionView[];
 }
@@ -226,9 +229,11 @@ export function toItemView(input: {
   sessions?: readonly ItemSessionView[];
 }): ItemView {
   const { ordered, ...header } = toItemHeader(input.task, input.runs);
+  const takesReplies = input.runs.some((run) => takesReply(input.task, run));
   return {
     id: input.workId,
     ...header,
+    ...(takesReplies ? { takesReplies } : {}),
     runs: ordered.map((r) => ({
       ...toItemRunView(r),
       // The human turn that opened a `mode: reply` round -- round 1's is

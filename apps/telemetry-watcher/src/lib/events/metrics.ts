@@ -146,7 +146,7 @@ export class DeliveryMetrics {
   transcriptSharingSessions = { following: 0, retrying: 0 };
 
   /** Waits LCARS holds for this host's sessions, as last reported. */
-  sessionAttentionWaiting = { blocked: 0, waiting: 0 };
+  sessionAttentionWaiting = { blocked: 0 };
 
   /** Whether this host's operator turned operator messages on. */
   operatorMessagesAccepted: () => boolean = () => false;
@@ -394,7 +394,7 @@ export class DeliveryMetrics {
 
     this.sessionAttentionCounter = new Counter({
       name: `${PREFIX}_session_attention_reports_total`,
-      help: "Reports of whether this host's sessions wait on their operator, by attention (blocked, waiting, none) and outcome: reported; retried (will try again); rejected (LCARS refused it).",
+      help: "Reports of whether this host's sessions wait on their operator, by attention (blocked, none) and outcome: reported; retried (will try again); rejected (LCARS refused it).",
       labelNames: ['attention', 'outcome'] as const,
       registers,
     });
@@ -406,12 +406,11 @@ export class DeliveryMetrics {
     const waiting = () => this.sessionAttentionWaiting;
     new Gauge({
       name: `${PREFIX}_session_attention_waiting`,
-      help: "This host's sessions LCARS lists as waiting on their operator, by attention: blocked (an approval or question dialog) or waiting (a finished turn nobody has looked at). Zero is nobody waiting.",
+      help: "This host's sessions LCARS lists as waiting on their operator, by attention: blocked (an approval or question dialog). Zero is nobody waiting.",
       labelNames: ['attention'] as const,
       registers,
       collect() {
         this.set({ attention: 'blocked' }, waiting().blocked);
-        this.set({ attention: 'waiting' }, waiting().waiting);
       },
     });
 

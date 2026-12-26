@@ -7,8 +7,8 @@ on:
     # marking a verified draft ready at an unchanged head reuses the existing
     # head run instead of canceling and restarting it (#3668).
     types: [opened, synchronize, reopened]
-  push:
-    branches: [main]
+  # No push trigger: the suite does not run again on main after a merge
+  # (docs/e2e-reliability.md).
   workflow_call:
     secrets:
       NX_CACHE_TOKEN:
@@ -41,9 +41,10 @@ jobs:
     name: Console E2E selection
     if: ${{ vars.E2E_ENABLED != 'false' }}
     # Selection must finish before reserving the scarce pinned browser pool.
-    # Trusted refs run on the ARC CI lane; untrusted fork PRs stay on
-    # ubuntu-slim (jlapenna/homelab#3284).
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci' }}
+    # Trusted refs run on the light ARC CI lane, so this 30 s job does not
+    # wait behind builds; untrusted fork PRs stay on ubuntu-slim
+    # (jlapenna/homelab#3284).
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci-light' }}
     timeout-minutes: 10
     outputs:
       run: ${{ steps.e2e-scope.outputs.run }}
@@ -66,13 +67,13 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           run=false
 
-          if [[ "$EVENT_NAME" != pull_request && "$EVENT_NAME" != push ]]; then
+          if [[ "$EVENT_NAME" != pull_request ]]; then
             run=true
           elif [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || \
                ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then

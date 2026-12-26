@@ -5137,8 +5137,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -5396,6 +5411,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -6613,8 +6632,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -6872,6 +6906,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -8110,8 +8148,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -8369,6 +8422,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -9621,8 +9678,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -9880,6 +9952,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -11153,8 +11229,23 @@
                                 "maxLength": 512
                               },
                               "internal": {
-                                "type": "boolean",
-                                "const": true
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "summary",
+                                      "triage",
+                                      "verification",
+                                      "regression",
+                                      "correction",
+                                      "investigation"
+                                    ]
+                                  },
+                                  {
+                                    "type": "boolean",
+                                    "const": true
+                                  }
+                                ]
                               }
                             },
                             "required": ["principal", "channel"],
@@ -11416,6 +11507,10 @@
                               "status"
                             ],
                             "additionalProperties": false
+                          },
+                          "takesReplies": {
+                            "type": "boolean",
+                            "const": true
                           },
                           "runs": {
                             "type": "array",
@@ -12540,8 +12635,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -12799,6 +12909,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -14051,8 +14165,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -14310,6 +14439,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -15595,8 +15728,23 @@
                           "maxLength": 512
                         },
                         "internal": {
-                          "type": "boolean",
-                          "const": true
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "summary",
+                                "triage",
+                                "verification",
+                                "regression",
+                                "correction",
+                                "investigation"
+                              ]
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
                         }
                       },
                       "required": ["principal", "channel"],
@@ -15854,6 +16002,10 @@
                         "status"
                       ],
                       "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "runs": {
                       "type": "array",
@@ -27639,8 +27791,8 @@
     "/events/session/attention": {
       "post": {
         "operationId": "reportAgentSessionAttention",
-        "summary": "Report whether a session on the calling host waits on its operator",
-        "description": "Requires events.deliver. blocked and waiting are accepted for a CLI session the telemetry attributes to the calling host and has not recorded as ended; sending the same report again confirms the wait, and terminal names the herdr-core terminal the session was found in. Telemetry that cannot be read answers 5xx, to be retried. none clears only a wait the calling host reported. This is a state the Inbox lists, not an event: nothing is routed to subscribers. A report older than the stored one is ignored.",
+        "summary": "Report whether a session on the calling host is blocked on a dialog",
+        "description": "Requires events.deliver. blocked is accepted for a CLI session the telemetry attributes to the calling host and has not recorded as ended; sending the same report again confirms the wait, and terminal names the herdr-core terminal the session was found in. Telemetry that cannot be read answers 5xx, to be retried. none clears only a wait the calling host reported. waiting, which older host agents send for a finished turn, is accepted as blocked is and never listed. This is a state the Inbox lists, not an event: nothing is routed to subscribers. A report older than the stored one is ignored.",
         "tags": ["events"],
         "requestBody": {
           "required": true,
@@ -27655,7 +27807,7 @@
                   },
                   "attention": {
                     "type": "string",
-                    "enum": ["blocked", "waiting", "none"]
+                    "enum": ["blocked", "none", "waiting"]
                   },
                   "occurredAt": {
                     "type": "string",
@@ -30559,8 +30711,7 @@
                 "silent-error",
                 "blocked",
                 "report-ready",
-                "session-blocked",
-                "session-waiting"
+                "session-blocked"
               ]
             },
             "allowEmptyValue": true,
@@ -30694,8 +30845,7 @@
                                 "silent-error",
                                 "blocked",
                                 "report-ready",
-                                "session-blocked",
-                                "session-waiting"
+                                "session-blocked"
                               ]
                             }
                           },
@@ -30902,8 +31052,7 @@
                           "silent-error",
                           "blocked",
                           "report-ready",
-                          "session-blocked",
-                          "session-waiting"
+                          "session-blocked"
                         ]
                       }
                     },

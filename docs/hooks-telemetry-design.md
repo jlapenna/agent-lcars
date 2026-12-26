@@ -74,7 +74,7 @@ export-shaped `{info, messages}` snapshot to a private temp file, and hands it
 to a detached `lcars hook opencode` as `transcript_path`, so the same reducer
 that reads `opencode session export` output produces the summary. `session.deleted`
 fires after OpenCode has removed the session, so its `SessionEnd` is
-lifecycle-only: no snapshot and no summary, with `cwd` taken from the event.
+lifecycle-only: no snapshot and no summary, with `cwd` as section 5.3 says.
 The client deletes the snapshot after reading it, which lets the final report
 survive `opencode run` exiting on its last idle. OpenCode never awaits plugin
 event handlers, so `opencode run` can exit while the idle report is still
@@ -680,10 +680,14 @@ is not running or has no credential, such a session reads as live and then
 idle, as before. A dispatched run is headless and never waits on a prompt, so
 runners report failed stops only.
 
+An OpenCode or Pi session outside a terminal still reaches the Inbox, from its
+hooks ([session attention](lifecycle-systems.md#session-attention)). A Claude
+Code or Codex session outside one shows as blocked in session lists only.
+
 **The terminal join.** Every harness above reports its program status to its
 terminal, and herdr-core publishes it. The host events agent already reads that
 status for [session attention](lifecycle-systems.md#session-attention), which
-lists the waiting sessions in the Inbox. In the same look it compares the status
+lists the blocked sessions in the Inbox. In the same look it compares the status
 with the session's last recorded event and appends what the hooks missed:
 
 | Terminal status                           | Session's last event                | Recorded as                              | Metric `kind` |
@@ -1073,7 +1077,23 @@ same hook names and hands each to a detached `lcars hook opencode`:
 | `permission.replied`, `form.replied`, `form.cancelled`             | `ElicitationResult` (no snapshot)                |
 | `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`                                     |
 
-A permission or form in a subagent session is reported for its root session.
+OpenCode 2.6.7 sets the plugin up once per directory it has open, in one
+process, and sends every copy the events of every session. The first copy
+reports and attaches all of them; the others only keep up. When OpenCode
+disposes the first copy, the next one takes over with the sessions it knew, so
+each event is reported once and each notice arrives once, whatever number of
+directories is open. `session.deleted` names no directory, so the plugin
+remembers where each session works from its other events, or from looking it up
+when it attaches it. For a session it knows neither way, it falls back to the
+reporting copy's directory.
+
+A permission or form in a subagent session is reported for its root session,
+with the subagent's session ID as `agent_id` and the subagent's own directory,
+so `lcars hook` applies the subagent rule in section 4.8 to what it asks. The
+directory is read once, when the prompt opens, and kept with it: a session can
+be moved while its prompt waits, and a repeated report must not send text that
+was withheld. A subagent whose directory cannot be read is reported without
+one, which counts as outside the allowlist.
 When the prompt reported last is answered while another is open, the plugin
 reports the open one again, so the stored `ask` is one still waiting.
 The client drops a block for a session it has no state for, so the plugin holds
