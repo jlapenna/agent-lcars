@@ -1049,7 +1049,8 @@ export async function handleReconcile(
     );
     const queueBacklogObservation = withinDeadline(
       Promise.all([
-        deps.store.listQueuedRuns(),
+        // Active reviews explain why others wait, so read every live run.
+        deps.store.listLiveRuns(),
         deps.store.readProviderCooldowns(DISPATCH_PIPELINES),
         deps.readReviewQueueHolds?.(new Date().toISOString()),
       ]).then(([runs, cooldowns, holds]) => {

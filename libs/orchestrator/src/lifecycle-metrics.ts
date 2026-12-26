@@ -10,11 +10,16 @@ import {
   operationalInterventionSchema,
   type OutboxEntry,
   type ReviewClaimPolicy,
+  reviewRunAllowed,
   type Run,
   taskKey,
 } from './model';
 import { providerCooldownExpiresAt } from './provider-cooldown';
 import { reviewWaitIsDeliberate } from './provider-fallback';
+import {
+  isQueueAdmissionCandidate,
+  reviewLimitReached,
+} from './queue-admission-status';
 import type { ReviewBudgetWindow } from './review-budget';
 
 export const LIFECYCLE_METRICS_WINDOW_SECONDS = 3_600;
@@ -54,9 +59,11 @@ export function projectQueuedBacklog(
   holds: ReviewQueueHolds & { deferScheduledDreams?: boolean } = {},
 ) {
   const now = Date.parse(observedAt);
+  const atReviewLimit = reviewLimitReached(runs);
   return PIPELINES.map((pipeline) => {
     let oldestQueuedSeconds = 0;
     let providerWaitRuns = 0;
+    let reviewTurnWaitRuns = 0;
     const cooldownEndsAt =
       providerCooldownExpiresAt(cooldowns[pipeline]) ??
       Number.NEGATIVE_INFINITY;
@@ -70,12 +77,24 @@ export function projectQueuedBacklog(
           isPolicyHeldAutomaticReview(run, holds.reviewPolicy))
       )
         continue;
+      // Active reviews hold this one, so it is neither a budget wait nor a
+      // provider sleep (#4443). Its age is judged as before.
+      const waitsForTurn =
+        run.params?.['mode'] === 'review' &&
+        atReviewLimit(run.pipeline) &&
+        cooldownEndsAt <= now &&
+        isQueueAdmissionCandidate(run, observedAt) &&
+        !holds.agentDispatch?.off.includes(run.pipeline) &&
+        (holds.reviewPolicy === undefined ||
+          reviewRunAllowed(run, holds.reviewPolicy)) &&
+        !holds.reviewBudgetWindow?.exhausted;
+      if (waitsForTurn) reviewTurnWaitRuns++;
       if (
         holds.reviewBudgetWindow !== undefined &&
         run.params?.['mode'] === 'review' &&
         reviewWaitIsDeliberate(run, observedAt, holds.reviewBudgetWindow)
       ) {
-        providerWaitRuns++;
+        if (!waitsForTurn) providerWaitRuns++;
         continue;
       }
       if (
@@ -103,7 +122,12 @@ export function projectQueuedBacklog(
       if (Number.isFinite(age))
         oldestQueuedSeconds = Math.max(oldestQueuedSeconds, age);
     }
-    return { pipeline, oldestQueuedSeconds, providerWaitRuns };
+    return {
+      pipeline,
+      oldestQueuedSeconds,
+      providerWaitRuns,
+      reviewTurnWaitRuns,
+    };
   });
 }
 
@@ -167,6 +191,8 @@ const HELP = {
     'Non-queued live runs with leases overdue beyond the recovery interval.',
   provider_wait_runs:
     'Queued runs in deliberate sleep: deferred provider waits, runs on a pipeline with an unexpired provider cooldown, and reviews waiting on an exhausted hourly review budget.',
+  review_turn_wait_runs:
+    'Queued reviews waiting for an active review to finish, on their provider or in total.',
   oldest_queued_seconds:
     'Oldest queued run age in seconds, excluding provider and review-budget waits and automatic reviews held by the code-review policy.',
   latency_window_samples:
@@ -405,6 +431,7 @@ export async function lifecycleMetricSnapshot(
     )) {
       const labels = { pipeline: entry.pipeline };
       gauge('provider_wait_runs', entry.providerWaitRuns, labels);
+      gauge('review_turn_wait_runs', entry.reviewTurnWaitRuns, labels);
       gauge('oldest_queued_seconds', entry.oldestQueuedSeconds, labels);
     }
     const inWindow = (at: string | undefined) =>

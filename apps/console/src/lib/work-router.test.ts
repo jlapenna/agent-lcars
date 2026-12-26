@@ -1263,6 +1263,7 @@ describe('items routes', () => {
       pipeline: 'claude',
       oldestQueuedSeconds: 0,
       providerWaitRuns: 1,
+      reviewTurnWaitRuns: 0,
     });
     const metrics = await call(
       { ...ctx, principal: operator },
@@ -1280,6 +1281,53 @@ describe('items routes', () => {
       'agy',
       'pi',
     ]);
+  });
+
+  it('reports a review that waits for its provider’s active reviews (#4443)', async () => {
+    const drain = vi
+      .fn()
+      .mockResolvedValue({ dispatched: [], reported: [], failed: [] });
+    const ctx = context({
+      principal: cronTick,
+      runtime: { ...context().runtime, drain },
+    });
+    const { orchestrator, store } = ctx.runtime;
+    const now = '2026-08-26T10:00:00.000Z';
+    for (const issue of [7, 8, 9]) {
+      const { runId } = decidedRun(
+        await orchestrator.request({
+          taskId: { repo: 'octo/example', issue },
+          requestId: `review-${issue}`,
+          pipeline: 'claude',
+          params: { mode: 'review' },
+          work: { spec },
+        }),
+      );
+      await store.enqueueRun({ runId, now });
+    }
+    const claim = () =>
+      store.claimQueuedRun({
+        pipelines: ['claude'],
+        now,
+        claimedBy: 'runner-1',
+        claimedBySubject: 'google:autoscaler@example.iam.gserviceaccount.com',
+        tokenHash: 'a'.repeat(64),
+        automaticReviewsEnabledSince: null,
+      });
+    expect(await claim()).toBeDefined();
+    expect(await claim()).toBeDefined();
+    expect(await claim()).toBeUndefined();
+    const tick = await call(ctx, 'POST', '/maintenance/tick', {});
+    expect(tick.status).toBe(200);
+    expect(
+      (
+        tick.json as {
+          queueBacklog: {
+            providers: { pipeline: string; reviewTurnWaitRuns: number }[];
+          };
+        }
+      ).queueBacklog.providers.find(({ pipeline }) => pipeline === 'claude'),
+    ).toMatchObject({ reviewTurnWaitRuns: 1 });
   });
 
   it('omits truncated session counts without disrupting other maintenance observations', async () => {
@@ -1402,6 +1450,7 @@ describe('items routes', () => {
             pipeline,
             oldestQueuedSeconds: 0,
             providerWaitRuns: 0,
+            reviewTurnWaitRuns: 0,
           })),
         },
         lost: [original.runId],

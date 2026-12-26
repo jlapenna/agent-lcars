@@ -4722,6 +4722,85 @@ export function runOrchestratorStoreContract(
         expect(claim?.runId).not.toBe(younger.runId);
       });
 
+      it('counts active reviews of cooling and switched-off providers toward the total (#4443)', async () => {
+        const clock = new TestClock(T0);
+        const store = await makeStore();
+        const pipelines = ['claude', 'codex', 'agy', 'opencode'];
+        const orchestrator = new Orchestrator(store, clock, {
+          pipelines,
+          allowedPipelines: () => pipelines,
+        });
+        const claim = (
+          tokenHash = 'a'.repeat(64),
+          requested: readonly string[] = pipelines,
+        ) =>
+          store.claimQueuedRun({
+            pipelines: requested,
+            now: clock.now(),
+            claimedBy: 'fixture',
+            claimedBySubject: 'executor@example.com',
+            tokenHash,
+          });
+        const review = async (issue: number, pipeline: string) => {
+          const outcome = await orchestrator.request({
+            taskId: { repo: 'octo/example', issue },
+            requestId: `total-${issue}`,
+            pipeline,
+            params: { mode: 'review' },
+            work: TASK_WORK,
+          });
+          if (isRefusal(outcome)) throw new Error(outcome.reason);
+          const { runId } = decidedRun(outcome);
+          await store.enqueueRun({ runId, now: clock.now() });
+          return runId;
+        };
+        const limited = await review(1, 'claude');
+        expect((await claim('b'.repeat(64)))?.runId).toBe(limited);
+        for (const [issue, pipeline] of [
+          [2, 'claude'],
+          [3, 'agy'],
+          [4, 'codex'],
+        ] as const) {
+          const runId = await review(issue, pipeline);
+          expect((await claim())?.runId).toBe(runId);
+        }
+        // Claude hits its limit: one of its reviews ends, one stays active.
+        await orchestrator.report(
+          limited,
+          {
+            ok: false,
+            summary: 'provider-capacity',
+            message: 'Selected model is at capacity.',
+          },
+          'b'.repeat(64),
+        );
+        const status = await store.readQueueAdmissionStatus({
+          pipelines,
+          now: clock.now(),
+        });
+        expect(status.providers[0]).toMatchObject({
+          pipeline: 'claude',
+          liveClaims: 1,
+          cooldown: expect.anything(),
+        });
+        const fourth = await review(5, 'agy');
+        expect((await claim())?.runId).toBe(fourth);
+        await review(6, 'opencode');
+        expect(await claim()).toBeUndefined();
+        // Agy is switched off, so claims stop asking for it.
+        expect(
+          await claim(undefined, ['claude', 'codex', 'opencode']),
+        ).toBeUndefined();
+        // Implementation work still gets the free slot.
+        const coding = await queuedRun(
+          orchestrator,
+          'total-coding',
+          'opencode',
+        );
+        await store.enqueueRun({ runId: coding.runId, now: clock.now() });
+        expect((await claim())?.runId).toBe(coding.runId);
+      });
+
       it('commits priority service turns with concurrent claims, preserving the background bound', async () => {
         const { store, clock } = await fixture();
         // Keep every class eligible throughout all seven reservations without

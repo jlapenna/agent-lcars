@@ -331,7 +331,7 @@ describe('FirestoreStore (emulator)', emulator, () => {
         { pipelines: PIPELINES, allowedPipelines: () => PIPELINES },
       );
       const runIds: string[] = [];
-      // One live review per provider, so each claim takes its own lane.
+      // One provider per review, so each claim takes its own lane.
       for (let issue = 1; issue <= reviews; issue++) {
         const pipeline = PIPELINES[issue - 1]!;
         const outcome = await orchestrator.request({

@@ -750,7 +750,10 @@ The metrics endpoint exposes the queue worker's own health:
   export the Console's durable queue backlog observation: oldest queued run age
   excluding provider waits and policy-held automatic reviews, and per-pipeline provider-wait counts (deferred
   reviews, queued runs under an unexpired provider cooldown, and reviews
-  waiting on an exhausted hourly review budget). A missing
+  waiting on an exhausted hourly review budget).
+  `lcars_product_review_turn_wait_runs{pipeline}` counts the reviews that wait
+  for an active review to finish, on their provider or in total; it is absent until the
+  Console reports it. A missing
   or invalid observation drops the `lcars_product_*` series rather than
   reporting an idle queue.
 - `lcars_job_credentials_*` (`job_credential_metrics.go`) export the Console
