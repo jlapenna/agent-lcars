@@ -1899,11 +1899,10 @@ export class FirestoreStore implements OrchestratorStore {
             : 0,
         ]),
       );
-      // Cooling providers too: their active reviews count toward the total.
       const liveSnapshots = await Promise.all(
         LIVE_STATES.map((state) =>
           Promise.all(
-            [...new Set(requested.flatMap(claimPeers))].map((pipeline) =>
+            [...new Set(granted.flatMap(claimPeers))].map((pipeline) =>
               tx.get(
                 this.#runs
                   .where('state', '==', state)
@@ -1916,10 +1915,26 @@ export class FirestoreStore implements OrchestratorStore {
       const queued = queuedSnapshots
         .flat()
         .map((doc) => ({ doc, run: runSchema.parse(doc.data()) }));
-      const live = liveSnapshots
-        .flatMap((snapshots) => snapshots)
-        .flatMap((snapshot) => snapshot.docs)
-        .map((doc) => runSchema.parse(doc.data()));
+      // The review total spans every provider, including one that is cooling
+      // down or that this executor no longer asks for: its active reviews keep
+      // their slots (#4443).
+      const activeReviews = queued.some(
+        ({ run }) => run.params?.['mode'] === 'review',
+      )
+        ? await tx.get(
+            this.#runs
+              .where('queue.state', '==', 'claimed')
+              .where('params.mode', '==', 'review')
+              .where('state', 'in', LIVE_STATES),
+          )
+        : undefined;
+      const live = [
+        ...new Map(
+          [...liveSnapshots.flat(), ...(activeReviews ? [activeReviews] : [])]
+            .flatMap((snapshot) => snapshot.docs)
+            .map((doc) => [doc.id, runSchema.parse(doc.data())]),
+        ).values(),
+      ];
       const selectRun = (candidates: Run[]) =>
         selectFairQueuedRun(
           candidates,

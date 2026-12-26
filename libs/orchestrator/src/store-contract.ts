@@ -4722,7 +4722,7 @@ export function runOrchestratorStoreContract(
         expect(claim?.runId).not.toBe(younger.runId);
       });
 
-      it('counts a cooling provider’s active review toward the review total (#4443)', async () => {
+      it('counts active reviews of cooling and switched-off providers toward the total (#4443)', async () => {
         const clock = new TestClock(T0);
         const store = await makeStore();
         const pipelines = ['claude', 'codex', 'agy', 'opencode'];
@@ -4730,9 +4730,12 @@ export function runOrchestratorStoreContract(
           pipelines,
           allowedPipelines: () => pipelines,
         });
-        const claim = (tokenHash = 'a'.repeat(64)) =>
+        const claim = (
+          tokenHash = 'a'.repeat(64),
+          requested: readonly string[] = pipelines,
+        ) =>
           store.claimQueuedRun({
-            pipelines,
+            pipelines: requested,
             now: clock.now(),
             claimedBy: 'fixture',
             claimedBySubject: 'executor@example.com',
@@ -4784,6 +4787,18 @@ export function runOrchestratorStoreContract(
         expect((await claim())?.runId).toBe(fourth);
         await review(6, 'opencode');
         expect(await claim()).toBeUndefined();
+        // Agy is switched off, so claims stop asking for it.
+        expect(
+          await claim(undefined, ['claude', 'codex', 'opencode']),
+        ).toBeUndefined();
+        // Implementation work still gets the free slot.
+        const coding = await queuedRun(
+          orchestrator,
+          'total-coding',
+          'opencode',
+        );
+        await store.enqueueRun({ runId: coding.runId, now: clock.now() });
+        expect((await claim())?.runId).toBe(coding.runId);
       });
 
       it('commits priority service turns with concurrent claims, preserving the background bound', async () => {

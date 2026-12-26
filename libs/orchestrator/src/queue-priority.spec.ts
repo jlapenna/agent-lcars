@@ -356,7 +356,32 @@ describe('priority inside provider-fair selection', () => {
     ])
       expect(row([other, waiting])).toMatchObject({ reviewTurnWaitRuns: 0 });
 
-    // Any other hold is the reason instead.
+    // Any other hold is the reason instead. A label request that the policy
+    // stopped allowing is paused, not waiting for its turn.
+    const requested: Run = {
+      ...waiting,
+      requestSource: 'caller',
+      params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+      operatorReviewRequest: {
+        actor: 'operator',
+        label: 'review',
+        deliveryId: waiting.requestId,
+        head: 'a'.repeat(40),
+      },
+    };
+    for (const [allowOperatorReviewRequests, turns] of [
+      [true, 1],
+      [false, 0],
+    ] as const)
+      expect(
+        row([...active, requested], {
+          reviewBudgetWindow: window,
+          reviewPolicy: { allowOperatorReviewRequests },
+        }),
+      ).toMatchObject({
+        reviewTurnWaitRuns: turns,
+        providerWaitRuns: 1 - turns,
+      });
     expect(
       row([...active, waiting], {
         reviewBudgetWindow: { ...window, exhausted: true },

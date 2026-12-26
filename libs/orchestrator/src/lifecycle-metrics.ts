@@ -10,6 +10,7 @@ import {
   operationalInterventionSchema,
   type OutboxEntry,
   type ReviewClaimPolicy,
+  reviewRunAllowed,
   type Run,
   taskKey,
 } from './model';
@@ -84,6 +85,8 @@ export function projectQueuedBacklog(
         cooldownEndsAt <= now &&
         isQueueAdmissionCandidate(run, observedAt) &&
         !holds.agentDispatch?.off.includes(run.pipeline) &&
+        (holds.reviewPolicy === undefined ||
+          reviewRunAllowed(run, holds.reviewPolicy)) &&
         !holds.reviewBudgetWindow?.exhausted;
       if (waitsForTurn) reviewTurnWaitRuns++;
       if (
