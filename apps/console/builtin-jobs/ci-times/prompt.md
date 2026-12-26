@@ -25,8 +25,8 @@ Read `AGENTS.md` and the development, verification and pull request instructions
 
 5. **Report.** Finish in exactly one of these ways, using the native Work outcome protocol:
    - **PR**: a regression is fixed. The body has the regressed rows (baseline, current, change), the proven cause with its evidence, the before and after times, and every regression left unfixed with its reason.
-   - **No-op**: no real regression, or all of them already have an owner. Include the measured windows, workflow medians, each row you set aside with its reason, and links to the owning work.
-   - **Park**: a real regression remains that this repository cannot fix, or its cause is unproven, or the fix needs a maintainer's decision. Runner capacity and queueing belong to `jlapenna/homelab`. State the cause, the evidence and the one action needed. If you can also fix something here, open the PR and put this in its body instead.
+   - **No-op**: no real regression, or all of them already have an owner or belong to another repository. Runner capacity and queueing belong to `jlapenna/homelab`, which has its own alerts and jobs for them. Unless this is that repository, list each slow queue with its runner label, before and after times, and never ask anyone to pass it on. Include the measured windows, workflow medians, each row you set aside with its reason, and links to the owning work.
+   - **Park**: a real regression in this repository remains whose cause is unproven, or whose fix needs a decision only the maintainer can make. Findings that belong to another repository are not a reason to park. State the cause, the evidence and the one action needed. If you can also fix something here, open the PR and put this in its body instead.
 
    The next run gets only this run's final message as its previous outcome, not the PR body. After a PR, repeat there the regressed rows, the PR link, and every regression left unfixed with its reason.
 

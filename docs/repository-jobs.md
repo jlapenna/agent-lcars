@@ -138,6 +138,10 @@ concurrency, state and result contract.
 | `hindsight-dream`   | Nightly: verifies and compacts the repository's Hindsight memory; report only                                        | `claims` (required), `instructions`    |
 | `skill-regressions` | Weekly: lists skill regression candidates from user corrections; report only                                         | `command`                              |
 
+The jobs that open a PR park only for a decision the maintainer must make or
+evidence they could not collect. A cause that belongs to another repository, such
+as slow runner queues, goes in the report and never becomes an Inbox question.
+
 `instructions` carries what only that repository needs, and the prompt says it
 wins over the general steps. Prefer it, or a new parameter with a default, to
 copying a built-in.
