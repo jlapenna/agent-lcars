@@ -8,6 +8,7 @@ import {
   type Interaction,
   interactionSchema,
   type InteractionView,
+  offersAction,
 } from '@agent-lcars/work';
 import { z } from 'zod';
 
@@ -460,7 +461,10 @@ const action = z.object({
   message: z.object({ thread_ts: z.string(), ts: z.string() }),
   actions: z.tuple([
     z.object({
-      action_id: z.enum(['lcars_answer', 'lcars_status', 'lcars_open']),
+      // A screen's button adds its own name: lcars_answer:<name>.
+      action_id: z
+        .string()
+        .regex(/^lcars_(?:status|open|answer(?::[\w-]{1,64})?)$/u),
       value: z.string().optional(),
     }),
   ]),
@@ -481,6 +485,7 @@ const metadata = z.object({
   user: z.string(),
   runId: z.string(),
   questionId: z.string(),
+  action: z.string().optional(),
 });
 
 export async function slackAction(
@@ -524,12 +529,15 @@ export async function slackAction(
   if (p.type === 'block_actions') {
     const button = p.actions[0];
     if (button.action_id === 'lcars_open') return;
-    const answer = button.action_id === 'lcars_answer';
+    const answer = button.action_id.startsWith('lcars_answer');
+    const pressed = button.action_id.split(':')[1];
     const modal =
       answer &&
       form &&
       !view.answeredBy &&
-      button.value === JSON.stringify([runId, form.requestId])
+      offersAction(form, pressed) &&
+      button.value ===
+        JSON.stringify([runId, form.requestId, ...(pressed ? [pressed] : [])])
         ? slackModal(
             form,
             JSON.stringify({
@@ -538,7 +546,9 @@ export async function slackAction(
               user,
               runId,
               questionId: form.requestId,
+              action: pressed,
             }),
+            pressed,
           )
         : !answer && button.value === view.id
           ? statusDialog(view, consoleUrl(), source)
@@ -581,10 +591,11 @@ export async function slackAction(
     !form ||
     !('questionId' in source) ||
     source.runId !== runId ||
-    source.questionId !== form.requestId
+    source.questionId !== form.requestId ||
+    !offersAction(form, source.action)
   )
     denied();
-  const parsed = slackValues(form, p.view.state.values);
+  const parsed = slackValues(form, p.view.state.values, source.action);
   if (!parsed.values)
     return {
       response_action: 'errors',
@@ -599,7 +610,7 @@ export async function slackAction(
       questionId: form.requestId,
       requestId: digest([user, p.view.id]),
       values: parsed.values,
-      ...(parsed.action ? { action: parsed.action } : {}),
+      ...(source.action ? { action: source.action } : {}),
     }),
     { ...context, defer },
   );
