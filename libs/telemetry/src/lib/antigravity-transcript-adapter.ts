@@ -16,7 +16,7 @@ import {
   type SessionPlanProof,
 } from './session-plan';
 import { emptyTokens } from './tokens';
-import type { TranscriptAdapter } from './transcript-adapter-types';
+import { transcriptAdapter } from './transcript-adapter-types';
 import { type QualifiedSessionPR, SessionSummary } from './types';
 import {
   asArray,
@@ -139,7 +139,7 @@ function isSuccessfulShellOutput(
 }
 
 /** Reduces Antigravity CLI brain transcript.jsonl without retaining message bodies. */
-export const antigravityAdapter: TranscriptAdapter = {
+export const antigravityAdapter = transcriptAdapter({
   agent: 'antigravity',
   detect(firstLines: string[], filePath: string): boolean {
     if (extractSessionIdFromPath(filePath) !== undefined) {
@@ -147,7 +147,7 @@ export const antigravityAdapter: TranscriptAdapter = {
     }
     return firstLines.some(looksLikeAntigravityLine);
   },
-  reduce(lines: Iterable<string>, filePath?: string): SessionSummary[] {
+  open(filePath) {
     if (
       filePath?.endsWith('transcript_full.jsonl') ||
       (filePath !== undefined && /[\\/]chunks[\\/]/.test(filePath)) ||
@@ -155,7 +155,7 @@ export const antigravityAdapter: TranscriptAdapter = {
         /[\\/]brain[\\/]/.test(filePath) &&
         !BRAIN_SESSION_ID_RE.test(filePath))
     ) {
-      return [];
+      return { push: () => undefined, read: () => [], rejected: () => true };
     }
     let sessionId = extractSessionIdFromPath(filePath);
     let cwd: string | undefined;
@@ -177,197 +177,200 @@ export const antigravityAdapter: TranscriptAdapter = {
     let pendingCreatingResults: boolean[] = [];
     let sawAntigravityStep = false;
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
+    return {
+      push(line) {
+        const trimmed = line.trim();
+        if (!trimmed) return;
 
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        continue;
-      }
-      const raw = asRecord(parsed);
-      if (!raw) continue;
-
-      const source = asString(raw['source']);
-      const stepType = asString(raw['type']);
-      const stepIndex = asNumber(raw['step_index']);
-      if (
-        stepIndex === undefined ||
-        !source ||
-        !ANTIGRAVITY_SOURCES.has(source) ||
-        !stepType ||
-        !ANTIGRAVITY_STEP_TYPES.has(stepType)
-      ) {
-        continue;
-      }
-      sawAntigravityStep = true;
-
-      const explicitId =
-        asString(raw['conversationId']) ??
-        asString(raw['conversation_id']) ??
-        asString(raw['session_id']) ??
-        asString(raw['sessionId']);
-      if (explicitId && isSafeIdentifier(explicitId)) {
-        sessionId = explicitId;
-      }
-
-      const explicitCwd = asString(raw['cwd']);
-      if (explicitCwd) cwd = explicitCwd;
-      const explicitModel =
-        asString(raw['model']) ?? asString(raw['modelName']);
-      if (explicitModel) model = explicitModel;
-
-      const timestamp =
-        asString(raw['created_at']) ?? asString(raw['timestamp']);
-      if (timestamp) {
-        if (!startedAt || timestamp < startedAt) startedAt = timestamp;
-        if (!lastActivityAt || timestamp > lastActivityAt) {
-          lastActivityAt = timestamp;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch {
+          return;
         }
-      }
+        const raw = asRecord(parsed);
+        if (!raw) return;
 
-      const content = asString(raw['content']) ?? '';
-      parentSessionId ??= spawningConversation(
-        stepIndex,
-        source,
-        stepType,
-        content,
-      );
-      if (!sessionId && content) {
-        const inlineMatch = content.match(BRAIN_INLINE_ID_RE);
-        if (inlineMatch && isSafeIdentifier(inlineMatch[1])) {
-          sessionId = inlineMatch[1];
+        const source = asString(raw['source']);
+        const stepType = asString(raw['type']);
+        const stepIndex = asNumber(raw['step_index']);
+        if (
+          stepIndex === undefined ||
+          !source ||
+          !ANTIGRAVITY_SOURCES.has(source) ||
+          !stepType ||
+          !ANTIGRAVITY_STEP_TYPES.has(stepType)
+        ) {
+          return;
         }
-      }
+        sawAntigravityStep = true;
 
-      if (stepType === 'USER_INPUT' && source === 'USER_EXPLICIT') {
-        turns += 1;
-        pendingCreatingResults = [];
-        if (!title && content) {
-          const cleaned = cleanUserInputForTitle(content);
-          if (cleaned) {
-            title = truncateTitle(cleaned);
+        const explicitId =
+          asString(raw['conversationId']) ??
+          asString(raw['conversation_id']) ??
+          asString(raw['session_id']) ??
+          asString(raw['sessionId']);
+        if (explicitId && isSafeIdentifier(explicitId)) {
+          sessionId = explicitId;
+        }
+
+        const explicitCwd = asString(raw['cwd']);
+        if (explicitCwd) cwd = explicitCwd;
+        const explicitModel =
+          asString(raw['model']) ?? asString(raw['modelName']);
+        if (explicitModel) model = explicitModel;
+
+        const timestamp =
+          asString(raw['created_at']) ?? asString(raw['timestamp']);
+        if (timestamp) {
+          if (!startedAt || timestamp < startedAt) startedAt = timestamp;
+          if (!lastActivityAt || timestamp > lastActivityAt) {
+            lastActivityAt = timestamp;
           }
         }
-      } else if (stepType === 'PLANNER_RESPONSE') {
-        pendingCreatingResults = [];
-        const inTokens = asNumber(raw['input_tokens']) ?? 0;
-        const outTokens = asNumber(raw['output_tokens']) ?? 0;
-        const cacheRead = asNumber(raw['cache_read_tokens']) ?? 0;
-        const cacheCreate = asNumber(raw['cache_creation_tokens']) ?? 0;
-        if (inTokens > 0) tokens.inputTokens += inTokens;
-        if (outTokens > 0) tokens.outputTokens += outTokens;
-        if (cacheRead > 0) tokens.cacheReadTokens += cacheRead;
-        if (cacheCreate > 0) tokens.cacheCreationTokens += cacheCreate;
 
-        const toolCalls = asArray(raw['tool_calls']) ?? [];
-        for (const item of toolCalls) {
-          const tc = asRecord(item);
-          const name = asString(tc?.['name']);
-          if (!name) {
-            pendingCreatingResults.push(false);
-            continue;
+        const content = asString(raw['content']) ?? '';
+        parentSessionId ??= spawningConversation(
+          stepIndex,
+          source,
+          stepType,
+          content,
+        );
+        if (!sessionId && content) {
+          const inlineMatch = content.match(BRAIN_INLINE_ID_RE);
+          if (inlineMatch && isSafeIdentifier(inlineMatch[1])) {
+            sessionId = inlineMatch[1];
           }
-          toolCallCounts[name] = (toolCallCounts[name] ?? 0) + 1;
-          if (timestamp) {
-            lastToolCall = { name, timestamp };
-          }
-          const args = asRecord(tc?.['args']);
-          if (name === 'update_steps' && args) {
-            let stepsArg: unknown = args['steps'];
-            if (typeof stepsArg === 'string') {
-              try {
-                stepsArg = JSON.parse(stepsArg);
-              } catch {
-                stepsArg = undefined;
-              }
-            }
-            const parsed = parseAntigravityUpdateSteps(
-              { steps: stepsArg },
-              timestamp,
-            );
-            if (parsed) toolPlan = parsed;
-          } else if (name === 'write_file' && args) {
-            const targetPath = unwrapStringArg(args['Path'] ?? args['path']);
-            const fileContent = unwrapStringArg(
-              args['Content'] ?? args['content'],
-            );
-            if (targetPath && fileContent) {
-              if (classifyPlanFilePath(targetPath)) {
-                const parsed = parseMarkdownPlan(fileContent, {
-                  filePath: targetPath,
-                  cwd,
-                  updatedAt: timestamp,
-                });
-                if (parsed) filePlan = parsed;
-              } else if (classifyProofFilePath(targetPath)) {
-                const proof = parseProofReport(fileContent, targetPath, cwd);
-                if (proof) planProofs.push(proof);
-              }
+        }
+
+        if (stepType === 'USER_INPUT' && source === 'USER_EXPLICIT') {
+          turns += 1;
+          pendingCreatingResults = [];
+          if (!title && content) {
+            const cleaned = cleanUserInputForTitle(content);
+            if (cleaned) {
+              title = truncateTitle(cleaned);
             }
           }
-          const command =
-            name === 'run_command'
-              ? unwrapStringArg(args?.['CommandLine'] ?? args?.['command'])
-              : undefined;
-          pendingCreatingResults.push(
-            Boolean(command && isPRPublicationCommand(command)),
-          );
-        }
-      } else if (stepType === 'GENERIC') {
-        const isCreating = pendingCreatingResults.shift() ?? false;
-        const status = asString(raw['status']);
-        if (isCreating && isSuccessfulShellOutput(status, content)) {
-          for (const pr of findQualifiedPRs(content)) {
-            qualifiedPRs.set(
-              `${pr.repo.owner}/${pr.repo.name}#${pr.number}`,
-              pr,
+        } else if (stepType === 'PLANNER_RESPONSE') {
+          pendingCreatingResults = [];
+          const inTokens = asNumber(raw['input_tokens']) ?? 0;
+          const outTokens = asNumber(raw['output_tokens']) ?? 0;
+          const cacheRead = asNumber(raw['cache_read_tokens']) ?? 0;
+          const cacheCreate = asNumber(raw['cache_creation_tokens']) ?? 0;
+          if (inTokens > 0) tokens.inputTokens += inTokens;
+          if (outTokens > 0) tokens.outputTokens += outTokens;
+          if (cacheRead > 0) tokens.cacheReadTokens += cacheRead;
+          if (cacheCreate > 0) tokens.cacheCreationTokens += cacheCreate;
+
+          const toolCalls = asArray(raw['tool_calls']) ?? [];
+          for (const item of toolCalls) {
+            const tc = asRecord(item);
+            const name = asString(tc?.['name']);
+            if (!name) {
+              pendingCreatingResults.push(false);
+              continue;
+            }
+            toolCallCounts[name] = (toolCallCounts[name] ?? 0) + 1;
+            if (timestamp) {
+              lastToolCall = { name, timestamp };
+            }
+            const args = asRecord(tc?.['args']);
+            if (name === 'update_steps' && args) {
+              let stepsArg: unknown = args['steps'];
+              if (typeof stepsArg === 'string') {
+                try {
+                  stepsArg = JSON.parse(stepsArg);
+                } catch {
+                  stepsArg = undefined;
+                }
+              }
+              const parsed = parseAntigravityUpdateSteps(
+                { steps: stepsArg },
+                timestamp,
+              );
+              if (parsed) toolPlan = parsed;
+            } else if (name === 'write_file' && args) {
+              const targetPath = unwrapStringArg(args['Path'] ?? args['path']);
+              const fileContent = unwrapStringArg(
+                args['Content'] ?? args['content'],
+              );
+              if (targetPath && fileContent) {
+                if (classifyPlanFilePath(targetPath)) {
+                  const parsed = parseMarkdownPlan(fileContent, {
+                    filePath: targetPath,
+                    cwd,
+                    updatedAt: timestamp,
+                  });
+                  if (parsed) filePlan = parsed;
+                } else if (classifyProofFilePath(targetPath)) {
+                  const proof = parseProofReport(fileContent, targetPath, cwd);
+                  if (proof) planProofs.push(proof);
+                }
+              }
+            }
+            const command =
+              name === 'run_command'
+                ? unwrapStringArg(args?.['CommandLine'] ?? args?.['command'])
+                : undefined;
+            pendingCreatingResults.push(
+              Boolean(command && isPRPublicationCommand(command)),
             );
           }
+        } else if (stepType === 'GENERIC') {
+          const isCreating = pendingCreatingResults.shift() ?? false;
+          const status = asString(raw['status']);
+          if (isCreating && isSuccessfulShellOutput(status, content)) {
+            for (const pr of findQualifiedPRs(content)) {
+              qualifiedPRs.set(
+                `${pr.repo.owner}/${pr.repo.name}#${pr.number}`,
+                pr,
+              );
+            }
+          }
         }
-      }
 
-      const deliverables = findDeliverables(raw);
-      for (const number of deliverables.prNumbers) prNumbers.add(number);
-      for (const sha of deliverables.commitShas) commitShas.add(sha);
-    }
-
-    if (!sawAntigravityStep) return [];
-    const resolvedSessionId =
-      sessionId && isSafeIdentifier(sessionId)
-        ? sessionId
-        : 'antigravity-session';
-
-    return [
-      {
-        sessionId: resolvedSessionId,
-        source: 'cli',
-        agent: 'antigravity',
-        ...(parentSessionId &&
-          parentSessionId !== resolvedSessionId && { parentSessionId }),
-        ...(cwd && { cwd }),
-        ...(model && { model }),
-        startedAt: startedAt ?? '',
-        lastActivityAt: lastActivityAt ?? '',
-        turns,
-        toolCallCounts,
-        tokens,
-        ...(lastToolCall && { lastToolCall }),
-        ...(title && { title, titleSource: 'inferred' as const }),
-        ...(() => {
-          const merged = mergeSessionPlans(filePlan, toolPlan, planProofs);
-          return merged ? { plan: merged } : {};
-        })(),
-        deliverables: {
-          prNumbers: Array.from(prNumbers),
-          ...(qualifiedPRs.size > 0 && {
-            qualifiedPRs: [...qualifiedPRs.values()],
-          }),
-          commitShas: Array.from(commitShas),
-        },
+        const deliverables = findDeliverables(raw);
+        for (const number of deliverables.prNumbers) prNumbers.add(number);
+        for (const sha of deliverables.commitShas) commitShas.add(sha);
       },
-    ];
+      read(): SessionSummary[] {
+        if (!sawAntigravityStep) return [];
+        const resolvedSessionId =
+          sessionId && isSafeIdentifier(sessionId)
+            ? sessionId
+            : 'antigravity-session';
+
+        return [
+          {
+            sessionId: resolvedSessionId,
+            source: 'cli',
+            agent: 'antigravity',
+            ...(parentSessionId &&
+              parentSessionId !== resolvedSessionId && { parentSessionId }),
+            ...(cwd && { cwd }),
+            ...(model && { model }),
+            startedAt: startedAt ?? '',
+            lastActivityAt: lastActivityAt ?? '',
+            turns,
+            toolCallCounts,
+            tokens,
+            ...(lastToolCall && { lastToolCall }),
+            ...(title && { title, titleSource: 'inferred' as const }),
+            ...(() => {
+              const merged = mergeSessionPlans(filePlan, toolPlan, planProofs);
+              return merged ? { plan: merged } : {};
+            })(),
+            deliverables: {
+              prNumbers: Array.from(prNumbers),
+              ...(qualifiedPRs.size > 0 && {
+                qualifiedPRs: [...qualifiedPRs.values()],
+              }),
+              commitShas: Array.from(commitShas),
+            },
+          },
+        ];
+      },
+    };
   },
-};
+});
