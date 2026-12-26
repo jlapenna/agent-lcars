@@ -25,7 +25,11 @@ for (const backend of ['MemoryStore', 'FirestoreStore'] as const) {
   describe.skipIf(backend === 'FirestoreStore' && host === undefined)(
     `${backend}: claimed credential fallback composition`,
     () => {
-      async function fixture(authority = true, optIn = true) {
+      async function fixture({
+        authority = true,
+        optIn = true,
+        review = false,
+      } = {}) {
         const store: OrchestratorStore =
           backend === 'MemoryStore'
             ? new MemoryStore()
@@ -37,6 +41,7 @@ for (const backend of ['MemoryStore', 'FirestoreStore'] as const) {
               });
         let instant = NOW;
         let grants = ['codex', 'claude', 'opencode'];
+        const off: string[] = [];
         const orchestrator = new Orchestrator(
           store,
           { now: () => instant },
@@ -44,25 +49,42 @@ for (const backend of ['MemoryStore', 'FirestoreStore'] as const) {
             ? {
                 pipelines: ['codex', 'claude', 'opencode'],
                 allowedPipelines: () => grants,
+                agentDispatch: async () => ({ off, onSince: {} }),
               }
             : undefined,
         );
         const admitted = await orchestrator.request({
           taskId: TASK,
           requestId: 'original',
-          pipeline: 'codex',
+          pipeline: review ? 'claude' : 'codex',
+          ...(review ? { params: { mode: 'review' } } : {}),
           work: { spec: { title: 'Preserve accepted credential result' } },
           ...(optIn
             ? {
                 providerFallback: {
                   principal: 'user:operator',
-                  allowedPipelines: ['claude', 'opencode'],
+                  allowedPipelines: review
+                    ? ['opencode', 'codex']
+                    : ['claude', 'opencode'],
                 },
               }
             : {}),
         });
         if (isRefusal(admitted)) throw new Error(admitted.reason);
-        const runId = decidedRun(admitted).runId;
+        let runId = decidedRun(admitted).runId;
+        if (review) {
+          // Reach the last provider without putting either predecessor on cooldown.
+          for (const pipeline of ['opencode', 'codex']) {
+            await orchestrator.report(runId, {
+              ok: false,
+              summary: 'agent-failed',
+            });
+            const next = await store.readActiveRun(TASK);
+            if (next === undefined) throw new Error('Missing review successor');
+            expect(next.pipeline).toBe(pipeline);
+            runId = next.runId;
+          }
+        }
         await store.enqueueRun({ runId, now: NOW });
         expect(
           await store.claimQueuedRun({
@@ -75,6 +97,7 @@ for (const backend of ['MemoryStore', 'FirestoreStore'] as const) {
         ).toMatchObject({ runId });
         return {
           store,
+          off,
           orchestrator,
           runId,
           now: () => instant,
@@ -182,13 +205,27 @@ for (const backend of ['MemoryStore', 'FirestoreStore'] as const) {
         });
       });
 
+      it('restarts an exhausted review using the agents enabled at credential settlement', async () => {
+        const f = await fixture({ review: true });
+        await f.defer();
+        f.off.push('claude');
+        expect(await f.finish()).toMatchObject({
+          additionalRuns: [
+            {
+              pipeline: 'opencode',
+              providerFallback: { providerWait: { attempt: 1 } },
+            },
+          ],
+        });
+      });
+
       it.each(['no-authority', 'no-opt-in', 'revoked-grant'] as const)(
         'deferred %s preserves the accepted result without a successor',
         async (mode) => {
-          const f = await fixture(
-            mode !== 'no-authority',
-            mode !== 'no-opt-in',
-          );
+          const f = await fixture({
+            authority: mode !== 'no-authority',
+            optIn: mode !== 'no-opt-in',
+          });
           await f.defer();
           if (mode === 'revoked-grant') f.revoke();
           const result = await f.finish();
