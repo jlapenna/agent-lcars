@@ -1137,9 +1137,16 @@ it('keeps any valid screen within Slack’s limits and says where it continues',
     text: 'Guide',
     url: 'https://docs.test/',
   };
-  const full = [code('a', 4_000), code('b', 4_000), code('c', 1_000), link];
-  expect(JSON.stringify(card(full))).not.toContain('docs.test');
-  expect(JSON.stringify(card(full))).toContain('continues in LCARS');
+  const limit = [code('a', 4_000), code('b', 4_000), code('c', 1_000)];
+  const full = card([...limit, link]);
+  expect(JSON.stringify(full)).not.toContain('docs.test');
+  expect(JSON.stringify(full)).toContain('continues in LCARS');
+
+  const linked = card([link, ...limit]);
+  expect(JSON.stringify(linked)).toContain('docs.test');
+  const linkLength = link.url.length + 'Guide (docs.test)'.length;
+  expect(said(linked).slice(1).join('')).toHaveLength(9_000 - linkLength);
+  expect(JSON.stringify(linked)).toContain('continues in LCARS');
 });
 
 it('asks only for the inputs the pressed button uses', () => {
