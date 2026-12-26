@@ -1916,7 +1916,7 @@ it('starts independent maintenance and waits for credential observations before 
       }),
   );
   const model = vi.fn(
-    () =>
+    (_deadline: number) =>
       new Promise<void>((resolve) => {
         finishModel = resolve;
       }),
@@ -1936,7 +1936,10 @@ it('starts independent maintenance and waits for credential observations before 
   await vi.waitFor(() => expect(jobs).toHaveBeenCalledOnce());
   expect(model).toHaveBeenCalledOnce();
   expect(observe).toHaveBeenCalledOnce();
-  expect(jobs.mock.calls[0]).toEqual(model.mock.calls[0]);
+  expect(jobs).toHaveBeenCalledWith(
+    model.mock.calls[0]?.[0],
+    expect.any(Function),
+  );
   let completed = false;
   void maintenance.then(() => {
     completed = true;
@@ -1952,6 +1955,76 @@ it('starts independent maintenance and waits for credential observations before 
     status: 200,
     body: { jobCredentials: observation },
   });
+});
+
+it('refreshes the job catalog during a slow PR remediation sweep and schedules after the drain', async () => {
+  const { deps } = fixture();
+  const order: string[] = [];
+  let finishSweep!: () => void;
+  const maintenance = handleReconcile({
+    ...deps,
+    refreshRepositoryJobs: async () => {
+      order.push('refresh');
+    },
+    reconcileOpenPullRequestRemediations: () =>
+      new Promise<void>((resolve) => {
+        finishSweep = resolve;
+      }),
+    drain: async (limit) => {
+      order.push('drain');
+      return deps.drain(limit);
+    },
+    executeRepositoryJobs: async (_deadline, refreshed) => {
+      await refreshed();
+      order.push('schedule');
+    },
+  });
+  await vi.waitFor(() => expect(finishSweep).toBeDefined());
+  expect(order).toEqual(['refresh']);
+  finishSweep();
+  expect(await maintenance).toMatchObject({ status: 200 });
+  expect(order).toEqual(['refresh', 'drain', 'schedule']);
+});
+
+it('fails the tick when the job catalog refresh fails', async () => {
+  const { deps } = fixture();
+  const response = await handleReconcile({
+    ...deps,
+    refreshRepositoryJobs: async () => {
+      throw new Error('store unavailable');
+    },
+    executeRepositoryJobs: (_deadline, refreshed) => refreshed(),
+  });
+  expect(response.status).toBe(500);
+});
+
+it.each([
+  ['rejects', () => Promise.reject(new Error('store unavailable'))],
+  [
+    'throws before returning a promise',
+    () => {
+      throw new Error('malformed App key');
+    },
+  ],
+])('waits for the job catalog refresh when the drain %s', async (_, drain) => {
+  const { deps } = fixture();
+  let finishRefresh!: () => void;
+  let settled = false;
+  const maintenance = handleReconcile({
+    ...deps,
+    drain,
+    refreshRepositoryJobs: () =>
+      new Promise<void>((resolve) => {
+        finishRefresh = resolve;
+      }),
+  }).finally(() => {
+    settled = true;
+  });
+  await vi.waitFor(() => expect(finishRefresh).toBeDefined());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(settled).toBe(false);
+  finishRefresh();
+  expect((await maintenance).status).toBe(500);
 });
 
 describe('handleWebhookDelivery cross-model PR review and quota fallback', () => {

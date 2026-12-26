@@ -24,8 +24,16 @@ import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import {
   jobAutomationPrincipal,
   maintainRepositoryJobs,
+  refreshRepositoryJobs,
   repositoryJobs,
 } from './repository-jobs-runtime';
+
+/** The tick's own order: refresh starts first, maintenance waits for it. */
+function maintain(deadline: number) {
+  const runtime = {} as OrchestratorRouteDeps;
+  const refresh = refreshRepositoryJobs(deadline, runtime);
+  return maintainRepositoryJobs(deadline, runtime, () => refresh);
+}
 
 afterEach(() => {
   vi.resetAllMocks();
@@ -52,7 +60,7 @@ it('settles work during slow refresh and retries this schedule window after fres
     return [];
   });
   const deadline = Date.now() + 45_000;
-  const pending = maintainRepositoryJobs(deadline, {} as OrchestratorRouteDeps);
+  const pending = maintain(deadline);
   await vi.waitFor(() => expect(mocks.tick).toHaveBeenCalledTimes(1));
   expect(admitted.size).toBe(0);
   finishRefresh();
@@ -74,10 +82,7 @@ it('awaits refresh even when settlement fails', async () => {
   );
   mocks.tick.mockRejectedValue(new Error('store unavailable'));
   let settled = false;
-  const pending = maintainRepositoryJobs(
-    Date.now() + 45_000,
-    {} as OrchestratorRouteDeps,
-  ).catch((error: unknown) => {
+  const pending = maintain(Date.now() + 45_000).catch((error: unknown) => {
     settled = true;
     return error;
   });
