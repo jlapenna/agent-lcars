@@ -5,16 +5,6 @@
 # returns nonzero so the caller can warn and continue without live
 # telemetry: telemetry must never fail a dispatch.
 
-# Registers the LCARS MCP server for this pipeline (docs/mcp-server.md §3). It
-# needs no telemetry credentials. OpenCode's entry is static in the image's
-# opencode.json.
-register_lcars_mcp() {
-  [ "$PIPELINE" != opencode ] || return 0
-  timeout 60 "${HOOK_TELEMETRY_NODE:-node}" \
-    "${HOOK_TELEMETRY_CLI:-/usr/local/lib/agent-lcars/lcars-session-title.cjs}" \
-    integration install "$PIPELINE" --only mcp > "$RUNNER_TEMP/lcars-mcp-install.log" 2>&1
-}
-
 # Installs this pipeline's hook entries and exports the run context the hook
 # client stamps on every event. OpenCode's plugin (lcars-telemetry/) is
 # already in the image's OpenCode config and stays inert until
@@ -38,7 +28,7 @@ hook_telemetry_bootstrap() {
   fi
   if ! "${HOOK_TELEMETRY_NODE:-node}" \
     "${HOOK_TELEMETRY_CLI:-/usr/local/lib/agent-lcars/lcars-session-title.cjs}" \
-    integration install "$PIPELINE" --only hooks > "$RUNNER_TEMP/hook-telemetry-install.log" 2>&1; then
+    integration install "$PIPELINE" > "$RUNNER_TEMP/hook-telemetry-install.log" 2>&1; then
     # No live telemetry this run; do not leave hook-client context behind.
     unset LCARS_TELEMETRY_CREDENTIALS_FILE LCARS_REPO LCARS_ISSUE_NUMBER
     return 1

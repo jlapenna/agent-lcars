@@ -1,0 +1,23 @@
+version: 1
+description: Weekly CI time analysis. Finds regressions of 10% or more, traces the root cause and opens one protected fix PR, or reports a clean week.
+triggers:
+  manual: true
+  schedule:
+    cron: '0 14 * * 4'
+    timezone: UTC
+execution:
+  harness: codex
+  fallbackHarnesses: [claude]
+  prompt: ./prompt.md
+  profile: repository
+  timeout: 80m
+  maxAttempts: 2
+  resources:
+    requests: { cpu: 2, memory: 6Gi, storage: 24Gi }
+    limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
+inputs: {}
+concurrency: { maxRuns: 1, overlap: skip }
+state: { previousSuccessfulResult: true }
+result:
+  contract: deliverable-v1
+  requiredArtifacts: [report.md]

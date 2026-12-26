@@ -99,7 +99,7 @@ export function WorkActions({
   redispatch: RedispatchAction;
   /** Optional: Work's `ParkedWorkPanel` renders `WorkActions`
    *  without a reply channel (it has no per-item conversation view to
-   *  return to) and keeps its existing Cancel/Redispatch-only behavior. */
+   *  return to) and keeps its existing Cancel/Retry-only behavior. */
   reply?: WorkDetailReplyAction;
   recipe?: boolean;
   issueBacked?: boolean;
@@ -179,7 +179,7 @@ export function WorkActions({
       }
       setRetryFor(undefined);
       setFreshRetry(false);
-      notifications.show({ message: 'Redispatched', color: 'green' });
+      notifications.show({ message: 'Retry requested', color: 'green' });
       if (!resolve(id)) router.refresh();
     });
   };
@@ -226,13 +226,13 @@ export function WorkActions({
     <Button
       size="compact-sm"
       variant={retryFirst || !canReply ? 'filled' : 'default'}
-      aria-label={named('Redispatch')}
+      aria-label={named('Retry')}
       aria-haspopup={issueBacked ? 'dialog' : undefined}
       disabled={isPending}
       loading={isPending}
       onClick={issueBacked ? () => setRetryFor(round) : runRedispatch}
     >
-      {workspace ? 'Retry' : 'Redispatch'}
+      Retry
     </Button>
   );
   return (

@@ -287,7 +287,7 @@ async function submit(description = 'Fix the flaky test') {
   fireEvent.change(await screen.findByLabelText('Description'), {
     target: { value: description },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
 }
 
 describe('New work creation', () => {
@@ -354,7 +354,7 @@ describe('New work creation', () => {
     expect(screen.getByRole('combobox', { name: 'Repo' })).toHaveValue(
       'other/repo',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith(
@@ -385,7 +385,7 @@ describe('New work creation', () => {
       target: { value: 'Fix the flaky test' },
     });
     fireEvent.click(screen.getByLabelText(/File a GitHub issue/u));
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
     await waitFor(() => expect(createTrackingIssue).toHaveBeenCalledTimes(1));
     expect(createTrackingIssue).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -431,7 +431,7 @@ describe('New work creation', () => {
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Try the authorized alternate after a limit' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
     expect(
       (createItem as Mock).mock.calls[0][0].spec.fallbackPipelines,
@@ -456,7 +456,7 @@ describe('New work creation', () => {
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Audit the retry paths' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start report' }));
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
     expect((createItem as Mock).mock.calls[0][0].spec.deliverable).toBe(
       'report',
@@ -511,7 +511,7 @@ describe('New work creation', () => {
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Investigate the originating page' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
     expect((createItem as Mock).mock.calls[0][0].spec.description).toContain(
       'Console route: `/sessions`',
@@ -528,7 +528,7 @@ describe('New work creation', () => {
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Urgent fix' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
     expect((createItem as Mock).mock.calls[0][0].spec).toMatchObject({
       priority: 'urgent',
@@ -549,7 +549,7 @@ describe('New work creation', () => {
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Urgent request with a lost response' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
     await waitFor(() => expect(notifications.update).toHaveBeenCalled());
     const failure = vi
       .mocked(notifications.update)
@@ -585,7 +585,7 @@ describe('New work creation', () => {
     fireEvent.change(screen.getByLabelText('Screenshot file'), {
       target: { files: [file] },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
     await waitFor(() =>
       expect(createItemWithEvidence).toHaveBeenCalledTimes(1),
     );
@@ -634,7 +634,7 @@ describe('New work creation', () => {
       },
     });
     fireEvent.click(screen.getByRole('radio', { name: /Read-only report/u }));
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start report' }));
     await waitFor(() =>
       expect(createItemWithEvidence).toHaveBeenCalledTimes(1),
     );
@@ -658,7 +658,7 @@ describe('New work creation', () => {
       },
     });
     fireEvent.click(screen.getByLabelText(/File a GitHub issue/u));
-    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
     await waitFor(() => expect(createTrackingIssue).toHaveBeenCalledTimes(1));
     const issueSubmitted = (createItemWithEvidence as Mock).mock
       .calls[1][0] as FormData;
