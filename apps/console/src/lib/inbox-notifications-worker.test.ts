@@ -221,7 +221,6 @@ describe('closed-tab push receiver', () => {
           json: () => ({
             principalId: 'viewer',
             attemptAt,
-            expiresAt: attemptAt + 60000,
           }),
         },
         waitUntil: (promise: Promise<unknown>) => {

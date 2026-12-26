@@ -169,6 +169,39 @@ describe('durable Inbox push delivery', () => {
       ),
     ).toBeUndefined();
   });
+  it('accepts a check-in long after the send, and carries what was never received into the next send', async () => {
+    const { store, revision } = fixture();
+    const start = Date.now();
+    const minutes = (n: number) => start + n * 60_000;
+    await subscribe(store, start);
+    const rev = revision();
+    const tick = (n: number, ids: string[]) =>
+      store.claim(
+        'user',
+        subscription.endpoint,
+        rev,
+        snapshot(minutes(n), ids),
+        minutes(n),
+      );
+    const receive = async (n: number) =>
+      (await store.receive('user', subscription.endpoint, minutes(n)))?.map(
+        ({ id }) => id,
+      );
+
+    expect(await tick(5, ['old', 'a', 'b'])).toBeDefined();
+    // Nobody received it, and with nothing new it is not sent again.
+    expect(await tick(10, ['old', 'a', 'b'])).toBeUndefined();
+    // "b" was resolved meanwhile; "old" was the quiet baseline.
+    expect(await tick(15, ['old', 'a', 'c'])).toBeDefined();
+    expect(await receive(5)).toBeUndefined();
+    vi.spyOn(Date, 'now').mockReturnValue(minutes(19));
+    expect(await receive(15)).toEqual(['a', 'c']);
+    expect(await receive(15)).toBeUndefined();
+    vi.restoreAllMocks();
+    // Received decisions are not carried again.
+    expect(await tick(20, ['old', 'a', 'c', 'd'])).toBeDefined();
+    expect(await receive(20)).toEqual(['d']);
+  });
   it('drops resolved pending decisions, refuses stale sources and fences renewed consent', async () => {
     const { store, revision } = fixture();
     const now = Date.now();

@@ -39,6 +39,11 @@ export const NOTIFICATION_MODE_LOCK = 'agent-lcars:notification-mode';
 export const NOTIFICATION_SCOPE = '/inbox/';
 export const NOTIFICATION_WORKER = '/inbox-notifications-sw.js';
 
+/** One wait: a decision that reopens has a new generation. */
+export function decisionKey({ id, generation }: NotificationDecision) {
+  return `${id}\0${generation}`;
+}
+
 export function stripDecisionPreview(
   decision: NotificationDecision,
 ): NotificationDecision {
