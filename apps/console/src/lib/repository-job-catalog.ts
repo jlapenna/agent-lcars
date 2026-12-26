@@ -61,6 +61,7 @@ export async function refreshJobCatalog(
     (job) => job.repository === repository,
   );
   const signal = AbortSignal.timeout(20000);
+  const rows: CatalogJob[] = [];
   try {
     const source = await openRepositorySource(
       repository,
@@ -74,7 +75,6 @@ export async function refreshJobCatalog(
     const manifests = entries.filter((entry) =>
       /^[^/]+\/job\.yaml$/u.test(entry.path),
     );
-    const rows: CatalogJob[] = [];
     await forEachJob(manifests, async (manifest, index) => {
       const jobName = manifest.path.split('/')[0]!;
       const id = jobKey(repository, jobName);
@@ -197,14 +197,16 @@ export async function refreshJobCatalog(
         };
       });
   } catch (error) {
-    for (const job of existing)
-      await store.mutate(job.id, undefined, (current) => {
-        if (current && Date.parse(current.refreshedAt) > now.getTime())
+    // Jobs first seen by this refresh too: a write beside the failed one may
+    // have activated them.
+    for (const id of new Set([...existing, ...rows].map((job) => job.id)))
+      await store.mutate(id, undefined, (current) => {
+        if (!current || Date.parse(current.refreshedAt) > now.getTime())
           return {};
         return {
           job: {
-            ...current!,
-            vetoedBy: current?.vetoedBy ?? null,
+            ...current,
+            vetoedBy: current.vetoedBy ?? null,
             enabled: false,
             error: 'Source refresh failed',
             refreshedAt: now.toISOString(),

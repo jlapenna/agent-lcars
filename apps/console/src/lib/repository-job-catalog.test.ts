@@ -585,6 +585,36 @@ it('reads and writes the jobs of one repository side by side, eight at most', as
   ).toBe(true);
 });
 
+it('leaves no new job enabled when a write beside it fails', async () => {
+  const store = new MemoryJobStore();
+  vi.stubGlobal(
+    'fetch',
+    github({
+      'owner/repo': { first: catalogFiles(), second: catalogFiles() },
+    }),
+  );
+  const refresh = () =>
+    refreshJobCatalog(
+      store,
+      'owner/repo',
+      tokens(),
+      new Date(),
+      () => 'user:joe',
+    );
+  vi.spyOn(store, 'mutate').mockRejectedValueOnce(
+    new Error('store unavailable'),
+  );
+  await expect(refresh()).rejects.toThrow('store unavailable');
+  expect([...store.rows.values()]).toMatchObject([
+    { name: 'second', enabled: false, error: 'Source refresh failed' },
+  ]);
+  await refresh();
+  expect([...store.rows.values()].map((row) => row.enabled)).toEqual([
+    true,
+    true,
+  ]);
+});
+
 it('names the enabled repositories a tick had no time to refresh', async () => {
   const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
   const store = new MemoryJobStore();
