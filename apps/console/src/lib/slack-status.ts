@@ -1,4 +1,4 @@
-import { slackNotice } from './slack-blocks';
+import { slackNotice, workLink } from './slack-blocks';
 import { actionsFor, type SlackControl, type SlackView } from './slack-control';
 
 const plain = (text: string) => ({ type: 'plain_text', text, emoji: false });
@@ -28,6 +28,69 @@ export function lifecycle(view: SlackView) {
   }
 }
 
+function stateTitle(view: SlackView) {
+  const state = lifecycle(view);
+  const titles = {
+    eyes: 'Queued',
+    gear: 'Working on it',
+    white_check_mark: 'Completed',
+    x: 'Failed',
+    question:
+      view.pause || !view.form
+        ? 'Paused'
+        : view.answeredBy
+          ? 'Answer received'
+          : 'Waiting for an answer',
+  };
+  return state ? titles[state] : 'Canceled';
+}
+
+const icons = {
+  eyes: '👀',
+  gear: '⚙️',
+  white_check_mark: '✅',
+  x: '❌',
+  question: '❓',
+};
+
+/** The first LCARS reply: where the work stands now, with its controls. */
+export function acknowledgement(view: SlackView, url: string) {
+  const state = lifecycle(view);
+  const title = stateTitle(view);
+  const started = Date.parse(view.activity?.claimed ?? '') / 1000;
+  const status =
+    (state ? icons[state] + ' ' : '') +
+    '*' +
+    title +
+    '*' +
+    // Slack shows this in the reader's own time zone.
+    (state === 'gear' && Number.isFinite(started)
+      ? ' since <!date^' + Math.floor(started) + '^{time}|earlier>'
+      : '');
+  return {
+    status,
+    message: {
+      text: 'LCARS · ' + title,
+      blocks: [
+        {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            text: status + ' · ' + workLink(view.id, url, 'Open in LCARS').text,
+            verbatim: true,
+          },
+          accessory: {
+            type: 'button',
+            text: plain('Status'),
+            action_id: 'lcars_status',
+            value: view.id,
+          },
+        },
+      ],
+    },
+  };
+}
+
 function elapsed(view: SlackView) {
   const activity = view.activity;
   if (!activity) return '';
@@ -55,20 +118,7 @@ export function statusDialog(
   source: Pick<SlackControl['expected'], 'user' | 'channel' | 'root'>,
 ) {
   const base = slackNotice(view, url, false);
-  const state = lifecycle(view);
-  const titles = {
-    eyes: 'Queued',
-    gear: 'Running',
-    white_check_mark: 'Completed',
-    x: 'Failed',
-    question:
-      view.pause || !view.form
-        ? 'Paused'
-        : view.answeredBy
-          ? 'Answer received'
-          : 'Waiting for an answer',
-  };
-  const title = state ? titles[state] : 'Canceled';
+  const title = stateTitle(view);
   const latest = view.activity?.latest ?? view.update;
   const reason =
     view.activity?.failure ??

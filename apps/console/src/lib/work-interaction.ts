@@ -14,6 +14,14 @@ import { ORPCError } from '@orpc/server';
 
 import { humanDecisionFromHandoff } from './human-ask';
 
+/** When an agent took the run. A queued run has only been waiting. */
+export function claimedAt(run: {
+  createdAt: string;
+  queue?: { claimedAt?: string };
+}): string | undefined {
+  return run.queue ? run.queue.claimedAt : run.createdAt;
+}
+
 export interface Answer {
   requestId: string;
   actor: string;
