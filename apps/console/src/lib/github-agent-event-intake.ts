@@ -6,6 +6,10 @@ import { subscriptionMatches } from '@agent-lcars/work';
 import { z } from 'zod';
 
 import {
+  MergeabilityPendingError,
+  mergeabilityReadError,
+} from './agent-event-failures';
+import {
   type AgentEventRoutingDeps,
   defaultAgentEventPublisher,
   routeAgentEventToSubscriptions,
@@ -361,9 +365,7 @@ export async function routeGithubAgentEvents(
   }
 
   const events: GithubAgentEventResult['events'][number][] = [];
-  const failures: unknown[] = mergeability.retry
-    ? [new Error('GitHub PR mergeability is still pending or unreadable')]
-    : [];
+  const failures: unknown[] = [...mergeability.failures];
   let resumeQueued = false;
   const endedSubscriptions = new Set<string>();
   for (const candidate of candidates) {
@@ -450,10 +452,12 @@ export async function routeGithubAgentEvents(
         const pr = await (deps.readMergeability ?? readPullRequestMergeability)(
           read.repository,
           read.number,
-        );
+        ).catch((error: unknown) => {
+          throw mergeabilityReadError(read.repository, read.number, error);
+        });
         if (pr.mergeable === null || pr.mergeable_state === 'unknown') {
           failures.push(
-            new Error('GitHub PR mergeability is still pending or unreadable'),
+            new MergeabilityPendingError(read.repository, read.number),
           );
         } else if (pr.head.sha === read.headSha && isReadyToMerge(pr)) {
           const readyEvent = finalizeGithubAgentEvent(

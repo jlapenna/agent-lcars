@@ -1,6 +1,7 @@
 import type { AgentEventSubscription } from '@agent-lcars/work';
 import { describe, expect, it, vi } from 'vitest';
 
+import { MergeabilityPendingError } from './agent-event-failures';
 import { MemoryAgentEventSubscriptionStore } from './agent-event-store';
 import {
   mergeabilityCandidates,
@@ -80,7 +81,21 @@ describe('base branch pushes to agent events', () => {
         mergeable: null,
         mergeable_state: 'unknown',
       })),
-    ).resolves.toMatchObject({ retry: true });
+    ).resolves.toMatchObject({
+      failures: [
+        expect.any(MergeabilityPendingError),
+        expect.any(MergeabilityPendingError),
+      ],
+    });
+    const unread = await mergeabilityCandidates(delivery, store, async () => {
+      throw new Error('HTTP 403');
+    });
+    expect(unread.candidates).toEqual([]);
+    expect(unread.failures).toHaveLength(2);
+    expect(unread.failures[0]).not.toBeInstanceOf(MergeabilityPendingError);
+    expect(String(unread.failures[0])).toMatch(
+      /mergeability of \S+#\d+ not read: HTTP 403$/u,
+    );
     const { candidates } = await mergeabilityCandidates(
       delivery,
       store,
@@ -102,13 +117,13 @@ describe('base branch pushes to agent events', () => {
         ...state,
         state: 'closed',
       })),
-    ).toEqual({ candidates: [], retry: false });
+    ).toEqual({ candidates: [], failures: [] });
     expect(
       await mergeabilityCandidates(delivery, store, async () => ({
         ...state,
         mergeable_state: 'clean',
       })),
-    ).toEqual({ candidates: [], retry: false });
+    ).toEqual({ candidates: [], failures: [] });
   });
   it('does not consume tag pushes, branch deletion or unrelated event types', () => {
     expect(

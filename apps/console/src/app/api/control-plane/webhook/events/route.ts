@@ -2,6 +2,11 @@ import { logger } from '@agent-lcars/logging';
 import { required } from '@agent-lcars/util-server';
 import { NextResponse } from 'next/server';
 
+import {
+  describeCauses,
+  MergeabilityPendingError,
+  routingFailureCauses,
+} from '@/lib/agent-event-failures';
 import { recordDeployEvent } from '@/lib/deploy-status';
 import {
   defaultGithubAgentEventDeps,
@@ -77,9 +82,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     const pending = result.events.some((e) => e.outcome === 'receipt-pending');
     return NextResponse.json(result, { status: pending ? 503 : 200, headers });
   } catch (error) {
+    const causes = routingFailureCauses(error);
     if (attempt >= MAX_PROCESS_ATTEMPTS) {
       logger.error(
-        `agent-lcars: dropping GitHub agent events for ${eventName}/${deliveryId} after ${attempt} failed attempts`,
+        `agent-lcars: dropping GitHub agent events for ${eventName}/${deliveryId} after ${attempt} failed attempts: ${describeCauses(causes)}`,
         error,
       );
       return NextResponse.json(
@@ -87,10 +93,18 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: 200, headers },
       );
     }
-    logger.error(
-      `agent-lcars: GitHub agent event routing failed for ${eventName}/${deliveryId}`,
-      error,
+    const failed = causes.filter(
+      (cause) => !(cause instanceof MergeabilityPendingError),
     );
+    if (failed.length === 0)
+      logger.info(
+        `agent-lcars: GitHub agent events for ${eventName}/${deliveryId} will be retried: ${describeCauses(causes)}`,
+      );
+    else
+      logger.error(
+        `agent-lcars: GitHub agent event routing failed for ${eventName}/${deliveryId}: ${describeCauses(failed)}`,
+        error,
+      );
     return NextResponse.json(
       { error: 'Agent event routing failed', attempt },
       { status: 500, headers },

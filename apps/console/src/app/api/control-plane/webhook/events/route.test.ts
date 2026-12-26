@@ -15,6 +15,10 @@ vi.mock('@/lib/orchestrator-runtime', () => ({
   createOrchestratorRuntime: () => 'runtime',
 }));
 
+import { logger } from '@agent-lcars/logging';
+
+import { MergeabilityPendingError } from '@/lib/agent-event-failures';
+
 import { POST } from './route';
 
 const SECRET = 'test-webhook-secret';
@@ -100,6 +104,39 @@ describe('POST /api/control-plane/webhook/events', () => {
       request('{}', { 'x-cloudtasks-taskretrycount': '2' }),
     );
     expect(response.status).toBe(500);
+  });
+
+  it('logs a mergeability wait as information and still retries it', async () => {
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const pending = new MergeabilityPendingError('octo/repo', 7);
+    routeGithubAgentEvents.mockRejectedValue(
+      new AggregateError([pending], '1 failed to route'),
+    );
+    expect((await POST(request('{}'))).status).toBe(500);
+    expect(error).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('octo/repo#7'));
+
+    // Dropping it at the cap loses the event, so that stays an error.
+    const last = { 'x-cloudtasks-taskretrycount': '9' };
+    expect((await POST(request('{}', last))).status).toBe(200);
+    expect(error.mock.calls[0]?.[0]).toContain('octo/repo#7');
+  });
+
+  it('names the causes of a real failure, without the wait beside it', async () => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    routeGithubAgentEvents.mockRejectedValue(
+      new AggregateError(
+        [
+          new MergeabilityPendingError('octo/repo', 7),
+          new AggregateError([new Error('pubsub down')], '1 of 2 failed'),
+        ],
+        '2 failed to route',
+      ),
+    );
+    expect((await POST(request('{}'))).status).toBe(500);
+    expect(error).toHaveBeenCalledOnce();
+    expect(error.mock.calls[0]?.[0]).toMatch(/: Error: pubsub down$/u);
   });
 
   it('drops the delivery loudly at the attempt cap', async () => {
