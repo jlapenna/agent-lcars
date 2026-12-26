@@ -102,7 +102,12 @@ export interface OrchestratorRouteDeps {
     anchor: GithubAnchor,
     options?: { includePausedReviewWait?: boolean },
   ) => Promise<PullRequestReviewState | null>;
-  executeRepositoryJobs?: (deadline: number) => Promise<void>;
+  refreshRepositoryJobs?: (deadline: number) => Promise<void>;
+  /** Settles and schedules jobs; `refreshed` waits for the refresh above. */
+  executeRepositoryJobs?: (
+    deadline: number,
+    refreshed: () => Promise<void>,
+  ) => Promise<void>;
   observeDreams?: () => Promise<MaintenanceTickOutput['dreamSuccesses']>;
   observeJobCredentials?: () => Promise<JobCredentialObservation>;
   /** Repository-owned agent catalog health; a failed read omits it. */
@@ -993,6 +998,7 @@ export async function handleReconcile(
   deps: OrchestratorRouteDeps,
   deferScheduledDreams = false,
 ): Promise<RouteResult> {
+  let catalogRefresh: Promise<unknown> | undefined;
   try {
     // Leave headroom inside the production ticker’s 60-second HTTP deadline.
     const modelDeadline = Date.now() + 45_000;
@@ -1008,12 +1014,14 @@ export async function handleReconcile(
       workflowDeadline,
       'Workflows',
     );
-    // The catalog refresh needs most of this window and shares nothing with
-    // the sweep or drain below, so a slow sweep must not delay it. Settled so
-    // a failure surfaces with the other passes, not as an unhandled rejection.
-    const repositoryJobs = Promise.allSettled([
-      deps.executeRepositoryJobs?.(modelDeadline),
+    // The catalog refresh needs most of this window, so a slow sweep must not
+    // delay it. Scheduling waits for the drain below: it drains the same
+    // outbox, whose results belong in this reply. Settled so a failure
+    // surfaces with the other passes, not as an unhandled rejection.
+    const refreshed = Promise.allSettled([
+      deps.refreshRepositoryJobs?.(modelDeadline),
     ]);
+    catalogRefresh = refreshed;
     // Enqueue any missed open-PR remediations before the single outbox drain
     // below so newly minted `dispatch-run` entries share `drained` and its
     // failed-entry exclusion without a second drain pass.
@@ -1033,12 +1041,7 @@ export async function handleReconcile(
     // exclusion remains effective across all 30 claims. The five-minute
     // ticker continues any larger backlog on its next pass.
     const outboxLimit = 30;
-    const drained = await deps
-      .drain(outboxLimit)
-      .catch(async (error: unknown) => {
-        await repositoryJobs;
-        throw error;
-      });
+    const drained = await deps.drain(outboxLimit);
     // Health telemetry only, read beside the passes below and bounded by
     // the same deadline: a failed or slow catalog read omits the observation
     // (the executor reports it unavailable) and never fails or delays
@@ -1081,7 +1084,8 @@ export async function handleReconcile(
     // Await every pass even on failure; none may outlive the HTTP request.
     const maintenance = await Promise.allSettled([
       deps.executeModelWork?.(modelDeadline),
-      repositoryJobs.then(([result]) => {
+      deps.executeRepositoryJobs?.(modelDeadline, async () => {
+        const [result] = await refreshed;
         if (result.status === 'rejected') throw result.reason;
       }),
       deps.observeJobCredentials?.(),
@@ -1155,6 +1159,8 @@ export async function handleReconcile(
     }
     return { status: 200, body: response };
   } catch (error) {
+    // Nothing the tick started may outlive its request.
+    await catalogRefresh;
     return internalError('reconcile', error);
   }
 }

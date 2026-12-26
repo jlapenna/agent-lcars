@@ -55,6 +55,7 @@ import { labelStoreReads } from './read-accounting';
 import { observeRepositoryAgents } from './repository-agents-runtime';
 import {
   maintainRepositoryJobs,
+  refreshRepositoryJobs,
   repositoryJobs,
 } from './repository-jobs-runtime';
 import { awaitingForm } from './work-form';
@@ -367,8 +368,15 @@ export function createOrchestratorRuntime(): OrchestratorRuntime {
             );
           },
         }),
-    executeRepositoryJobs: async (deadline) => {
-      await maintainRepositoryJobs(deadline, createOrchestratorRuntime());
+    refreshRepositoryJobs: async (deadline) => {
+      await refreshRepositoryJobs(deadline, createOrchestratorRuntime());
+    },
+    executeRepositoryJobs: async (deadline, refreshed) => {
+      await maintainRepositoryJobs(
+        deadline,
+        createOrchestratorRuntime(),
+        refreshed,
+      );
     },
     observeDreams: async () =>
       repositoryJobs(createOrchestratorRuntime()).dreamSuccesses(),

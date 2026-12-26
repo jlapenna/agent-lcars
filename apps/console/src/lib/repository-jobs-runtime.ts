@@ -69,9 +69,27 @@ export function repositoryJobs(runtime: OrchestratorRouteDeps): RepositoryJobs {
   });
 }
 
+/** Discovery covers every control-plane repository, not only those that
+ * already have an enabled job, so a merged definition needs no install step. */
+export async function refreshRepositoryJobs(
+  deadline: number,
+  runtime: OrchestratorRouteDeps,
+): Promise<void> {
+  const jobs = repositoryJobs(runtime);
+  await refreshJobCatalogs(
+    jobs.deps.store,
+    controlPlaneRepositories(),
+    () => createDispatchTokenProvider(process.env, { contents: 'read' }),
+    deadline,
+    (definition) => jobs.automaticActivation(definition),
+    (principal, definition) => jobs.authorizes(definition, principal),
+  );
+}
+
 export async function maintainRepositoryJobs(
   deadline: number,
   runtime: OrchestratorRouteDeps,
+  refreshed: () => Promise<void>,
 ): Promise<void> {
   const jobs = repositoryJobs(runtime);
   const tick = async () => {
@@ -79,20 +97,11 @@ export async function maintainRepositoryJobs(
       for (const failure of await jobs.tick(deadline))
         logger.error('Repository jobs: %s', failure);
   };
-  // Settlement and refresh each start with the full maintenance window. Wait
-  // for both even on failure so neither continues after this request returns.
-  // Discovery covers every control-plane repository, not only those that
-  // already have an enabled job, so a merged definition needs no install step.
+  // Settle work while the refresh, started earlier in the tick, finishes.
+  // Wait for both even on failure so neither continues after this request
+  // returns.
   const results = await Promise.allSettled([
-    (async () =>
-      refreshJobCatalogs(
-        jobs.deps.store,
-        controlPlaneRepositories(),
-        () => createDispatchTokenProvider(process.env, { contents: 'read' }),
-        deadline,
-        (definition) => jobs.automaticActivation(definition),
-        (principal, definition) => jobs.authorizes(definition, principal),
-      ))(),
+    refreshed(),
     tick(),
     maintainRepositoryAgents(deadline),
   ]);
