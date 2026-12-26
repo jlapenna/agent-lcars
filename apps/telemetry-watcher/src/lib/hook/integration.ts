@@ -19,7 +19,6 @@ import {
   OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
 } from './opencode-plugin-source';
 import { PI_EXTENSION } from './pi-extension-source';
-import { removeRetiredMcpServer } from './retired-mcp-server';
 
 /**
  * `lcars integration install|uninstall|status <runtime>`: the self-installing
@@ -911,16 +910,8 @@ export function executeIntegrationCommand(
     return 1;
   }
   let exitCode = 0;
-  const attempt = (runtime: HookRuntime, run: () => boolean) => {
-    try {
-      if (!run() && action === 'status') exitCode = 1;
-    } catch (error) {
-      stderr(`${runtime}: ${action} failed: ${(error as Error).message}`);
-      exitCode = 1;
-    }
-  };
   for (const runtime of runtimes) {
-    attempt(runtime, () => {
+    try {
       const status =
         action === 'install'
           ? installIntegration(runtime, home, env, (line) =>
@@ -930,14 +921,11 @@ export function executeIntegrationCommand(
             ? uninstallIntegration(runtime, home, env)
             : integrationStatus(runtime, home, env);
       stdout(formatStatus(status));
-      return status.installed;
-    });
-    if (action !== 'status')
-      attempt(runtime, () => {
-        if (removeRetiredMcpServer(runtime, { homeDirectory: home, env }))
-          stdout(`${runtime}: removed the retired lcars MCP server`);
-        return true;
-      });
+      if (action === 'status' && !status.installed) exitCode = 1;
+    } catch (error) {
+      stderr(`${runtime}: ${action} failed: ${(error as Error).message}`);
+      exitCode = 1;
+    }
   }
   return exitCode;
 }
