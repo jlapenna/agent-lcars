@@ -1572,7 +1572,7 @@ const runBriefSharedSchema = {
    *  provider process and cleans up materialized secret files on exit. */
   jobSecrets: z.literal(true).optional(),
   /** Run each provider round through the harness's driver
-   * (docs/lifecycle-systems.md#provider-drive). Absent means the CLI. */
+   * (docs/lifecycle/provider-drive.md#provider-drive). Absent means the CLI. */
   drive: z.literal('driver').optional(),
 };
 

@@ -1,0 +1,407 @@
+# One scaffold
+
+Part of [Console information architecture](../console-information-architecture.md). The shared page frame, rows, tables, CSS names and filters.
+
+## One scaffold
+
+Every routed page is declared the same way:
+
+- One page helper owns the streaming boundaries, the authentication gate, the
+  header and the utility cluster. A page supplies its destination, title,
+  subtitle, access rule and body. It does not render the utilities twice for
+  desktop and phone, and it does not name its own utility or workspace classes.
+- One workspace frame (`ConsoleWorkspace`). A page names one of its variants;
+  it does not wrap the frame in a route-named copy or give it a class.
+- One filter toolbar. Repository, agent, window and find use the query
+  parameters `repo`, `agent`, `window` and `q` on every route that filters, with
+  the same labels and option text. A route omits a control it cannot honor; it
+  does not rename one.
+- One row component per thing: work item, run, item run, session,
+  decision, runner, schedule, spend. A list picks columns, density and
+  form, not a different component.
+- One table (`DataTable`), one panel (`OpsPanel`) and one status mark
+  (`StateMark`).
+- No route-named CSS. A rule in `global.css` names a primitive, a role or a
+  thing, never a destination.
+
+### The workspace frame
+
+`ConsoleWorkspace` (`apps/console/src/app/console-workspace.tsx`) owns the
+ground, the edge, the warning band and the toolbar band. A page passes its
+region name, warnings, toolbar and one variant:
+
+| Variant   | Arrangement                                                                                                                                                                                                                                                                                          | Pages                                                                            |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `list`    | The body sits in `__content`. Panels placed straight in it sit in an `.ops-columns` or `.ops-stack`, which takes the frame's 20px inset (12px on a phone), so a full-width panel lines up with the columns below it. On a phone the frame meets the screen's edges and its buttons are 44px targets. | Shuttlebay, Agents, Work, Work › Schedules, Jobs, Issue sources, Sessions, Costs |
+| `detail`  | The body sits in `__content`, inset 20px (12px on a phone).                                                                                                                                                                                                                                          | Work item (both addresses), session, Settings, Work › Jobs › Credentials         |
+| `split`   | A list beside the preview of its selection (`.preview-split`); the frame clips without scrolling so the preview sticks.                                                                                                                                                                              | Bridge                                                                           |
+| `fixed`   | A viewport-high list and preview that each scroll; on a phone the frame meets the screen's edges.                                                                                                                                                                                                    | Inbox                                                                            |
+| `message` | A message state in a panel spine, with no warning band.                                                                                                                                                                                                                                              | Loading, not found, the error boundary, Jobs and its credentials when refused    |
+
+The frame's toolbar band wraps rather than overflowing on every page.
+`SessionsWorkspace`, `CostsWorkspace`, `ShuttlebayWorkspace`, `WorkWorkspace`
+and `DetailWorkspace` are retired; Work's warnings band is
+`WorkReadWarnings` (`work/work-read-warnings.tsx`).
+
+### Rows, tables, panels and status marks
+
+Each thing has one row component, used by every list and preview of it. A
+list chooses the row's form with props, never with a second component:
+
+- `form`: `table` (a row of a `DataTable`), `card` (the same fields laid out
+  as a block, for a phone and for lists drawn without a table) or `preview`
+  (the selection pane's heading row).
+- `density`: follows the Settings density (default or compact) through the
+  table and the row padding tokens; a row does not restate it.
+
+In every form a row keeps every field, link, action, menu, badge, selection
+and preview behaviour, unavailable state, accessible name and 44px phone
+target it has in any other; the gaps a folded row still has are recorded
+below. Folding a row into its one component dropped nothing a list had, test
+ids included. A folded row's forms share its status mark and its badges (and a
+run's title link), so a fix to one reaches every list. A `DataTable` with
+`stack` lays a `table` row out as a card on a phone, so a list that uses it
+needs no `card` form there.
+
+| Thing        | Row component                                      | Forms                                   | Lists and previews (form; the view each holds where a thing has several)                                                                                                                   |
+| ------------ | -------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Live run     | `DispatchRow` (`run-rows.tsx`)                     | `table` (stacked on a phone), `preview` | Bridge and Agents Active dispatches (`table`); Bridge preview (`preview`)                                                                                                                  |
+| Finished run | `FinishedRunRow` (`run-rows.tsx`)                  | `table` (stacked on a phone), `preview` | Sessions Recent completions (`table`); Bridge and Sessions preview (`preview`)                                                                                                             |
+| Session      | `SessionRow` (`session-row.tsx`)                   | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge and Agents CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                                            |
+| Work item    | `ItemRow` (`item-row.tsx`)                         | `table`, `card`                         | Work admitted and recent (`item`: `table`, `card` on a phone); Work stopped (`stopped`: `card`); Work claimed-idle (`claimed`: `card`); Bridge post-deploy and blocked (`waiting`: `card`) |
+| Item run     | `RunRow` (`task/runs-section.tsx`)                 | `table`, `card`                         | Item page Runs (`itemRun`: `table`); a GitHub anchor's run timeline and its Runs without native history (`run`: `card`)                                                                    |
+| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard`, a native `NativeDecisionCard` or a local session's `SessionAttentionCard`)                                                                             |
+| Runner       | `RunnerRow` (`runner-rows.tsx`)                    | `card`                                  | Shuttlebay Runners                                                                                                                                                                         |
+| Schedule     | `ScheduleRow` (`work/schedules/schedule-list.tsx`) | `table`, `card`                         | Work › Schedules (`table`, `card` on a phone)                                                                                                                                              |
+| Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)   | `card`                                  | Work › Jobs                                                                                                                                                                                |
+| Agent state  | `AgentStateRow` (`agents/agent-state-row.tsx`)     | `table` (stacked on a phone)            | Agents                                                                                                                                                                                     |
+| Spend        | `LedgerRow` (`costs/ledger-tables.tsx`)            | `table`, `card`                         | Costs By issue (`issue`), By week (`week`), By pipeline and by model (`breakdown`), Spend by repository (`repository`); each `table`, `card` on a phone                                    |
+
+One table, one panel and one status mark serve them:
+
+- **Table.** `DataTable` (`data-table.tsx`) draws every table, and no
+  component renders a `<table>` itself (rendered Markdown keeps its own
+  tables). It is one treatment, `.data-table`: a display-face column head
+  in dim ink over the structural hairline, rows on the subtle hairline with
+  the shared hover tint, 10px either side of each cell (a 20px gap between
+  columns, the first column on the panel's edge), a row head in the body
+  (`<th scope="row">`) drawn as a cell, `.data-table__num` for right-aligned
+  figures, and the compact density from Settings on every cell. Its props
+  are the only variation: `minWidth` scrolls the table below that width,
+  `visibleFrom` hides it below a breakpoint (where a list draws its `card`
+  rows instead), and `stack` lays each row out as a card on a phone, with
+  44px targets for its links (the operations panels'). A list keeps its own
+  order, grouping and paging; the table only draws them.
+- **Panel.** `OpsPanel` (`ops-primitives.tsx`) is every panel: the spine,
+  then an optional head with an `h2` title, a count, trailing meta and
+  trailing actions (the Sessions archive's view toggle). A panel without a
+  title is a spine around its body (the Bridge previews, the message
+  states). No component builds a panel from a Mantine `Card`.
+- **Status mark.** `StateMark` (`ops-primitives.tsx`, `.ops-state`) draws
+  every state: a run's outcome, state, result and execution phase, a work
+  item's state, a session's liveness, a runner's state. Its tones are `ok`,
+  `fail`, `warn`, `busy`, `idle` and `neutral`, and every state-to-tone map
+  lives beside it. A Badge's colour is a literal or an identity map
+  (pipeline, agent, source, decision kind), never a state (a GitHub issue's
+  own open or closed tag stays a Badge). Each tone is 55% of the hue's
+  `-6` step mixed into the scheme's ink (`--lcars-warning`, which is
+  `yellow-6`, for `warn`), `busy` is the ink and `idle` and `neutral` are the
+  dim ink. It is the mix the Work and Sessions tables' `.outcome-mark` drew,
+  because it is the one that passes AA for text on every surface a mark sits
+  on (WCAG 2 contrast ratio, computed from `theme.ts`; the tint is the 4%
+  hover tint, the strong tint the 8% one):
+
+| Tone (mix)                     | Dark: ground / tint / strong tint | Light: ground / tint / strong tint |
+| ------------------------------ | --------------------------------- | ---------------------------------- |
+| `ok`, green-6 55% (chosen)     | 9.64 / 9.09 / 8.37                | 7.79 / 7.15 / 6.55                 |
+| `fail`, red-6 55% (chosen)     | 7.33 / 6.91 / 6.36                | 10.61 / 9.75 / 8.93                |
+| `warn`, yellow-6 55% (chosen)  | 10.54 / 9.94 / 9.15               | 6.86 / 6.30 / 5.77                 |
+| `busy`, ink                    | 17.53 / 16.52 / 15.21             | 18.35 / 16.85 / 15.43              |
+| `idle`, `neutral`, dim ink     | 8.96 / 8.45 / 7.78                | 6.64 / 6.10 / 5.59                 |
+| `ok`, green-5 60% (retired)    | 10.64 / 10.03 / 9.24              | 5.65 / 5.19 / 4.75                 |
+| `fail`, red-5 60% (retired)    | 7.69 / 7.25 / 6.68                | 8.23 / 7.56 / 6.93                 |
+| `warn`, yellow-6 70% (retired) | 9.08 / 8.56 / 7.88                | 4.95 / 4.55 / **4.17**             |
+
+The retired `StateMark` mix put `warn` under 4.5:1 on the strong tint in
+light mode; the chosen mix clears 5.7:1 everywhere.
+
+A thing's state maps to one tone wherever it is drawn:
+
+| Thing             | State → tone                                                                                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                                                                                                                   |
+| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                                                                                                          |
+| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                                                                                                                |
+| Session           | live `busy`; blocked `warn` (named for what it needs); idle `warn` (waiting on its user); last turn failed `fail`, beside the liveness; stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
+| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                                                                                                                    |
+| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                                                                                                            |
+| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                                                                                                              |
+| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                                                                                                        |
+| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                                                                                                                  |
+
+What folding the rows changed on screen: nothing visible. Each list and preview draws the fields, links, marks, test ids
+and classes it drew before. Two attributes were added: `data-status` on the
+live-run and finished-run previews, as their table rows carry, and the test
+id `item-session-<id>` on each of the item page's sessions. Every session link
+encodes its id (`/sessions/<encoded id>`), as the item page's already did, and
+so do a work item's title, claimed-idle work's session link and a schedule's
+last item.
+
+### CSS names
+
+A class in `global.css` names a primitive (`console-workspace`,
+`console-toolbar`, `ops-panel`, `ops-state`, `data-table`,
+`segment-toggle`), a role (`preview-split`, `preview-pane`, `decision-queue`,
+`show-all-link`) or a thing (`item-`, `session-`, `decision-`, `runner-`,
+`schedule-`, `ledger-`, `spend-`). It never starts with a destination or route
+name (`bridge`, `deck`, `inbox`, `queue`, `shuttlebay`, `work`, `sessions`,
+`costs`, `settings`, `jobs`, `schedules`, `task`, `agents`, `detail`), and no
+class but the frame's ends in `-workspace`. `design-system-contract.test.ts`
+fails on either, and on any class a component writes that `global.css`, a
+CSS module or its short list of unstyled hooks does not define, so a rename
+cannot leave an element unstyled. Browser tests select panes by test id
+(`decision-list`, `decision-detail`, `decision-rows`, `preview-list`,
+`preview-detail`, `item-summary-identity`) or by region name, not by a class.
+
+Recorded deviations:
+
+- Live runs, finished runs, sessions, work items, decisions, item runs,
+  schedules, spend and runners each draw their rows with their one
+  component. `design-system-contract.test.ts` fails when another file
+  draws one of their rows (by its row test ids and classes). A list keeps
+  its own head, grouping, paging and disclosure; `RunsTable` and the
+  ledgers' tables are lists that draw `RunRow` and `LedgerRow`.
+- Not under the guard, each drawn once by one list:
+  - A job's entry is an inline list item in `work/jobs/jobs-panel.tsx`
+    with no test id or class of its own to guard; it becomes a row
+    component when a second list draws jobs.
+  - Deliverable attribution (`DeliverableRows` in
+    `costs/spend-breakdowns.tsx`) lists publication references, not a
+    spend group: one form, one list, no table to keep in step with.
+  - The Codex token breakdown (`costs/codex-token-breakdown.tsx`) is a
+    matrix of token fields by work type, one table with no card form.
+- `SessionRow` takes one of three views of a session: the archive's row
+  (`session`), a CLI session in flight (`cliSession`) or a session linked to
+  a work item (`itemSession`, which carries only its title and status, and
+  whether the item is still open). A form can show only what its view
+  carries.
+- Folded rows whose forms still differ in fields, each kept as it was before
+  folding:
+  - Sessions archive: the `table` row has no repository badge, model, turns
+    or last-active time; the phone `card` has no run or host reference,
+    tokens or start time, and shows only the latest PR with "+N earlier"
+    where the table shows the latest three and any the find matched.
+  - Bridge CLI sessions: the `card` shows identity, status, liveness, agent
+    and repository with Open session and Open live, and leaves host, branch,
+    PR, last-active time and artifacts to the `preview` (#3012); the
+    `preview` links its title to the session page instead of Open session.
+  - Live run: the `table` row has no repository badge; the `preview` has no
+    reference link, phase blocks, runner, tokens or "session unavailable"
+    note, and shows the session's reported cost where the table prices it.
+  - Finished run: the `table` row has no repository badge; the `preview`
+    has no reference link, cost or item link.
+  - A run preview's log link keeps its dimmed Mantine look and has no
+    `run-log-link` test id; the table's `ops-subtle-link` would change it.
+- `ItemRow` takes four views of a work item (above); a view shows only
+  what it carries, and each keeps the fields it drew before folding:
+  - `item`: priority, repository and principal, the source issue, the
+    event-driven operation, the title (linking `/work/<encoded id>`),
+    pipeline (with a provider fallback), state mark (`done · report` for a
+    report), execution status and waiting or updated age; the `card` has
+    every field the `table` row has.
+  - `stopped`: title (previewing through `?sel=`, opening the item page on
+    a phone), repository, last result (`lost` without one), state and age,
+    and cancel and redispatch naming the item, or the GitHub redispatch
+    hint for a GitHub anchor; nothing for source-managed work. It has no
+    priority, pipeline, state mark or execution status.
+  - `claimed`: kind and repository badges, `#N title` (opening the item
+    page), updated age, author, labels, GitHub link, the orchestrator's
+    lock and claimed-idle reason marks, the latest session link, Close
+    issue when the reason is finished, and the item menu.
+  - `waiting`: kind and repository badges, `#N title` and `Open issue` /
+    `Open PR` (both previewing through `?sel=`, opening GitHub on a phone).
+    It has no age, author, labels or menu.
+  - The kind badge is filled on `claimed` and outlined, a size smaller, on
+    `waiting`, as each was.
+- `DecisionRow`'s two views keep their fields: a GitHub decision has the
+  author, the CI-running signal, the hidden-label count, a loader while its
+  detail loads and the item menu (with its snooze); a native one has its
+  pipeline, a report's settle time, `Read` for a report and a Snooze or
+  Dismiss button. Neither gained the other's.
+- `RunRow`'s two views keep their fields: the `itemRun` table row shows its
+  state as text, with execution status, triage publication, input revision,
+  executor, claimant, result mark, summary and references; the `run` card
+  has a state mark, pipeline and generation badges, admission and lease
+  times, parameters, execution status, provider fallback, events and the
+  result with its references. The table has no events, lease or
+  parameters; the card has no executor, claimant, triage publication or
+  input revision.
+- `ScheduleRow`: the `table` row shows enabled as `yes` / `no` text and
+  the pipeline as text, and heads its repository group; the `card` shows a
+  state mark and a pipeline badge, under its group's heading.
+- `LedgerRow`: the `issue` and `week` cards drop Turns, as before; the
+  `repository` card drops the seven-day meter and figures when they are
+  unavailable and says so; the `breakdown` card has every field of its
+  table row.
+- Bridge and the Inbox keep different list-and-preview layouts (`split` scrolls
+  with the page, `fixed` scrolls each pane), as before.
+- The Inbox's decision list (`queue-workspace.tsx`, `.decision-queue__list`)
+  is not an `OpsPanel`. Its head carries the signal bar's underline, the
+  report toggle and the keyboard hint, and it sits in the `fixed` variant's
+  own scrolling pane with the signal bar down the list; it borrows only the
+  panel head's title, count and meta classes, which is all the contract test
+  allows it.
+
+What this changed on screen:
+
+- On a phone, Shuttlebay, Work and its sub-pages, and Jobs meet the screen's
+  edges and give every button a 44px target, as Sessions and Costs did.
+- At 40em and below, the Work tabs above the workspace share four columns.
+  Jobs lines up with Home, Issue sources spans the two middle columns and
+  Performance lines up with Schedules. Work Home keeps its Work tools menu.
+- Work's tables follow the compact density setting, as Sessions' and Costs'
+  did.
+- Costs' "no spend" note sits in the shared 14px inset (it was 18px).
+- The Sessions archive's panel title no longer shrinks (`flex: 0 0 auto`, as
+  Work's did).
+- Panel-head counts never wrap (`white-space: nowrap`, as Spend by
+  repository's did).
+- Work's and Spend by repository's panel heads wrap on a phone, and Spend by
+  repository's title no longer shrinks, as the Sessions archive's head did.
+- Work's table hover tint is `!important`, as Sessions' was, so on a touch
+  tablet at 48em or wider a tapped row keeps the tint until another is
+  tapped.
+
+What folding to one table, one panel and one status mark changed on screen:
+
+- Every table draws the operations panels' column head: dim ink, 0.08em
+  tracking, weight 600. The Work, Sessions and Costs ledger tables' heads
+  were full ink at 0.04em. Every table's first column starts on the panel's
+  edge (the data tables had 10px before it), and the operations tables'
+  columns are 20px apart, as the data tables' were (they were 10px). Schedules, Spend by repository, the Codex token
+  breakdown, the item page's Runs and the job credentials tables, which
+  were plain Mantine tables, take the whole treatment, including the hover
+  tint on every row (Schedules' stripes were already transparent).
+- Text in an operations table that sets no size of its own is 14px, the
+  data tables' size, not the page's 16px.
+- `StateMark` draws the `.outcome-mark` mix (above). In dark mode `ok` and
+  `fail` are a shade darker and `warn` a shade lighter on Bridge, Shuttlebay,
+  Jobs and Schedules; in light mode all three are darker.
+- States that were Badges are marks: a finished run's outcome
+  (`FinishedRunRow`), a session's liveness (`SessionRow`,
+  the session page header), and a work item's state and logical state (the
+  item summary and the item page), and an item run's state and result, a
+  run's execution phase and claimed-idle work's lock and reason (the item
+  page's Runs, Work's claimed-idle list, every execution status). Their
+  tones follow the table above.
+- A session's liveness keeps the meaning its Badge had: idle `warn`, stale
+  `fail`, ended `neutral`. The Sessions archive table drew idle `idle`,
+  stale `warn` and ended `ok`; an ended session reading healthy was a wrong
+  signal, since a frozen watcher also reads ended.
+- Work's admitted queue and recent work, the Sessions archive, Spend by
+  repository and the Bridge previews are `OpsPanel`s: the spine is a grid
+  column rather than an inset bar, the head keeps its hairline without the
+  12px gap under it, and the head's meta wraps instead of truncating.
+- On a phone, Work's two groups are panels like the Sessions archive: the
+  panel's spine runs down the group and its cards no longer draw their own.
+
+### The page helper
+
+`consolePage` (`apps/console/src/app/console-page.tsx`) is the only way a
+routed page builds its frame. A page declares:
+
+- its destination (`current`, the rail position it highlights; a drill-down
+  names its parent), its title, and how many skeleton rows its first load
+  shows;
+- its access rule: `admin` (a login without the admin grant goes to
+  `/login`), `signed-in` (no session goes to `/login`) or `login` (a session
+  without a GitHub login goes to `/`). Bridge adds one rule of its own: a
+  login whose landing page is `/work` goes there;
+- optionally, saved-link redirects that run before the gate, for links that
+  move whoever follows them (Bridge's stopped-work links);
+- a render step, given the session and the route's parameters, that returns
+  the subtitle, a title that replaces the declared one once data names the
+  page (a session or issue title), the data age when the page shows cached
+  data, its scope (the repository, and on Sessions and Costs the archive
+  query), the utility options (quick task offered or not, its initial
+  repository and source identities, whether refresh re-reads the
+  authoritative queue) and the body.
+
+The helper owns everything else: the first-load streaming boundary and its
+fallback, which is the real header with the declared title and destination
+over a skeleton of the declared rows; the gate; the rail, header and readout
+strip; the utility cluster at both breakpoints, with the phone's destination
+menu; and one function, `consoleNavigationHrefs`, that gives the rail and the
+phone menu the same scoped targets. Those links keep the page's repository on Bridge,
+Inbox, Work, Sessions and Costs, and the archive query (window `days`,
+`source`, `issue`, `agent`, `q`) on Sessions and Costs. Shuttlebay's link is
+always fleet-wide. Error, not-found and login pages use the frame without the
+helper: they have no access rule or data, and login draws no header (#1809).
+
+### The filter toolbar
+
+`FilterToolbar` (`apps/console/src/app/filter-toolbar.tsx`) is the only filter
+form. It is a GET form, so a choice works before hydration and lives in the
+URL; selects and the window apply on change, find applies when committed,
+and browsers without JavaScript get an Apply button. Its four shared
+controls always read:
+
+| Control    | Parameter | Label      | Options                                                                  |
+| ---------- | --------- | ---------- | ------------------------------------------------------------------------ |
+| Repository | `repo`    | Repository | "All repositories (N)", then each watched repository as `owner/name`     |
+| Agent      | `agent`   | Agent      | "All agents", then the agent names the page can match                    |
+| Window     | `window`  | Window     | The page's windows by their short labels (`1h`, `24h`, `7d`, `all`, ...) |
+| Find       | `q`       | Find       | Free text; the page supplies the placeholder naming what it matches      |
+
+A page declares which of the four it honours and their values, then its own
+extras: inline controls, controls behind "More filters", its primary action
+and trailing content (data age, Clear repository). It declares the URL state a
+filter change keeps (`preserve`). The repository list is always the watched
+repositories. The agent list is the dispatch pipelines on pages that list
+runs or work items (Bridge, Shuttlebay, Work) and the session agents on pages
+that list sessions (Sessions, Costs).
+
+| Page                 | Shared controls                 | Extras                                                                                      | Keeps on a filter change         |
+| -------------------- | ------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------- |
+| Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary                                        | `repo`, `sel`                    |
+| Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note                                 | —                                |
+| Work                 | repository, agent, window, find | activity (hide internal, event-driven, all); More: state, principal; creation above filters | `sel`                            |
+| Work › Issue sources | repository                      | tracker; Refresh as primary                                                                 | —                                |
+| Sessions             | repository, agent, window, find | More: source                                                                                | `view`, `issue`, `window`, `sel` |
+| Costs                | repository, agent, window, find | source; Export ledger as primary                                                            | `issue`                          |
+
+No page renamed a parameter in this change, so every saved URL keeps its
+filters.
+
+Recorded deviations:
+
+- Sessions and Costs submit their window as `days`, the session archive's
+  window. On Sessions `window` already names the finished runs' own window
+  ("Moving a list or a figure"), and Costs reads the same archive query, so a
+  link between the two keeps one window.
+- Bridge has no repository control (its scope arrives from navigation and
+  "Clear repository" leaves it, #2533) and no window (it lists only what is
+  live now).
+- The Inbox filters the queue it already loaded in the browser, so its
+  controls narrow instantly and keep `j`/`k` and `/` working; a GET form would
+  reload the page on every keystroke. It keeps the same parameters (`repo`,
+  `agent`, `window`, `q`), the same repository control and option text, and
+  windows `1h`, `24h`, `7d` and `all`. Its agent list is the agents of the
+  decisions loaded, and its find is labelled "Search the Inbox".
+
+What moving onto the one helper and toolbar changed on screen:
+
+- Sessions' find is labelled "Find", not "Search".
+- Work's agent options read `x`, not `agent:x`; their values are unchanged.
+- Issue sources' repository list starts "All repositories (N)", Repository
+  comes before Tracker, the phone Filters count includes the repository, and
+  browsers without JavaScript get an Apply button.
+- Costs' toolbar reads repository, agent, source, window, find.
+- Session detail and `/task` desktop rails keep the item's repository, as
+  their phone menus did.
+- Sessions' phone menu carries `q`, and its Costs link carries `repo`, as the
+  rail does.
+- Work's "More filters · N" counts only state and principal, the filters
+  behind it; it used to add activity too.
+- Work gains an Apply button for browsers without JavaScript, after its
+  hidden implicit-submit button.

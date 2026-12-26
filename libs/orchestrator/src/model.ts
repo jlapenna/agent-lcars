@@ -826,7 +826,7 @@ export function hasOperatorReviewRequest(
 }
 
 /** Coding agents an operator turned off, and when each one that was off was
- * last turned on (docs/lifecycle-systems.md#turning-a-coding-agent-off). */
+ * last turned on (docs/lifecycle/provider-drive.md#turning-a-coding-agent-off). */
 export interface AgentDispatchHolds {
   off: readonly string[];
   onSince: Readonly<Record<string, string | undefined>>;

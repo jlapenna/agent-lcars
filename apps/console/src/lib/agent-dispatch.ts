@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { withinDeadline } from './within-deadline';
 
 // Coding agents whose runs an operator stopped starting
-// (docs/lifecycle-systems.md#turning-a-coding-agent-off).
+// (docs/lifecycle/provider-drive.md#turning-a-coding-agent-off).
 const agent = z.enum(DISPATCH_PIPELINES as [AgentPipeline, ...AgentPipeline[]]);
 const off = z.array(agent);
 const storedSetting = z.strictObject({

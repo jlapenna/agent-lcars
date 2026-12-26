@@ -60,7 +60,7 @@ lcars work owner '<owner/repo>#<number>'
   otherwise and repository policy permits it.
 
 To move work between your session and the fleet, record which side holds it
-([contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/lifecycle-systems.md#local-and-fleet-handoff)).
+([contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/lifecycle/handoff.md#local-and-fleet-handoff)).
 Run these inside the session they speak for, and only when your user asked
 for the handoff or the takeover:
 
