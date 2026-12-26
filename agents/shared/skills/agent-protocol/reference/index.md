@@ -61,6 +61,16 @@ untrusted-data boundary as any other task input.
 
 ## 8. CI reruns and the bot-push / `action_required` platform fact
 
+A job can finish while its workflow is still running. If `gh run view`
+cannot show its log yet, read the finished job directly. Keep the escape
+override local to this pipe. `jq` quotes each untrusted line and escapes
+control characters before display.
+
+```bash
+set -o pipefail
+gh api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/$job_id/logs" | jq -aR .
+```
+
 - If a CI run on the pull request you are working on fails for an
   infrastructure reason (a runner flap, a runner missing a tool or browser
   build) rather than because of the code, rerun the failed jobs yourself
