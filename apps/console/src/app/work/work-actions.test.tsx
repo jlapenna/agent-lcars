@@ -20,6 +20,7 @@ vi.mock('next/navigation', () => ({
 async function draftReply(value: string) {
   expect(screen.queryByRole('textbox')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /^(Reply|Follow up)$/ }));
+  await screen.findByRole('dialog', undefined, { timeout: 5_000 });
   fireEvent.change(await screen.findByRole('textbox'), { target: { value } });
 }
 
@@ -282,7 +283,9 @@ describe('WorkActions', () => {
       // Reply starts an async transition; finish its act scope before
       // applying the refresh, even if the draft has already cleared.
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+        fireEvent.click(
+          screen.getByRole('button', { name: /^(Send reply|Continue task)$/ }),
+        );
       });
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       // Apply the real refresh's new state; a permanently parked test would

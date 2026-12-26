@@ -1,3 +1,4 @@
+import { itemHref } from '../../lib/item-href';
 import { repoKey, type WatchedRepo } from '../../lib/watched-repo';
 import { QuickTaskButton } from '../quick-task-button';
 
@@ -8,6 +9,7 @@ export function RelatedWork({
   id,
   title,
   failures,
+  message,
 }: {
   repos: WatchedRepo[];
   repository: string;
@@ -15,13 +17,14 @@ export function RelatedWork({
   id: string;
   title: string;
   failures?: string[];
+  message?: string;
 }) {
   if (!repos.some((repo) => repoKey(repo) === repository)) return null;
   const fix = !!failures?.length;
   const label = fix
     ? 'Request a fix'
     : kind === 'task'
-      ? 'Start related work'
+      ? 'Follow up'
       : 'Start from ' + kind;
   const source =
     kind === 'task'
@@ -54,6 +57,14 @@ export function RelatedWork({
         { label: kind === 'PR' ? 'Pull request' : 'Task', value: id },
       ]}
       openInWorkspace
+      followUp={
+        kind === 'task'
+          ? {
+              context: { title, message },
+              sourceHref: itemHref({ workId: id }),
+            }
+          : undefined
+      }
     />
   );
 }

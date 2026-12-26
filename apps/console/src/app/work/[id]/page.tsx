@@ -4,6 +4,7 @@ import { workTitle } from '@agent-lcars/work/derive';
 import { notFound } from 'next/navigation';
 
 import { anchorSessionReads } from '@/lib/anchor-sessions';
+import { getWatchedRepos } from '@/lib/github-client';
 import { readHandoffView } from '@/lib/handoffs';
 import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
@@ -32,6 +33,12 @@ export default consolePage<PageProps>({
   async render({ route, session }) {
     const { id } = await route.params;
     const admin = session.user?.isAdmin === true;
+    const canCreateWork =
+      session.user?.login !== undefined &&
+      resolvePrincipal(
+        `github:${session.user.login}`,
+        workGrants(),
+      )?.scopes.includes('work.operator') === true;
     const [[err, item], handoff] = await Promise.all([
       getItem({ id, timeline: 'full' }),
       // The item carries its handoff scoped to its own repository; an admin
@@ -80,18 +87,14 @@ export default consolePage<PageProps>({
         // Like `/work` itself, this route admits signed-in users without a
         // work.operator grant, so creation is only offered when the
         // principal actually holds it (same resolution as work/page.tsx).
-        includeQuickTask:
-          session.user?.login !== undefined &&
-          resolvePrincipal(
-            `github:${session.user.login}`,
-            workGrants(),
-          )?.scopes.includes('work.operator') === true,
+        includeQuickTask: canCreateWork,
       },
       body: (
         <ItemPageContent
           detail={detail}
           handoff={handoff}
           canViewSessions={admin}
+          watchedRepos={canCreateWork ? getWatchedRepos() : []}
         />
       ),
     };

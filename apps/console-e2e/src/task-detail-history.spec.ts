@@ -236,9 +236,12 @@ test('timeline opens the generated summary after a follow-up folds it away', asy
   await page.getByRole('button', { name: 'Follow up', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Follow up' });
   await dialog
-    .getByRole('textbox', { name: 'Reply to the agent' })
+    .getByRole('textbox', { name: 'What should happen next?' })
     .fill('Check snapshots too.');
-  await dialog.getByRole('button', { name: 'Send reply' }).click();
+  await expect(
+    dialog.getByRole('radio', { name: 'Continue this task', exact: true }),
+  ).toBeChecked();
+  await dialog.getByRole('button', { name: 'Continue task' }).click();
   await expect(page.getByTestId('work-reply-confirmation')).toBeVisible();
   await page.reload();
   const output = page.getByTestId('agent-turn').filter({ hasText: ending });
@@ -246,6 +249,52 @@ test('timeline opens the generated summary after a follow-up folds it away', asy
   await link.click();
   await expect(output).toBeInViewport();
   await expect(output).toBeVisible();
+});
+
+test('one Work follow-up dialog creates a linked task while retaining the original', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedNativeOutput('report', 'The backup retention report is ready.');
+  const originalRuns = await readNativeRuns();
+  await page.goto('/work?focus=' + NATIVE_WORK_ID);
+  const followUp = page.getByRole('button', { name: 'Follow up', exact: true });
+  await expect(followUp).toHaveCount(1);
+  await followUp.click();
+  const dialog = page.getByRole('dialog', { name: 'Follow up', exact: true });
+  await expect(
+    dialog.getByText('The backup retention report is ready.'),
+  ).toBeVisible();
+  const instruction = dialog.getByRole('textbox', {
+    name: 'What should happen next?',
+  });
+  await instruction.fill('Add a snapshot retention report.');
+  await dialog
+    .getByRole('radio', { name: 'Create a separate task', exact: true })
+    .check();
+  await expect(instruction).toHaveValue('Add a snapshot retention report.');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await followUp.click();
+  await expect(instruction).toHaveValue('Add a snapshot retention report.');
+  await dialog
+    .getByRole('button', { name: 'Create task', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/work\?focus=[A-Z0-9]+&repo=/);
+  expect(new URL(page.url()).searchParams.get('focus')).not.toBe(
+    NATIVE_WORK_ID,
+  );
+  await expect(
+    page.getByRole('heading', {
+      name: 'Add a snapshot retention report.',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'original task', exact: true }),
+  ).toHaveAttribute('href', '/work/' + NATIVE_WORK_ID);
+  expect((await readNativeRuns()).map((run) => run.runId)).toEqual(
+    originalRuns.map((run) => run.runId),
+  );
 });
 
 test('output report links lead to the formatted findings on a phone', async ({

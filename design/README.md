@@ -44,6 +44,12 @@ each pull request through review, checks and merge to dated deployment
 evidence. Keep missing verification visible. The [developer journeys](../docs/console-information-architecture.md#developer-journeys)
 define when these controls are available.
 
+Completed tasks have one **Follow up** action. Its dialog keeps one instruction
+draft while choosing **Continue this task** (the default) or **Create a separate
+task**, shows the latest agent response, and names the submission **Continue
+task** or **Create task**. Continuing keeps the conversation; a separate task
+links back to its source. Session choice applies only to continuation.
+
 `fleet-console.html` owns the remaining console routes: its elbow rail,
 header, workspace frame, panels and tables are what the routes are built to,
 at three widths — desktop (64em and up), tablet (48–64em: compact elbow,

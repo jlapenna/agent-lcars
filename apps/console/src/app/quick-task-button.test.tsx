@@ -1,9 +1,16 @@
 import { MantineProvider } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { QuickTaskButton } from './quick-task-button';
+import type { QuickTaskFollowUp } from './quick-task-dialog';
 import {
   createItem,
   createItemWithEvidence,
@@ -22,6 +29,169 @@ vi.mock('@mantine/notifications', () => ({
 }));
 
 const REPO = { owner: 'supersprinklesracing', name: 'sprinkles' };
+
+describe('Task follow-up', () => {
+  const id = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+  const followUp = (continueTask = vi.fn().mockResolvedValue(true)) => ({
+    context: { title: 'Improve backups', message: 'Backups are verified.' },
+    sourceHref: '/work/' + id,
+    continueTask,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/work?focus=' + id);
+    (createItem as Mock).mockResolvedValue([null, { id: 'created' }]);
+  });
+
+  async function openFollowUp(
+    options: QuickTaskFollowUp = followUp(),
+    repos = [REPO],
+  ) {
+    render(
+      <MantineProvider>
+        <QuickTaskButton
+          watchedRepos={repos}
+          initialRepoKey="supersprinklesracing/sprinkles"
+          label="Follow up"
+          followUp={options}
+          sourceIdentities={[{ label: 'Task', value: id }]}
+          openInWorkspace
+        />
+      </MantineProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Follow up' }));
+    await screen.findByRole(
+      'dialog',
+      { name: 'Follow up' },
+      { timeout: 5_000 },
+    );
+  }
+
+  it('keeps one draft across outcomes and dismissal, then continues the same task', async () => {
+    const options = followUp();
+    await openFollowUp(options);
+    expect(screen.getByText('Backups are verified.')).toBeVisible();
+    expect(
+      screen.getByRole('radio', { name: 'Continue this task' }),
+    ).toBeChecked();
+    const field = screen.getByRole('textbox', {
+      name: 'What should happen next?',
+    });
+    fireEvent.change(field, { target: { value: 'Check snapshots too.' } });
+    fireEvent.click(
+      screen.getByRole('radio', { name: 'Create a separate task' }),
+    );
+    expect(field).toHaveValue('Check snapshots too.');
+    fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Follow up' }));
+    await screen.findByRole('dialog');
+    expect(screen.getByRole('textbox')).toHaveValue('Check snapshots too.');
+    fireEvent.click(screen.getByRole('radio', { name: 'Continue this task' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue task' }));
+    await waitFor(() =>
+      expect(options.continueTask).toHaveBeenCalledWith(
+        'Check snapshots too.',
+        false,
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(createItem).not.toHaveBeenCalled();
+  });
+
+  it('creates a separate task with the selected repository and original task link', async () => {
+    const options = followUp();
+    await openFollowUp(options);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Add a snapshot report.' },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Start a new session' }),
+    );
+    fireEvent.click(
+      screen.getByRole('radio', { name: 'Create a separate task' }),
+    );
+    expect(
+      screen.queryByRole('checkbox', { name: 'Start a new session' }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create task' }));
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+    const request = (createItem as Mock).mock.calls[0][0];
+    expect(request.spec.target.repo).toBe('supersprinklesracing/sprinkles');
+    expect(request.spec.description).toContain('Add a snapshot report.');
+    expect(request.spec.description).toContain('](/work/' + id + ')');
+    expect(options.continueTask).not.toHaveBeenCalled();
+  });
+
+  it('keeps the continuation draft and session choice after a refusal without creating work', async () => {
+    const options = followUp(vi.fn().mockResolvedValue(false));
+    await openFollowUp(options, []);
+    expect(
+      screen.queryByRole('radio', { name: 'Create a separate task' }),
+    ).toBeNull();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Check snapshots too.' },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Start a new session' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Continue task' }));
+    await waitFor(() =>
+      expect(options.continueTask).toHaveBeenCalledWith(
+        'Check snapshots too.',
+        true,
+      ),
+    );
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(screen.getByRole('textbox')).toHaveValue('Check snapshots too.');
+    expect(
+      screen.getByRole('checkbox', { name: 'Start a new session' }),
+    ).toBeChecked();
+    expect(createItem).not.toHaveBeenCalled();
+  });
+
+  it('submits a continuation once and locks its outcome while admission is pending', async () => {
+    let accept!: (value: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => {
+      accept = resolve;
+    });
+    const options = followUp(vi.fn(() => pending));
+    await openFollowUp(options);
+    const field = screen.getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'Check snapshots too.' } });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    expect(options.continueTask).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole('radio', { name: 'Create a separate task' }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    await act(async () => {
+      accept(true);
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(createItem).not.toHaveBeenCalled();
+  });
+
+  it('only offers separate work when the source task cannot continue', async () => {
+    await openFollowUp({ ...followUp(), continueTask: undefined });
+    expect(
+      screen.queryByRole('radio', { name: 'Continue this task' }),
+    ).toBeNull();
+    expect(
+      screen.getByText('Create a separate task linked to the original.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create task' })).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Add a new report.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create task' }));
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+  });
+});
 
 function renderButton() {
   render(
