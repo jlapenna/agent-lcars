@@ -1,3 +1,8 @@
+import {
+  compileScreen,
+  type InteractionView,
+  screenQuestionSchema,
+} from '@agent-lcars/work';
 import { MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -106,4 +111,118 @@ it('renders public content on the work item with no open question', () => {
   expect(
     screen.getByRole('link', { name: 'View deliverable' }),
   ).toHaveAttribute('rel', 'noreferrer');
+});
+
+const screenView = {
+  id: '01J5Z3K9QX8F0N2B4V6C8D1E3G',
+  runId: 'r1',
+  state: 'parked',
+  form: compileScreen(
+    screenQuestionSchema.parse({
+      requestId: 'mongo',
+      prompt: 'How should it upgrade?',
+      surface: {
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'mongo',
+          catalogId: 'lcars.jlapenna.net:question/v1',
+          components: [
+            {
+              id: 'root',
+              component: 'Column',
+              children: ['why', 'path', 'notes', 'stay', 'go'],
+            },
+            { id: 'why', component: 'Text', text: '<b>7.0</b> is too old.' },
+            {
+              id: 'path',
+              component: 'ChoicePicker',
+              label: 'Upgrade path',
+              options: [
+                { label: 'Step', value: 'Step' },
+                { label: 'Fresh', value: 'Fresh' },
+              ],
+              value: { '@path': '/path' },
+              '@checks': [
+                {
+                  condition: {
+                    '@call': 'required',
+                    args: { value: { '@path': '/path' } },
+                  },
+                },
+              ],
+            },
+            {
+              id: 'notes',
+              component: 'TextField',
+              label: 'Notes',
+              value: { '@path': '/notes' },
+            },
+            { id: 'stay-label', component: 'Text', text: 'Stay on 7.0' },
+            {
+              id: 'stay',
+              component: 'Button',
+              child: 'stay-label',
+              action: { event: { name: 'stay' } },
+            },
+            { id: 'go-label', component: 'Text', text: 'Use this path' },
+            {
+              id: 'go',
+              component: 'Button',
+              variant: 'primary',
+              child: 'go-label',
+              action: { event: { name: 'go' } },
+            },
+          ],
+        },
+      },
+    }),
+  ),
+};
+function showScreen(view: InteractionView = screenView) {
+  const fetch = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ ...view, answeredBy: 'user:joe' }),
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(
+    <MantineProvider>
+      <AgentForm view={view} />
+    </MantineProvider>,
+  );
+  return () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+}
+it('shows a screen in place, with literal text, and submits the pressed button', async () => {
+  const sent = showScreen();
+  expect(screen.getByText('<b>7.0</b> is too old.')).toBeVisible();
+  fireEvent.click(screen.getByRole('radio', { name: 'Step' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use this path' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Answer saved');
+  expect(sent()).toMatchObject([{ action: 'go', values: { path: 'Step' } }]);
+});
+it('names a required field the primary button still needs', async () => {
+  const sent = showScreen();
+  fireEvent.click(screen.getByRole('button', { name: 'Use this path' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Check Upgrade path.',
+  );
+  expect(sent()).toEqual([]);
+});
+it('lets a person decline a screen without its required fields', async () => {
+  const sent = showScreen();
+  fireEvent.click(screen.getByRole('button', { name: 'Stay on 7.0' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Answer saved');
+  expect(sent()).toMatchObject([{ action: 'stay', values: {} }]);
+});
+it('does not press a button when Enter is typed in a field', () => {
+  showScreen();
+  expect(
+    fireEvent.keyDown(screen.getByLabelText('Notes'), { key: 'Enter' }),
+  ).toBe(false);
+});
+it('names the button that answered a screen', () => {
+  showScreen({ ...screenView, answeredBy: 'user:joe', action: 'stay' });
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Answered by user:joe · Stay on 7.0',
+  );
+  expect(screen.queryByRole('button')).toBeNull();
 });

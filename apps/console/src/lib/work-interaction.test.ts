@@ -228,3 +228,69 @@ it.each([
     }).success,
   ).toBe(false);
 });
+
+describe('interactive screen', () => {
+  const button = (name: string, label: string, primary: boolean) => [
+    {
+      id: name,
+      component: 'Button' as const,
+      child: `${name}-label`,
+      variant: primary ? ('primary' as const) : ('default' as const),
+      action: { event: { name } },
+    },
+    { id: `${name}-label`, component: 'Text' as const, text: label },
+  ];
+  const ask = {
+    op: 'ask' as const,
+    runId,
+    form: {
+      requestId: 'mongo',
+      prompt: 'Upgrade?',
+      surface: {
+        version: '1.0' as const,
+        createSurface: {
+          surfaceId: 'mongo',
+          catalogId: 'lcars.jlapenna.net:question/v1' as const,
+          components: [
+            {
+              id: 'root',
+              component: 'Row' as const,
+              children: ['go', 'stay'],
+            },
+            ...button('go', 'Upgrade', true),
+            ...button('stay', 'Stay', false),
+          ],
+        },
+      },
+    },
+  };
+  const press = { ...answer, questionId: 'mongo', values: {} };
+
+  it('returns the pressed button to the agent, and only an offered one', () => {
+    const asked = transition({ runId }, ask, 'run', 'running');
+    expect(transition(asked, ask, 'run', 'running')).toBe(asked);
+    for (const action of [undefined, 'delete'])
+      expect(() =>
+        transition(asked, { ...press, action }, 'alice', 'parked'),
+      ).toThrow('Choose one of the offered answers.');
+    const answered = transition(
+      asked,
+      { ...press, action: 'stay' },
+      'alice',
+      'parked',
+    );
+    expect(project(answer.id, 'running', answered, 'inbox')).toMatchObject({
+      action: 'stay',
+      values: {},
+    });
+    expect(
+      project(answer.id, 'running', answered, 'slack-view'),
+    ).not.toHaveProperty('action');
+  });
+
+  it('refuses a button on a plain form', () => {
+    expect(() =>
+      transition(question, { ...answer, action: 'go' }, 'a', 'parked'),
+    ).toThrow();
+  });
+});

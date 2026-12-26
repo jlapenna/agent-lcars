@@ -119,7 +119,7 @@ screen that names another or uses a component outside it.
 
 | Component       | Use                                                                 |
 | --------------- | ------------------------------------------------------------------- |
-| `Column`, `Row` | Layout. A row stacks on a phone                                     |
+| `Column`, `Row` | Layout. A row wraps when it is narrow                               |
 | `Text`          | Plain text, shown literally                                         |
 | `Code`          | A copyable block. It never runs anything                            |
 | `Comparison`    | Two to eight labeled rows                                           |
@@ -161,7 +161,7 @@ credential is refused in review as a form is.
 ### Where a screen appears
 
 - **Console:** in place in the Inbox detail and the task page, not behind a
-  dialog. When it is answered, the controls give way to who answered and which
+  dialog. In the Inbox detail the open question comes before the handoff. When it is answered, the controls give way to who answered and which
   button they pressed.
 - **Slack:** the thread shows the prompt with the existing Answer button. The
   dialog lists the compiled fields and one choice of the screen's buttons.

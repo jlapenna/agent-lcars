@@ -2,6 +2,7 @@ import {
   type FormValues,
   type InteractionView,
   invalidField,
+  offersAction,
   type UpdateBlock,
   type WorkForm,
 } from '@agent-lcars/work';
@@ -103,6 +104,11 @@ export function slackCard(view: InteractionView, url: string) {
         value: JSON.stringify([runId, form.requestId]),
       },
     });
+    if (form.screen)
+      blocks.push({
+        type: 'context',
+        elements: [workLink(id, url, 'See the full question in LCARS')],
+      });
     return { text: 'LCARS · Question', blocks };
   }
   if (state === 'running') return { text: 'LCARS · Update', blocks };
@@ -158,6 +164,32 @@ function control(f: WorkForm['fields'][number]) {
   }
 }
 
+// Block Kit has one submit button with a fixed label, so a screen's buttons
+// become a choice. One button is still listed: the person must see what
+// submitting says.
+// The leading underscore keeps it apart from every field ID.
+const ACTION_BLOCK = '_action';
+
+function actionInput({ actions }: WorkForm) {
+  if (!actions) return [];
+  return [
+    {
+      type: 'input',
+      block_id: ACTION_BLOCK,
+      label: plain('Your answer'),
+      optional: false,
+      element: {
+        action_id: 'value',
+        type: 'static_select',
+        options: actions.map((action, i) => ({
+          text: plain(action.label),
+          value: String(i),
+        })),
+      },
+    },
+  ];
+}
+
 export function slackModal(form: WorkForm, metadata: string) {
   return {
     type: 'modal',
@@ -172,9 +204,11 @@ export function slackModal(form: WorkForm, metadata: string) {
         type: 'input',
         block_id: f.id,
         label: plain(f.label),
-        optional: !f.required,
+        // A screen's required fields bind only its primary button.
+        optional: !f.required || !!form.actions,
         element: { action_id: 'value', ...control(f) },
       })),
+      ...actionInput(form),
     ],
   };
 }
@@ -195,10 +229,12 @@ const fields = z.record(
 export function slackValues(form: WorkForm, raw: unknown) {
   const data = fields.safeParse(raw);
   const values: FormValues = {};
-  const first = form.fields[0]?.id ?? '';
+  const first = form.fields[0]?.id ?? ACTION_BLOCK;
   if (
     !data.success ||
-    Object.keys(data.data).some((k) => !form.fields.some((f) => f.id === k))
+    Object.keys(data.data).some(
+      (k) => k !== ACTION_BLOCK && !form.fields.some((f) => f.id === k),
+    )
   )
     return { error: first };
   for (const f of form.fields) {
@@ -224,6 +260,9 @@ export function slackValues(form: WorkForm, raw: unknown) {
       values[f.id] = f.kind === 'number' ? Number(v) : v;
     }
   }
-  const error = invalidField(form, values);
-  return error ? { error } : { values };
+  const chosen = data.data[ACTION_BLOCK]?.value.selected_option?.value;
+  const action = form.actions?.[Number(chosen ?? NaN)]?.name;
+  if (!offersAction(form, action)) return { error: ACTION_BLOCK };
+  const error = invalidField(form, values, action);
+  return error ? { error } : { values, action };
 }

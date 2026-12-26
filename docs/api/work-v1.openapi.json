@@ -16995,66 +16995,795 @@
                         "pattern": "^work:[0-9A-HJKMNP-TV-Z]{26}\\/r[1-9]\\d{0,15}$"
                       },
                       "form": {
-                        "type": "object",
-                        "properties": {
-                          "requestId": {
-                            "type": "string",
-                            "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "requestId": {
+                                "type": "string",
+                                "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                              },
+                              "prompt": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              "fields": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "pattern": "^[a-z][a-zA-Z0-9_]{0,39}$"
+                                    },
+                                    "label": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 70
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "text",
+                                        "number",
+                                        "date",
+                                        "boolean",
+                                        "choice",
+                                        "multiple"
+                                      ]
+                                    },
+                                    "options": {
+                                      "minItems": 2,
+                                      "maxItems": 10,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 70
+                                      }
+                                    },
+                                    "required": {
+                                      "default": false,
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": ["id", "label", "kind"],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": ["requestId", "prompt", "fields"],
+                            "additionalProperties": false
                           },
-                          "prompt": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 500
-                          },
-                          "fields": {
-                            "minItems": 1,
-                            "maxItems": 8,
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "id": {
-                                  "type": "string",
-                                  "pattern": "^[a-z][a-zA-Z0-9_]{0,39}$"
-                                },
-                                "label": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 70
-                                },
-                                "kind": {
-                                  "type": "string",
-                                  "enum": [
-                                    "text",
-                                    "number",
-                                    "date",
-                                    "boolean",
-                                    "choice",
-                                    "multiple"
-                                  ]
-                                },
-                                "options": {
-                                  "minItems": 2,
-                                  "maxItems": 10,
-                                  "type": "array",
-                                  "items": {
+                          {
+                            "type": "object",
+                            "properties": {
+                              "requestId": {
+                                "type": "string",
+                                "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                              },
+                              "prompt": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              "surface": {
+                                "type": "object",
+                                "properties": {
+                                  "version": {
                                     "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 70
+                                    "const": "1.0"
+                                  },
+                                  "createSurface": {
+                                    "type": "object",
+                                    "properties": {
+                                      "surfaceId": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "catalogId": {
+                                        "type": "string",
+                                        "const": "lcars.jlapenna.net:question/v1"
+                                      },
+                                      "dataModel": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "maxLength": 500
+                                            },
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "boolean"
+                                            },
+                                            {
+                                              "maxItems": 10,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 70
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "components": {
+                                        "minItems": 1,
+                                        "maxItems": 40,
+                                        "type": "array",
+                                        "items": {
+                                          "oneOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "Column"
+                                                },
+                                                "children": {
+                                                  "minItems": 1,
+                                                  "maxItems": 20,
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string",
+                                                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "component",
+                                                "children"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "Row"
+                                                },
+                                                "children": {
+                                                  "minItems": 1,
+                                                  "maxItems": 20,
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string",
+                                                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "component",
+                                                "children"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "Text"
+                                                },
+                                                "text": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 2000
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "component",
+                                                "text"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "Code"
+                                                },
+                                                "text": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 4000
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "component",
+                                                "text"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "Comparison"
+                                                },
+                                                "rows": {
+                                                  "minItems": 2,
+                                                  "maxItems": 8,
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "label": {
+                                                        "type": "string",
+                                                        "minLength": 1,
+                                                        "maxLength": 70
+                                                      },
+                                                      "detail": {
+                                                        "type": "string",
+                                                        "minLength": 1,
+                                                        "maxLength": 500
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "label",
+                                                      "detail"
+                                                    ],
+                                                    "additionalProperties": false
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "component",
+                                                "rows"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "Link"
+                                                },
+                                                "text": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 70
+                                                },
+                                                "url": {
+                                                  "type": "string",
+                                                  "maxLength": 1000
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "component",
+                                                "text",
+                                                "url"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "label": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 70
+                                                },
+                                                "value": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "@path": {
+                                                      "type": "string",
+                                                      "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                    }
+                                                  },
+                                                  "required": ["@path"],
+                                                  "additionalProperties": false
+                                                },
+                                                "@checks": {
+                                                  "type": "array",
+                                                  "prefixItems": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "condition": {
+                                                          "type": "object",
+                                                          "properties": {
+                                                            "@call": {
+                                                              "type": "string",
+                                                              "const": "required"
+                                                            },
+                                                            "args": {
+                                                              "type": "object",
+                                                              "properties": {
+                                                                "value": {
+                                                                  "type": "object",
+                                                                  "properties": {
+                                                                    "@path": {
+                                                                      "type": "string",
+                                                                      "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                                    }
+                                                                  },
+                                                                  "required": [
+                                                                    "@path"
+                                                                  ],
+                                                                  "additionalProperties": false
+                                                                }
+                                                              },
+                                                              "required": [
+                                                                "value"
+                                                              ],
+                                                              "additionalProperties": false
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "@call",
+                                                            "args"
+                                                          ],
+                                                          "additionalProperties": false
+                                                        },
+                                                        "message": {
+                                                          "type": "string",
+                                                          "minLength": 1,
+                                                          "maxLength": 200
+                                                        }
+                                                      },
+                                                      "required": ["condition"],
+                                                      "additionalProperties": false
+                                                    }
+                                                  ],
+                                                  "items": false,
+                                                  "minItems": 1,
+                                                  "maxItems": 1
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "TextField"
+                                                },
+                                                "variant": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "shortText",
+                                                    "longText",
+                                                    "number"
+                                                  ]
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "label",
+                                                "value",
+                                                "component"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "label": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 70
+                                                },
+                                                "value": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "@path": {
+                                                      "type": "string",
+                                                      "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                    }
+                                                  },
+                                                  "required": ["@path"],
+                                                  "additionalProperties": false
+                                                },
+                                                "@checks": {
+                                                  "type": "array",
+                                                  "prefixItems": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "condition": {
+                                                          "type": "object",
+                                                          "properties": {
+                                                            "@call": {
+                                                              "type": "string",
+                                                              "const": "required"
+                                                            },
+                                                            "args": {
+                                                              "type": "object",
+                                                              "properties": {
+                                                                "value": {
+                                                                  "type": "object",
+                                                                  "properties": {
+                                                                    "@path": {
+                                                                      "type": "string",
+                                                                      "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                                    }
+                                                                  },
+                                                                  "required": [
+                                                                    "@path"
+                                                                  ],
+                                                                  "additionalProperties": false
+                                                                }
+                                                              },
+                                                              "required": [
+                                                                "value"
+                                                              ],
+                                                              "additionalProperties": false
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "@call",
+                                                            "args"
+                                                          ],
+                                                          "additionalProperties": false
+                                                        },
+                                                        "message": {
+                                                          "type": "string",
+                                                          "minLength": 1,
+                                                          "maxLength": 200
+                                                        }
+                                                      },
+                                                      "required": ["condition"],
+                                                      "additionalProperties": false
+                                                    }
+                                                  ],
+                                                  "items": false,
+                                                  "minItems": 1,
+                                                  "maxItems": 1
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "DateTimeInput"
+                                                },
+                                                "enableDate": {
+                                                  "type": "boolean",
+                                                  "const": true
+                                                },
+                                                "enableTime": {
+                                                  "type": "boolean",
+                                                  "const": false
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "label",
+                                                "value",
+                                                "component",
+                                                "enableDate"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "label": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 70
+                                                },
+                                                "value": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "@path": {
+                                                      "type": "string",
+                                                      "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                    }
+                                                  },
+                                                  "required": ["@path"],
+                                                  "additionalProperties": false
+                                                },
+                                                "@checks": {
+                                                  "type": "array",
+                                                  "prefixItems": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "condition": {
+                                                          "type": "object",
+                                                          "properties": {
+                                                            "@call": {
+                                                              "type": "string",
+                                                              "const": "required"
+                                                            },
+                                                            "args": {
+                                                              "type": "object",
+                                                              "properties": {
+                                                                "value": {
+                                                                  "type": "object",
+                                                                  "properties": {
+                                                                    "@path": {
+                                                                      "type": "string",
+                                                                      "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                                    }
+                                                                  },
+                                                                  "required": [
+                                                                    "@path"
+                                                                  ],
+                                                                  "additionalProperties": false
+                                                                }
+                                                              },
+                                                              "required": [
+                                                                "value"
+                                                              ],
+                                                              "additionalProperties": false
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "@call",
+                                                            "args"
+                                                          ],
+                                                          "additionalProperties": false
+                                                        },
+                                                        "message": {
+                                                          "type": "string",
+                                                          "minLength": 1,
+                                                          "maxLength": 200
+                                                        }
+                                                      },
+                                                      "required": ["condition"],
+                                                      "additionalProperties": false
+                                                    }
+                                                  ],
+                                                  "items": false,
+                                                  "minItems": 1,
+                                                  "maxItems": 1
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "ChoicePicker"
+                                                },
+                                                "variant": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "mutuallyExclusive",
+                                                    "multipleSelection"
+                                                  ]
+                                                },
+                                                "options": {
+                                                  "minItems": 2,
+                                                  "maxItems": 10,
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "label": {
+                                                        "type": "string",
+                                                        "minLength": 1,
+                                                        "maxLength": 70
+                                                      },
+                                                      "value": {
+                                                        "type": "string",
+                                                        "minLength": 1,
+                                                        "maxLength": 70
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "label",
+                                                      "value"
+                                                    ],
+                                                    "additionalProperties": false
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "label",
+                                                "value",
+                                                "component",
+                                                "options"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "label": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 70
+                                                },
+                                                "value": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "@path": {
+                                                      "type": "string",
+                                                      "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                    }
+                                                  },
+                                                  "required": ["@path"],
+                                                  "additionalProperties": false
+                                                },
+                                                "@checks": {
+                                                  "type": "array",
+                                                  "prefixItems": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "condition": {
+                                                          "type": "object",
+                                                          "properties": {
+                                                            "@call": {
+                                                              "type": "string",
+                                                              "const": "required"
+                                                            },
+                                                            "args": {
+                                                              "type": "object",
+                                                              "properties": {
+                                                                "value": {
+                                                                  "type": "object",
+                                                                  "properties": {
+                                                                    "@path": {
+                                                                      "type": "string",
+                                                                      "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                                    }
+                                                                  },
+                                                                  "required": [
+                                                                    "@path"
+                                                                  ],
+                                                                  "additionalProperties": false
+                                                                }
+                                                              },
+                                                              "required": [
+                                                                "value"
+                                                              ],
+                                                              "additionalProperties": false
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "@call",
+                                                            "args"
+                                                          ],
+                                                          "additionalProperties": false
+                                                        },
+                                                        "message": {
+                                                          "type": "string",
+                                                          "minLength": 1,
+                                                          "maxLength": 200
+                                                        }
+                                                      },
+                                                      "required": ["condition"],
+                                                      "additionalProperties": false
+                                                    }
+                                                  ],
+                                                  "items": false,
+                                                  "minItems": 1,
+                                                  "maxItems": 1
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "CheckBox"
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "label",
+                                                "value",
+                                                "component"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "component": {
+                                                  "type": "string",
+                                                  "const": "Button"
+                                                },
+                                                "child": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "variant": {
+                                                  "type": "string",
+                                                  "enum": ["default", "primary"]
+                                                },
+                                                "action": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "event": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "name": {
+                                                          "type": "string",
+                                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                        }
+                                                      },
+                                                      "required": ["name"],
+                                                      "additionalProperties": false
+                                                    }
+                                                  },
+                                                  "required": ["event"],
+                                                  "additionalProperties": false
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "component",
+                                                "child",
+                                                "action"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "surfaceId",
+                                      "catalogId",
+                                      "components"
+                                    ],
+                                    "additionalProperties": false
                                   }
                                 },
-                                "required": {
-                                  "default": false,
-                                  "type": "boolean"
-                                }
-                              },
-                              "required": ["id", "label", "kind"],
-                              "additionalProperties": false
-                            }
+                                "required": ["version", "createSurface"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["requestId", "prompt", "surface"],
+                            "additionalProperties": false
                           }
-                        },
-                        "required": ["requestId", "prompt", "fields"],
-                        "additionalProperties": false
+                        ]
                       }
                     },
                     "required": ["op", "runId", "form"],
@@ -17331,6 +18060,10 @@
                             }
                           ]
                         }
+                      },
+                      "action": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
                       }
                     },
                     "required": [
@@ -17518,6 +18251,10 @@
                             }
                           ]
                         }
+                      },
+                      "action": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
                       }
                     },
                     "required": [
@@ -17600,16 +18337,12 @@
                       "type": "object",
                       "properties": {
                         "requestId": {
-                          "type": "string",
-                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                          "type": "string"
                         },
                         "prompt": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
+                          "type": "string"
                         },
                         "fields": {
-                          "minItems": 1,
                           "maxItems": 8,
                           "type": "array",
                           "items": {
@@ -17653,6 +18386,660 @@
                             "required": ["id", "label", "kind", "required"],
                             "additionalProperties": false
                           }
+                        },
+                        "actions": {
+                          "maxItems": 4,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 70
+                              },
+                              "primary": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": ["name", "label", "primary"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "screen": {
+                          "type": "object",
+                          "properties": {
+                            "components": {
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "Column"
+                                      },
+                                      "children": {
+                                        "minItems": 1,
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                        }
+                                      }
+                                    },
+                                    "required": ["id", "component", "children"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "Row"
+                                      },
+                                      "children": {
+                                        "minItems": 1,
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                        }
+                                      }
+                                    },
+                                    "required": ["id", "component", "children"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "Text"
+                                      },
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
+                                      }
+                                    },
+                                    "required": ["id", "component", "text"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "Code"
+                                      },
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 4000
+                                      }
+                                    },
+                                    "required": ["id", "component", "text"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "Comparison"
+                                      },
+                                      "rows": {
+                                        "minItems": 2,
+                                        "maxItems": 8,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "label": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 70
+                                            },
+                                            "detail": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 500
+                                            }
+                                          },
+                                          "required": ["label", "detail"],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": ["id", "component", "rows"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "Link"
+                                      },
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 70
+                                      },
+                                      "url": {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "component",
+                                      "text",
+                                      "url"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 70
+                                      },
+                                      "value": {
+                                        "type": "object",
+                                        "properties": {
+                                          "@path": {
+                                            "type": "string",
+                                            "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                          }
+                                        },
+                                        "required": ["@path"],
+                                        "additionalProperties": false
+                                      },
+                                      "@checks": {
+                                        "type": "array",
+                                        "prefixItems": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "condition": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "@call": {
+                                                    "type": "string",
+                                                    "const": "required"
+                                                  },
+                                                  "args": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "value": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "@path": {
+                                                            "type": "string",
+                                                            "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                          }
+                                                        },
+                                                        "required": ["@path"],
+                                                        "additionalProperties": false
+                                                      }
+                                                    },
+                                                    "required": ["value"],
+                                                    "additionalProperties": false
+                                                  }
+                                                },
+                                                "required": ["@call", "args"],
+                                                "additionalProperties": false
+                                              },
+                                              "message": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200
+                                              }
+                                            },
+                                            "required": ["condition"],
+                                            "additionalProperties": false
+                                          }
+                                        ],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "TextField"
+                                      },
+                                      "variant": {
+                                        "type": "string",
+                                        "enum": [
+                                          "shortText",
+                                          "longText",
+                                          "number"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "value",
+                                      "component"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 70
+                                      },
+                                      "value": {
+                                        "type": "object",
+                                        "properties": {
+                                          "@path": {
+                                            "type": "string",
+                                            "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                          }
+                                        },
+                                        "required": ["@path"],
+                                        "additionalProperties": false
+                                      },
+                                      "@checks": {
+                                        "type": "array",
+                                        "prefixItems": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "condition": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "@call": {
+                                                    "type": "string",
+                                                    "const": "required"
+                                                  },
+                                                  "args": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "value": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "@path": {
+                                                            "type": "string",
+                                                            "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                          }
+                                                        },
+                                                        "required": ["@path"],
+                                                        "additionalProperties": false
+                                                      }
+                                                    },
+                                                    "required": ["value"],
+                                                    "additionalProperties": false
+                                                  }
+                                                },
+                                                "required": ["@call", "args"],
+                                                "additionalProperties": false
+                                              },
+                                              "message": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200
+                                              }
+                                            },
+                                            "required": ["condition"],
+                                            "additionalProperties": false
+                                          }
+                                        ],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "DateTimeInput"
+                                      },
+                                      "enableDate": {
+                                        "type": "boolean",
+                                        "const": true
+                                      },
+                                      "enableTime": {
+                                        "type": "boolean",
+                                        "const": false
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "value",
+                                      "component",
+                                      "enableDate"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 70
+                                      },
+                                      "value": {
+                                        "type": "object",
+                                        "properties": {
+                                          "@path": {
+                                            "type": "string",
+                                            "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                          }
+                                        },
+                                        "required": ["@path"],
+                                        "additionalProperties": false
+                                      },
+                                      "@checks": {
+                                        "type": "array",
+                                        "prefixItems": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "condition": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "@call": {
+                                                    "type": "string",
+                                                    "const": "required"
+                                                  },
+                                                  "args": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "value": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "@path": {
+                                                            "type": "string",
+                                                            "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                          }
+                                                        },
+                                                        "required": ["@path"],
+                                                        "additionalProperties": false
+                                                      }
+                                                    },
+                                                    "required": ["value"],
+                                                    "additionalProperties": false
+                                                  }
+                                                },
+                                                "required": ["@call", "args"],
+                                                "additionalProperties": false
+                                              },
+                                              "message": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200
+                                              }
+                                            },
+                                            "required": ["condition"],
+                                            "additionalProperties": false
+                                          }
+                                        ],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "ChoicePicker"
+                                      },
+                                      "variant": {
+                                        "type": "string",
+                                        "enum": [
+                                          "mutuallyExclusive",
+                                          "multipleSelection"
+                                        ]
+                                      },
+                                      "options": {
+                                        "minItems": 2,
+                                        "maxItems": 10,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "label": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 70
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 70
+                                            }
+                                          },
+                                          "required": ["label", "value"],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "value",
+                                      "component",
+                                      "options"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 70
+                                      },
+                                      "value": {
+                                        "type": "object",
+                                        "properties": {
+                                          "@path": {
+                                            "type": "string",
+                                            "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                          }
+                                        },
+                                        "required": ["@path"],
+                                        "additionalProperties": false
+                                      },
+                                      "@checks": {
+                                        "type": "array",
+                                        "prefixItems": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "condition": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "@call": {
+                                                    "type": "string",
+                                                    "const": "required"
+                                                  },
+                                                  "args": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "value": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "@path": {
+                                                            "type": "string",
+                                                            "pattern": "^\\/[a-z][a-zA-Z0-9_]{0,39}$"
+                                                          }
+                                                        },
+                                                        "required": ["@path"],
+                                                        "additionalProperties": false
+                                                      }
+                                                    },
+                                                    "required": ["value"],
+                                                    "additionalProperties": false
+                                                  }
+                                                },
+                                                "required": ["@call", "args"],
+                                                "additionalProperties": false
+                                              },
+                                              "message": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200
+                                              }
+                                            },
+                                            "required": ["condition"],
+                                            "additionalProperties": false
+                                          }
+                                        ],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "CheckBox"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "value",
+                                      "component"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "component": {
+                                        "type": "string",
+                                        "const": "Button"
+                                      },
+                                      "child": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "variant": {
+                                        "type": "string",
+                                        "enum": ["default", "primary"]
+                                      },
+                                      "action": {
+                                        "type": "object",
+                                        "properties": {
+                                          "event": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string",
+                                                "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                              }
+                                            },
+                                            "required": ["name"],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "required": ["event"],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "component",
+                                      "child",
+                                      "action"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "initial": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                              },
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "maxItems": 10,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 70
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": ["components", "initial"],
+                          "additionalProperties": false
                         }
                       },
                       "required": ["requestId", "prompt", "fields"],
@@ -17690,6 +19077,10 @@
                           }
                         ]
                       }
+                    },
+                    "action": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
                     },
                     "update": {
                       "type": "string"

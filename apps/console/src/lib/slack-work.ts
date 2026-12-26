@@ -599,6 +599,7 @@ export async function slackAction(
       questionId: form.requestId,
       requestId: digest([user, p.view.id]),
       values: parsed.values,
+      ...(parsed.action ? { action: parsed.action } : {}),
     }),
     { ...context, defer },
   );
