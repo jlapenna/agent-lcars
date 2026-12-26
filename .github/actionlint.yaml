@@ -7,6 +7,7 @@ self-hosted-runner:
   labels:
     - agent-lcars-ci-control
     - agent-lcars-ci
+    - agent-lcars-ci-light
     - agent-lcars-e2e
 
 # GitHub supports concurrency.queue; pinned actionlint 1.7.12 does not yet.

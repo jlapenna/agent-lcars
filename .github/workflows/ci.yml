@@ -27,13 +27,13 @@ env:
 jobs:
   # The same actionlint, runner-label and schedule checks every fleet
   # repository runs, from this repository's own published workflow. Trusted
-  # refs use the shared runner image's baked scanners on the CI lane (the
-  # control image carries none); fork PRs install them on ubuntu-slim
+  # refs use the shared runner image's baked scanners on the light CI lane
+  # (the control image carries none); fork PRs install them on ubuntu-slim
   # (jlapenna/homelab#3284).
   validation:
     uses: ./.github/workflows/repo-validation.yml
     with:
-      runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-slim"]' || '["agent-lcars-ci"]' }}
+      runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-slim"]' || '["agent-lcars-ci-light"]' }}
       tool-source: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'install' || 'baked' }}
 
   # Keep the two complementary Nx project partitions (#2082). The independent
