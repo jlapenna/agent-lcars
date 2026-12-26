@@ -4,7 +4,6 @@ triggers:
   manual: true
   schedule:
     cron: '0 14 * * 4'
-    timezone: UTC
 execution:
   harness: codex
   fallbackHarnesses: [claude]
