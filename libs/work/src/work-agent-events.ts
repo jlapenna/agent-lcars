@@ -73,5 +73,5 @@ function workItemLink(
     return undefined;
   }
   if (base.protocol !== 'https:') return undefined;
-  return `${base.origin}${base.pathname.replace(/\/+$/u, '')}/work/${encodeURIComponent(workId)}`;
+  return `${base.origin}${base.pathname.replace(/(?<!\/)\/+$/u, '')}/work/${encodeURIComponent(workId)}`;
 }

@@ -2,6 +2,7 @@ import markdown from '@eslint/markdown';
 import { fleetBaseline, fleetEslintPlugin } from '@jlapenna/repo-tools/eslint';
 import nx from '@nx/eslint-plugin';
 import vitest from '@vitest/eslint-plugin';
+import regexp from 'eslint-plugin-regexp';
 import simpleImportSort from 'eslint-plugin-simple-import-sort';
 import unusedImports from 'eslint-plugin-unused-imports';
 import * as jsoncParser from 'jsonc-eslint-parser';
@@ -72,6 +73,26 @@ export default [
     plugins: { fleet: fleetEslintPlugin },
     rules: {
       'fleet/no-server-only-imports-in-client': 'error',
+    },
+  },
+  // The regular expressions CodeQL reports as polynomial, caught here before a
+  // push. Tests are exempt: their input is their own.
+  {
+    files: ['**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'],
+    ignores: ['**/*.{spec,test}.*', '**/*.image-test.*'],
+    plugins: { regexp },
+    rules: {
+      'regexp/no-super-linear-backtracking': ['error', { report: 'potential' }],
+    },
+  },
+  {
+    // Library input is untrusted to CodeQL, so there it also reports a pattern
+    // that rescans from every start position, such as an unanchored `/\/+$/`.
+    files: ['libs/**/*.{ts,tsx,js,mjs,cjs}'],
+    ignores: ['**/*.{spec,test}.*'],
+    plugins: { regexp },
+    rules: {
+      'regexp/no-super-linear-move': ['error', { report: 'potential' }],
     },
   },
   {

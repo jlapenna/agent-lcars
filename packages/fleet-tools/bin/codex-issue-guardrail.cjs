@@ -32,7 +32,7 @@ const UNKNOWN_DIR = Symbol('cd-target-unresolved');
 function ownerRepoFromRemoteUrl(url) {
   const match = url
     .trim()
-    .match(/github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/);
+    .match(/github\.com[:/]+([^:/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/);
   return match ? `${match[1]}/${match[2]}` : null;
 }
 

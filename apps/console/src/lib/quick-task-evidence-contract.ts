@@ -149,7 +149,7 @@ export function isQuickTaskEvidenceFresh(uploadedAt: unknown): boolean {
     return false;
   const created = Date.parse(uploadedAt);
   const now = Date.now();
-  const finerThanClock = /\.\d{3}\d*[1-9]\d*Z$/u.test(uploadedAt);
+  const finerThanClock = /\.\d{3}0*[1-9]\d*Z$/u.test(uploadedAt);
   return (
     Number.isFinite(created) &&
     new Date(created).toISOString().slice(0, 19) === uploadedAt.slice(0, 19) &&

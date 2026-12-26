@@ -54,7 +54,7 @@ function parseFile(file, { required = false } = {}) {
       continue;
     }
 
-    const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/u.exec(
+    const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/u.exec(
       line,
     );
     if (!match) {

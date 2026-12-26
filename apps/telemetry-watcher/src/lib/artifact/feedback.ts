@@ -55,7 +55,7 @@ export interface OutlineCommentRecord {
 const ANCHOR_PREFIX = 'lcars-anchor:';
 const ANCHOR_KIND_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/u;
 const ATTACHMENT_HEADER_PATTERN =
-  /^📎\s*(.+?)\s+\(attachment\s+([0-9a-f-]{36})\)(.*)$/u;
+  /^📎\s*(\S+(?:\s+\S+)*?)\s+\(attachment\s+([0-9a-f-]{36})\)(.*)$/u;
 
 export function proseMirrorText(
   node: OutlineProseMirrorNode | undefined,
