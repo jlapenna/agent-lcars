@@ -1,4 +1,8 @@
-import type { Run, Task } from '@agent-lcars/orchestrator';
+import {
+  MAX_WAITING_MESSAGES,
+  type Run,
+  type Task,
+} from '@agent-lcars/orchestrator';
 import { describe, expect, it } from 'vitest';
 
 import { itemRunViewSchema } from './contract';
@@ -222,6 +226,41 @@ describe('toItemView', () => {
     expect(view({})).toBeUndefined();
     expect(view({ queue, params: { mode: 'review' } })).toBeUndefined();
     expect(view({ queue, state: 'finished' })).toBeUndefined();
+  });
+
+  it('stops advertising replies when a pending event fills the last slot', () => {
+    const active = run(1, 'running', {
+      params: { mode: 'implement' },
+      queue: { drive: 'driver' } as Run['queue'],
+    });
+    const waitingReplies = Array.from(
+      { length: MAX_WAITING_MESSAGES - 1 },
+      (_, i) => ({
+        runId: active.runId,
+        requestId: `reply-${i}`,
+        pipeline: active.pipeline,
+        params: { mode: 'reply', reply: `message ${i}` },
+        receivedAt: T,
+      }),
+    );
+    const view = (eventResumes?: Task['eventResumes']) =>
+      toItemView({
+        workId: WORK_ID,
+        task: task({ activeRunId: active.runId, waitingReplies, eventResumes }),
+        runs: [active],
+      });
+
+    expect(view().takesReplies).toBe(true);
+    expect(
+      view({
+        received: 1,
+        admitted: 0,
+        recent: ['sub:event'],
+        pending: [
+          { seq: 1, deliveryId: 'sub:event', notice: 'Ready', receivedAt: T },
+        ],
+      }).takesReplies,
+    ).toBeUndefined();
   });
 
   it('projects task, runs, and sessions', () => {
