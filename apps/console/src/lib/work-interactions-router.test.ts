@@ -288,6 +288,7 @@ it('keys a question on a GitHub issue by its task and resumes only a queued park
   };
   docs.set(runPath, parked);
   let labels: string[] = [];
+  let anchorState = 'open';
   const grant = {
     principal: operator.principal,
     pipelines: ['codex'],
@@ -300,7 +301,10 @@ it('keys a question on a GitHub issue by its task and resumes only a queued park
       store: {
         readTask: async () => ({ task: owner }),
         readRun: async () => parked,
-        readGithubAnchorProjection: async () => ({ state: 'open', labels }),
+        readGithubAnchorProjection: async () => ({
+          state: anchorState,
+          labels,
+        }),
       },
     },
   };
@@ -346,6 +350,15 @@ it('keys a question on a GitHub issue by its task and resumes only a queued park
   });
   await reconcile('2026-12-01T00:10:00Z');
   expect(docs.get(record)?.['pending']).toBe(true);
+  await reconcile('2026-12-01T02:00:00Z');
+  expect(docs.get(record)?.['pending']).toBe(false);
+
+  // A closed item can keep its label, and its answer still stops retrying.
+  docs.set(record, { ...docs.get(record), pending: true });
+  labels = ['status:needs-human'];
+  await reconcile('2026-12-01T02:00:00Z');
+  expect(docs.get(record)?.['pending']).toBe(true);
+  anchorState = 'closed';
   await reconcile('2026-12-01T02:00:00Z');
   expect(docs.get(record)?.['pending']).toBe(false);
 });

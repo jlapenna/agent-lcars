@@ -55,8 +55,8 @@ const os = implement(interactionsContract).$context<Context>();
 const records = () => interactionDb().collection('work-interactions');
 // Reviews and reports hand off without a question.
 const ASKING_MODES = new Set(['implement', 'reply', 'event']);
-// GitHub reports the label a park adds a little later. After this long, a
-// missing one means that somebody took the item off the queue.
+// GitHub reports the label a park adds a little later. After this long, an
+// item that is closed or has no label was taken off the queue.
 const LABEL_WAIT_MS = 60 * 60 * 1000;
 
 function answerDigest(input: Extract<Interaction, { values: unknown }>) {
@@ -427,7 +427,7 @@ async function takenOffQueue(
   )
     return false;
   const item = await context.runtime.store.readGithubAnchorProjection(task);
-  return !item?.labels.includes('status:needs-human');
+  return item?.state !== 'open' || !item.labels.includes('status:needs-human');
 }
 
 // A live answer may commit just before the runner parks. Reconcile only

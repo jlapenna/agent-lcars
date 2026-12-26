@@ -61,6 +61,12 @@ export function useAgentQuestion(id: string, runId?: string) {
   return view?.id === id && view.runId === runId ? view : undefined;
 }
 
+/** The question while it still waits for its answer. An answered one stays on
+ * the run, which may since have stopped for another reason. */
+export function openQuestion(view: InteractionView | undefined) {
+  return view?.form && !view.answeredBy ? view : undefined;
+}
+
 function PublicUpdate({ view }: { view: InteractionView }) {
   if (!view.update) return null;
   return (

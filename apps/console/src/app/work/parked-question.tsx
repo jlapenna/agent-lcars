@@ -9,7 +9,7 @@ import { repoItemKey } from '../../lib/watched-repo';
 import { type ActionResult, continueGithubWork } from '../actions';
 import { ReplyDialog } from '../item/reply-dialog';
 import { NewSessionCheckbox } from '../new-session-checkbox';
-import { AgentForm, useAgentQuestion } from './agent-form';
+import { AgentForm, openQuestion, useAgentQuestion } from './agent-form';
 import { useResolution } from './triage';
 
 export interface Question {
@@ -28,7 +28,7 @@ export function ParkedQuestion({
   question: Question;
   label: string;
 }) {
-  const asked = useAgentQuestion(id, question.runId);
+  const asked = openQuestion(useAgentQuestion(id, question.runId));
   return (
     <section
       aria-label="Decision needed"
@@ -37,12 +37,8 @@ export function ParkedQuestion({
     >
       <div className="desk-question">
         <small>Agent paused · {label}</small>
-        {asked?.form ? (
-          <AgentForm view={asked} />
-        ) : (
-          <strong>{question.ask}</strong>
-        )}
-        {!asked?.form && question.options.length > 0 && (
+        {asked ? <AgentForm view={asked} /> : <strong>{question.ask}</strong>}
+        {!asked && question.options.length > 0 && (
           <ul aria-label="Options from the agent">
             {question.options.map((option) => (
               <li key={option}>{option}</li>
@@ -77,12 +73,11 @@ export function AnswerAgent({
   const [fresh, setFresh] = useState(false);
   const [feedback, setFeedback] = useState<ActionResult>();
   const [pending, start] = useTransition();
-  const asked = useAgentQuestion(
-    repoItemKey(item.repo, item.number),
-    question.runId,
+  const asked = openQuestion(
+    useAgentQuestion(repoItemKey(item.repo, item.number), question.runId),
   );
   // The question is answered where it is shown.
-  if (asked?.form) return null;
+  if (asked) return null;
   if (feedback?.ok) return <Text role="status">{feedback.note}</Text>;
   return (
     <Stack gap="xs">

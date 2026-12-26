@@ -179,7 +179,7 @@ The answer is not posted to GitHub. The public park comment still carries the
 `Human ask:`, so a reader without Console access can see what is blocked.
 Review and report runs keep their existing handoff.
 
-While the question is open, Console shows it in place of the offered choices
+While the question is open and unanswered, Console shows it in place of the offered choices
 and the Answer agent button, and refuses a plain Console or API answer. A new
 GitHub comment that would continue the parked run still does. It starts a new
 round, and the question closes unanswered. Slack threads belong to native Work,

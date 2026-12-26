@@ -69,7 +69,7 @@ import { RetriggerButton } from './retrigger-button';
 import { RetryReplyDispatch } from './retry-reply-dispatch';
 import { TakeoverCommand } from './takeover-command';
 import { UnstickPrsButton } from './unstick-prs-button';
-import { AgentForm, useAgentQuestion } from './work/agent-form';
+import { AgentForm, openQuestion, useAgentQuestion } from './work/agent-form';
 
 // SegmentedControl needs a real value for "no agent" - it has no empty
 // state - so the sentinel stands in for `undefined` at the control boundary
@@ -248,11 +248,12 @@ export function ActionItemCard({
   variant?: 'card' | 'workspace';
   onReplyDraftChange?: (hasDraft: boolean) => void;
 }) {
-  const question = useAgentQuestion(
-    repoItemKey(item.repo, item.number),
-    item.actionTypes.includes('needs-human') ? item.decisionRunId : undefined,
+  const asked = openQuestion(
+    useAgentQuestion(
+      repoItemKey(item.repo, item.number),
+      item.actionTypes.includes('needs-human') ? item.decisionRunId : undefined,
+    ),
   );
-  const asked = question?.form ? question : undefined;
   const handoff = issueHumanDecision(item);
   // The question itself takes the place of the choices in the handoff.
   const decision = asked ? undefined : handoff;

@@ -22,7 +22,7 @@ import { WorkItemSummary } from './item/item-summary';
 import { NewSessionCheckbox } from './new-session-checkbox';
 import { RelativeTime } from './relative-time';
 import { replyAdmissionMessage } from './reply-admission-message';
-import { AgentForm, useAgentQuestion } from './work/agent-form';
+import { AgentForm, openQuestion, useAgentQuestion } from './work/agent-form';
 import type { ReplyAction } from './work/work-actions';
 
 export function NativeDecisionDetail({
@@ -58,8 +58,7 @@ export function NativeDecisionDetail({
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState<string>();
   // The open question is the decision, so it comes before the agent's context.
-  const openQuestion =
-    !draftOnly && question?.form && !question.answeredBy ? question : undefined;
+  const asked = draftOnly ? undefined : openQuestion(question);
   const [pending, startTransition] = useTransition();
   const notifyDraft = useEffectEvent((hasDraft: boolean) =>
     onReplyDraftChange?.(hasDraft),
@@ -130,13 +129,13 @@ export function NativeDecisionDetail({
             · <RelativeTime iso={nativeCardTime(card)} />
           </Text>
         )}
-      {decision && decision.ask !== openQuestion?.form?.prompt && (
+      {decision && decision.ask !== asked?.form?.prompt && (
         <Text size="sm" fw={600} aria-label="Human ask">
           {decision.ask}
         </Text>
       )}
-      {openQuestion && <AgentForm view={openQuestion} disabled={!canReply} />}
-      {!openQuestion && decision && parkedRunId && (
+      {asked && <AgentForm view={asked} disabled={!canReply} />}
+      {!asked && decision && parkedRunId && (
         <HumanDecisionButtons
           decision={decision}
           disabled={
@@ -174,8 +173,7 @@ export function NativeDecisionDetail({
           )}
         </div>
       )}
-      {openQuestion ? null : replyToWorkItem &&
-        (canReply || text || pending) ? (
+      {asked ? null : replyToWorkItem && (canReply || text || pending) ? (
         <>
           <Textarea
             style={{ width: '100%' }}

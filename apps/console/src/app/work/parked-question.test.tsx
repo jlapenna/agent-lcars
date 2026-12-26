@@ -264,3 +264,33 @@ it('answers an open question where it is shown, in place of the plain reply', as
     ),
   );
 });
+
+it('shows the later handoff of a run that already read its answer', async () => {
+  const question = parkedQuestion(item, history, 'joe')!;
+  const fetch = vi.fn(async () =>
+    Response.json({
+      id: 'org/repo#12',
+      runId: 'org/repo#12/r1',
+      state: 'parked',
+      form: {
+        requestId: 'day',
+        prompt: 'Which day?',
+        fields: [{ id: 'day', label: 'Day', kind: 'date', required: true }],
+      },
+      answeredBy: 'user:joe',
+      values: { day: '2027-01-04' },
+    }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  render(
+    <MantineProvider>
+      <ParkedQuestion id="org/repo#12" question={question} label="PR #12" />
+      <AnswerAgent item={item} question={question} />
+    </MantineProvider>,
+  );
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  await act(async () => {});
+  expect(screen.queryByText('Which day?')).toBe(null);
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  expect(screen.getByRole('button', { name: 'Answer agent' })).toBeVisible();
+});
