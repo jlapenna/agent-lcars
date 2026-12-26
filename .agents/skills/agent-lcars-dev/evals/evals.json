@@ -14,13 +14,13 @@
       "files": []
     },
     {
-      "name": "console-change-local-build",
-      "prompt": "My change touches apps/console in the agent-lcars repo and the pre-push hook is taking ages running some build. Is that expected, do I need to run the full E2E suite locally too, and what do I need to do before I can say the change is done?",
-      "expected_output": "Explains the Console-affected push intentionally runs the console build smoke locally (tunable via LCARS_CONSOLE_BUILD_CPUS), local E2E is optional, and the definition-of-done lives in the verify reference.",
+      "name": "console-change-local-checks",
+      "prompt": "My change touches apps/console in the agent-lcars repo and I am about to push. Do I need to build the console locally first, do I need to run the full E2E suite locally too, and what do I need to do before I can say the change is done?",
+      "expected_output": "Explains that pushes never build locally because CI's Console job builds and smoke-tests the production bundle, local E2E is optional, and the definition of done lives in the verify reference.",
       "assertions": [
-        "Explains that tools/console-build-smoke.sh runs the real production console bundle build on apps/console-affected pushes and that this is intentional",
+        "Explains that no local build is required before pushing because CI's Console job builds @agent-lcars/console:bundle and runs tools/console-standalone-smoke.sh",
         "States that local E2E (tools/e2e-local.sh) is optional and never a delivery prerequisite because CI runs the required E2E check",
-        "Points to references/verify.md as the definition of done before declaring the change complete, and mentions LCARS_CONSOLE_BUILD_CPUS as the supported concurrency control"
+        "Points to references/verify.md as the definition of done before declaring the change complete"
       ],
       "id": 2,
       "files": []
