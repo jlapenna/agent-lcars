@@ -61,6 +61,7 @@ export async function refreshJobCatalog(
     (job) => job.repository === repository,
   );
   const signal = AbortSignal.timeout(20000);
+  // Complete only once every manifest was read; until then it can have gaps.
   const rows: CatalogJob[] = [];
   try {
     const source = await openRepositorySource(
@@ -199,7 +200,9 @@ export async function refreshJobCatalog(
   } catch (error) {
     // Jobs first seen by this refresh too: a write beside the failed one may
     // have activated them.
-    for (const id of new Set([...existing, ...rows].map((job) => job.id)))
+    const ids = new Set(existing.map((job) => job.id));
+    rows.forEach((row) => ids.add(row.id)); // forEach skips gaps.
+    for (const id of ids)
       await store.mutate(id, undefined, (current) => {
         if (!current || Date.parse(current.refreshedAt) > now.getTime())
           return {};

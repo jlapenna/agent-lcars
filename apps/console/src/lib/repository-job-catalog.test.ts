@@ -615,6 +615,28 @@ it('leaves no new job enabled when a write beside it fails', async () => {
   ]);
 });
 
+it('disables stored jobs when a job directory has an invalid name', async () => {
+  const store = new MemoryJobStore();
+  const refresh = (jobs: Parameters<typeof github>[0][string]) => {
+    vi.stubGlobal('fetch', github({ 'owner/repo': jobs }));
+    return refreshJobCatalog(
+      store,
+      'owner/repo',
+      tokens(),
+      new Date(),
+      () => 'user:joe',
+    );
+  };
+  await refresh({ audit: catalogFiles() });
+  expect([...store.rows.values()]).toMatchObject([{ enabled: true }]);
+  await expect(
+    refresh({ 'Not Valid': catalogFiles(), audit: catalogFiles() }),
+  ).rejects.toThrow();
+  expect([...store.rows.values()]).toMatchObject([
+    { name: 'audit', enabled: false, error: 'Source refresh failed' },
+  ]);
+});
+
 it('names the enabled repositories a tick had no time to refresh', async () => {
   const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
   const store = new MemoryJobStore();
