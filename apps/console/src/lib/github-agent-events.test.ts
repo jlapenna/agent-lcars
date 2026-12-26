@@ -212,6 +212,7 @@ describe('githubAgentEventCandidates: reviews and threads', () => {
         link: `${PR_URL}#pullrequestreview-1`,
         occurredAt: '2026-11-25T11:30:00Z',
         detail: 'changes_requested',
+        review: { repository: 'JLapenna/Homelab', number: 7 },
       },
     ]);
   });
@@ -548,13 +549,16 @@ describe('finishedChecks', () => {
         run(5, 'completed', 'timed_out'),
         run(4, 'completed', 'skipped'),
       ]),
-    ).toEqual({ id: `github.checks.${SHA}.9`, detail: '2 failed' });
+    ).toMatchObject({
+      id: `github.checks.${SHA}.9`,
+      detail: '2 failed: check-5, check-9',
+    });
     expect(
       finishedChecks(SHA, [
         run(3, 'completed', 'success'),
         run(4, 'completed', 'neutral'),
       ]),
-    ).toEqual({ id: `github.checks.${SHA}.4`, detail: 'all passed' });
+    ).toMatchObject({ id: `github.checks.${SHA}.4`, detail: 'all passed' });
   });
 
   it('counts only the newest run of each check, ignoring superseded runs', () => {
@@ -569,7 +573,7 @@ describe('finishedChecks', () => {
         run(12, 'completed', 'success', 'E2E'),
         run(13, 'completed', 'success', 'Full verification (console)'),
       ]),
-    ).toEqual({ id: `github.checks.${SHA}.13`, detail: 'all passed' });
+    ).toMatchObject({ id: `github.checks.${SHA}.13`, detail: 'all passed' });
   });
 
   it('still waits on, and fails for, the newest run of a check', () => {
@@ -584,6 +588,9 @@ describe('finishedChecks', () => {
         run(1, 'completed', 'success', 'Verify'),
         run(5, 'completed', 'cancelled', 'Verify'),
       ]),
-    ).toEqual({ id: `github.checks.${SHA}.5`, detail: '1 failed' });
+    ).toMatchObject({
+      id: `github.checks.${SHA}.5`,
+      detail: '1 failed: Verify',
+    });
   });
 });

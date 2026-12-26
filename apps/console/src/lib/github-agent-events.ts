@@ -27,7 +27,7 @@ import { z } from 'zod';
  * | `issue_comment` `created` on a pull request    | `github:pr`    | `comment`          |                                   |
  * | `issue_comment` `created` on an issue          | `github:issue` | `comment`          |                                   |
  * | `issues` `closed` / `reopened`                 | `github:issue` | `closed`/`reopened`| `closed`: the state reason        |
- * | `check_run` `completed`, every run on the head complete | `github:pr` | `checks-finished` | `all passed` / `<n> failed` (derived) |
+ * | `check_run` `completed`, every run on the head complete | `github:pr` | `checks-finished` | `all passed` / `<n> failed: <names>` (derived) |
  * | `workflow_run` `completed`                     | `github:run`   | `completed`        | the run's conclusion              |
  *
  * Not mapped: `ready_for_review` and `converted_to_draft` (the model has no
@@ -103,6 +103,8 @@ export interface GithubAgentEventCandidate {
   readonly link?: string;
   readonly detail?: string;
   readonly derive?: GithubDerivedRead;
+  /** The reviewed pull request, whose state completes the detail. */
+  readonly review?: { readonly repository: string; readonly number: number };
 }
 
 export interface GithubWebhookDelivery {
@@ -367,6 +369,7 @@ function reviewEvents(
       actor,
       link: review.html_url ?? pr.html_url,
       detail: review.state.toLowerCase(),
+      review: { repository: repository.full_name, number: pr.number },
     },
   ];
 }
@@ -573,7 +576,12 @@ export function githubAgentEventCandidates(
 export function finalizeGithubAgentEvent(
   candidate: GithubAgentEventCandidate,
 ): AgentEvent | undefined {
-  const { derive: _derive, createdCommentId: _receipt, ...fields } = candidate;
+  const {
+    derive: _derive,
+    review: _review,
+    createdCommentId: _receipt,
+    ...fields
+  } = candidate;
   const { actor: _actor, ...anonymous } = fields;
   const { link: _link, ...unlinked } = fields;
   const { link: _anonymousLink, ...bare } = anonymous;
@@ -584,4 +592,9 @@ export function finalizeGithubAgentEvent(
   return undefined;
 }
 
-export { type CheckRunState, finishedChecks } from '@agent-lcars/work';
+export {
+  agentEventDetail,
+  type CheckRunState,
+  checksDetail,
+  finishedChecks,
+} from '@agent-lcars/work';
