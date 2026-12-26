@@ -182,6 +182,9 @@ from one project:
   current base. Do not narrow it to a list of paths: a new contract test could
   read a file outside the list and a stale pass would hide the failure.
 
+Nx hashes file contents only, not symlinks or executable bits. Both targets
+therefore also hash what the Git index records for the ones they depend on.
+
 A test that starts reading a file outside its target's inputs must add that
 file to the inputs in the same change.
 
