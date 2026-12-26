@@ -127,7 +127,10 @@ existing handling and never changes it:
   request's state, described below. Checks on a commit the pull request has
   since moved past (a push while the delivery was queued) produce no event. A
   failed or truncated read produces no event and no retry. A routing failure answers 500 and Cloud Tasks retries the
-  delivery, up to the same attempt cap as admission.
+  delivery, up to the same attempt cap as admission. The log names each
+  cause. A delivery that only waits for GitHub to compute mergeability is
+  retried the same way but logged at info, not error; a mergeability read that
+  fails, and a delivery dropped at the cap, are errors.
 - Event ids are `github.<X-GitHub-Delivery>.<kind>`, so a redelivery is
   idempotent. `checks-finished` is identified by the head and its newest
   check run instead, so a burst of completions becomes one notice.
