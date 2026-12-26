@@ -16,6 +16,7 @@ import { renderCardMarkdown } from './render-card-markdown';
 // actions.ts is 'use server' and pulls in auth/firestore/GitHub client -
 // out of scope here, matching the pattern in action-items-board.test.tsx.
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(''),
 }));
@@ -103,6 +104,65 @@ describe('ActionItemCard', () => {
       item.humanDecision?.runId,
       { kind: 'option', label: 'Keep 90 days' },
     );
+  });
+
+  it('restores the same run’s later handoff choices after a form is answered', async ({
+    onTestFinished,
+  }) => {
+    const runId = 'org/repo#1/r1';
+    const question = {
+      id: 'org/repo#1',
+      runId,
+      state: 'parked',
+      form: {
+        requestId: 'day',
+        prompt: 'Which day?',
+        fields: [{ id: 'day', label: 'Day', kind: 'date', required: true }],
+      },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(question))
+        .mockResolvedValueOnce(
+          Response.json({
+            ...question,
+            answeredBy: 'user:operator',
+            values: { day: '2027-01-04' },
+          }),
+        ),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    renderCard(
+      makeItem({
+        repo: { owner: 'org', name: 'repo' },
+        url: 'https://github.com/org/repo/issues/1',
+        actionTypes: ['needs-human'],
+        decisionRunId: runId,
+        humanDecision: {
+          runId,
+          ask: 'Which time?',
+          choices: [
+            { kind: 'option', label: 'Morning' },
+            { kind: 'option', label: 'Evening' },
+          ],
+        },
+      }),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'Answer question' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Morning' })).toBeNull();
+
+    window.dispatchEvent(new Event('lcars:work-refresh'));
+    expect(
+      await screen.findByRole('button', { name: 'Morning' }),
+    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Evening' })).toBeEnabled();
+    expect(screen.queryByText('Which day?')).toBeNull();
   });
 
   it('keeps GitHub text without a verified run from adding approval controls', () => {
