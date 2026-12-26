@@ -978,7 +978,9 @@ failed turn and is synchronous for the same reason.
 It attaches the session for
 [event notices](event-subscriptions.md#attached-sessions) from `session.start`,
 reports `session.state`, and attaches again under the new session ID after
-`/clear`. It never reads prompts or tool data. It was checked on 2.1.358.
+`/clear`. Its `session.append` hook trims Claude Code's closing paragraph from
+the notices it submitted and passes every other row on unread. It was checked on
+2.1.358.
 
 ### 5.2 Codex (`~/.codex/hooks.json`, and `$CODEX_HOME/hooks.json` on runners)
 

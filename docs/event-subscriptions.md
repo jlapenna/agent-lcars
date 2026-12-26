@@ -112,6 +112,12 @@ time:
 - **Idle only.** `--deliver idle` notices wait until the session reports `idle`.
 - **Falling back.** After a stream closes or the agent starts, the agent waits
   ten seconds for the session to attach before it uses another channel.
+- **Claude Code's frame.** Claude Code puts "The lcars-notices plugin sent a
+  message" above a submitted notice and a paragraph about how it surfaces plugin
+  prompts below it. The mod removes that closing paragraph from its own notices
+  and keeps the first line, so a notice never reads as the person's own words.
+  For the same reason it does not submit with `asUser`. If a Claude Code release
+  rewords the paragraph, the notice arrives with it.
 - **Scope.** A session whose hook state records its end gets nothing. Subagent
   sessions and dispatched runs (`LCARS_RUN_ID`) never attach. A second process
   attaching the same session replaces the first, which does not reconnect until
