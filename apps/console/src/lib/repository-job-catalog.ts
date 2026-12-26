@@ -80,16 +80,15 @@ export async function refreshJobCatalog(
         };
         const manifestText = await blob(manifest);
         const manifestDoc = parseDocument(manifestText, { uniqueKeys: true });
-        const manifestExecution =
+        const parsed =
           manifestDoc.errors.length === 0
-            ? (
-                manifestDoc.toJS({ maxAliasCount: 0 }) as {
-                  execution?: { prompt?: unknown };
-                } | null
-              )?.execution
+            ? (manifestDoc.toJS({ maxAliasCount: 0 }) as {
+                uses?: unknown;
+                execution?: { prompt?: unknown };
+              } | null)
             : undefined;
         const companionPath =
-          manifestExecution?.prompt === './prompt.md'
+          parsed?.execution?.prompt === './prompt.md'
             ? `${jobName}/prompt.md`
             : `${jobName}/recipe.yaml`;
         const companion = entries.find((entry) => entry.path === companionPath);
@@ -98,7 +97,8 @@ export async function refreshJobCatalog(
           source.revision,
           jobName,
           manifestText,
-          await blob(companion),
+          // A built-in job's prompt ships with the Console.
+          parsed?.uses === undefined ? await blob(companion) : undefined,
         );
       } catch (error) {
         row.error =

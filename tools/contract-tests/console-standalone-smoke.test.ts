@@ -26,8 +26,12 @@ async function fixture(kind: string) {
     standalone,
     'node_modules/.pnpm/@google-cloud+tasks@1/node_modules/@google-cloud/tasks/build/protos',
   );
+  const builtinJobs = [repo, standalone].map((base) =>
+    path.join(base, 'apps/console/builtin-jobs/sample'),
+  );
   await Promise.all([
     mkdir(path.join(repo, 'tools'), { recursive: true }),
+    ...builtinJobs.map((directory) => mkdir(directory, { recursive: true })),
     mkdir(path.join(standalone, 'apps/console'), { recursive: true }),
     mkdir(path.join(standalone, 'dist/apps/console/.next/server'), {
       recursive: true,
@@ -44,6 +48,10 @@ async function fixture(kind: string) {
     ),
     writeFile(path.join(standalone, 'apps/console/server.js'), server),
     writeFile(path.join(protos, 'protos.json'), '{}'),
+    ...builtinJobs.flatMap((directory) => [
+      writeFile(path.join(directory, 'job.yaml'), 'version: 1\n'),
+      writeFile(path.join(directory, 'prompt.md'), 'Report.\n'),
+    ]),
     writeFile(
       path.join(bin, 'node'),
       `#!${process.execPath}\nif (process.argv[2] === '-e') process.stdout.write('fixture-unregistered-key');\nelse if (process.argv[2].endsWith('console-standalone-externals.mjs')) console.log('Fixture dependency check');\nelse require(process.argv[2]);\n`,

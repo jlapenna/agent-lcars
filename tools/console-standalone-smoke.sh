@@ -20,6 +20,11 @@ if [ "${#proto_files[@]}" -ne 1 ]; then
   exit 1
 fi
 
+if ! diff -r apps/console/builtin-jobs "$standalone_src/apps/console/builtin-jobs"; then
+  echo "The standalone bundle does not carry the built-in jobs." >&2
+  exit 1
+fi
+
 smoke_dir="$(mktemp -d)"
 server_pid=''
 stop_server() {

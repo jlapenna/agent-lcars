@@ -355,6 +355,18 @@ export function JobDetail({
                   <dt>Job key</dt>
                   <dd>{job.name}</dd>
                 </div>
+                {definition.builtin ? (
+                  <div>
+                    <dt>Built-in job</dt>
+                    <dd>
+                      <a
+                        href={`https://github.com/jlapenna/agent-lcars/tree/main/apps/console/builtin-jobs/${definition.builtin}`}
+                      >
+                        {definition.builtin}
+                      </a>
+                    </dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt>Commit</dt>
                   <dd>

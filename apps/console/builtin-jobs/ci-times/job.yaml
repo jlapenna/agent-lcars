@@ -1,0 +1,33 @@
+version: 1
+description: Weekly CI time analysis. Finds regressions of 10% or more, traces the root cause and opens one protected fix PR, or reports a clean week.
+triggers:
+  manual: true
+  schedule:
+    cron: '0 6 * * 4'
+    timezone: America/Los_Angeles
+execution:
+  harness: codex
+  fallbackHarnesses: [claude]
+  prompt: ./prompt.md
+  profile: repository
+  timeout: 80m
+  maxAttempts: 2
+  resources:
+    requests: { cpu: 2, memory: 6Gi, storage: 24Gi }
+    limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
+inputs: {}
+parameters:
+  - key: workflows
+    description: Workflow files to measure, separated by spaces, such as ci.yml e2e.yml.
+    input_type: string
+    requirement: required
+  - key: instructions
+    description: Rules and facts only this repository needs.
+    input_type: string
+    requirement: optional
+    default: 'None.'
+concurrency: { maxRuns: 1, overlap: skip }
+state: { previousSuccessfulResult: true }
+result:
+  contract: deliverable-v1
+  requiredArtifacts: [report.md]

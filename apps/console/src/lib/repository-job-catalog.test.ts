@@ -730,3 +730,37 @@ it('refreshes a repository with more than the former 50-job cap', async () => {
   expect(store.rows.size).toBe(60);
   expect([...store.rows.values()].every((row) => row.definition)).toBe(true);
 });
+
+it('activates a built-in job from its manifest alone', async () => {
+  const store = new MemoryJobStore();
+  vi.stubGlobal(
+    'fetch',
+    github({
+      'owner/jobs': {
+        ci: {
+          manifest: stringify({
+            version: 1,
+            uses: 'ci-times',
+            with: { workflows: 'ci.yml' },
+          }),
+        },
+        broken: { manifest: stringify({ version: 1, uses: 'nope' }) },
+      },
+    }),
+  );
+  await refreshJobCatalogs(
+    store,
+    ['owner/jobs'],
+    tokens,
+    Date.now() + 45_000,
+    () => 'svc:scheduler',
+  );
+  expect(store.rows.get(jobKey('owner/jobs', 'ci'))).toMatchObject({
+    enabled: true,
+    definition: { builtin: 'ci-times', name: 'ci' },
+  });
+  expect(store.rows.get(jobKey('owner/jobs', 'broken'))).toMatchObject({
+    enabled: false,
+    error: expect.stringContaining('Unknown built-in job "nope"'),
+  });
+});
