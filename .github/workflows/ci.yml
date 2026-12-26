@@ -403,7 +403,7 @@ jobs:
           direct_runner_pid=$!
           direct_runner_status=0
           firestore_status=0
-          ./tools/nx run @agent-lcars/orchestrator:test-firestore || firestore_status=$?
+          ./tools/nx run @agent-lcars/console:test-firestore || firestore_status=$?
           wait "$direct_runner_pid" || direct_runner_status=$?
           if (( direct_runner_status != 0 || firestore_status != 0 )); then
             echo "::error::Integration contracts failed (direct-runner=$direct_runner_status, Firestore=$firestore_status)."

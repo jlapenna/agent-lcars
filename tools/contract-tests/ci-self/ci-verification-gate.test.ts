@@ -75,7 +75,7 @@ exit ${status}
           `#!/usr/bin/env bash
 case "$*" in
   "run @agent-lcars/runner-autoscaler:test-direct-runner") exec bash direct.sh ;;
-  "run @agent-lcars/orchestrator:test-firestore") exec bash firestore.sh ;;
+  "run @agent-lcars/console:test-firestore") exec bash firestore.sh ;;
   *) exit 92 ;;
 esac
 `,
