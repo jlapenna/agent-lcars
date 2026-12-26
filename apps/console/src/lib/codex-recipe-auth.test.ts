@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { logger } from '@agent-lcars/logging';
 import {
   isRefusal,
   MemoryStore,
@@ -280,4 +281,89 @@ it('physical exit survives ambiguous cleanup and exact generation recovery', asy
   expect(recovered?.state).toBe('finished');
   expect(recovered?.credentialOperation).toBeUndefined();
   expect(recovered?.queue?.state).toBe('retired');
+});
+
+const REFRESH_DUE_AT = '2026-11-16T19:00:00.000Z';
+function renewedLogin(): string {
+  const claims = Buffer.from(
+    JSON.stringify({ exp: Date.parse(REFRESH_DUE_AT) / 1000 }),
+  ).toString('base64url');
+  return Buffer.from(
+    JSON.stringify({
+      tokens: {
+        access_token: `header.${claims}.signature`,
+        refresh_token: 'refresh-fixture',
+      },
+    }),
+  ).toString('base64');
+}
+
+it('logs whether a renewed Codex login was saved, without token text', async () => {
+  const structured = vi.spyOn(logger, 'structured').mockReturnValue(undefined);
+  const events = (component: string) =>
+    structured.mock.calls
+      .map(([, , fields]) => fields as Record<string, unknown>)
+      .filter((fields) => fields['component'] === component);
+  try {
+    const saved = await recipeFixture();
+    const generation = saved.restored.body.generation;
+    const renewed = {
+      generation,
+      restoredSha256: saved.restored.body.sha256,
+      authBase64: renewedLogin(),
+    };
+    await recoverCodexCredentialOperations(saved.context);
+    expect(events('lcars-codex-login-state')).toEqual([
+      { component: 'lcars-codex-login-state', refreshDueAt: null },
+    ]);
+    expect((await saved.call('PUT', renewed)).status).toBe(200);
+    // An exact retry of a confirmed save is not a second renewal.
+    expect((await saved.call('PUT', renewed)).status).toBe(200);
+    expect(events('lcars-codex-login')).toEqual([
+      {
+        component: 'lcars-codex-login',
+        outcome: 'renewed',
+        runId: saved.runId,
+        restoredGeneration: generation,
+        refreshDueAt: REFRESH_DUE_AT,
+      },
+    ]);
+    await recoverCodexCredentialOperations(saved.context);
+    expect(events('lcars-codex-login-state')[1]).toEqual({
+      component: 'lcars-codex-login-state',
+      refreshDueAt: REFRESH_DUE_AT,
+    });
+
+    structured.mockClear();
+    const replaced = await recipeFixture();
+    replaced.fake.seed(codexCentralAuthObject(), Buffer.from('{"tokens":{}}'));
+    expect((await replaced.call('PUT', renewed)).status).not.toBe(200);
+    expect(events('lcars-codex-login').map((e) => e['outcome'])).toEqual([
+      'save_failed',
+    ]);
+
+    structured.mockClear();
+    const refused = await recipeFixture();
+    const unchanged = {
+      ...renewed,
+      authBase64: Buffer.from(
+        '{"tokens":{"access":"original-fixture"}}',
+      ).toString('base64'),
+    };
+    expect((await refused.call('PUT', unchanged)).status).toBe(200);
+    expect(events('lcars-codex-login')).toEqual([]);
+    const rejected = await recipeFixture();
+    await rejected.call('PUT', {
+      ...unchanged,
+      authFailure: 'refresh-token-reused',
+    });
+    expect(events('lcars-codex-login').map((e) => e['outcome'])).toEqual([
+      'rejected',
+    ]);
+    expect(JSON.stringify(structured.mock.calls)).not.toMatch(
+      /refresh-fixture|original-fixture|signature/,
+    );
+  } finally {
+    structured.mockRestore();
+  }
 });
