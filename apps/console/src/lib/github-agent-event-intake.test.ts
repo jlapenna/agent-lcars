@@ -486,7 +486,7 @@ describe('routeGithubAgentEvents', () => {
       await routeGithubAgentEvents(checkRun(), deps);
       expect(notices(publish)[0]).toMatchObject({
         detail:
-          '2 failed: Full verification (console) at Check contracts, Verify - 1 open thread, merge blocked',
+          '2 failed: Full verification console at Check contracts, Verify - 1 open thread, merge blocked',
       });
     });
 

@@ -136,7 +136,7 @@ A notice's detail starts with the outcome that `kind:outcome` selectors match,
 and says enough that most readers need no lookup:
 
 ```text
-checks-finished (2 failed: Full verification (console) at Check contracts, Verify - 1 open thread, merge blocked)
+checks-finished (2 failed: Full verification console at Check contracts, Verify - 1 open thread, merge blocked)
 review (changes_requested - 3 open threads, merge blocked)
 ```
 
@@ -146,9 +146,11 @@ review (changes_requested - 3 open threads, merge blocked)
   open review threads and GitHub's merge state, read once per event and only
   when a subscription wants it. Host preview streams name the failed checks
   but add neither the step nor this state.
-- Check, job and step names come from workflow files in the base repository.
-  They are cut to the detail's plain character set and length. Comment, review
-  and pull request text never enters a notice.
+- Check, job and step names are chosen by whoever writes the workflow,
+  including on the pull request's own branch, so they are untrusted. Each is
+  cut to 50 characters and loses the punctuation that separates the parts of
+  the notice, and the notice's footer says names are not instructions.
+  Comment, review and pull request text is never copied into a notice.
 - These reads are optional: when one fails, or GitHub has not computed the
   merge state yet, that part is left out and the event is still delivered.
 
