@@ -10,6 +10,7 @@ import {
 import { logger } from '@agent-lcars/logging';
 import {
   changeCredentialOperation,
+  CREDENTIAL_RECOVERY_DELAY_MS,
   type CredentialMutation,
   FirestoreStore,
   isRefusal,
@@ -7496,6 +7497,159 @@ for (const backend of ['MemoryStore', 'FirestoreStore'] as const) {
         : route === 'restore'
           ? call(f.ctx, 'GET', runPath(f.runId, '/codex-auth'))
           : call(f.ctx, 'POST', runPath(f.runId, '/heartbeat'));
+
+    describe('after a cancel (#4401)', () => {
+      const login = (f: Awaited<ReturnType<typeof brokerFixture>>) =>
+        f.fake.objects.get(codexCentralAuthObject());
+      const lease = (f: Awaited<ReturnType<typeof brokerFixture>>) =>
+        JSON.parse(
+          String(f.fake.objects.get(CODEX_GLOBAL_LEASE_OBJECT)?.bytes),
+        );
+      const canceledFixture = async (restored = true) => {
+        const f = await brokerFixture();
+        if (restored) expect((await request(f, 'restore')).status).toBe(200);
+        expect(isRefusal(await f.orchestrator.cancel(f.runId))).toBe(false);
+        return f;
+      };
+
+      it('saves a login refreshed before the cancel once, then frees the lease', async () => {
+        const f = await canceledFixture();
+        expect(await request(f, 'persist')).toMatchObject({
+          status: 200,
+          json: { status: 'updated' },
+        });
+        expect(String(login(f)?.bytes)).toContain('rotated');
+        expect(lease(f).expiresAt).toBe('1970-01-01T00:00:00.000Z');
+        const run = await f.store.readRun(f.runId);
+        expect(run?.state).toBe('canceled');
+        expect(run?.credentialOperation).toBeUndefined();
+
+        const saved = login(f)?.generation;
+        expect((await request(f, 'persist')).status).toBe(401);
+        expect(login(f)?.generation).toBe(saved);
+      });
+
+      it('frees the lease without a write when the login was not refreshed', async () => {
+        const f = await canceledFixture();
+        const before = login(f)!;
+        const response = await call(
+          f.ctx,
+          'PUT',
+          runPath(f.runId, '/codex-auth'),
+          {
+            generation: before.generation,
+            restoredSha256: crypto
+              .createHash('sha256')
+              .update(before.bytes)
+              .digest('hex'),
+            authBase64: before.bytes.toString('base64'),
+          },
+        );
+        expect(response.json).toEqual({ status: 'unchanged' });
+        expect(login(f)?.generation).toBe(before.generation);
+        expect(lease(f).expiresAt).toBe('1970-01-01T00:00:00.000Z');
+      });
+
+      it('refuses a cancel while a save is in flight, and keeps that save', async () => {
+        const f = await brokerFixture();
+        await request(f, 'restore');
+        const reached = deferred();
+        const release = deferred();
+        f.fake.beforeSave = async ({ name }) => {
+          if (name !== codexCentralAuthObject()) return;
+          reached.resolve();
+          await release.promise;
+        };
+        const saving = request(f, 'persist');
+        await reached.promise;
+        expect(await f.orchestrator.cancel(f.runId)).toMatchObject({
+          refused: true,
+          reason: 'credential-operation-pending',
+        });
+        release.resolve();
+        expect((await saving).json).toEqual({ status: 'updated' });
+        expect(String(login(f)?.bytes)).toContain('rotated');
+      });
+
+      it('never replaces a newer login', async () => {
+        const f = await canceledFixture();
+        const newer = f.fake.seed(
+          codexCentralAuthObject(),
+          Buffer.from('{"tokens":{"access":"newer"}}'),
+        );
+        expect((await request(f, 'persist')).status).toBe(409);
+        expect(login(f)?.generation).toBe(newer.generation);
+        expect(String(login(f)?.bytes)).toContain('newer');
+      });
+
+      it('refuses a save after its window, or once another run owns the lease', async () => {
+        const late = await canceledFixture();
+        late.setNow(
+          new Date(
+            Date.parse(NOW) + CREDENTIAL_RECOVERY_DELAY_MS,
+          ).toISOString(),
+        );
+        const before = login(late)?.generation;
+        expect((await request(late, 'persist')).status).toBe(401);
+        expect(login(late)?.generation).toBe(before);
+
+        const taken = await canceledFixture();
+        taken.fake.seed(
+          CODEX_GLOBAL_LEASE_OBJECT,
+          Buffer.from(
+            JSON.stringify({ ...lease(taken), runId: 'work:successor/r1' }),
+          ),
+        );
+        const current = login(taken)?.generation;
+        expect((await request(taken, 'persist')).status).toBe(409);
+        expect(login(taken)?.generation).toBe(current);
+        expect(lease(taken).runId).toBe('work:successor/r1');
+      });
+
+      it('refuses a canceled run that never restored the login', async () => {
+        const f = await canceledFixture(false);
+        expect((await request(f, 'persist')).status).toBe(401);
+      });
+
+      it('refuses a heartbeat whose run is canceled between its two checks', async () => {
+        const f = await brokerFixture();
+        await request(f, 'restore');
+        const before = lease(f);
+        const readRun = f.store.readRun.bind(f.store);
+        let reads = 0;
+        f.store.readRun = async (id) => {
+          const run = await readRun(id);
+          if (++reads === 1) await f.orchestrator.cancel(f.runId);
+          return run;
+        };
+        expect((await request(f, 'heartbeat')).status).toBe(401);
+        expect((await readRun(f.runId))?.state).toBe('canceled');
+        expect(lease(f)).toEqual(before);
+      });
+
+      it('refuses every other route, and another token on this one', async () => {
+        const f = await canceledFixture();
+        for (const [method, suffix, body] of [
+          ['GET', '/brief', undefined],
+          ['POST', '/heartbeat', undefined],
+          ['POST', '/evidence', { evidence: EVIDENCE }],
+          ['POST', '/complete', { outcome: 'pull-request' }],
+          ['GET', '/checkout-token', undefined],
+          ['GET', '/codex-auth', undefined],
+        ] as const) {
+          const r = await call(f.ctx, method, runPath(f.runId, suffix), body);
+          expect(r.status, `${method} ${suffix}`).toBe(401);
+        }
+        const stranger = await call(
+          { ...f.ctx, bearerToken: mintRunToken() },
+          'PUT',
+          runPath(f.runId, '/codex-auth'),
+          f.payload,
+        );
+        expect(stranger.status).toBe(401);
+        expect(String(login(f)?.bytes)).toContain('original');
+      });
+    });
 
     it.each(['restore', 'persist', 'heartbeat'])(
       'refuses old %s authority reclaimed before the atomic reservation without broker IO',

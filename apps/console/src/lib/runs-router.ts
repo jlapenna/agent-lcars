@@ -8,7 +8,10 @@ import {
   REVIEWER_BOT_LOGIN,
 } from '@agent-lcars/dispatch-contracts';
 import { logger } from '@agent-lcars/logging';
-import { usesCodexCredentials } from '@agent-lcars/orchestrator';
+import {
+  canceledRunMaySaveCredential,
+  usesCodexCredentials,
+} from '@agent-lcars/orchestrator';
 import {
   agentDependencyEntryId,
   type DeliveryBinding,
@@ -708,13 +711,20 @@ async function requireRunToken(
   return authenticateRunToken(context, await context.store.readRun(runId));
 }
 
-function authenticateRunToken(context: RunsContext, run: Run | undefined): Run {
+function presentsRunToken(
+  context: RunsContext,
+  run: Run | undefined,
+): run is Run {
   const token = context.bearerToken;
-  if (
-    run?.queue?.tokenHash === undefined ||
-    token === undefined ||
-    !runTokenMatches(token, run.queue.tokenHash)
-  ) {
+  return (
+    run?.queue?.tokenHash !== undefined &&
+    token !== undefined &&
+    runTokenMatches(token, run.queue.tokenHash)
+  );
+}
+
+function authenticateRunToken(context: RunsContext, run: Run | undefined): Run {
+  if (!presentsRunToken(context, run)) {
     throw new ORPCError('UNAUTHORIZED', { message: 'Invalid run token' });
   }
   if (!isLive(run.state)) {
@@ -745,9 +755,16 @@ function authorizedRecipeProfile(
 async function requireCodexRun(
   context: RunsContext,
   runId: string,
-  persistence = false,
+  purpose: 'restore' | 'renew' | 'save',
 ): Promise<{ run: Run; repository: string }> {
-  const run = await requireRunToken(context, runId);
+  const stored = await context.store.readRun(runId);
+  const run =
+    purpose === 'save' &&
+    stored !== undefined &&
+    presentsRunToken(context, stored) &&
+    canceledRunMaySaveCredential(stored, context.now().toISOString())
+      ? stored
+      : authenticateRunToken(context, stored);
   if (!usesCodexCredentials(run)) {
     throw new ORPCError('UNAUTHORIZED', {
       message: 'Codex authentication is only available to Codex runs',
@@ -773,7 +790,7 @@ async function requireCodexRun(
       !('workId' in run.task) ||
       occurrence.workId !== run.task.workId ||
       occurrence.definition.repository !== repository ||
-      (persistence
+      (purpose !== 'restore'
         ? occurrence.profile.providerAuth
         : authorizedRecipeProfile(jobs, occurrence).providerAuth) !== 'codex'
     )
@@ -1778,7 +1795,7 @@ export const runsRouter = os.router({
     const renewed = usesCodexCredentials(run)
       ? await renewCodexCredentialLease(
           context,
-          (await requireCodexRun(context, run.runId, true)).run,
+          (await requireCodexRun(context, run.runId, 'renew')).run,
           renew,
         )
       : await renew();
@@ -2736,7 +2753,11 @@ export const runsRouter = os.router({
   ),
 
   codexAuth: os.codexAuth.handler(async ({ input, context, errors }) => {
-    const { run, repository } = await requireCodexRun(context, input.runId);
+    const { run, repository } = await requireCodexRun(
+      context,
+      input.runId,
+      'restore',
+    );
     try {
       return await restoreCodexCredential(context, run, repository);
     } catch (error) {
@@ -2749,7 +2770,7 @@ export const runsRouter = os.router({
       const { run, repository } = await requireCodexRun(
         context,
         input.runId,
-        true,
+        'save',
       );
       try {
         return await persistCodexCredential(context, run, repository, input);

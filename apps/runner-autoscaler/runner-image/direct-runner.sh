@@ -995,8 +995,24 @@ terminate_driven_round() {
   PROVIDER_TERMINATED=1
   [ -z "$DRIVEN_ROUND_PID" ] || kill -TERM "$DRIVEN_ROUND_PID" 2>/dev/null || true
 }
+# Wait for the background round in DRIVEN_ROUND_PID, through any SIGTERM.
+wait_for_driven_round() {
+  local status
+  # A signal that arrived before the PID was known.
+  [ -z "$PROVIDER_TERMINATED" ] || terminate_driven_round
+  while :; do
+    status=0
+    wait "$DRIVEN_ROUND_PID" || status=$?
+    kill -0 "$DRIVEN_ROUND_PID" 2>/dev/null || break
+  done
+  DRIVEN_ROUND_PID=''
+  # A terminated `timeout` reports 143 (GNU) or 124 (uutils), and 124 would
+  # read as the deadline.
+  if [ -n "$PROVIDER_TERMINATED" ] && [ "$status" -ne 0 ]; then status=143; fi
+  return "$status"
+}
 run_driven_round() {
-  local harness="$1" remaining="$2" prompt_file status
+  local harness="$1" remaining="$2" prompt_file status=0
   local -r message_file="$4"
   [ -z "$PROVIDER_TERMINATED" ] || return 143
   prompt_file="$(mktemp "$RUNNER_TEMP/round-prompt.XXXXXX")" || return 1
@@ -1008,19 +1024,9 @@ run_driven_round() {
     "$PROVIDER_PROCESS_NODE" "$PROVIDER_DRIVE_HELPER" "$harness" "$prompt_file" "$@" \
     > "$message_file" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) &
   DRIVEN_ROUND_PID=$!
-  # A signal that arrived before the PID was known.
-  [ -z "$PROVIDER_TERMINATED" ] || terminate_driven_round
-  while :; do
-    status=0
-    wait "$DRIVEN_ROUND_PID" || status=$?
-    kill -0 "$DRIVEN_ROUND_PID" 2>/dev/null || break
-  done
-  DRIVEN_ROUND_PID=''
+  wait_for_driven_round || status=$?
   rm -f "$prompt_file"
   cat "$message_file"
-  # A terminated `timeout` reports 143 (GNU) or 124 (uutils), and 124 would
-  # read as the deadline.
-  if [ -n "$PROVIDER_TERMINATED" ] && [ "$status" -ne 0 ]; then status=143; fi
   return "$status"
 }
 
@@ -1199,9 +1205,10 @@ CURLCFG
   CODEX_FAILURE_MESSAGES="$CODEX_RUNTIME_DIR/failure-messages"
   CODEX_STDERR="$CODEX_RUNTIME_DIR/stderr"
   CODEX_STDERR_PIPE="$CODEX_RUNTIME_DIR/stderr.pipe"
+  CODEX_EVENT_PIPE="$CODEX_RUNTIME_DIR/events.pipe"
   : > "$CODEX_FAILURE_MESSAGES"
   : > "$CODEX_STDERR"
-  mkfifo "$CODEX_STDERR_PIPE"
+  mkfifo "$CODEX_STDERR_PIPE" "$CODEX_EVENT_PIPE"
   CODEX_TIMEOUT_SECONDS="${CODEX_TIMEOUT_SECONDS:-$PROVIDER_TIMEOUT_SECONDS}"
   case "$CODEX_TIMEOUT_SECONDS" in
     '' | *[!0-9]*)
@@ -1270,30 +1277,44 @@ CURLCFG
       run_timed_provider run_driven_round codex "$remaining" "$prompt" "$CODEX_LAST_MESSAGE_FILE" \
       codex "${CODEX_REVIEW_ARGS[@]}" "${hook_args[@]}" 2> "$CODEX_STDERR_PIPE"
   }
+  # In the background like a driven round, so a SIGTERM stops Codex and the
+  # runner goes on to save its login instead of exiting with it.
+  start_one_shot_codex() {
+    [ -z "$PROVIDER_TERMINATED" ] || return 143
+    trap terminate_driven_round TERM INT
+    TZ=UTC timeout --signal=TERM --kill-after=30s "$@" &
+    DRIVEN_ROUND_PID=$!
+    wait_for_driven_round
+  }
   run_one_shot_codex_round() {
-    local remaining="$1" prompt="$2"
+    local remaining="$1" prompt="$2" reader status=0
     shift 2
-    TZ=UTC run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
+    read_codex_events < "$CODEX_EVENT_PIPE" &
+    reader=$!
+    run_timed_provider start_one_shot_codex "${remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" codex "${CODEX_REVIEW_ARGS[@]}" exec "$@" "${CODEX_HOOK_ARGS[@]}" --json --dangerously-bypass-approvals-and-sandbox \
       --output-last-message "$CODEX_LAST_MESSAGE_FILE" \
-      "$prompt" 2> "$CODEX_STDERR_PIPE" |
-      while IFS= read -r codex_event; do
-        printf '%s\n' "$codex_event"
-        # Bind continuation only to the CLI's top-level thread event, never
-        # an id quoted in tool output or assistant text.
-        jq -er 'select(.type == "thread.started") | .thread_id | select(type == "string" and test("^[A-Za-z0-9_-]+$"))' \
-          <<<"$codex_event" >> "$CODEX_THREAD_FILE" 2>/dev/null || true
-        # One line per event, so a reset can only be read from the event
-        # that reported it.
-        jq -r '
-          if .type == "error" and (.message | type) == "string" then .message
-          elif .type == "turn.failed" and (.error.message | type) == "string" then .error.message
-          else empty
-          end
-          | gsub("[\r\n]+"; " ")
-        ' <<<"$codex_event" >> "$CODEX_FAILURE_MESSAGES" 2>/dev/null || true
-      done
-    return "${PIPESTATUS[0]}"
+      "$prompt" > "$CODEX_EVENT_PIPE" 2> "$CODEX_STDERR_PIPE" || status=$?
+    while kill -0 "$reader" 2>/dev/null; do wait "$reader" || true; done
+    return "$status"
+  }
+  read_codex_events() {
+    while IFS= read -r codex_event; do
+      printf '%s\n' "$codex_event"
+      # Bind continuation only to the CLI's top-level thread event, never
+      # an id quoted in tool output or assistant text.
+      jq -er 'select(.type == "thread.started") | .thread_id | select(type == "string" and test("^[A-Za-z0-9_-]+$"))' \
+        <<<"$codex_event" >> "$CODEX_THREAD_FILE" 2>/dev/null || true
+      # One line per event, so a reset can only be read from the event
+      # that reported it.
+      jq -r '
+        if .type == "error" and (.message | type) == "string" then .message
+        elif .type == "turn.failed" and (.error.message | type) == "string" then .error.message
+        else empty
+        end
+        | gsub("[\r\n]+"; " ")
+      ' <<<"$codex_event" >> "$CODEX_FAILURE_MESSAGES" 2>/dev/null || true
+    done
   }
   set +e
   run_codex_round "$AGENT_PROMPT" "${CODEX_RESUME_ARGS[@]}"
@@ -1311,13 +1332,13 @@ CURLCFG
     set -e
   fi
   # From here a SIGTERM no longer costs the run its result or its credential.
-  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
+  trap : TERM INT
   # Same shared completion payload build plan 1 added for Claude
   # (`$LAST_MESSAGE_FILE`, read near the end of this script) -- Codex's
   # final message lands in its own `-o`/`--output-last-message` file
   # instead of stdout, so point the shared variable at it here.
   LAST_MESSAGE_FILE="$CODEX_LAST_MESSAGE_FILE"
-  rm -f -- "$CODEX_STDERR_PIPE"
+  rm -f -- "$CODEX_STDERR_PIPE" "$CODEX_EVENT_PIPE"
 
   # #1192: derive only the three known refresh-failure signatures, then let
   # the broker make the authoritative skip decision before any GCS write.
