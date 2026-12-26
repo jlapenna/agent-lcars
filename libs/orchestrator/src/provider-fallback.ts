@@ -306,6 +306,22 @@ function mayRestartRound(
   );
 }
 
+/** Whether settling this failure picks a provider, for an unattempted
+ * alternative or for a restarted round, and so needs current cooldowns and
+ * occupancy. Other failures settle without those global reads. */
+export function settlementNeedsInventory(
+  failed: Run,
+  authorizedPipelines: readonly string[],
+  pipelines: readonly string[],
+): boolean {
+  return (
+    isFallbackFailure(failed) &&
+    (selectFallbackPipeline(failed, authorizedPipelines, pipelines) !==
+      undefined ||
+      (providerCooldownForRun(failed) !== undefined && mayRestartRound(failed)))
+  );
+}
+
 /** When every authorized provider of a GitHub PR review has stopped on its
  * limit or capacity, the review waits instead of failing (#3300): a deferred
  * successor on the round's first provider, the one the request was admitted
@@ -332,14 +348,20 @@ function waitForProvider(input: {
   const first = order[0];
   if (first === undefined || !input.authorizedPipelines.includes(first))
     return input.settled;
-  // Restart on the admission provider unless it is cooling down and another
-  // authorized one in policy order is not: a round restarted on a cooling
-  // provider only waits out the deferral to be rerouted again.
+  // Restart on the admission provider unless it is cooling down or turned off
+  // and another authorized one in policy order is not: a round restarted on a
+  // cooling provider only waits out the deferral to be rerouted again. The
+  // limit this result reports is not in the recorded cooldowns yet.
+  const limited =
+    providerCooldownForRun(previous) === undefined
+      ? undefined
+      : previous.pipeline;
   const pipeline =
     order.find(
       (candidate) =>
         input.authorizedPipelines.includes(candidate) &&
-        input.uncooledPipelines.includes(candidate),
+        input.uncooledPipelines.includes(candidate) &&
+        candidate !== limited,
     ) ?? first;
   const retryAt = new Date(
     Date.parse(input.now) +

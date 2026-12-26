@@ -256,6 +256,31 @@ function runFallbackContract(
       });
     });
 
+    it('restarts an exhausted review round on an agent that is on', async () => {
+      const f = fixture();
+      let run = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      // Claude and Codex end without a cooldown, then OpenCode hits its limit.
+      for (const next of ['codex', 'opencode']) {
+        await f.orchestrator.report(run.runId, {
+          ok: false,
+          summary: 'agent-failed',
+        });
+        const active = await f.store.readActiveRun(TASK);
+        if (active === undefined) throw new Error('missing successor');
+        expect(active.pipeline).toBe(next);
+        run = active;
+      }
+      f.setAgentDispatch({ off: ['claude'], onSince: {} });
+      await f.limit(run);
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'codex',
+        providerFallback: { providerWait: { attempt: 1 } },
+      });
+    });
+
     it('hands a limited run to an agent that is on', async () => {
       const f = fixture();
       const run = await f.request({ alternatives: ['codex', 'opencode'] });

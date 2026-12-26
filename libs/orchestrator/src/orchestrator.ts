@@ -59,13 +59,12 @@ import {
 } from './model';
 import { providerIsCoolingDown } from './provider-cooldown';
 import {
-  isFallbackFailure,
   isStalledGithubReview,
   reportResultWithFallback,
   rerouteQueuedRun,
   rerouteStalledReview,
   reviewWaitIsDeliberate,
-  selectFallbackPipeline,
+  settlementNeedsInventory,
   settleProviderFallback,
 } from './provider-fallback';
 import { decideLabelProviderRequest } from './provider-routing';
@@ -670,17 +669,16 @@ export class Orchestrator {
             task.task.activeRunId === run.runId &&
             (run.state === 'pending' || run.state === 'running') &&
             run.providerFallback !== undefined &&
-            isFallbackFailure({
-              ...run,
-              state: 'finished',
-              result,
-              updatedAt: this.clock.now(),
-            }) &&
-            selectFallbackPipeline(
-              run,
+            settlementNeedsInventory(
+              {
+                ...run,
+                state: 'finished',
+                result,
+                updatedAt: this.clock.now(),
+              },
               this.fallbackAuthority?.allowedPipelines(task.task, run) ?? [],
               this.fallbackAuthority?.pipelines ?? [],
-            ) !== undefined,
+            ),
         },
       );
     }
@@ -739,17 +737,16 @@ export class Orchestrator {
               run !== undefined &&
               task.task.activeRunId === run.runId &&
               run.credentialPendingResult !== undefined &&
-              isFallbackFailure({
-                ...run,
-                state: 'finished',
-                result: run.credentialPendingResult.result,
-                updatedAt: input.now(),
-              }) &&
-              selectFallbackPipeline(
-                run,
+              settlementNeedsInventory(
+                {
+                  ...run,
+                  state: 'finished',
+                  result: run.credentialPendingResult.result,
+                  updatedAt: input.now(),
+                },
                 authority.allowedPipelines(task.task, run),
                 authority.pipelines,
-              ) !== undefined,
+              ),
           }),
       decide: ({ task, run, queueEligibility }) => {
         if (task === undefined || run === undefined)
