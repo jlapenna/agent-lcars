@@ -244,7 +244,8 @@ at the top of each UTC hour, a review that aged while it was exhausted is not
 stalled when the new window opens. An unclaimed review is never rerouted in
 the first 30 minutes of a window, nor while the budget is exhausted if its
 provider has claimed a review in that window; backlog metrics count both as
-provider waits. Each claim records its provider in the window's claim record
+provider waits, except that a review the budget could fund and that waits only
+for its provider's active review is counted in `review_turn_wait_runs` (#4443). Each claim records its provider in the window's claim record
 (`review-budget/claims`, `{hour, pipelines}`), a document separate from the
 hourly allowance (`review-budget/hourly`, `{hour, rounds}`), which keeps its
 shape. Past the first 30 minutes, a review on a provider that has claimed
