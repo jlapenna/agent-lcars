@@ -70,6 +70,16 @@ function collectFiles(
   return out;
 }
 
+/** The rclone configuration a job's secrets provisioned, if any. */
+export function provisionedRcloneConfig(
+  env: NodeJS.ProcessEnv,
+): string | undefined {
+  const secretDir = env['LCARS_JOB_SECRET_FILES_DIR']?.trim();
+  if (!secretDir) return undefined;
+  const config = path.join(secretDir, 'garage-rclone');
+  return fs.existsSync(config) ? config : undefined;
+}
+
 export async function publishGarage(
   options: GaragePublishOptions,
   deps: GarageAdapterDeps,
@@ -96,13 +106,8 @@ export async function publishGarage(
     );
   }
 
-  let rcloneConfig = options.rcloneConfig?.trim();
-  if (!rcloneConfig) {
-    const secretDir = deps.env['LCARS_JOB_SECRET_FILES_DIR']?.trim();
-    if (secretDir) {
-      rcloneConfig = path.join(secretDir, 'garage-rclone');
-    }
-  }
+  const rcloneConfig =
+    options.rcloneConfig?.trim() || provisionedRcloneConfig(deps.env);
   if (!rcloneConfig || !fs.existsSync(rcloneConfig)) {
     throw new Error(
       'Garage publish requires an explicit --rclone-config file (or $LCARS_JOB_SECRET_FILES_DIR/garage-rclone on provisioned jobs)',

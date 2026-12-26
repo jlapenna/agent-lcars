@@ -8,8 +8,11 @@ import {
   defaultArtifactCommandDeps,
   executeArtifactCommand,
 } from '../artifact/artifact-command';
+import { provisionedRcloneConfig } from '../artifact/garage-adapter';
+import { createArtifactTransport } from '../artifact/transport';
 import {
   defaultSessionEventsCommandDeps,
+  dispatchedRun,
   executeSessionEventsCommand,
   sessionEventsUsage,
 } from '../session-events-command';
@@ -86,6 +89,9 @@ interface LcarsTool<Shape extends z.ZodRawShape = z.ZodRawShape> {
   readonly name: string;
   readonly description: string;
   readonly readOnly: boolean;
+  /** Whether a dispatched run with this environment can use the tool
+   *  (docs/mcp-server.md §3, "Dispatched runs"). */
+  readonly inRun: (env: NodeJS.ProcessEnv) => boolean;
   readonly input: z.ZodObject<Shape>;
   readonly argv: (input: z.infer<z.ZodObject<Shape>>) => string[];
 }
@@ -104,6 +110,21 @@ function option(name: string, value: string | undefined): string[] {
 function toggle(name: string, on: boolean | undefined): string[] {
   return on ? [name] : [];
 }
+
+type RunCondition = LcarsTool['inRun'];
+
+const needsNoCredential: RunCondition = () => true;
+/** LCARS lets only a run of native Work watch events. */
+const inNativeWork: RunCondition = (env) =>
+  dispatchedRun(env)?.runId.startsWith('work:') ?? false;
+const recordsArtifacts: RunCondition = (env) =>
+  createArtifactTransport({ env }).mode === 'run';
+const holdsOutlineKey: RunCondition = (env) =>
+  Boolean(env['OUTLINE_AGENT_API_KEY']?.trim());
+const holdsGarageConfig: RunCondition = (env) =>
+  provisionedRcloneConfig(env) !== undefined;
+const holdsOperatorCredential: RunCondition = (env) =>
+  Boolean(env['LCARS_TOKEN'] || env['LCARS_SERVICE_ACCOUNT']);
 
 const text = z.string().min(1);
 const absolutePath = text
@@ -124,6 +145,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     description:
       'Wait for something without polling: subscribe this session to events on a pull request, issue, Actions run, session, Work item, Outline document or registered hook. By default it delivers only what needs action and ends when the object is finished. When waiting is all that remains, end your turn; the notice starts the next one.',
     readOnly: false,
+    inRun: inNativeWork,
     input: z.strictObject({
       key: text.describe(
         'GitHub URL, key such as github:pr:owner/repo#71, or lcars:// URI',
@@ -168,6 +190,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     name: 'list_watches',
     description: "List this session's event watches.",
     readOnly: true,
+    inRun: inNativeWork,
     input: z.strictObject({
       all: z
         .boolean()
@@ -180,6 +203,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     name: 'unwatch',
     description: 'Stop one event watch by its subscription ID.',
     readOnly: false,
+    inRun: inNativeWork,
     input: z.strictObject({ id: text }),
     argv: (input) => ['unwatch', '--json', '--', input.id],
   }),
@@ -188,6 +212,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     description:
       'Publish files or a report to Outline so the user can open and comment on them, and register it with this session. Returns the URL to give the user. Pass doc instead of title to update an existing document.',
     readOnly: false,
+    inRun: holdsOutlineKey,
     input: z.strictObject({
       title: text.optional().describe('Required for a new document'),
       doc: text.optional().describe('Existing document ID or URL to update'),
@@ -226,6 +251,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     description:
       'Upload large private files or archives that nobody needs to review to Garage storage. Works only in a job provisioned with Garage access; elsewhere run `lcars artifact publish garage --rclone-config <path>`.',
     readOnly: false,
+    inRun: holdsGarageConfig,
     input: z.strictObject({
       prefix: text,
       files: z.array(absolutePath).min(1),
@@ -246,6 +272,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     description:
       'Attach an existing viewer or editor URL to this session without uploading anything.',
     readOnly: false,
+    inRun: recordsArtifacts,
     input: z.strictObject({
       target: text.describe('Viewer URL or lcars://artifact/… URI'),
       title: text,
@@ -272,6 +299,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     description:
       'Read the comments, anchors and edits people left on a published Outline artifact.',
     readOnly: true,
+    inRun: holdsOutlineKey,
     input: z.strictObject({
       artifact: artifactReference,
       since: text.optional().describe('Cursor from the previous read'),
@@ -287,6 +315,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     name: 'list_artifacts',
     description: 'List the artifacts registered by this session or run.',
     readOnly: true,
+    inRun: recordsArtifacts,
     input: z.strictObject({
       limit: z.number().int().min(1).max(MAX_ARTIFACT_LIST_LIMIT).optional(),
     }),
@@ -300,6 +329,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     description:
       "Set or clear this session's title in the LCARS console. Use when the user asks for console visibility.",
     readOnly: false,
+    inRun: needsNoCredential,
     input: z.strictObject({
       title: sessionText,
     }),
@@ -310,6 +340,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     description:
       'Set or clear what the LCARS console shows this session doing now. Use when the user asks for console visibility or the dispatch protocol calls for it.',
     readOnly: false,
+    inRun: needsNoCredential,
     input: z.strictObject({
       status: sessionText,
     }),
@@ -320,6 +351,7 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     description:
       'Check who owns a GitHub issue or pull request, or a Linear issue, before implementing it. An error or incomplete answer means unknown, never free.',
     readOnly: true,
+    inRun: holdsOperatorCredential,
     input: z.strictObject({
       reference: z
         .string()
@@ -332,3 +364,11 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
     argv: (input) => ['work', 'owner', '--json', input.reference],
   }),
 ];
+
+/** The tools this process can offer: all of them on a workstation, and in a
+ *  dispatched run only those that work with what the run holds. */
+export function offeredTools(env: NodeJS.ProcessEnv): readonly LcarsTool[] {
+  return env['LCARS_RUN_ID']
+    ? LCARS_TOOLS.filter((candidate) => candidate.inRun(env))
+    : LCARS_TOOLS;
+}
