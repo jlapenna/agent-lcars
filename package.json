@@ -34,6 +34,9 @@
           },
           {
             "runtime": "node -p \"JSON.stringify([process.platform, process.arch, process.version])\" && bash --version && git --version && python3 --version && jq --version"
+          },
+          {
+            "runtime": "git ls-files -s | awk '$1 == \"100755\" { print $1, $4 } $1 == \"120000\" { print $1, $2, $4 }'"
           }
         ],
         "options": {
