@@ -312,10 +312,15 @@ jobs:
 
       # One runner covers both test environments. A second one cost another
       # checkout, install and place in the queue for about a minute of tests.
+      # Each environment runs by name so that losing all its tests fails.
       - name: Test Console
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/console-node-compile
-        run: ./tools/nx run @agent-lcars/console:test
+        run: |
+          status=0
+          ./tools/nx run @agent-lcars/console:test:ci-node || status=1
+          ./tools/nx run @agent-lcars/console:test:ci-dom || status=1
+          exit "$status"
 
       # Run the Console build once, including any future console-e2e tests.
       - name: Typecheck and build Console

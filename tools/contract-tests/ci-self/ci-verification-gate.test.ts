@@ -156,11 +156,20 @@ esac
     const consoleRuns = runs('verify-full-console');
     expect(consoleRuns).toEqual(
       expect.arrayContaining([
-        './tools/nx run @agent-lcars/console:test',
+        './tools/nx run @agent-lcars/console:test:ci-node || status=1',
+        './tools/nx run @agent-lcars/console:test:ci-dom || status=1',
+        'exit "$status"',
         './tools/nx run-many -t typecheck build --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2',
         './tools/nx run-many -t test --projects=@agent-lcars/console-e2e --parallel=2',
       ]),
     );
+    const project = JSON.parse(
+      readFileSync('apps/console/project.json', 'utf8'),
+    );
+    for (const group of ['node', 'dom'])
+      expect(project.targets.test.configurations[`ci-${group}`].command).toBe(
+        `vitest run --project '@agent-lcars/console-${group}*' --no-passWithNoTests`,
+      );
     const bundle = consoleRuns.indexOf(
       './tools/nx run @agent-lcars/console:bundle',
     );
