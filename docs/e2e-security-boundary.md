@@ -15,6 +15,37 @@ local diagnostics and CI use the same hermetic boundary:
 Scope a host run without leaving the boundary by setting `E2E_GREP`, for
 example `E2E_GREP='@smoke' ./tools/e2e-local.sh`.
 
+## Private journeys
+
+For the proposed [trial](testing-policy.md#hidden-console-journey-trial),
+only the Console writer, trusted evaluator and adjudicating admin can access
+private records. Deny client reads and omit contents from issue and PR text,
+Work payloads and APIs, agent memory, session transcripts, telemetry and
+support exports. Disable writer prompt and response logging. Delete private
+inputs and evidence at decision time, including on early termination.
+
+Use a trusted runner-side controller pinned outside the PR checkout. Console
+authorizes a single evaluation for the bound repository, PR, head, tested
+merge SHA and workflow attempt through the runner control plane. Keep that
+channel outside the job. Deliver only declarative fixture IDs, browser actions
+and semantic expectations to the isolated controller in memory. Reject
+arbitrary scripts, external URLs and unrecognized operations. Never mount
+the plan, controller credentials or result channel into PR processes.
+
+Run the PR app and browser in a fresh loopback-only sandbox with dummy
+configuration. Drive the browser over a private pipe from the controller.
+The app can observe interactions, so deny egress, shared writable caches,
+persistent state and exported app logs during this phase. Destroy the
+sandbox before returning control to PR code. Separate ordinary diagnostics
+beforehand. No private trace, screenshot, video, stdout, artifact, cache
+entry or report may reach CI. Verify isolation and redaction with sentinel
+data before enabling. Without isolation the result is unavailable.
+
+Return only a coarse verdict to CI. After independent comparison, remediation
+may see the affected surface, expected user outcome and observed symptom
+in plain language. Never forward raw exceptions, selectors, steps, fixture
+values, assertion text or other journeys, including in review comments.
+
 ## Rendered diagnostics
 
 Console E2E uses semantic interaction and layout assertions rather than

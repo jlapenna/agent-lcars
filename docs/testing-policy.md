@@ -29,6 +29,60 @@ For the full rationale, decision record, and rollout inventory, see
 [issue #1486](https://github.com/jlapenna/agent-lcars/issues/1486), the
 source of truth for this document.
 
+## Hidden Console journey trial
+
+Proposed for [#4405](https://github.com/jlapenna/agent-lcars/issues/4405).
+This spec starts no runs. The question is whether independent browser journeys
+find real defects before merge that ordinary CI and review both miss. Use real
+Console changes only. Keep the existing tests and independent review unchanged.
+
+### Cohort
+
+Take the first ten distinct eligible PRs in transactional enrollment order.
+At issue implementation start, include a candidate only when the admitted
+issue describes something a Console user can do or observe in the emulator
+(navigation, interaction, displayed state, accessibility or responsive layout).
+Exclude internal changes, docs, test-only work, live integrations and ambiguous
+requests. Record the reason for each exclusion before seeing any results.
+
+At the first PR build, require a matching [reservation](lifecycle-systems.md#hidden-journey-admission),
+a same-repository LCARS branch targeting main, a change to the described
+Console surface or its backing data path, and ordinary affected selection of
+browser E2E. Exclude forks, changes to the trial or CI harness and PRs already
+tested before reservation. Bind one PR per issue. Count drafts immediately.
+A push, retry or reopen never buys a second slot. Keep withdrawn, unavailable
+and abandoned PRs in the denominator. Stop taking candidates at ten, discard
+unused reservations and finish enrolled PRs within their original limits.
+
+### Scorecard and decision
+
+Record one row per enrolled PR, with a child record per head and attempt.
+Publish the following sanitized results on #4405 after the last disposition.
+
+| Measure  | Record                                                                                                                                                                                                                                             |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coverage | PR, head, journeys planned, executed and passed, failed assertions, unavailable runs and reasons, retries, corrections and final disposition                                                                                                       |
+| Findings | For each distinct symptom, first observation time, confirming evidence, real bug, false alarm or unresolved, and separate CI and review matches with links and timestamps                                                                          |
+| Delay    | Minutes from ordinary merge prerequisites being satisfied to trial release, summed across heads, including trial-only corrections and waits. Record the added browser step duration separately. Mark censored intervals on open or abandoned work. |
+| Cost     | Writer, triage and extra correction tokens and USD at recorded provider rates, incremental runner minutes and cost at the stated runner rate, and human triage minutes. Mark missing prices unknown.                                               |
+
+Freeze ordinary CI and independent review findings for the same head before
+revealing a symptom. Keep both running even after a hidden failure. The
+maintainer compares the behavior with the admitted requirement and a clean
+reproduction, then matches by underlying defect, even if the wording differs.
+Count repeat failures once. Credit a unique catch only if ordinary checks
+completed without detecting it, independent review finished without reporting
+it, and the fix passes the same journey. Missing comparisons earn no credit.
+Report totals, median and maximum delay, and total incremental spend.
+
+**Keep only if at least two distinct PRs yield a unique catch, at least eight
+have complete comparisons and false alarms do not outnumber unique defects.**
+Otherwise recommend deletion, including an early stop with insufficient
+evidence. Leave the switch off pending the decision. Post results and the
+recommendation before closing the issue. On rejection remove the setting,
+writer, private records and browser gate in follow-up changes, preserving
+ordinary checks and the public scorecard.
+
 ## Development proof uses real work
 
 During development, prefer a real issue or work item with a useful outcome
