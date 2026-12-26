@@ -142,13 +142,14 @@ const STRIP_LABELS: Record<string, string> = {
 export function ReadoutStrip({ area }: { area: ConsoleArea }) {
   const { blocks, now, maintainer } = useRailFigures(area);
   // The date and figures arrive after mount, so the strip reserves the lines
-  // they fill (global.css) rather than pushing the page down twice.
+  // they fill (global.css) rather than pushing the page down twice. Only
+  // Diagnostics' four figures wrap on a phone; Developer's two fit one line.
   return (
     <div
       className="lcars-readout-strip"
       aria-label="Fleet readouts, compact"
       role="group"
-      data-figures={maintainer ? '' : undefined}
+      data-figures={maintainer && area === 'Diagnostics' ? '' : undefined}
     >
       {now ? (
         <span className="lcars-readout-strip__date">{stardate(now)}</span>

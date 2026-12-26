@@ -1064,7 +1064,6 @@ body:has(.lcars-nav-progress) .lcars-header-bar-segment {
   flex-wrap: wrap;
   gap: 2px 14px;
   min-width: 0;
-  margin: 0 0 12px;
   padding-inline: var(--lcars-content-start, 0) var(--lcars-content-gutter, 0);
   color: var(--lcars-ink-dim);
   font-family: var(--font-mono), monospace;
@@ -1079,8 +1078,9 @@ body:has(.lcars-nav-progress) .lcars-header-bar-segment {
 
 /* The date and figures arrive after mount (console-frame-readouts.tsx), so the
    strip holds their lines from first paint: one for the date everyone gets,
-   and below 32em, where a maintainer's figures (up to about 476px) wrap, a
-   second. */
+   and below 32em, where a maintainer's Diagnostics figures (up to about
+   476px) wrap, a second. The page content's own padding spaces the frame
+   below. */
 .lcars-readout-strip {
   min-height: 1.4em;
 }
