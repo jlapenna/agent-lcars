@@ -5402,6 +5402,8 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .decision-queue__list-header {
+  /* The rows scroll; the header keeps its wrapped height above them. */
+  flex: none;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: flex-start;

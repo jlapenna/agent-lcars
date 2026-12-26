@@ -298,6 +298,24 @@ describe('SessionHeader', () => {
     );
   });
 
+  it('omits Results for a session that produced nothing', () => {
+    const results = (artifacts?: []) =>
+      render(
+        <MantineProvider>
+          <SessionResults
+            doc={cliDoc({ host: 'pike' })}
+            artifacts={artifacts}
+          />
+        </MantineProvider>,
+      );
+    results([]);
+    expect(screen.queryByText('Results')).toBeNull();
+    cleanup();
+    // An unreadable list is not an empty one: it loads and reports itself.
+    results(undefined);
+    expect(screen.getByTestId('artifact-list-loading')).toBeTruthy();
+  });
+
   it('renders the liveness badge, recomputed from now', () => {
     renderHeader(cliDoc({ lastActivityAt: NOW }));
     expect(screen.getByTestId('session-header-liveness').textContent).toBe(

@@ -56,6 +56,17 @@ test.describe('local sessions that need their operator', () => {
     await expect(
       detail.getByRole('link', { name: 'Open session' }),
     ).toHaveAttribute('href', `/sessions/${SESSION}`);
+    // With more rows than fit, the list's header keeps its height and the
+    // rows scroll below it.
+    await page.getByTestId('decision-rows').evaluate((rows) => {
+      const first = rows.firstElementChild;
+      for (let i = 0; first && i < 20; i++) rows.append(first.cloneNode(true));
+    });
+    const header = page.locator('.decision-queue__list-header');
+    expect(
+      await header.evaluate((node) => node.scrollHeight - node.clientHeight),
+    ).toBeLessThanOrEqual(0);
+
     // A dialog takes a choice, so it is answered in its terminal.
     await expect(detail.getByRole('button', { name: 'Reply' })).toHaveCount(0);
 
@@ -132,5 +143,13 @@ test.describe('local sessions that need their operator', () => {
       body: await page.screenshot(),
       contentType: 'image/png',
     });
+
+    await page.setViewportSize({ width: 320, height: 720 });
+    const label = detail
+      .getByRole('button', { name: 'Snooze' })
+      .locator('.mantine-Button-label');
+    expect(
+      await label.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(0);
   });
 });

@@ -290,7 +290,18 @@ export async function seedTaskDelivery(merged = false, failed = false) {
 /** One receipt in the local demo database. No worker or paid dispatch. */
 export async function seedFactoryReceipt() {
   const db = new Firestore(emulatorOptions());
-  const ref = db.collection('orchestrator-factory').doc('browser-delivery');
+  const receipts = db.collection('orchestrator-factory');
+  const ref = receipts.doc('browser-delivery');
+  const stopped = receipts.doc('browser-delivery-stopped');
+  await stopped.set({
+    kind: 'delivery',
+    at: new Date().toISOString(),
+    state: 'stopped',
+    repo: 'jlapenna/agent-lcars',
+    number: 4256,
+    head: 'b'.repeat(40),
+    interventions: 0,
+  });
   await ref.set({
     kind: 'delivery',
     at: new Date().toISOString(),
@@ -306,7 +317,7 @@ export async function seedFactoryReceipt() {
   });
   return async () => {
     try {
-      await ref.delete();
+      await Promise.all([ref.delete(), stopped.delete()]);
     } finally {
       await db.terminate();
     }
