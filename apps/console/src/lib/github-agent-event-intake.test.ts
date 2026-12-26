@@ -239,9 +239,10 @@ describe('routeGithubAgentEvents', () => {
         sender: { login: 'jlapenna' },
       },
     };
-    await expect(routeGithubAgentEvents(push, deps)).rejects.toThrow(
-      'failed to route',
-    );
+    await expect(routeGithubAgentEvents(push, deps)).rejects.toMatchObject({
+      message: expect.stringContaining('failed to route'),
+      errors: [{ name: 'MergeabilityPendingError' }],
+    });
     expect(publish).toHaveBeenCalledTimes(1);
     pending = false;
     await routeGithubAgentEvents(push, deps);

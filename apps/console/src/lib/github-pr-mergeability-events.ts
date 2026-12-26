@@ -3,6 +3,10 @@ import 'server-only';
 import { parseAgentEventKey } from '@agent-lcars/work';
 import { z } from 'zod';
 
+import {
+  MergeabilityPendingError,
+  mergeabilityReadError,
+} from './agent-event-failures';
 import type { AgentEventSubscriptionStore } from './agent-event-store';
 import {
   type GithubAgentEventCandidate,
@@ -175,9 +179,13 @@ export async function mergeabilityCandidates(
     string,
     Awaited<ReturnType<AgentEventSubscriptionStore['listForKey']>>
   >,
-): Promise<{ candidates: GithubAgentEventCandidate[]; retry: boolean }> {
+): Promise<{
+  candidates: GithubAgentEventCandidate[];
+  /** One per PR whose state is not known yet; any means retry. */
+  failures: unknown[];
+}> {
   const trigger = mergeabilityTrigger(delivery);
-  if (trigger === undefined) return { candidates: [], retry: false };
+  if (trigger === undefined) return { candidates: [], failures: [] };
   let subscriptions: Awaited<
     ReturnType<AgentEventSubscriptionStore['listForKey']>
   >;
@@ -210,14 +218,14 @@ export async function mergeabilityCandidates(
   }
   const keys = new Set([...wantsMergeability, ...wantsReady]);
   const candidates: GithubAgentEventCandidate[] = [];
-  let retry = false;
+  const failures: unknown[] = [];
   for (const key of keys) {
     const number = Number(key.slice(key.lastIndexOf('#') + 1));
     let pr: PullRequestMergeability;
     try {
       pr = await read(trigger.repository, number);
-    } catch {
-      retry = true;
+    } catch (error) {
+      failures.push(mergeabilityReadError(trigger.repository, number, error));
       continue;
     }
     if (
@@ -226,7 +234,7 @@ export async function mergeabilityCandidates(
     )
       continue;
     if (pr.mergeable === null || pr.mergeable_state === 'unknown') {
-      retry = true;
+      failures.push(new MergeabilityPendingError(trigger.repository, number));
       continue;
     }
     if (wantsMergeability.has(key)) {
@@ -259,5 +267,5 @@ export async function mergeabilityCandidates(
       );
     }
   }
-  return { candidates, retry };
+  return { candidates, failures };
 }
