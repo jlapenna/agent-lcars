@@ -312,6 +312,9 @@ async function refreshAcknowledgement(
   const ts = posted.get('ts') as string | undefined;
   const next = acknowledgement(view, consoleUrl());
   if (!ts || posted.get('status') === next.status) return;
+  // A lost response may still have changed the message. Trust no recorded
+  // state until Slack confirms, or returning to the old one would be skipped.
+  await ref.update({ status: null });
   const result = await slackApi(token, 'chat.update', {
     channel: address.channel,
     ts,

@@ -18,6 +18,8 @@ export type SlackView = InteractionView & {
   pause?: string;
   activity?: {
     started: string;
+    /** When an agent began the run. Before that it was only waiting. */
+    claimed?: string;
     updated: string;
     queued: boolean;
     failure?: string;

@@ -914,7 +914,8 @@ it('keeps the first reply on the current state, editing only when it changes', a
     respond({ channel, ts: '124.000000' }),
   );
   const activity = {
-    started: '2026-12-26T23:10:51.000Z',
+    started: '2026-12-26T22:40:00.000Z',
+    claimed: '2026-12-26T23:10:51.000Z',
     updated: '',
     queued: false,
   };
@@ -973,6 +974,32 @@ it('retries a refused state edit and gives up on a deleted reply', async () => {
     vi.useRealTimers();
   }
   expect(sent('chat.update')).toHaveLength(2);
+});
+
+it('corrects the first reply after an edit whose response was lost', async () => {
+  const api = vi.mocked(fetch);
+  api.mockImplementation(async () => respond({ channel, ts: '124.000000' }));
+  vi.mocked(interact).mockResolvedValue(view);
+  await processSlack(address, 'test');
+  vi.mocked(interact).mockResolvedValue({ ...view, state: 'parked' });
+  api.mockImplementation(async (url) => {
+    if (String(url).endsWith('chat.update')) throw new Error('timeout');
+    return respond({ channel, ts: '125.000000' });
+  });
+  await expect(processSlack(address, 'test')).rejects.toThrow('timeout');
+  // The person answers before the retry, so the state is what it was before.
+  vi.mocked(interact).mockResolvedValue(view);
+  api.mockImplementation(async () => respond({ channel, ts: '124.000000' }));
+  vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ['Date'] });
+  try {
+    await processSlack(address, 'test');
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(sent('chat.update').map(({ text }) => text)).toEqual([
+    'LCARS · Paused',
+    'LCARS · Working on it',
+  ]);
 });
 
 it('discovers only an enrolled repository under this owner without a static channel', () => {

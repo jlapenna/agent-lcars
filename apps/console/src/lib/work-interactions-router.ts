@@ -26,6 +26,7 @@ import { implement, ORPCError } from '@orpc/server';
 import { runTokenMatches } from './run-token';
 import { grantForPrincipal } from './work-grants';
 import {
+  claimedAt,
   conflict,
   type ConversationState,
   project,
@@ -296,6 +297,7 @@ export async function interact(input: Interaction, context: Context) {
         input.op === 'slack-view'
           ? {
               started: run.createdAt,
+              claimed: claimedAt(run),
               updated: run.updatedAt,
               queued: run.state === 'pending' || run.queue?.state === 'queued',
               failure:

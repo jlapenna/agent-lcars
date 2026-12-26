@@ -6,7 +6,7 @@ import {
 } from '@agent-lcars/work';
 import { describe, expect, it } from 'vitest';
 
-import { project, transition } from './work-interaction';
+import { claimedAt, project, transition } from './work-interaction';
 const runId = 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1';
 const form = formSchema.parse({
   requestId: 'csv',
@@ -142,6 +142,14 @@ describe('shared form', () => {
     expect(valid({ ...route, repo: 'A/B', channel: 'C2' })).toBe(false);
     expect(valid({ ...route, repo: 'a/c', channel: 'C2' })).toBe(true);
   });
+});
+
+it('counts work from the claim, not from the queue', () => {
+  const createdAt = '2026-12-26T09:00:00.000Z';
+  const claimed = '2026-12-26T09:30:00.000Z';
+  expect(claimedAt({ createdAt, queue: { claimedAt: claimed } })).toBe(claimed);
+  expect(claimedAt({ createdAt, queue: {} })).toBeUndefined();
+  expect(claimedAt({ createdAt })).toBe(createdAt);
 });
 
 describe('Slack pause explanation', () => {

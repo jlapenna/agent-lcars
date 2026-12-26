@@ -57,7 +57,7 @@ const icons = {
 export function acknowledgement(view: SlackView, url: string) {
   const state = lifecycle(view);
   const title = stateTitle(view);
-  const started = Date.parse(view.activity?.started ?? '') / 1000;
+  const started = Date.parse(view.activity?.claimed ?? '') / 1000;
   const status =
     (state ? icons[state] + ' ' : '') +
     '*' +
