@@ -111,7 +111,7 @@ read alone does not establish completion authority.
 
 After acknowledgement the existing periodic heartbeat loop maintains liveness
 through setup, credential contention and execution. Bootstrap liveness does not
-report OS process spawn: the separate provider-process supervisor owns that
+report OS process spawn: the [provider driver](provider-drive.md#provider-drive) owns that
 observation, and neither observation proves model activity or useful results.
 Provider execution/correction budgets retain their existing monotonic clocks.
 

@@ -10,7 +10,7 @@ running.
 
 The direct runner starts each provider round through a **driver**, a Node
 process that speaks the harness's own programmatic protocol. The driver
-replaces only the CLI command inside a round. The QueueExecutor, Job shape,
+is only the command inside a round. The QueueExecutor, Job shape,
 bootstrap, credentials, Hindsight, prompts, session restore, the single
 correction round, the deliverable verifier, provider-limit fallback and
 `sidecar-lifecycle.sh finalize` keep their existing owners and order. One
@@ -97,9 +97,9 @@ round's remaining time. It produces:
 - the exit status the runner already interprets: 0 for a completed turn, 124
   at the deadline, 143 after a cancel, and nonzero for a failed turn.
 
-The driver observes provider start exactly as `provider-process.mjs` does. It
-approves tool permissions the way the CLI flags do today. Reviews keep their
-effort settings and wait for background children.
+The driver reports [provider start](../product-lifecycle-metrics.md#provider-process-start-report)
+once the harness has spawned. It approves every tool permission request. Reviews
+keep their effort settings and wait for background children.
 
 ### Control stream
 
@@ -185,9 +185,7 @@ reports no outcome unless a deliverable was verified, so its run is still
 recovered as lost. Codex still
 persists its rotated credential before exit; the Console accepts that one save
 from a canceled run ([shared Codex lease](../fleet-credentials.md#shared-codex-lease)).
-The one-shot Codex CLI does the same: `SIGTERM` stops the CLI, and the runner
-then saves the credential and finalizes. The other one-shot CLIs hold no
-rotating credential and still exit on `SIGTERM`. The Pod's termination grace period,
+The Pod's termination grace period,
 240 seconds, covers interrupt, credential persistence and finalize; QueueExecutor
 retirement of the settled claim is unchanged and remains the backstop.
 
@@ -195,12 +193,8 @@ retirement of the settled claim is unchanged and remains the backstop.
 
 The driver and any harness server run inside the existing worker container and
 count toward its unchanged limits. Peak resident memory of the whole process
-tree on a trivial prompt, one-shot against driven: Claude 176 and 245 MiB,
-Codex 482 and 553 MiB, agy 505 and 531 MiB,
-Pi 123 and 174 MiB. The driven figures include the
-probe's own Node process. OpenCode alone peaks at 564 MiB one-shot, because
-`run --standalone` starts a private server beside its client, and at 507 MiB
-driven. A harness
+tree on a trivial prompt: Claude 245 MiB, Codex 553 MiB, OpenCode 507 MiB, agy
+531 MiB and Pi 174 MiB. A harness
 that does not fit its lane is a blocker to report, not a reason to raise the
 limit.
 
