@@ -126,6 +126,13 @@ SELECT
     status=0
     # Keep the single-scenario path working.
     bash "$0" --only brief-401 || status=$?
+    # The footer must preserve the listed template even after the loop sets status=500.
+    # shellcheck disable=SC2016
+    selector='codex-auth-refused-$status'
+    bash "$0" --only "$selector" | grep -Fx "direct-runner.sh $selector: OK" || {
+      echo "expected a successful run with literal selector $selector" >&2
+      status=1
+    }
     wait "$providers" || status=$?
     wait "$delivery" || status=$?
     exit "$status"
