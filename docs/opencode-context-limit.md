@@ -1,7 +1,7 @@
 # Local-model limits for OpenCode and Pi
 
 The shared runner runs its pinned OpenCode version against `homelab/default`,
-currently Qwen3.8 Flash Next on the two-Spark SGLang lane. Model capacity and
+currently Qwen3.8 Flash Next on the two-Spark vLLM lane. Model capacity and
 the desired working-set size are separate:
 
 | Setting                        | Tokens | Purpose                                           |
@@ -39,7 +39,9 @@ arguments in `direct-runner.sh`:
 | `thinkingTokenBudgetField` | set      | Sends the budget as `thinking_token_budget`     |
 
 The lane's vLLM engine ends the thinking block when it reaches
-`thinking_token_budget`, so at least half of `maxTokens` is left for the text or
+`thinking_token_budget`. The field name belongs to the engine: change it in
+`pi-models.json` if the lane moves to another one (SGLang calls it
+`thinking_budget`). With the budget, at least half of `maxTokens` is left for the text or
 tool call. Near the compaction threshold Pi lowers `maxTokens` to what fits in
 `contextWindow`; about 4,000 tokens then remain for the answer.
 
