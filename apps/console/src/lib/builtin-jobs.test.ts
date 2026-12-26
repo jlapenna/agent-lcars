@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { stringify } from 'yaml';
+
+import { builtinJobNames } from './builtin-jobs';
+import {
+  isHarnessJobExecution,
+  type JobDefinition,
+  parseJobDefinition,
+  renderHarnessJobPrompt,
+  resolveJobParameters,
+} from './repository-job-definition';
+
+const required: Record<string, Record<string, string>> = {
+  'ci-times': { workflows: 'ci.yml e2e.yml' },
+  'hindsight-dream': { claims: 'API routes' },
+};
+
+function use(uses: string, extra: Record<string, unknown> = {}): JobDefinition {
+  return parseJobDefinition(
+    'octo/repo',
+    'a'.repeat(40),
+    'weekly',
+    stringify({ version: 1, uses, with: required[uses] ?? {}, ...extra }),
+    undefined,
+  );
+}
+
+function prompt(definition: JobDefinition, values = {}): string {
+  return renderHarnessJobPrompt(
+    definition,
+    resolveJobParameters(definition, values),
+    null,
+  );
+}
+
+describe('built-in jobs', () => {
+  it.each(builtinJobNames())('%s expands and renders completely', (name) => {
+    const definition = use(name);
+    expect(definition).toMatchObject({ name: 'weekly', builtin: name });
+    const text = prompt(definition);
+    expect(text).toContain('octo/repo');
+    expect(text).not.toMatch(/\{\{|jlapenna\/agent-lcars|sprinkles/iu);
+    // A declared parameter nothing renders is a setting that does nothing.
+    for (const { key } of definition.parameters)
+      expect(definition.recipeText).toContain(`{{ ${key} }}`);
+  });
+
+  it('applies parameters and overrides and keeps the rest', () => {
+    const base = use('ci-times');
+    const changed = use('ci-times', {
+      description: 'Ours',
+      triggers: { manual: true },
+      execution: { harness: 'claude', profile: 'job-artifacts' },
+      with: { workflows: 'build.yml', instructions: 'Skip nightlies.' },
+    });
+    expect(changed.job).toMatchObject({
+      description: 'Ours',
+      triggers: { manual: true },
+      execution: {
+        harness: 'claude',
+        profile: 'job-artifacts',
+        timeout: isHarnessJobExecution(base.job.execution)
+          ? base.job.execution.timeout
+          : '',
+        resources: base.job.execution.resources,
+      },
+      result: base.job.result,
+    });
+    expect(changed.job.triggers.schedule).toBeUndefined();
+    // The chosen harness is no longer its own fallback.
+    expect(changed.job.execution).toHaveProperty('fallbackHarnesses', []);
+    expect(changed.digest).not.toBe(base.digest);
+    expect(prompt(changed)).toContain('Skip nightlies.');
+    // `with` sets defaults, so one manual run can still differ.
+    expect(prompt(changed, { workflows: 'other.yml' })).toContain('other.yml');
+  });
+
+  it.each([
+    ['an unknown built-in', { uses: '../ci-times' }, /Unknown built-in job/],
+    ['an unknown parameter', { with: { workflow: 'x' } }, /no parameter/],
+    ['a missing required parameter', { with: {} }, /needs "workflows"/],
+    ['a field the built-in owns', { inputs: {} }, /inputs/],
+    [
+      'an invalid override',
+      { execution: { timeout: '900m' } },
+      /timeout|execution/,
+    ],
+  ])('rejects %s', (_, extra, message) => {
+    expect(() => use('ci-times', extra)).toThrow(message);
+  });
+});

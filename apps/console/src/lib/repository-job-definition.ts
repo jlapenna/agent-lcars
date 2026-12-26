@@ -16,6 +16,7 @@ import {
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
 
+import { expandBuiltinJob } from './builtin-jobs';
 import {
   FIRESTORE_DOCUMENT_MAX_BYTES,
   firestoreDocumentBytes,
@@ -219,6 +220,8 @@ export const jobDefinitionSchema = z.strictObject({
   revision: z.string().regex(/^[a-f0-9]{40}$/u),
   digest: z.string().regex(/^[a-f0-9]{64}$/u),
   job: repositoryJobSchema,
+  /** The built-in job this definition was expanded from. */
+  builtin: name.optional(),
   recipeText: z.string(),
   parameters: z.array(recipeParameterSchema).default([]),
 });
@@ -354,9 +357,13 @@ export function parseJobDefinition(
   revision: string,
   jobName: string,
   jobText: string,
-  recipeText: string,
+  companionText: string | undefined,
 ): JobDefinition {
-  const job = repositoryJobSchema.parse(yaml(jobText));
+  const manifest = yaml(jobText);
+  const builtin = expandBuiltinJob(manifest);
+  const job = repositoryJobSchema.parse(builtin?.job ?? manifest);
+  const recipeText = builtin?.prompt ?? companionText;
+  if (recipeText === undefined) throw new Error('Missing recipe or prompt');
   if (job.followUp) {
     if (!canScheduleAudit(repo, jobName, job))
       throw new Error('Scheduled audit template not authorized');
@@ -438,9 +445,14 @@ export function parseJobDefinition(
     revision,
     name: jobName,
     job,
+    ...(builtin ? { builtin: builtin.name } : {}),
     recipeText,
     parameters,
-    digest: jobDigest([jobText, recipeText]),
+    digest: jobDigest([
+      jobText,
+      recipeText,
+      ...(builtin ? [builtin.manifest] : []),
+    ]),
   });
   if (isHarnessJobExecution(definition.job.execution)) {
     const sample = Object.fromEntries(
@@ -618,6 +630,8 @@ export function renderHarnessJobPrompt(
   const artifactSuffix = trimmedArtifacts ? `\n\n${trimmedArtifacts}` : '';
   const build = (baselineText: string, suffix = artifactSuffix) => {
     const values: Record<string, string> = {
+      repository: definition.repository,
+      repository_name: definition.repository.split('/')[1]!,
       ...parameters,
       ...definition.job.inputs,
       baseline: baselineText,

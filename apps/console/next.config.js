@@ -92,7 +92,8 @@ const nextConfig = {
   // pnpm peer variants that are not part of the install.
   outputFileTracingIncludes: {
     '/api/control-plane/webhook*': [cloudTasksProtoInclude],
-    '/**': [swcHelpersEsmInclude],
+    // lib/builtin-jobs.ts reads the built-in job files at runtime.
+    '/**': [swcHelpersEsmInclude, 'builtin-jobs/**'],
   },
   // Next 16's native cache model, enabling `"use cache"` +
   // `cacheTag`/`cacheLife` (see lib/dashboard-data.ts for why the legacy

@@ -1,0 +1,34 @@
+version: 1
+description: Weekly development speed review. Measures where recent sessions, reviews, CI and local checks lost time, ranks the fixes and opens one protected PR with the best.
+triggers:
+  manual: true
+  schedule:
+    cron: '0 6 * * 2'
+    timezone: America/Los_Angeles
+execution:
+  harness: codex
+  fallbackHarnesses: [claude]
+  prompt: ./prompt.md
+  profile: repository
+  timeout: 80m
+  maxAttempts: 2
+  resources:
+    requests: { cpu: 2, memory: 6Gi, storage: 24Gi }
+    limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
+inputs: {}
+parameters:
+  - key: days
+    description: Days of history to study, 1 to 30.
+    input_type: string
+    requirement: optional
+    default: '7'
+  - key: instructions
+    description: Rules and facts only this repository needs.
+    input_type: string
+    requirement: optional
+    default: 'None.'
+concurrency: { maxRuns: 1, overlap: skip }
+state: { previousSuccessfulResult: true }
+result:
+  contract: deliverable-v1
+  requiredArtifacts: [report.md]
