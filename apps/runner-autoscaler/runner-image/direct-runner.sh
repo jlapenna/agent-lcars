@@ -770,7 +770,9 @@ CURLCFG
     status="${response##*$'\n'}"
     [[ "$status" != 2[0-9][0-9] ]] || return 0
     [[ "$status" =~ ^[0-9]{3}$ ]] || status=unknown
-    if [ -z "$delay" ] || [ "$status" != 409 ] ||
+    # A wait that would outlast the deadline has no retry after it.
+    remaining=$((deadline - $(monotonic_seconds)))
+    if [ -z "$delay" ] || [ "$remaining" -le "$delay" ] || [ "$status" != 409 ] ||
       [[ "$response" != *'Credential operation pending recovery'* ]]; then
       echo "Codex login save refused (HTTP $status)" >&2
       return 1
