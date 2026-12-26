@@ -850,14 +850,14 @@ body[data-work-page="home"] .subnav {margin-bottom:0}
       </div>
     </div>
     <dialog class="work-form" id="brief"><form method="dialog">
-      <h2>Create work item</h2>
+      <h2>New work</h2>
       <div><label><input type="radio" name="goal" value="change" checked> Make a change</label> <label><input type="radio" name="goal" value="report"> Read-only report</label></div>
       <label>Description<textarea autofocus class="field" placeholder="What should change, or what do you need to know?"></textarea></label>
       <label>Repo <select class="field"><option>jlapenna/homelab</option><option>jlapenna/agent-lcars</option><option>supersprinklesracing/sprinkles</option><option>jlapenna/messages-control</option></select></label>
       <label>Agent <select class="field"><option>claude</option><option>codex</option></select></label>
       <label>Priority <select class="field"><option>normal</option><option>urgent</option></select></label>
       <details><summary>Fallback agents</summary><label><input type="checkbox"> codex</label></details>
-      <button class="btn btn-primary" value="create">Create work item</button>
+      <button class="btn btn-primary" value="create">Start work</button>
       <button class="btn btn-secondary">Close</button>
     </form></dialog>
     <dialog class="work-form" id="response"><form method="dialog">
@@ -1485,7 +1485,10 @@ function resetQueue() {
   if (location.hash==='#work') render('work'); else location.hash='work';
 }
 document.addEventListener('change',e=>{
- if(e.target.name==='goal') $('#brief textarea').placeholder=e.target.value==='report'?'What should the agent investigate?':'What should change? How will you know it works?';
+ if(e.target.name==='goal') {
+   $('#brief textarea').placeholder=e.target.value==='report'?'What should the agent investigate?':'What should change? How will you know it works?';
+   $('#brief [value=create]').textContent=e.target.value==='report'?'Start report':'Start work';
+ }
  if(e.target.matches('[data-scope]')){queueRepo=e.target.value;queueFilter='All';resetQueue();}
 });
 document.addEventListener('click', e => {
@@ -1519,17 +1522,18 @@ document.addEventListener('click', e => {
     $('#response').showModal();
     return;
   }
-  if (['Create work item','Send reply'].includes(action) && !text) {
+  if (['Start work','Start report','Send reply'].includes(action) && !text) {
     e.preventDefault();
     field.focus();
     return;
   }
-  if (action==='Create work item') {
+  if (['Start work','Start report'].includes(action)) {
     const key='example-'+sampleTasks.length;
     const target=pane.querySelector('select').value;queueRepo=target;queueFilter='All';
     field.value='';
     sampleTasks.unshift([key,text,pane.querySelector('[value=report]').checked?'Read-only report requested.':'Request queued.', 'Running', target,'now']);
     pane.querySelector('[value=change]').checked=true;
+    pane.querySelector('[value=create]').textContent='Start work';
     field.placeholder='What should change? How will you know it works?';
     location.hash='work/'+key;
     return;
