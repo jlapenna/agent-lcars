@@ -2,6 +2,7 @@
 
 ## Production design
 
+A repository can enable a [built-in job](#built-in-jobs) or own the whole job.
 Repositories own `.lcars/jobs/<name>/job.yaml` paired with either `recipe.yaml`
 (executed by Goose) or `prompt.md` (executed by a native coding/report harness:
 `claude`, `codex`, `opencode`, `agy` or `pi`). A job is a
@@ -99,6 +100,68 @@ The server checks the current grant on activation, invocation and scheduled
 admission. A recipe cannot install extensions, change model settings, nest jobs,
 retry, or choose a shell command. The configured worker image supplies Goose and
 the profile's tools. Runtime credentials/configuration remain Homelab-owned.
+
+## Built-in jobs
+
+Several repositories often need the same job. LCARS keeps the one copy of such a
+job in `apps/console/builtin-jobs/<built-in>/` (`job.yaml` and `prompt.md`), and a
+repository enables it by merging a short `.lcars/jobs/<name>/job.yaml` with no
+prompt beside it:
+
+```yaml
+version: 1
+uses: ci-times
+triggers:
+  manual: true
+  schedule: { cron: '0 6 * * 5', timezone: America/Los_Angeles }
+with:
+  workflows: ci.yml e2e.yml
+  instructions: Never add `ci:run-e2e` to a PR.
+```
+
+| Field         | Meaning                                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `uses`        | Required. The built-in's name. The job keeps its own name, the directory's.                                                                                              |
+| `with`        | String values for the parameters the built-in declares. Every required one must be set and an unknown one is an error.                                                   |
+| `description` | Replaces the built-in's description.                                                                                                                                     |
+| `triggers`    | Replaces the built-in's triggers whole; `triggers: { manual: true }` drops its schedule.                                                                                 |
+| `execution`   | Replaces any of `harness`, `fallbackHarnesses`, `profile`, `timeout` and `maxAttempts`. Changing only `harness` also removes that harness from the built-in's fallbacks. |
+
+No other field is accepted beside `uses`. The built-in keeps its resources,
+concurrency, state and result contract.
+
+| Built-in            | What it does                                                                                                         | Parameters                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `ci-times`          | Weekly: finds CI that got 10% or more slower, proves the cause, opens one fix PR                                     | `workflows` (required), `instructions` |
+| `dev-speed`         | Weekly: measures where sessions, reviews, CI and local checks lost time, ranks the fixes, opens one PR with the best | `days`, `instructions`                 |
+| `session-review`    | Weekly: finds recurring mistakes and wasted work in agent sessions, opens one PR that prevents the costliest         | `days`, `focus`, `instructions`        |
+| `hindsight-dream`   | Nightly: verifies and compacts the repository's Hindsight memory; report only                                        | `claims` (required), `instructions`    |
+| `skill-regressions` | Weekly: lists skill regression candidates from user corrections; report only                                         | `command`                              |
+
+`instructions` carries what only that repository needs, and the prompt says it
+wins over the general steps. Prefer it, or a new parameter with a default, to
+copying a built-in.
+
+The catalog expands the file into an ordinary definition when it reads it, so
+admission, profiles, scheduling, baselines and the operator veto are the same as
+for a committed job. `with` values become the parameters' defaults: an operator
+can change them for one manual run. The definition records the built-in it came
+from, holds the whole prompt, and its digest covers the built-in's text. A
+Console deployment that changes a built-in therefore updates every repository
+that uses it at the next refresh, activates the new digest unless the operator
+vetoed the job, and leaves admitted runs on the text they were pinned to. An
+unknown built-in or a bad `with` is an error on that job alone.
+
+Every native prompt, built-in or committed, can use `{{ repository }}`
+(`owner/name`) and `{{ repository_name }}` unless it declares its own parameter
+or input of that name.
+
+`dev-speed` and `session-review` read the repository's sessions with
+`repo-session-history` from `jlapenna/repo-tools`, which exports what Hindsight
+retained. Transcripts are private: these jobs never quote them in a PR, issue or
+report. Built-ins run on native harnesses only; Goose recipes stay in their
+repositories. To add one, add its directory here with a row above. A job only one
+repository can use belongs in that repository.
 
 ## Admission and lifecycle
 
@@ -292,7 +355,7 @@ Member repositories own their job definitions and caller cutover controls.
 
 ## Configuration and operation
 
-To add a repository job, merge `.lcars/jobs/<name>/job.yaml` and `recipe.yaml`
+To enable a job LCARS already has, see [built-in jobs](#built-in-jobs). To add a repository job, merge `.lcars/jobs/<name>/job.yaml` and `recipe.yaml`
 to a control-plane repository's default branch. Set
 `execution.profile: repository` and requests equal to limits at
 2 CPU / 6 GiB / 24 GiB. The next maintenance ticks discover and activate it; the
