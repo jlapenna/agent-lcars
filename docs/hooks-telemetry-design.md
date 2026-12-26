@@ -750,9 +750,15 @@ older than any other event belongs to an earlier turn and is dropped.
 
 Claude Code does not wait for `StopFailure` hooks: `claude -p` exits and kills
 them. The stub therefore hands that payload to a detached client through
-`hook-inflight/`, as it does for Codex's `SessionEnd`. Its `SessionEnd` hook runs
-at the same time, so a failure recorded after the session's end is sent as
-another `end` that carries `stopFailure`, and the session stays ended.
+`hook-inflight/`, as it does for Codex's `SessionEnd`. The kill can still land
+before that handoff, about once in ten runs on 2 CPUs (measured with 2.1.358),
+so the hook alone cannot be relied on. Claude does wait for `SessionEnd`, and by
+then its transcript holds the error. An `end` whose session has no failure
+recorded therefore carries `stopFailure` when the last user or assistant message
+in the transcript is an API error (`isApiErrorMessage`), with that message's
+`error` as the reason. Its text is not read. The two hooks run at the same time,
+so a failure recorded after the session's end is sent as another `end` that
+carries `stopFailure`, and the session stays ended.
 
 **Display.** No event arrives while a session waits, so the ten-minute
 observation window cannot apply. `displayLiveness` shows a stored `blocked` as

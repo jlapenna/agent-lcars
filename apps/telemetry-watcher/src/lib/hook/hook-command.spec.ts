@@ -2405,6 +2405,63 @@ describe('blocked sessions and failed stops', () => {
     });
   });
 
+  describe('an end whose failed-turn hook was killed', () => {
+    const line = (type: string, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        type,
+        sessionId: SESSION_ID,
+        isSidechain: false,
+        timestamp: '2026-12-25T12:00:01.000Z',
+        ...extra,
+      });
+    const apiError = line('assistant', {
+      isApiErrorMessage: true,
+      error: 'model_not_found',
+      message: { role: 'assistant', content: [{ type: 'text', text: SECRET }] },
+    });
+    const user = line('user', { message: { role: 'user', content: 'hi' } });
+    const endWith = async (lines: string[], before?: [string, object]) => {
+      const home = tempHome();
+      const transcript = path.join(home, `${SESSION_ID}.jsonl`);
+      fs.writeFileSync(transcript, `${lines.join('\n')}\n`);
+      await run(home, '12:00:00', 'UserPromptSubmit');
+      if (before) await run(home, '12:00:01', before[0], { ...before[1] });
+      await run(home, '12:00:02', 'SessionEnd', {
+        transcript_path: transcript,
+      });
+      const end = spooledEvents(home).at(-1);
+      expect(end?.kind).toBe('end');
+      expect(JSON.stringify(end?.stopFailure ?? {})).not.toContain('secret');
+      return end?.stopFailure;
+    };
+
+    it('carries the error the transcript ends with', async () => {
+      expect(await endWith([user, apiError, line('last-prompt')])).toEqual({
+        reason: 'model_not_found',
+      });
+    });
+
+    it('carries none when a later message followed the error', async () => {
+      expect(await endWith([user, apiError, user])).toBeUndefined();
+    });
+
+    it('carries none when the hook recorded the failure', async () => {
+      expect(
+        await endWith(
+          [user, apiError],
+          ['StopFailure', { error: 'model_not_found' }],
+        ),
+      ).toBeUndefined();
+    });
+
+    it('ignores an error quoted inside a message', async () => {
+      const quoted = line('user', {
+        message: { role: 'user', content: apiError },
+      });
+      expect(await endWith([quoted])).toBeUndefined();
+    });
+  });
+
   it("reads Antigravity's failed stop from its termination reason", async () => {
     const home = tempHome();
     await run(home, '12:00:00', 'Stop', { terminationReason: 'ERROR' }, 'agy');

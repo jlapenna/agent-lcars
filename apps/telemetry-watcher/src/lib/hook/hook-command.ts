@@ -20,6 +20,7 @@ import {
   type SessionAgent,
   type SessionEventKind,
   type SessionEventV1,
+  type SessionStopFailureReason,
   type SessionSummary,
   totalTokens,
   type TranscriptAdapter,
@@ -427,17 +428,21 @@ function reduceTranscript(
   adapter: TranscriptAdapter | undefined,
   transcriptPath: string | undefined,
   sessionId: string,
-): SessionSummary | undefined {
+):
+  | { summary?: SessionSummary; turnFailure?: SessionStopFailureReason }
+  | undefined {
   if (!transcriptPath || !adapter) return undefined;
   try {
-    const summaries = adapter.reduce(
-      deps.readTranscriptLines(transcriptPath),
-      transcriptPath,
-    );
-    return (
-      summaries.find((summary) => summary.sessionId === sessionId) ??
-      summaries[0]
-    );
+    const source = deps.readTranscriptLines(transcriptPath);
+    const watch = adapter.watchTurnFailure?.(source);
+    const summaries = adapter.reduce(watch?.lines ?? source, transcriptPath);
+    const turnFailure = watch?.reason();
+    return {
+      summary:
+        summaries.find((summary) => summary.sessionId === sessionId) ??
+        summaries[0],
+      ...(turnFailure && { turnFailure }),
+    };
   } catch {
     return undefined;
   }
@@ -966,6 +971,15 @@ async function handleRuntimeHook(
       !payload.isSubagent && !parentLiveness && transcriptPath
         ? path.resolve(transcriptPath)
         : state?.transcriptPath;
+    const own =
+      livenessOnly || payload.isSubagent
+        ? undefined
+        : reduceTranscript(
+            deps,
+            getTranscriptAdapter(agent),
+            transcriptPath,
+            payload.sessionId,
+          );
     const reduced = livenessOnly
       ? undefined
       : payload.isSubagent
@@ -983,12 +997,7 @@ async function handleRuntimeHook(
               payload.sessionId,
               codexParentId,
             )
-        : reduceTranscript(
-            deps,
-            getTranscriptAdapter(agent),
-            transcriptPath,
-            payload.sessionId,
-          );
+        : own?.summary;
     if (payload.isSubagent && !parentLiveness && !reduced) {
       log(
         'skipped-subagent',
@@ -1098,6 +1107,14 @@ async function handleRuntimeHook(
     // the end: the session must not read as idle again.
     const recordedKind =
       kind === 'stop-failed' && state?.lastKind === 'end' ? 'end' : kind;
+    // `claude -p` can kill the failed turn's hook before it records anything,
+    // but waits for SessionEnd, when the transcript already names the error.
+    const stopFailureReason =
+      kind === 'stop-failed'
+        ? (payload.stopFailureReason ?? 'unknown')
+        : kind === 'end' && state?.lastKind !== 'stop-failed'
+          ? own?.turnFailure
+          : undefined;
     const seq = (state?.seq ?? 0) + 1;
     const event: SessionEventV1 = {
       version: 1,
@@ -1120,9 +1137,7 @@ async function handleRuntimeHook(
           ...(payload.blockAsk && { ask: payload.blockAsk }),
         },
       }),
-      ...(kind === 'stop-failed' && {
-        stopFailure: { reason: payload.stopFailureReason ?? 'unknown' },
-      }),
+      ...(stopFailureReason && { stopFailure: { reason: stopFailureReason } }),
       // A liveness-only event has no summary to carry the terminal, so a
       // session resumed in another pane would keep the stored one.
       ...(livenessOnly &&
