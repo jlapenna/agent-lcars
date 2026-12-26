@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import {
@@ -73,6 +74,21 @@ describe('fleet ESLint baseline is what the repo actually resolves', () => {
         2,
         FLEET_UNUSED_VARS_OPTIONS,
       ]);
+    },
+  );
+
+  it.each(
+    readdirSync(path.join(workspaceRoot, 'libs'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `libs/${entry.name}/src/index.ts`),
+  )(
+    '%s resolves both slow-regular-expression rules at error',
+    { timeout: 60_000 },
+    async (sample) => {
+      const rules = await resolvedRules(sample);
+
+      for (const rule of ['backtracking', 'move'])
+        expect(rules[`regexp/no-super-linear-${rule}`]?.[0]).toBe(2);
     },
   );
 
