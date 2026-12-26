@@ -284,6 +284,36 @@ describe('resumeTranscript', () => {
     expect(path).toBe('ses_1');
   });
 
+  it('saves the messages of a compacted OpenCode session for its live counts', async () => {
+    const openCodeHistoryDir = path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-history-')),
+      'nested',
+    );
+    const resume = (sessionId: string, messages: unknown[]) =>
+      resumeTranscript({
+        agent: 'opencode',
+        sessionId,
+        transcriptGcsUri: 'gs://bucket/session.json',
+        cwd: '/work',
+        claudeProjectsDir: '/projects',
+        download: async () =>
+          JSON.stringify({ info: { id: sessionId }, messages }),
+        runOpenCode: async () => '',
+        openCodeHistoryDir,
+      });
+    const messages = [
+      { id: 'a', type: 'assistant', content: [{ type: 'tool', name: 'read' }] },
+      { id: 'x', type: 'compaction' },
+    ];
+    expect(await resume('ses_1', messages)).toBe('ses_1');
+    expect(await resume('ses_2', messages.slice(0, 1))).toBe('ses_2');
+    expect(fs.readdirSync(openCodeHistoryDir)).toEqual(['ses_1.json']);
+    const file = path.join(openCodeHistoryDir, 'ses_1.json');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ messages });
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    fs.rmSync(path.dirname(openCodeHistoryDir), { recursive: true });
+  });
+
   it.each([0, 1])(
     'isolates a real import subprocess and cleans up on exit %s',
     async (exitCode) => {

@@ -964,7 +964,7 @@ describe('lcars integration', () => {
     expect(stdout).toHaveBeenCalledWith(
       expect.stringContaining('codex: installed'),
     );
-    expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v10)');
+    expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v11)');
     expect(stdout).toHaveBeenCalledWith('pi: installed (plugin v5)');
     expect(stdout).toHaveBeenCalledWith(
       `agy: installed (stub v${INTEGRATION_VERSION}, 4/4 hook entries)`,
@@ -999,7 +999,7 @@ describe('lcars integration', () => {
     expect(installIntegration('opencode', home, env)).toMatchObject({
       runtime: 'opencode',
       stubInstalled: true,
-      stubVersion: 10,
+      stubVersion: 11,
       installed: true,
     });
     expect(fs.readFileSync(pluginPath, 'utf8')).toBe(OPENCODE_TELEMETRY_PLUGIN);
