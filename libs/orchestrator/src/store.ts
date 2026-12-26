@@ -35,9 +35,9 @@ import {
   claimPeers,
   isQueueAdmissionCandidate,
   pipelineLiveClaimCeiling,
+  pipelinesAtReviewLimit,
   type ProviderCredentialWindow,
   type QueueAdmissionStatus,
-  pipelinesAtReviewLimit,
 } from './queue-admission-status';
 import type { ReviewBudgetWindow } from './review-budget';
 
