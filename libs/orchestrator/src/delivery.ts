@@ -78,6 +78,14 @@ export function advanceDelivery(input: {
   // Credential debt and physical retirement remain on the original Run. The
   // existing queue/capacity owner refuses successor activation until resolved.
   const { delivery: _delivery, ...withoutDelivery } = task;
+  // A reply's text and the archive it resumed both predate the work that
+  // needs correcting, so the correction starts a new session.
+  const {
+    reply: _reply,
+    resumeSessionId: _resumeSessionId,
+    resumeTranscriptGcsUri: _resumeTranscriptGcsUri,
+    ...params
+  } = run.params ?? {};
   const successor = requestRun({
     now,
     taskId: task.task,
@@ -91,7 +99,7 @@ export function advanceDelivery(input: {
       ? {}
       : { providerFallback: run.providerFallback }),
     params: {
-      ...run.params,
+      ...params,
       mode: 'implement',
       context: `Correct delivery https://github.com/${binding.repo}/pull/${binding.number} at ${binding.head}. ${observation.reason}`,
       deliveryPredecessor: run.runId,
