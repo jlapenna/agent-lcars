@@ -273,16 +273,12 @@ for its own operation:
 Work a developer defined or started is never internal: scheduled jobs and
 schedules, job invocations, quick tasks, and Slack, GitHub and agent work.
 
-Internal work is a stored fact, not an inference. LCARS marks each such item
-when it admits it (`origin.internal`, see
+Internal work is a stored fact, not an inference. LCARS records the kind of
+internal work on each such item when it admits it (`origin.internal`, see
 [`libs/work/README.md`](../libs/work/README.md#work-origin)), and every list
-reads that marker. Nothing decides it from a title, a pipeline or a
-principal, so a new kind of built-in maintenance is hidden as soon as its
-admitter sets the marker, with no change to the lists. The one exception is
-temporary: items stored before the marker existed are recognised by the
-earlier rule until the
-[backfill](../libs/orchestrator/README.md#backfill-the-internal-work-marker)
-has marked them, and that rule is then removed.
+treats an item with a kind as internal. Nothing decides it from a title, a
+pipeline or a principal, so a new kind of built-in maintenance is hidden as
+soon as its admitter records it, with no change to the lists.
 
 Items hides internal work until the reader asks for it. The Activity control
 reads "Hide internal work" (the default), "Event-driven work"
@@ -588,9 +584,6 @@ read once: its last messages come from the transcript's own parse. A shared
 live window supplies Latest for a session being followed, and Latest
 disappears with that window, at expiry by the tab's own clock.
 
-Follow local file, a second way to read the recording, sits below the
-Transcript.
-
 Session details is a disclosure, closed on arrival. It carries every figure
 the page showed before this order existed, unchanged: none is removed.
 
@@ -647,20 +640,13 @@ Read remaining pages in order through the same authorized snapshot cursors,
 with progress and cancellation. Keep manual paging and partial export.
 A cancelled, expired, changed or failed read must not download a file as
 complete. Keep parse warnings and partial status when records were skipped.
-Local files and live windows never trigger archive paging or content uploads.
+Live windows never trigger archive paging or content uploads.
 
-In browsers with read-only file selection, Follow local file lets an operator
-view a growing native log or a refreshed OpenCode export for that harness.
-Local and archived OpenCode sessions accept both 1.x and 2.x exports.
+Archived OpenCode sessions accept both 1.x and 2.x exports.
 Show tool errors and explicit turn outcomes separately, so a failed tool
-can be followed by a successful turn.
-Label the chosen file separately from the session archive. Never merge its
-events with the archive, upload them or persist the handle. Stop returns to
-the archive. Opening a turn link also returns to the archive, where the
-turn is. Local reads show up to 250 recent events from the last 2 MiB
-of a JSONL file or a complete OpenCode export up to 2 MiB. This local view is independent of remote terminal access and
-does not change archive consent or turn metadata-only hooks into a content
-stream.
+can be followed by a successful turn. The session page reads only the
+session's archive and a shared live window: it has no way to open a file
+from the viewer's machine.
 
 ## Figures
 
@@ -1265,6 +1251,10 @@ The session's own host reports the state
 ([session attention](lifecycle-systems.md#session-attention)); the Console
 never infers it from telemetry liveness.
 
+| Reason          | Meaning                                                                                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session blocked | Its terminal shows an approval or question dialog, or, with no terminal known, its hooks report one that is still open. Listed for a worker's terminal too. |
+
 A session leaves the Inbox when its dialog is answered, it ends or its
 terminal closes. Nothing is dismissed from the Console except by Snooze, which
 binds to that one dialog: a later one on the same session is listed again. A wait its host has not confirmed for
@@ -1279,7 +1269,8 @@ nothing behind.
 - **Preview** (`?item=session:<id>`). The session through `SessionRow`'s
   `preview` form, the same component the lists use, then one row of
   buttons: **Open session** for the timeline and **Open live ↗**
-  when the host's viewer can show its terminal.
+  when the host's viewer can show its terminal; a session with no terminal
+  known has none.
   Open live opens the terminal the host reported the wait from, in a new
   tab. It is a button here, so the preview leaves out its own inline Open
   live link and the action appears once. There is no Reply: a

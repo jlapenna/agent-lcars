@@ -3,7 +3,13 @@ import { antigravityFold } from '@assistant-ui/trajectory/convert';
 
 import { extractAntigravityUserRequest } from './antigravity-transcript-adapter';
 import { SessionAgent } from './types';
-import { asArray, asBoolean, asRecord, asString } from './unknown-value';
+import {
+  asArray,
+  asBoolean,
+  asRecord,
+  asString,
+  claudeMessage,
+} from './unknown-value';
 
 /**
  * Agents whose archived transcripts {@link parseTranscriptTimeline} actually
@@ -853,7 +859,7 @@ function parseRecords(
           if (!isSidechain) emittedTopLevel.push(resultEvent);
         }
       } else {
-        const message = asRecord(raw['message']);
+        const message = claudeMessage(raw);
         if (message) {
           const messageEvents = eventsFromMessage(message, timestamp);
           appendItems(target, messageEvents);

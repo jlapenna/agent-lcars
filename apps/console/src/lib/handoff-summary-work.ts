@@ -90,7 +90,7 @@ export async function admitHandoffSummary(
       origin: {
         principal: 'svc:handoff-summary',
         channel: 'console',
-        internal: true,
+        internal: 'summary',
       },
       spec,
     },

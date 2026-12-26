@@ -23,7 +23,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=9
+ * LCARS_INTEGRATION_VERSION=10
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -43,11 +43,19 @@ const SNAPSHOT_PREFIX = 'lcars-opencode-';
 const STALE_SNAPSHOT_MS = 10 * 60 * 1000;
 // Upper bound on how long shutdown waits for in-flight reports.
 const DISPOSE_WAIT_MS = 5000;
-// OpenCode sets up a changed plugin again in the same process. The old copy
-// leaves its attached sessions here for the new one, which would otherwise
-// not know an idle session until its next turn.
+// OpenCode sets the plugin up once per directory it has open and sends every
+// copy the events of every session. The first copy in this list reports them;
+// the others only keep up, and the next one takes over when it is disposed.
+const COPIES = Symbol.for('agent-lcars.telemetry-copies');
+// A copy leaves the sessions it knows here for the one that takes over: the
+// next in the list, or a changed plugin that OpenCode sets up again in the same
+// process. That copy may not know an idle session until its next turn.
 const HANDOFF = Symbol.for('agent-lcars.notice-sessions');
 const HANDOFF_MS = 10000;
+// Settles, per session, once the client has recorded its first report. The
+// client drops a wait for a session it has no state for. Copies share it: the
+// client of one that was disposed may still be running.
+const FIRST_REPORTS = Symbol.for('agent-lcars.first-reports');
 // Lifecycle events outrank tool events when a report is queued behind one
 // already in flight.
 const PRIORITY = {
@@ -120,6 +128,7 @@ function createTelemetryReporter({
   fallbackDirectory,
   loadSession,
   loadDirectory,
+  leads,
 }) {
   sweepStaleSnapshots().catch(() => undefined);
   const lastToolReport = new Map();
@@ -131,9 +140,9 @@ function createTelemetryReporter({
   // session.deleted fires after OpenCode removed the session and its
   // messages, so its end report is lifecycle-only, built from the event.
   const deletedInfo = new Map();
-  // Settles, per session, once the client has recorded its first report. The
-  // client drops a wait for a session it has no state for.
-  const firstReports = new Map();
+  // Where each session works. The deleted event does not say.
+  const directories = new Map();
+  const firstReports = (globalThis[FIRST_REPORTS] ??= new Map());
 
   /** Whether a client took the report; `onExit` runs once it is done. */
   async function snapshotAndReport(
@@ -146,7 +155,11 @@ function createTelemetryReporter({
       const info = deletedInfo.get(sessionID);
       deletedInfo.delete(sessionID);
       const cwd =
-        info?.directory ?? info?.location?.directory ?? fallbackDirectory;
+        info?.directory ??
+        info?.location?.directory ??
+        directories.get(sessionID) ??
+        fallbackDirectory;
+      directories.delete(sessionID);
       // No transcript: the client ships an end event without a summary.
       await runHook(
         JSON.stringify({
@@ -263,6 +276,7 @@ function createTelemetryReporter({
   }
 
   function track(hookEventName, sessionID) {
+    if (!leads()) return;
     hold(report(hookEventName, sessionID));
   }
 
@@ -272,6 +286,7 @@ function createTelemetryReporter({
    * directory it asked from, and what it asked.
    */
   function reportWait(hookEventName, sessionID, request) {
+    if (!leads()) return;
     const occurredAt = new Date().toISOString();
     const send = async () => {
       await firstReports.get(sessionID);
@@ -307,7 +322,7 @@ function createTelemetryReporter({
     clearTimeout(timer);
   }
 
-  return { childSessions, deletedInfo, track, reportWait, drain };
+  return { childSessions, deletedInfo, directories, track, reportWait, drain };
 }
 
 export default {
@@ -324,18 +339,27 @@ export default {
       const info = await ctx.session.get({ sessionID });
       return info?.directory ?? info?.location?.directory;
     };
-    const { childSessions, deletedInfo, track, reportWait, drain } =
-      createTelemetryReporter({
-        fallbackDirectory,
-        loadSession: async (sessionID) => {
-          const info = await ctx.session.get({ sessionID });
-          if (!info) return undefined;
-          if (info.parentID) return { info, messages: [] };
-          const messages = await ctx.session.context({ sessionID });
-          return { info, messages };
-        },
-        loadDirectory,
-      });
+    const copies = (globalThis[COPIES] ??= []);
+    const leads = () => copies[0] === takeOver;
+    const {
+      childSessions,
+      deletedInfo,
+      directories,
+      track,
+      reportWait,
+      drain,
+    } = createTelemetryReporter({
+      fallbackDirectory,
+      leads,
+      loadSession: async (sessionID) => {
+        const info = await ctx.session.get({ sessionID });
+        if (!info) return undefined;
+        if (info.parentID) return { info, messages: [] };
+        const messages = await ctx.session.context({ sessionID });
+        return { info, messages };
+      },
+      loadDirectory,
+    });
 
     function ensureStarted(sessionID) {
       if (
@@ -396,7 +420,6 @@ export default {
 
     // Notices OpenCode holds in a session's inbox, by inbox item.
     const queuedNotices = new Map();
-    const attachedSessions = new Set();
 
     async function submitNotice(sessionID, { ids, text }) {
       const item = await ctx.session.synthetic({
@@ -420,7 +443,9 @@ export default {
         if (!info || info.parentID) return;
         // Deleted, or the plugin was disposed, during the lookup.
         if (!sessionStates.has(sessionID) || ac.signal.aborted) return;
-        attachedSessions.add(sessionID);
+        // An idle session has no other event to tell it.
+        const directory = info.directory ?? info.location?.directory;
+        if (directory) directories.set(sessionID, directory);
       }
       attachNotices(
         'opencode',
@@ -433,6 +458,7 @@ export default {
       if (process.env.LCARS_RUN_ID) return;
       if (typeof sessionID !== 'string' || childSessions.has(sessionID)) return;
       sessionStates.set(sessionID, state);
+      if (!leads()) return;
       reportState(sessionID).catch(() => undefined);
     }
 
@@ -443,6 +469,7 @@ export default {
      *  running turn. The client admits a session by its directory, so one
      *  whose own directory is unknown gets nothing. */
     async function addToolContext(sessionID, call, content) {
+      if (!leads()) return;
       if (process.env.LCARS_RUN_ID || childSessions.has(sessionID)) return;
       const info = await ctx.session.get({ sessionID });
       const cwd = info?.directory ?? info?.location?.directory;
@@ -487,6 +514,10 @@ export default {
     const handleEvent = (event) => {
       const data = event?.data ?? {};
       const sessionID = data.sessionID ?? data.info?.id ?? data.id;
+      // A move names the new directory in its data.
+      const directory = data.location?.directory ?? event?.location?.directory;
+      if (typeof data.sessionID === 'string' && directory)
+        directories.set(sessionID, directory);
       switch (event?.type) {
         case 'session.created': {
           const parentID = data.parentID ?? data.info?.parentID;
@@ -583,7 +614,8 @@ export default {
             if (typeof sessionID === 'string') childSessions.add(sessionID);
             return;
           }
-          if (typeof sessionID === 'string') {
+          if (!leads()) directories.delete(sessionID);
+          else if (typeof sessionID === 'string') {
             deletedInfo.set(sessionID, data.info ?? data);
           }
           sessionStates.delete(sessionID);
@@ -611,12 +643,18 @@ export default {
       })();
     }
 
-    for (const [sessionID, was] of globalThis[HANDOFF] ?? []) {
-      const fresh = Date.now() - was.at < HANDOFF_MS;
-      if (fresh && was.fallbackDirectory !== fallbackDirectory) continue;
-      globalThis[HANDOFF].delete(sessionID);
-      if (fresh) trackState(sessionID, was.state);
+    /** Starts reporting, with the sessions the last reporting copy knew. */
+    function takeOver() {
+      const left = globalThis[HANDOFF];
+      if (!left) return;
+      delete globalThis[HANDOFF];
+      for (const [sessionID, was] of left) {
+        if (Date.now() - was.at >= HANDOFF_MS) continue;
+        trackState(sessionID, sessionStates.get(sessionID) ?? was.state);
+      }
     }
+    copies.push(takeOver);
+    if (leads()) takeOver();
 
     return async () => {
       // Let queued microtasks on the event iterable deliver final execution
@@ -624,13 +662,16 @@ export default {
       await Promise.resolve();
       await Promise.resolve();
       ac.abort();
-      const left = (globalThis[HANDOFF] ??= new Map());
-      for (const sessionID of attachedSessions) {
-        detachNotices(sessionID);
-        // Deleted sessions have no state.
-        const state = sessionStates.get(sessionID);
-        if (!state) continue;
-        left.set(sessionID, { state, fallbackDirectory, at: Date.now() });
+      const led = leads();
+      copies.splice(copies.indexOf(takeOver), 1);
+      if (led) {
+        const left = (globalThis[HANDOFF] ??= new Map());
+        // Also those whose lookup is still running, so not attached yet.
+        for (const [sessionID, state] of sessionStates) {
+          detachNotices(sessionID);
+          left.set(sessionID, { state, at: Date.now() });
+        }
+        copies[0]?.();
       }
       if (eventLoop) await eventLoop.catch(() => undefined);
       await drain();

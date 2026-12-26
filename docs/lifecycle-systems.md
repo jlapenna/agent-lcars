@@ -629,9 +629,21 @@ its status line names):
 | anything else, ended, terminal gone | `none`    | a session reported before |
 
 A session at its prompt (`done`, `error` or `idle`) needs nobody, whether or
-not anyone has read its last turn. A session outside a
-herdr-core terminal has no status to read and is never reported, and neither
-is a Claude Code subagent, which shares its parent's terminal. A session whose
+not anyone has read its last turn. A Claude Code subagent is
+never reported, because it shares its parent's terminal.
+
+A session with no herdr-core terminal has no status to read. OpenCode 2 is
+usually one, even when its window is in a terminal: its plugins run in a
+background server, so the hook cannot tell which terminal shows the session.
+For such a session the agent reports the block its hooks recorded, from the time
+the prompt opened and without a `terminal`, and clears it when they record
+anything else. It does so only for a harness whose
+[capability record](hooks-telemetry-design.md#31-harness-capability-record) says
+an event reports every closed prompt (`attention.answered`): OpenCode and Pi. A
+declined Claude Code or Codex prompt can fire no hook, so a wait taken from
+their hooks alone could outlive the prompt. A block taken from hooks stands for
+twelve hours, as long as the Console shows it, since a server that was killed
+reports nothing more. A session whose
 own last hook event came from a checkout outside the telemetry allowlist
 ([hooks-telemetry-design.md](hooks-telemetry-design.md#41-client-lcars-hook))
 reports `none`, so a wait it already had is cleared, until an admitted event of
@@ -648,7 +660,7 @@ fifteen minutes by sending the same report again.
 `POST /events/session/attention` (`reportSessionAttention`, `events.deliver`)
 takes `{ sessionId, attention, occurredAt, terminal? }`. The host comes from
 the caller's verified identity. `terminal` is the herdr-core terminal the
-agent just found the session in, sent with `blocked`; when the
+agent just found the session in, sent with `blocked` when there is one; when the
 session moves to another terminal while its wait stands, the agent sends the
 report again at once. `blocked` is accepted for a CLI session the
 telemetry attributes to that host and has not recorded as ended.

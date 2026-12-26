@@ -8,7 +8,7 @@ const DISPLAY_IDLE_THRESHOLD_MS = 60 * 60 * 1000;
 const DISPLAY_OBSERVATION_THRESHOLD_MS = 10 * 60 * 1000;
 /** Nothing is reported while a session waits on a person, so a block stands
  * far longer than any other observation. */
-const DISPLAY_BLOCKED_THRESHOLD_MS = 12 * 60 * 60 * 1000;
+export const DISPLAY_BLOCKED_THRESHOLD_MS = 12 * 60 * 60 * 1000;
 
 /**
  * Liveness to *display* for a stored session doc, recomputed at read time.

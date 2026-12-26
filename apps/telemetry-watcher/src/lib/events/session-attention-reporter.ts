@@ -1,6 +1,11 @@
 import * as fs from 'node:fs';
 
-import { asRecord, isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
+import {
+  asRecord,
+  DISPLAY_BLOCKED_THRESHOLD_MS,
+  HARNESS_ATTENTION,
+  isClaudeSubagentSessionId,
+} from '@agent-lcars/telemetry';
 import {
   agentEventSessionIdSchema,
   type SessionAttention,
@@ -25,6 +30,8 @@ import type { TargetCheck } from './terminal-target';
  * its prompt included, needs nobody. The reporter reads that status after the
  * same identity check a delivery makes and reports the state, not its
  * transitions: `blocked` or `none`.
+ * A session with no terminal is read from its hooks instead, where they report
+ * every closed prompt too ({@link attentionFromHooks}).
  *
  * What it last reported is kept in a small file, so a restart neither
  * repeats a report nor strands a wait: a remembered session is looked at on
@@ -133,6 +140,23 @@ export function attentionFromTerminal(
   // does not.
   return status === 'blocked'
     ? { attention: 'blocked', sinceMs }
+    : { attention: 'none' };
+}
+
+/** The attention a session's own hooks give when no terminal shows it. A
+ * harness that can close a prompt without a hook would leave a wait standing,
+ * and so would a server that was killed, which the time limit ends. */
+export function attentionFromHooks(
+  state: HookSessionState,
+  now: number,
+): { attention: SessionAttention; sinceMs?: number } {
+  const since = Date.parse(state.blocked?.at ?? '');
+  return state.herdrPaneResolved &&
+    state.lastKind === 'blocked' &&
+    state.runtime !== undefined &&
+    HARNESS_ATTENTION[state.runtime].answered === 'event' &&
+    now - since <= DISPLAY_BLOCKED_THRESHOLD_MS
+    ? { attention: 'blocked', sinceMs: since }
     : { attention: 'none' };
 }
 
@@ -270,7 +294,7 @@ export class SessionAttentionReporter {
       state.runtime !== 'codex' &&
       (!state.herdrPaneId || !state.herdrForeground)
     )
-      return { attention: 'none' };
+      return attentionFromHooks(state, this.deps.now());
     if (this.gone.get(state.sessionId) === state.updatedAt)
       return { attention: 'none' };
     const check = await this.deps.checkTarget(state.sessionId);

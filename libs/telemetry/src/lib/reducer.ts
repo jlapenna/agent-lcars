@@ -33,6 +33,7 @@ import {
   asNumber,
   asRecord,
   asString,
+  claudeMessage,
   isSafeIdentifier,
   truncateTitle,
 } from './unknown-value';
@@ -194,6 +195,10 @@ function applyTimestamp(state: SessionState, timestamp: string | undefined) {
   }
 }
 
+/** Text the CLI adds as a user message: reminders, slash commands, tasks. */
+const CLI_TEXT =
+  /^\s*<(?:system-reminder|command-|local-command-|task-notification)/u;
+
 function applyMessage(
   state: SessionState,
   message: Record<string, unknown>,
@@ -211,6 +216,17 @@ function applyMessage(
   const content = asArray(message['content']) ?? [];
 
   if (role === 'user') {
+    const prompt = asString(message['content']);
+    if (
+      (!isSidechain || standaloneSubagent) &&
+      !state.firstUserPrompt &&
+      prompt &&
+      raw['isMeta'] !== true &&
+      !CLI_TEXT.test(prompt)
+    ) {
+      state.firstUserPrompt = prompt;
+    }
+
     for (const block of content) {
       const record = asRecord(block);
       if (!record) {
@@ -222,7 +238,9 @@ function applyMessage(
         (!isSidechain || standaloneSubagent) &&
         !state.firstUserPrompt &&
         blockType === 'text' &&
-        asString(record['text'])
+        raw['isMeta'] !== true &&
+        asString(record['text']) &&
+        !CLI_TEXT.test(asString(record['text']) ?? '')
       ) {
         state.firstUserPrompt = asString(record['text']);
       }
@@ -465,7 +483,7 @@ function applyLine(
     }
   }
 
-  const message = asRecord(raw['message']);
+  const message = claudeMessage(raw);
   if (message) {
     applyMessage(
       state,
