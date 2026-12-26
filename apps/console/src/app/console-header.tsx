@@ -138,26 +138,8 @@ export function ConsoleHeader({
  * page (which all now split their header from their data-dependent body -
  * see `ConsoleHeader`'s doc comment) can render it once its data resolves,
  * directly below the nav rail. */
-export function DataWarnings({
-  warnings,
-  sourcesChecked = true,
-}: {
-  warnings: string[];
-  /** The route read its sources and this list is their complete verdict. A
-   * frame given no list says only that nothing was reported. */
-  sourcesChecked?: boolean;
-}) {
-  if (warnings.length === 0) {
-    return (
-      <div
-        className="lcars-data-warnings-none"
-        data-testid="data-warnings-none"
-      >
-        <span className="lcars-eyebrow">No data warnings</span>
-        {sourcesChecked ? <span>All sources reporting</span> : null}
-      </div>
-    );
-  }
+export function DataWarnings({ warnings }: { warnings: string[] }) {
+  if (warnings.length === 0) return null;
 
   return (
     <details

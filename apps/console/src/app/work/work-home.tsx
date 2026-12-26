@@ -385,11 +385,7 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
 export function WorkHome(props: HomeProps) {
   const { repo, focus, queue, isAdmin, canCreateWork, watchedRepos } = props;
   return (
-    <ConsoleWorkspace
-      variant="split"
-      ariaLabel="Developer workspace"
-      warnings={false}
-    >
+    <ConsoleWorkspace variant="split" ariaLabel="Developer workspace">
       {isAdmin && <LiveDashboard />}
       <div className="desk">
         <Link href="/work" className="lcars-rail-head" prefetch={false}>

@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { DataWarnings } from './console-header';
 import { ConsoleWorkspace } from './console-workspace';
 
 describe('ConsoleWorkspace', () => {
@@ -32,27 +33,26 @@ describe('ConsoleWorkspace', () => {
     ).toBe('Archive rows');
   });
 
-  it('shows a quiet warning band when there are no warnings', () => {
+  it.each([
+    ['omitted', undefined],
+    ['empty', <DataWarnings key="none" warnings={[]} />],
+  ])('leaves the band empty when warnings are %s', (_, warnings) => {
     const { container } = render(
-      <ConsoleWorkspace ariaLabel="Cost ledger">
+      <ConsoleWorkspace ariaLabel="Cost ledger" warnings={warnings}>
         <p>Ledger rows</p>
       </ConsoleWorkspace>,
     );
 
+    // global.css gives a childless band no space.
     expect(
-      container.querySelector('.console-workspace__warnings'),
-    ).toHaveTextContent('No data warnings');
-    expect(container.querySelector('[data-testid="data-warnings"]')).toBeNull();
+      container.querySelector('.console-workspace__warnings > *'),
+    ).toBeNull();
     expect(container.querySelector('.console-workspace__toolbar')).toBeNull();
   });
 
   it('drops the band for a message state', () => {
     const { container } = render(
-      <ConsoleWorkspace
-        ariaLabel="Not found"
-        variant="message"
-        warnings={false}
-      >
+      <ConsoleWorkspace ariaLabel="Not found" variant="message">
         <p>Missing</p>
       </ConsoleWorkspace>,
     );

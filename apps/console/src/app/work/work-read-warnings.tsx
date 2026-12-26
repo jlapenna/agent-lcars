@@ -9,60 +9,32 @@ interface WorkReadError {
 
 type WorkRead = { error: WorkReadError } | { stoppedOn?: WorkReadError };
 
-/** The band's verdict on a Work API read: a failed or partial read is a
- * warning; no read (invalid filters) or a login without the Work grant says
- * nothing either way. */
-export function workReadWarnings(read: WorkRead | undefined): {
-  warnings: string[];
-  sourcesChecked: boolean;
-} {
-  if (read === undefined) return { warnings: [], sourcesChecked: false };
+/** The band's warnings for a Work API read: a failed or partial read warns;
+ * no read (invalid filters) or a login without the Work grant does not. */
+export function workReadWarnings(read: WorkRead | undefined): string[] {
+  if (read === undefined) return [];
   if ('error' in read) {
     return read.error.code === 'UNAUTHORIZED'
-      ? { warnings: [], sourcesChecked: false }
-      : {
-          warnings: [`Work API unavailable: ${read.error.message}`],
-          sourcesChecked: true,
-        };
+      ? []
+      : [`Work API unavailable: ${read.error.message}`];
   }
-  return {
-    warnings: read.stoppedOn
-      ? [`Work API stopped reading older work: ${read.stoppedOn.message}`]
-      : [],
-    sourcesChecked: true,
-  };
+  return read.stoppedOn
+    ? [`Work API stopped reading older work: ${read.stoppedOn.message}`]
+    : [];
 }
 
-async function WorkReadVerdict({
-  read,
-  onlyProblems,
-}: {
-  onlyProblems?: boolean;
-  read: () => Promise<WorkRead | undefined>;
-}) {
-  const verdict = workReadWarnings(await read());
-  if (onlyProblems && !verdict.warnings.length) return null;
-  return <DataWarnings {...verdict} />;
+type ReadWork = () => Promise<WorkRead | undefined>;
+
+async function WorkReadVerdict({ read }: { read: ReadWork }) {
+  return <DataWarnings warnings={workReadWarnings(await read())} />;
 }
 
 /** The warnings band for a Work route, settled by the same request-cached
- * read its body renders; until then it claims nothing about the sources. */
-export function WorkReadWarnings({
-  read,
-  onlyProblems,
-}: {
-  onlyProblems?: boolean;
-  read: () => Promise<WorkRead | undefined>;
-}) {
+ * read its body renders. */
+export function WorkReadWarnings({ read }: { read: ReadWork }) {
   return (
-    <Suspense
-      fallback={
-        onlyProblems ? null : (
-          <DataWarnings warnings={[]} sourcesChecked={false} />
-        )
-      }
-    >
-      <WorkReadVerdict read={read} onlyProblems={onlyProblems} />
+    <Suspense fallback={null}>
+      <WorkReadVerdict read={read} />
     </Suspense>
   );
 }

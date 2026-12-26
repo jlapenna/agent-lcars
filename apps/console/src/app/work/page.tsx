@@ -214,7 +214,6 @@ function WorkViewContent({
         ariaLabel="Work items"
         warnings={
           <WorkReadWarnings
-            onlyProblems
             key={JSON.stringify(query)}
             read={() =>
               readWorkView(JSON.stringify(query)).then((view) =>
