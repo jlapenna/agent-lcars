@@ -328,28 +328,29 @@ const HARNESSES = {
   pi: {
     command: () => [
       process.env.PI_BIN ?? 'pi',
-      ...['--offline', '--no-approve', '--provider', 'fake', '--model', 'test'],
+      ...['--offline', '--no-approve', '--provider', 'homelab'],
+      ...['--model', 'default', '--thinking', 'medium'],
     ],
     env(home, url) {
-      const models = path.join(home, 'models.json');
-      writeFileSync(
-        models,
-        JSON.stringify({
-          providers: {
-            fake: {
-              baseUrl: `${url}/v1`,
-              api: 'openai-completions',
-              apiKey: 'test-key',
-              models: [{ id: 'test', contextWindow: 110_000, maxTokens: 8192 }],
-            },
-          },
-        }),
+      // The limits the runner ships, pointed at the fake provider.
+      const config = JSON.parse(
+        readFileSync(new URL('./pi-models.json', import.meta.url), 'utf8'),
       );
+      config.providers.homelab.baseUrl = `${url}/v1`;
+      config.providers.homelab.apiKey = 'test-key';
+      writeFileSync(path.join(home, 'models.json'), JSON.stringify(config));
       return { PI_CODING_AGENT_DIR: home };
     },
     route: '/v1/chat/completions',
     tool: '"name":"bash"',
     toolResult: '"role":"tool"',
+    // Thinking is capped below the output limit, so an answer always fits.
+    verify({ request }) {
+      const sent = JSON.parse(request);
+      assert.equal(sent.reasoning_effort, 'medium');
+      assert.equal(sent.max_completion_tokens, 16_384);
+      assert.equal(sent.thinking_token_budget, 8_192);
+    },
     // Pi settles normally and exits 0 after a refused model call.
     refusal: /quota exceeded/u,
     reply(res, call, body) {

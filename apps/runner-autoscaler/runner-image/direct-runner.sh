@@ -1465,7 +1465,7 @@ elif [ "$PIPELINE" = "pi" ]; then
     remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
     [ "$remaining" -gt 0 ] || return 124
     local -r command=("${RUNNER_PI_BIN:-/usr/local/bin/pi}"
-      --offline --no-approve --provider homelab --model default
+      --offline --no-approve --provider homelab --model default --thinking medium
       --skill "$HOME/.claude/plugins/marketplaces/egm/skills"
       --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}")
     if [ "$PROVIDER_DRIVE" = driver ]; then

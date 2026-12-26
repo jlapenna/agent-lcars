@@ -8,7 +8,9 @@
         {
           "id": "default",
           "contextWindow": 110000,
-          "maxTokens": 8192
+          "maxTokens": 16384,
+          "reasoning": true,
+          "compat": { "thinkingTokenBudgetField": "thinking_token_budget" }
         }
       ]
     }
