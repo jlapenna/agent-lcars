@@ -78,7 +78,9 @@ const CONTENT_LIMIT = 9_000;
 const escaped = (text: string) =>
   text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-/** What an agent's screen says around its inputs and buttons, in order. */
+/** What an agent's screen says around its inputs and buttons, in order. Each
+ * component is one block, plus one for each 3,000 characters it runs over, so
+ * a 40-component screen stays under Slack's 50 blocks a message. */
 function screenContent(form: WorkForm): object[] {
   const byId = new Map(form.screen?.components.map((c) => [c.id, c]));
   const blocks: object[] = [];
@@ -101,12 +103,18 @@ function screenContent(form: WorkForm): object[] {
         say(component.text);
         break;
       case 'Comparison':
-        for (const row of component.rows) say(row.label + '\n' + row.detail);
+        say(
+          component.rows
+            .map((row) => row.label + '\n' + row.detail)
+            .join('\n\n'),
+        );
         break;
       case 'Link': {
         const url = new URL(component.url);
         const href = url.href.replaceAll('|', '%7C');
         const text = component.text + ' (' + url.host + ')';
+        left -= href.length + text.length;
+        if (left < 0) break;
         blocks.push({
           type: 'context',
           elements: [

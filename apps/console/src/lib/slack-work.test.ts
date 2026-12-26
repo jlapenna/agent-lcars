@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createHmac } from 'node:crypto';
 
-import { type WorkForm } from '@agent-lcars/work';
+import { type ScreenComponent, type WorkForm } from '@agent-lcars/work';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { POST as processTask } from '@/app/api/control-plane/slack/process/route';
@@ -1059,8 +1059,7 @@ it('shows a screen’s content and its own buttons in the thread', () => {
   const content = [
     'How should it upgrade?',
     'The data is <!channel> small.',
-    'Step\nKeeps the data',
-    'Fresh\nStarts empty',
+    'Step\nKeeps the data\n\nFresh\nStarts empty',
     'mongodump',
   ];
   expect(said(card.blocks)).toEqual(content);
@@ -1088,28 +1087,59 @@ it('shows a screen’s content and its own buttons in the thread', () => {
   ]);
 });
 
-it('cuts content Slack would refuse and says where it continues', () => {
-  const long: WorkForm = {
-    ...screen,
-    screen: {
-      initial: {},
-      components: [
-        { id: 'root', component: 'Column', children: ['a', 'b', 'c'] },
-        ...['a', 'b', 'c'].map((id) => ({
-          id,
-          component: 'Code' as const,
-          text: 'x'.repeat(4_000),
-        })),
-      ],
-    },
-  };
-  const { blocks } = slackCard({ ...view, form: long }, 'https://lcars.test');
-  const texts = said(blocks).slice(1);
-  expect(Math.max(...texts.map((t) => t?.length ?? 0))).toBeLessThanOrEqual(
-    3_000,
-  );
+it('keeps any valid screen within Slack’s limits and says where it continues', () => {
+  const card = (content: ScreenComponent[]) =>
+    slackCard(
+      {
+        ...view,
+        form: {
+          ...screen,
+          screen: {
+            initial: {},
+            components: [
+              {
+                id: 'root',
+                component: 'Column',
+                children: content.map(({ id }) => id),
+              },
+              ...content,
+            ],
+          },
+        },
+      },
+      'https://lcars.test',
+    ).blocks;
+  // Every component a 40-component screen can spend on content.
+  const many = Array.from({ length: 36 }, (_, i) => ({
+    id: 'c' + i,
+    component: 'Comparison' as const,
+    rows: Array.from({ length: 8 }, () => ({ label: 'a', detail: 'b' })),
+  }));
+  expect(card(many).length).toBeLessThanOrEqual(50);
+  expect(JSON.stringify(card(many))).not.toContain('continues in LCARS');
+
+  const code = (id: string, length: number) => ({
+    id,
+    component: 'Code' as const,
+    text: 'x'.repeat(length),
+  });
+  const long = card([code('a', 4_000), code('b', 4_000), code('c', 4_000)]);
+  const texts = said(long)
+    .slice(1)
+    .map((text) => text ?? '');
+  expect(Math.max(...texts.map((t) => t.length))).toBe(3_000);
   expect(texts.join('')).toHaveLength(9_000);
-  expect(JSON.stringify(blocks)).toContain('continues in LCARS');
+  expect(JSON.stringify(long)).toContain('continues in LCARS');
+
+  const link = {
+    id: 'l',
+    component: 'Link' as const,
+    text: 'Guide',
+    url: 'https://docs.test/',
+  };
+  const full = [code('a', 4_000), code('b', 4_000), code('c', 1_000), link];
+  expect(JSON.stringify(card(full))).not.toContain('docs.test');
+  expect(JSON.stringify(card(full))).toContain('continues in LCARS');
 });
 
 it('asks only for the inputs the pressed button uses', () => {
