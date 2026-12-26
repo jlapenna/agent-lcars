@@ -31,9 +31,10 @@ import {
   controlValues,
   matches,
   type SlackControl,
+  type SlackView,
 } from './slack-control';
 import { privateChannel, slackApi, verifyChannel } from './slack-http';
-import { lifecycle, statusDialog } from './slack-status';
+import { acknowledgement, lifecycle, statusDialog } from './slack-status';
 import { awaitingForm } from './work-form';
 import { grantForPrincipal, workGrants } from './work-grants';
 import { interact } from './work-interactions-router';
@@ -199,6 +200,7 @@ async function publish(
   address: Address,
   view: InteractionView,
   key: string,
+  first?: ReturnType<typeof acknowledgement>,
 ) {
   const ref = receipt(address, key);
   const db = interactionDb();
@@ -227,7 +229,7 @@ async function publish(
     result = await slackApi(token, 'chat.postMessage', {
       channel: address.channel,
       thread_ts: address.root,
-      ...slackCard(view, consoleUrl()),
+      ...(first?.message ?? slackCard(view, consoleUrl())),
       unfurl_links: false,
       unfurl_media: false,
     });
@@ -243,6 +245,7 @@ async function publish(
   await ref.update({
     state: 'posted',
     ts: result.ts,
+    ...(first ? { status: first.status } : {}),
     ...(view.form
       ? {
           openThread: digest(address),
@@ -298,10 +301,34 @@ async function retireQuestions(
   }
 }
 
-// Serialize changes to the bot's reaction. Keep the intended name through
-// transport errors so a retry can clean up a successful but unacknowledged add.
-async function refreshReaction(
+async function refreshAcknowledgement(
   address: Address,
+  key: string,
+  view: SlackView,
+  token: string,
+) {
+  const ref = receipt(address, key);
+  const posted = await ref.get();
+  const ts = posted.get('ts') as string | undefined;
+  const next = acknowledgement(view, consoleUrl());
+  if (!ts || posted.get('status') === next.status) return;
+  const result = await slackApi(token, 'chat.update', {
+    channel: address.channel,
+    ts,
+    ...next.message,
+  });
+  const gone = ['message_not_found', 'edit_window_closed'];
+  if (!result.ok && !gone.includes(result.error ?? ''))
+    throw new Error('Slack status edit declined');
+  await ref.update({ status: next.status });
+}
+
+// Serialize changes to the first reply's state and the bot's reaction. Keep the
+// intended reaction through transport errors so a retry can clean up a
+// successful but unacknowledged add.
+async function refreshStatus(
+  address: Address,
+  key: string,
   token: string,
   context: WorkContext,
 ) {
@@ -311,7 +338,7 @@ async function refreshReaction(
   const { previous, confirmed } = await db.runTransaction(async (tx) => {
     const snapshot = await tx.get(ref);
     if (snapshot.get('until') > Date.now())
-      throw new Error('Slack reaction busy');
+      throw new Error('Slack status busy');
     tx.set(ref, { lease, until: Date.now() + 30000 }, { merge: true });
     return {
       previous: snapshot.get('name') as string | null | undefined,
@@ -321,7 +348,7 @@ async function refreshReaction(
   async function save(name: string | null, release: boolean) {
     await db.runTransaction(async (tx) => {
       if ((await tx.get(ref)).get('lease') !== lease)
-        throw new Error('Slack reaction lease expired');
+        throw new Error('Slack status lease expired');
       tx.set(
         ref,
         { name, confirmed: release, ...(release ? { until: 0 } : {}) },
@@ -346,7 +373,10 @@ async function refreshReaction(
     await save(name, true);
   }
   const target = { channel: address.channel, timestamp: address.root };
-  const next = lifecycle(await interact(address, context));
+  const view = await interact(address, context);
+  await refreshAcknowledgement(address, key, view, token);
+  if (!installation()?.reactions) return save(previous ?? null, true);
+  const next = lifecycle(view);
   if (previous && previous !== next) {
     const removed = await slackApi(token, 'reactions.remove', {
       ...target,
@@ -385,12 +415,20 @@ export async function processSlack(input: SlackInput, token: string) {
     state: 'running',
     runId: 'work:' + view.id + '/r1',
   };
-  await publish(token, address, start, digest(start));
+  const key = digest(start);
   const current =
     input.op === 'slack-view' ? view : await interact(address, context);
+  await publish(
+    token,
+    address,
+    start,
+    key,
+    acknowledgement(current, consoleUrl()),
+  );
   await publishUpdates(current, token, address, context);
-  if (installation()?.reactions) await refreshReaction(address, token, context);
+  await refreshStatus(address, key, token, context);
 }
+
 async function publishUpdates(
   current: Awaited<ReturnType<typeof interact>>,
   token: string,

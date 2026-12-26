@@ -11,6 +11,7 @@ import { defaultWebhookTaskQueue } from './hosted-webhook-queue';
 import { slackCard, slackModal, slackValues } from './slack-blocks';
 import { actionsFor, controlValues, slackControlSchema } from './slack-control';
 import { slackApi, verifyChannel } from './slack-http';
+import { acknowledgement } from './slack-status';
 import { processSlack, slackMessage } from './slack-work';
 import { interact } from './work-interactions-router';
 import { discoverRoute, slackQuestionKey } from './work-slack';
@@ -437,7 +438,7 @@ it('retries a definite rate limit once and fences ambiguous or successful posts'
     .mockResolvedValueOnce(respond({ ts: '124.000000', channel: 'C' }));
   await processSlack(input, 'test');
   await processSlack(input, 'test');
-  expect([...receipts.values()]).toEqual([
+  expect([...receipts.values()].filter((r) => 'workState' in r)).toEqual([
     expect.objectContaining({ state: 'posted', ts: '124.000000' }),
   ]);
   api
@@ -466,15 +467,23 @@ function sent(method: string) {
     .map(([, init]) => JSON.parse(String(init?.body)));
 }
 
+const isFirstReply = (message: { blocks: object[] }) =>
+  JSON.stringify(message.blocks).includes('lcars_status');
+const questionEdits = () =>
+  sent('chat.update').filter((edit) => !isFirstReply(edit));
+
 it('keeps thread controls on the first reply and only Answer on the prompt', () => {
   const url = 'https://lcars.test';
   const update = '<!channel> check this';
-  expect(slackCard(view, url).blocks).toEqual([
+  expect(acknowledgement(view, url).message.blocks).toEqual([
     {
       type: 'section',
       text: {
         type: 'mrkdwn',
-        text: '<https://lcars.test/work/' + view.id + '|Open in LCARS>',
+        text:
+          '⚙️ *Working on it* · <https://lcars.test/work/' +
+          view.id +
+          '|Open in LCARS>',
         verbatim: true,
       },
       accessory: expect.objectContaining({
@@ -510,7 +519,7 @@ it('keeps one actionable prompt through parking and retries the edit after an an
   vi.mocked(interact).mockResolvedValue({ ...view, form, state: 'parked' });
   await processSlack(address, 'test');
   expect(sent('chat.postMessage')).toHaveLength(2);
-  expect(sent('chat.update')).toHaveLength(0);
+  expect(questionEdits()).toHaveLength(0);
   vi.mocked(interact).mockResolvedValue({
     ...view,
     form,
@@ -524,7 +533,7 @@ it('keeps one actionable prompt through parking and retries the edit after an an
   await processSlack(address, 'test');
   await processSlack(address, 'test');
   expect(sent('chat.postMessage')).toHaveLength(2);
-  const edits = sent('chat.update');
+  const edits = questionEdits();
   expect(edits).toHaveLength(2);
   expect(edits[1]).toMatchObject({
     channel: 'C',
@@ -543,7 +552,7 @@ it('retires a question even when the run resumes during posting', async () => {
     .mockResolvedValueOnce({ ...view, form })
     .mockResolvedValue({ ...view, runId: view.runId + '2' });
   await processSlack(address, 'test');
-  expect(sent('chat.update')).toMatchObject([
+  expect(questionEdits()).toMatchObject([
     { ts: '124.000000', text: 'LCARS · Question closed' },
   ]);
 });
@@ -589,11 +598,11 @@ it('reports completion after an agent reads an answer without posting an update'
   });
   await processSlack(address, 'test');
   expect(sent('chat.postMessage').map((message) => message.text)).toEqual([
-    'Work started',
+    'LCARS · Waiting for an answer',
     'LCARS · Question',
     'LCARS · done',
   ]);
-  expect(sent('chat.update')).toMatchObject([{ text: 'LCARS · Answered' }]);
+  expect(questionEdits()).toMatchObject([{ text: 'LCARS · Answered' }]);
 });
 
 it('keeps a single question while publishing separate progress and retires it before a new run posts', async () => {
@@ -620,7 +629,7 @@ it('keeps a single question while publishing separate progress and retires it be
     .mockResolvedValueOnce(respond({ ts: '124.000000' }))
     .mockResolvedValueOnce(new Response('', { status: 429 }));
   await expect(processSlack(address, 'test')).rejects.toThrow('declined');
-  expect(sent('chat.update')).toMatchObject([
+  expect(questionEdits()).toMatchObject([
     { ts: '124.000000', text: 'LCARS · Question closed' },
   ]);
 });
@@ -646,7 +655,7 @@ it('acknowledges one start across retries and resumes without losing progress or
   }
   const messages = sent('chat.postMessage');
   expect(messages.map((m) => m.text)).toEqual([
-    'Work started',
+    'LCARS · Working on it',
     'LCARS · Question',
     'LCARS · Update',
     'LCARS · done',
@@ -654,13 +663,11 @@ it('acknowledges one start across retries and resumes without losing progress or
   expect(JSON.stringify(messages[0])).toContain('lcars_status');
   expect(JSON.stringify(messages[0])).toContain('Open in LCARS');
   expect(
-    JSON.stringify([...messages.slice(1), ...sent('chat.update')]),
+    JSON.stringify([...messages.slice(1), ...questionEdits()]),
   ).not.toMatch(/lcars_status|Open in LCARS|https:\/\/lcars.test/);
   expect(JSON.stringify(messages)).not.toContain('LCARS · running');
   expect(JSON.stringify(messages).match(/Review complete/g)).toHaveLength(1);
-  expect(sent('chat.update')).toMatchObject([
-    { text: 'LCARS · Question closed' },
-  ]);
+  expect(questionEdits()).toMatchObject([{ text: 'LCARS · Question closed' }]);
 });
 
 it('delivers a first update at completion with its status exactly once', async () => {
@@ -675,7 +682,7 @@ it('delivers a first update at completion with its status exactly once', async (
   await processSlack(address, 'test');
   await processSlack(address, 'test');
   expect(sent('chat.postMessage')).toMatchObject([
-    { text: 'Work started' },
+    { text: 'LCARS · Completed' },
     { text: 'LCARS · done' },
   ]);
   expect(JSON.stringify(sent('chat.postMessage'))).toContain(
@@ -708,7 +715,7 @@ it('opens the first reply’s Status privately with fresh state, even when a que
   expect(sent('views.open')).toHaveLength(3);
   expect(JSON.stringify(sent('views.open'))).toContain('parked');
   expect(sent('chat.postMessage')).toHaveLength(2);
-  expect(sent('chat.update')).toHaveLength(0);
+  expect(questionEdits()).toHaveLength(0);
 });
 
 it('does not let a concurrent question overtake the first reply', async () => {
@@ -754,7 +761,7 @@ it('does not repeat an update that becomes the request for help', async () => {
   await processSlack(address, 'test');
   const posts = sent('chat.postMessage');
   expect(posts.map((p) => p.text)).toEqual([
-    'Work started',
+    'LCARS · Working on it',
     'LCARS · Update',
     'LCARS · parked',
   ]);
@@ -861,7 +868,7 @@ it('retires a delivered question as answered after a new round starts', async ()
   });
   vi.mocked(interact).mockResolvedValue({ ...view, runId: view.runId + '2' });
   await processSlack(address, 'test');
-  expect(sent('chat.update')).toMatchObject([{ text: 'LCARS · Answered' }]);
+  expect(questionEdits()).toMatchObject([{ text: 'LCARS · Answered' }]);
 });
 function withPolicy(options: object) {
   vi.stubEnv(
@@ -902,6 +909,72 @@ it('moves one bot reaction on the root and ignores duplicate refreshes', async (
   expect(sent('reactions.add')).toEqual(reactions);
   expect(sent('reactions.remove')).toEqual(reactions);
 });
+it('keeps the first reply on the current state, editing only when it changes', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  const activity = {
+    started: '2026-12-26T23:10:51.000Z',
+    updated: '',
+    queued: false,
+  };
+  const working = { ...view, activity };
+  for (const current of [
+    { ...view, activity: { ...activity, queued: true } },
+    working,
+    working,
+    { ...working, form },
+    { ...working, form, answeredBy: 'slack' as const },
+    { ...working, state: 'parked', pause: 'Need a key' },
+    { ...working, state: 'failed' },
+    { ...working, state: 'done' },
+    { ...working, state: 'canceled' },
+  ]) {
+    vi.mocked(interact).mockResolvedValue(current);
+    await processSlack(address, 'test');
+  }
+  const [first] = sent('chat.postMessage');
+  const shown = [first, ...sent('chat.update').filter(isFirstReply)];
+  expect(shown.map(({ text }) => text)).toEqual([
+    'LCARS · Queued',
+    'LCARS · Working on it',
+    'LCARS · Waiting for an answer',
+    'LCARS · Working on it',
+    'LCARS · Paused',
+    'LCARS · Failed',
+    'LCARS · Completed',
+    'LCARS · Canceled',
+  ]);
+  expect(shown[1].blocks[0].text.text).toContain(
+    '*Working on it* since <!date^1798326651^{time}|earlier>',
+  );
+  expect(JSON.stringify(shown)).not.toContain('Need a key');
+});
+
+it('retries a refused state edit and gives up on a deleted reply', async () => {
+  const api = vi.mocked(fetch);
+  api.mockImplementation(async () => respond({ channel, ts: '124.000000' }));
+  vi.mocked(interact).mockResolvedValue(view);
+  await processSlack(address, 'test');
+  vi.mocked(interact).mockResolvedValue({ ...view, state: 'failed' });
+  let error = 'internal_error';
+  api.mockImplementation(async (url) =>
+    String(url).endsWith('chat.update')
+      ? respond({ ok: false, error })
+      : respond({ channel, ts: '125.000000' }),
+  );
+  await expect(processSlack(address, 'test')).rejects.toThrow('status edit');
+  vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ['Date'] });
+  try {
+    error = 'message_not_found';
+    await processSlack(address, 'test');
+    await processSlack(address, 'test');
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(sent('chat.update')).toHaveLength(2);
+});
+
 it('discovers only an enrolled repository under this owner without a static channel', () => {
   withPolicy({
     discovery: {

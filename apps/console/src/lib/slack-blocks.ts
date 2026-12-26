@@ -11,7 +11,7 @@ const ANSWER = 'lcars_answer';
 const plain = (text: string) => ({ type: 'plain_text', text, emoji: false });
 const section = (text: string) => ({ type: 'section', text: plain(text) });
 
-function workLink(id: string, url: string, label: string) {
+export function workLink(id: string, url: string, label: string) {
   return {
     type: 'mrkdwn',
     text: '<' + url + '/work/' + id + '|' + label + '>',
@@ -21,9 +21,15 @@ function workLink(id: string, url: string, label: string) {
 
 export function closedQuestion(prompt: string, answered: boolean) {
   const label = answered ? 'Answered' : 'Question closed';
+  const next = answered
+    ? '. The agent has your reply and will post here when it finishes or needs you.'
+    : '';
   return {
     text: 'LCARS · ' + label,
-    blocks: [section(prompt), { type: 'context', elements: [plain(label)] }],
+    blocks: [
+      section(prompt),
+      { type: 'context', elements: [plain(label + next)] },
+    ],
   };
 }
 
@@ -177,25 +183,8 @@ function questionBlocks(
 }
 
 export function slackCard(view: InteractionView, url: string) {
-  const { form, id, state, update } = view;
+  const { form, state, update } = view;
   if (form && view.answeredBy) return closedQuestion(form.prompt, true);
-  if (!form && !update && state === 'running') {
-    return {
-      text: 'Work started',
-      blocks: [
-        {
-          type: 'section',
-          text: workLink(id, url, 'Open in LCARS'),
-          accessory: {
-            type: 'button',
-            text: plain('Status'),
-            action_id: 'lcars_status',
-            value: id,
-          },
-        },
-      ],
-    };
-  }
   const blocks: object[] = [];
   if (update)
     blocks.push(section(update), ...(view.blocks ?? []).map(contentBlock));
