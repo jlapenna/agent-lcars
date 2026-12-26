@@ -212,8 +212,8 @@ Decisions the prototype already carries:
 - Costs' by-issue disclosure carries the next 85 issues and ends with
   **Show all**, which reopens it holding every issue. A hidden row still
   ships in the page, so a disclosure is not a free place to put hundreds.
-- The data-warnings band says "All sources reporting" only when every read
-  the page made completed.
+- The data-warnings band appears only when a source is missing, stale or
+  partial. With no warnings the frame starts at its toolbar or content.
 - Panels the first drawing lacked are drawn in its language: the Bridge's
   CLI sessions, Post-Deploy Actions and Blocked; Shuttlebay's provider
   admission; Work's recent work, Stopped work and Claimed but idle, and its

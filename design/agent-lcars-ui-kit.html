@@ -292,8 +292,6 @@ td.num { font-family: var(--f-mono); font-size: var(--text-md); }
 .warnband { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4); border: 1px solid var(--hairline); border-left: 4px solid var(--warn); color: var(--warn-ink); font-size: var(--text-md); }
 .warnband .eyebrow { color: var(--warn-ink); }
 .warnband a { color: var(--warn-ink); margin-left: auto; white-space: nowrap; }
-.warnband.none { border-left-color: var(--hairline); color: var(--ink-dim); }
-.warnband.none .eyebrow { color: var(--ink-dim); }
 .alert { padding: var(--space-3) var(--space-4); background: color-mix(in srgb, var(--fail) 18%, var(--surface)); color: var(--ink); }
 
 /* ---- Fields ---- */
@@ -997,7 +995,7 @@ select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: poi
 
         <section class="panel" data-od-id="band-specimen">
           <div>
-            <div class="panel-head"><h3>Workspace bands</h3><span class="count">4</span><span class="meta">owned by the workspace frame</span></div>
+            <div class="panel-head"><h3>Workspace bands</h3><span class="count">3</span><span class="meta">owned by the workspace frame</span></div>
             <div class="bands">
               <div><span class="lbl">Data warnings · a source is missing or stale</span>
                 <div class="warnband" role="group" aria-label="Warning band with data warnings"><span class="eyebrow">2 data warnings</span><span>worf NotReady for 12 min · its slot is excluded from admission</span><a href="#data" data-sim>Details</a></div></div>
@@ -1005,10 +1003,8 @@ select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: poi
                 <div class="warnband" role="group" aria-label="Warning band with an SLA breach"><span class="eyebrow">2 over SLA</span><span>Oldest decision has waited 3h 12m</span><a href="#data" data-sim>Review decisions</a></div></div>
               <div><span class="lbl">Error · something is failing now</span>
                 <div class="alert" role="group" aria-label="Alert band">A run has been queued for 11m 0s — the runner autoscaler may not be supplying runners.</div></div>
-              <div><span class="lbl">Clear · the band stays, so the frame does not jump</span>
-                <div class="warnband none" role="group" aria-label="Warning band, clear"><span class="eyebrow">No data warnings</span><span>All sources reporting</span></div></div>
             </div>
-            <p class="note">A band is a full-width line at the top of the frame: a 4px status bar on its leading edge, an eyebrow that counts, one sentence, one link. Warning yellow and failure red are status colours and mean the same on every destination. A breach also marks its own row: the waiting time turns to the warning ink and says <span class="state warn">over SLA</span> in words.</p>
+            <p class="note">A band is a full-width line at the top of the frame: a 4px status bar on its leading edge, an eyebrow that counts, one sentence, one link. With nothing to report there is no band. Warning yellow and failure red are status colours and mean the same on every destination. A breach also marks its own row: the waiting time turns to the warning ink and says <span class="state warn">over SLA</span> in words.</p>
           </div>
         </section>
 
