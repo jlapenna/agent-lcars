@@ -327,13 +327,16 @@ async function deleteCollection(firestore: Firestore, suffix: string) {
   await Promise.all(snapshot.docs.map((doc) => doc.ref.delete()));
 }
 
-/** Clears all broker fixture state in the hermetic emulator, including dynamic
+/** Clears all broker fixture state and saved settings in the hermetic emulator, including dynamic
  * E2E action runs whose ids are intentionally not known to this module. */
 export async function resetE2eOrchestratorFixtures(): Promise<void> {
   const firestore = fixtureFirestore();
-  await Promise.all(
-    COLLECTIONS.map((suffix) => deleteCollection(firestore, suffix)),
-  );
+  await Promise.all([
+    ...COLLECTIONS.map((suffix) => deleteCollection(firestore, suffix)),
+    // What a test saved on Settings, with its revisions. A test that failed
+    // after saving would otherwise fail its own retries.
+    firestore.recursiveDelete(firestore.collection('console-settings')),
+  ]);
 }
 
 export async function seedPopulatedE2eOrchestratorFixtures(
