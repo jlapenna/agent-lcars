@@ -240,11 +240,6 @@ work out by default
 A new kind of built-in maintenance adds a value here and sets it in its
 admitter; no reader changes.
 
-The first version of the marker stored `true`. Those items are converted to
-their kind by the
-[backfill](../orchestrator/README.md#backfill-the-internal-work-kind); `true`
-is accepted on read until then and is never written.
-
 ## Report deliverable
 
 Read-only work whose result is findings, not a change, opts in at creation
