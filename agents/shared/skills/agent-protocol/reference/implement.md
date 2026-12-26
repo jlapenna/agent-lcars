@@ -149,6 +149,11 @@ The answer carries `action`, the name of the button the person pressed, with
   `rows` of `{label,detail}`. For shared artifacts use `screenshot` with
   `url` and `alt` or `deliverable` with `url` and `description`. Use stable
   HTTPS viewer links without secrets. Keep decisions in `work ask`.
+- Before you finish native Work that a person asked for or answered, use
+  `lcars work say` once for the result: what was done, what was not, and a
+  `deliverable` link to it. Your final response never reaches their thread,
+  which otherwise ends with only "done". Skip it for a scheduled job or when
+  your last update already says this.
 
 ### Parking evidence
 
