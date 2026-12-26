@@ -41,4 +41,3 @@ if ! git diff --quiet origin/main -- package.json '**/package.json' \
 fi
 ./tools/nx format:check --base=origin/main
 ./tools/nx affected -t lint typecheck --base=origin/main
-./tools/console-build-smoke.sh

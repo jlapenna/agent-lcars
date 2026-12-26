@@ -22,7 +22,6 @@ interface Job {
   name?: string;
   needs?: string[];
   steps?: Step[];
-  strategy?: { 'fail-fast': boolean; matrix: { environment: string[] } };
 }
 const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as {
   on: {
@@ -149,41 +148,35 @@ esac
     expect(runMany('verify-full')).toEqual([
       `${targets} --all --exclude="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2`,
     ]);
-    const consoleJob = workflow.jobs['verify-full-console'];
-    expect(consoleJob.strategy).toEqual({
-      'fail-fast': false,
-      matrix: { environment: ['node', 'dom'] },
-    });
-    const steps = consoleJob.steps ?? [];
-    expect(steps).toContainEqual(
-      expect.objectContaining({
-        run: './tools/nx run @agent-lcars/console:test:ci-${{ matrix.environment }}',
-      }),
+    const runs = (job: string) =>
+      (workflow.jobs[job].steps ?? []).flatMap(
+        (step) => step.run?.trim().split('\n') ?? [],
+      );
+    // One Console job runs every environment, then the build and its smoke.
+    const consoleRuns = runs('verify-full-console');
+    expect(consoleRuns).toEqual(
+      expect.arrayContaining([
+        './tools/nx run @agent-lcars/console:test',
+        './tools/nx run-many -t typecheck build --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2',
+        './tools/nx run-many -t test --projects=@agent-lcars/console-e2e --parallel=2',
+      ]),
     );
-    const build = steps.find((step) => step.run?.includes('nx run-many'));
-    expect(build?.if).toBe("matrix.environment == 'node'");
-    expect(build?.run?.trim().split('\n')).toEqual([
-      './tools/nx run-many -t typecheck build --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2',
-      './tools/nx run-many -t test --projects=@agent-lcars/console-e2e --parallel=2',
-    ]);
-    const race = steps.filter((step) => step.run?.includes('test-race'));
-    expect(race).toEqual([
+    const bundle = consoleRuns.indexOf(
+      './tools/nx run @agent-lcars/console:bundle',
+    );
+    expect(bundle).toBeGreaterThan(-1);
+    expect(consoleRuns[bundle + 1]).toBe('./tools/console-standalone-smoke.sh');
+    const steps = shards.flatMap((job) => workflow.jobs[job].steps ?? []);
+    expect(steps.filter((step) => step.run?.includes('test-race'))).toEqual([
       expect.objectContaining({
-        if: "matrix.environment == 'dom'",
         env: expect.objectContaining({ CGO_ENABLED: '1' }),
         run: './tools/nx run-many -t test-race --all --parallel=2',
       }),
     ]);
-    expect(steps.filter((step) => step.run === 'pnpm check:contracts')).toEqual(
-      [expect.objectContaining({ if: "matrix.environment == 'dom'" })],
-    );
-    const project = JSON.parse(
-      readFileSync('apps/console/project.json', 'utf8'),
-    );
-    for (const group of ['node', 'dom']) {
-      expect(project.targets.test.configurations[`ci-${group}`].command).toBe(
-        `vitest run --project '@agent-lcars/console-${group}*' --no-passWithNoTests`,
-      );
+    for (const command of ['pnpm check:contracts', 'pnpm format:check']) {
+      const owners = steps.filter((step) => step.run === command);
+      expect(owners).toHaveLength(1);
+      expect(owners[0].if).toBeUndefined();
     }
   });
 

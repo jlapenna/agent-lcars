@@ -51,16 +51,6 @@
         "forwardAllArgs": true
       }
     },
-    "test": {
-      "configurations": {
-        "ci-node": {
-          "command": "vitest run --project '@agent-lcars/console-node*' --no-passWithNoTests"
-        },
-        "ci-dom": {
-          "command": "vitest run --project '@agent-lcars/console-dom*' --no-passWithNoTests"
-        }
-      }
-    },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
