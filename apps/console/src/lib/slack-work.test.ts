@@ -16,7 +16,7 @@ import { defaultWebhookTaskQueue } from './hosted-webhook-queue';
 import { slackCard, slackModal, slackValues } from './slack-blocks';
 import { actionsFor, controlValues, slackControlSchema } from './slack-control';
 import { slackApi, verifyChannel } from './slack-http';
-import { acknowledgement } from './slack-status';
+import { acknowledgement, statusDialog } from './slack-status';
 import { processSlack, slackMessage } from './slack-work';
 import { interact } from './work-interactions-router';
 import {
@@ -1720,6 +1720,31 @@ it('answers on one press, and opens the dialog only when it cannot', async () =>
   await press('stay');
   expect(answers().at(-1)).toMatchObject({ action: 'stay', values: {} });
   expect(sent('views.open')).toHaveLength(2);
+});
+
+it('shows the current report instead of prior-round progress in the private Status dialog', () => {
+  const latest = 'Checking inventory';
+  const report = { text: 'All items accounted for' };
+  const dialog = statusDialog(
+    {
+      ...view,
+      runId: `work:${view.id}/r2`,
+      state: 'done',
+      activity: {
+        started: '2026-01-01T00:00:00Z',
+        updated: '2026-01-01T00:01:00Z',
+        queued: false,
+        latest,
+        report,
+      },
+    },
+    'https://lcars.test',
+    { user: event.user, channel: event.channel, root: event.ts },
+  );
+
+  const rendered = JSON.stringify(dialog.blocks);
+  expect(rendered).toContain(report.text);
+  expect(rendered).not.toContain(latest);
 });
 
 it('projects deliverable: report findings to Slack within block budgets and links to LCARS', async () => {
