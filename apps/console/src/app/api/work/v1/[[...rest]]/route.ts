@@ -62,6 +62,7 @@ import { workGrants } from '@/lib/work-grants';
 import {
   interactionsHandler,
   reconcileInteractions,
+  resumeEarlyAnswer,
 } from '@/lib/work-interactions-router';
 import { createWorkHandler } from '@/lib/work-router';
 import {
@@ -258,6 +259,21 @@ async function handle(request: Request): Promise<Response> {
     });
   const deferScheduledDreams =
     request.headers.get('x-lcars-defer-scheduled-dreams') === 'true';
+  const workContext = {
+    deferScheduledDreams,
+    awaitingForm,
+    ...(principal === undefined ? {} : { principal }),
+    runtime,
+    sessionsFor: sessionsForRuns,
+    getSessionDoc: sessionForResume,
+    sessionDocsForRuns,
+    // Repository-scoped: the anchor-owner query must see every recent
+    // session for the anchor's repository.
+    ...anchorSessionReads,
+    scheduleStore: createScheduleStore(),
+    grants: workGrants,
+    now: () => new Date(),
+  };
   const runsResult = await runsHandler.handle(request, {
     prefix: PREFIX,
     context: {
@@ -317,24 +333,17 @@ async function handle(request: Request): Promise<Response> {
       codexAuth: codexAuthStore('agent-lcars-codex-auth'),
     },
   });
-  if (runsResult.matched && runsResult.response !== undefined)
+  if (runsResult.matched && runsResult.response !== undefined) {
+    const completed = /^\/api\/work\/v1\/runs\/([^/]+)\/complete$/u.exec(
+      pathname,
+    )?.[1];
+    if (completed !== undefined && runsResult.response.ok)
+      after(() =>
+        resumeEarlyAnswer(workContext, decodeURIComponent(completed)),
+      );
     return withNoStore(runsResult.response);
+  }
 
-  const workContext = {
-    deferScheduledDreams,
-    awaitingForm,
-    ...(principal === undefined ? {} : { principal }),
-    runtime,
-    sessionsFor: sessionsForRuns,
-    getSessionDoc: sessionForResume,
-    sessionDocsForRuns,
-    // Repository-scoped: the anchor-owner query must see every recent
-    // session for the anchor's repository.
-    ...anchorSessionReads,
-    scheduleStore: createScheduleStore(),
-    grants: workGrants,
-    now: () => new Date(),
-  };
   if (/^\/api\/work\/v1\/(?:inbox|views)(?:\/|$)/u.test(pathname)) {
     const viewer = consoleViewer(principal, session);
     const result = await consoleHandler.handle(request, {

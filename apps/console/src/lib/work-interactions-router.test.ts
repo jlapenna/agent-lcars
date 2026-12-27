@@ -5,6 +5,7 @@ import { hashRunToken } from './run-token';
 import {
   interactionsHandler,
   reconcileInteractions,
+  resumeEarlyAnswer,
 } from './work-interactions-router';
 import type { WorkContext } from './work-mint';
 import { requestReply } from './work-reply';
@@ -13,10 +14,21 @@ vi.mock('./work-reply', () => ({ requestReply: vi.fn() }));
 const docs = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 vi.mock('./work-slack', async (original) => {
   const actual = await original<typeof import('./work-slack')>();
+  function snapshot(path: string) {
+    return {
+      id: path.slice(path.lastIndexOf('/') + 1),
+      get: (key: string) => docs.get(path)?.[key],
+      ref: {
+        update: async (change: object) =>
+          docs.set(path, { ...docs.get(path), ...change }),
+      },
+    };
+  }
   function collection(name: string) {
     return {
       doc: (key: string) => ({
         path: name + '/' + key,
+        get: async () => snapshot(name + '/' + key),
         collection: (child: string) =>
           collection(name + '/' + key + '/' + child),
       }),
@@ -31,14 +43,7 @@ vi.mock('./work-slack', async (original) => {
                   path.split('/').length === 2 &&
                   data[field] === true,
               )
-              .map(([path, data]) => ({
-                id: path.slice(name.length + 1),
-                get: (key: string) => data[key],
-                ref: {
-                  update: async (change: object) =>
-                    docs.set(path, { ...data, ...change }),
-                },
-              })),
+              .map(([path]) => snapshot(path)),
           }),
         }),
       }),
@@ -361,4 +366,104 @@ it('keys a question on a GitHub issue by its task and resumes only a queued park
   anchorState = 'closed';
   await reconcile('2026-12-01T02:00:00Z');
   expect(docs.get(record)?.['pending']).toBe(false);
+});
+
+it('resumes a parked run at once when it was answered while still running', async () => {
+  vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', repo);
+  const task = { workId: id };
+  const owner = {
+    task,
+    runCount: 1,
+    consecutiveLost: 0,
+    updatedAt: now,
+    work: {
+      origin: { principal: operator.principal, channel: 'console' },
+      spec: {
+        target: { repo },
+        title: 'Task',
+        description: 'Request',
+        pipeline: 'codex',
+      },
+    },
+  };
+  const live = {
+    task,
+    runId,
+    requestId: id,
+    requestSource: 'caller',
+    events: [],
+    state: 'running',
+    pipeline: 'codex',
+    createdAt: now,
+    updatedAt: now,
+    leaseExpiresAt: '2026-12-01T01:00:00Z',
+    queue: { state: 'claimed', tokenHash: hashRunToken('active') },
+  };
+  docs.set('orchestrator-tasks/' + encodeURIComponent('work:' + id), {
+    revision: 1,
+    task: { ...owner, activeRunId: runId },
+  });
+  docs.set('orchestrator-runs/' + encodeURIComponent(runId), live);
+  let run: object = live;
+  const person = {
+    principal: operator,
+    now: () => new Date(now),
+    grants: () => [
+      {
+        principal: operator.principal,
+        pipelines: ['codex'],
+        scopes: ['work.operator'],
+      },
+    ],
+    runtime: {
+      store: {
+        readTask: async () => ({ task: owner }),
+        readRun: async () => run,
+      },
+    },
+  };
+  const form = {
+    requestId: 'test',
+    prompt: 'Which day?',
+    fields: [{ id: 'day', kind: 'date', label: 'Day', required: true }],
+  };
+  await send({ op: 'ask', runId, form }, { bearerToken: 'active' });
+  const resume = () =>
+    resumeEarlyAnswer(person as unknown as WorkContext, runId);
+  const parked = {
+    ...live,
+    state: 'finished',
+    result: { ok: true, summary: 'park' },
+  };
+  // Parked without an answer: nothing to resume.
+  run = parked;
+  await resume();
+  expect(requestReply).not.toHaveBeenCalled();
+
+  run = live;
+  const answer = {
+    op: 'answer',
+    runId,
+    id,
+    questionId: 'test',
+    requestId: 'one',
+    values: { day: '2027-01-04' },
+  };
+  expect((await send(answer, person)).status).toBe(200);
+  expect(requestReply).not.toHaveBeenCalled();
+
+  run = parked;
+  vi.mocked(requestReply).mockResolvedValue({
+    ok: true,
+    runId: 'work:' + id + '/r2',
+    resumed: true,
+  });
+  await resume();
+  await resume();
+  expect(requestReply).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(requestReply).mock.lastCall?.[1]).toMatchObject({
+    task,
+    expectedParkedRunId: runId,
+    validatedAnswer: true,
+  });
 });
