@@ -1,8 +1,8 @@
 # Verify — Definition of Done
 
-The full gate — this is what `.github/workflows/ci.yml`'s `Verify` job
-(a required check gating every merge) authoritatively runs on its own
-configured runner (`agent-lcars-ci` for trusted work, GitHub-hosted for fork PRs):
+The full gate, which `.github/workflows/ci.yml` runs across its `validation`,
+`verify-full`, `verify-full-console` and `verify-integration` jobs. The
+required `Verify` check passes only when they do:
 
 ```bash
 pnpm check:dependencies    # lockfile / workspace-mandate integrity
@@ -264,27 +264,17 @@ non-prerendered route or in a real browser (class 4 stays browser-e2e-only).
 Local E2E remains available for focused diagnosis, but is not required to
 deliver the change.
 
-Use that target, not `:e2e` directly. It sets up the same environment CI's
-"Prepare E2E environment" step does (materializing `.env.e2e` from
-`tools/e2e/ci.env` without clobbering a customized one, and exporting the
-`NEXT_PUBLIC_*`/`AUTH_SECRET` values that must exist _before_ the
-`dependsOn` build inlines them). Run bare, `:e2e` fails on a fresh checkout
-with a "not defined" error for whichever required env var the server reads
-first, which names neither cause.
-
-It also passes `--skip-nx-cache`, deliberately: an e2e result replayed from
-the Nx cache reports a green suite that never ran, which is worse than
-useless when the suite is the thing you are trying to trust. Use
+Run it through `./tools/e2e-local.sh`, the entrypoint CI uses. It supplies the
+hermetic environment from `tools/e2e/ci.env`. The suite's target is
+`cache: false`, so a green result is never replayed. Use
 `:e2e-docker` when reproducing a browser/runtime-specific CI failure in the
 pinned runner environment. Screenshots are retained as failure diagnostics;
 they are not committed pixel-equality gates. The repository-wide contract and
 failure-triage checklist live in
 [`docs/e2e-reliability.md`](../../../../docs/e2e-reliability.md).
 
-To scope a run, drive Playwright directly — `:e2e` sets
-`forwardAllArgs: false`, so trailing args passed to it are silently dropped
-and the whole suite runs anyway:
+To scope a run, set `E2E_GREP`; the script refuses trailing arguments:
 
 ```bash
-./tools/nx run @agent-lcars/console-e2e:e2e-run --grep @smoke
+E2E_GREP='@smoke' ./tools/e2e-local.sh
 ```
