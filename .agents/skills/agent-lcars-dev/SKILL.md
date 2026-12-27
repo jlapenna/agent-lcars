@@ -49,8 +49,8 @@ These override any default behavior:
   as a second line of defense.
 
   An explicitly dispatched LCARS run is the exception: its fresh clone is
-  disposable, so it skips the fetch, primary sync and worktree cleanup. The
-  hooks still refuse commits from that clone, so before editing or installing
+  disposable, so it skips the fetch, primary sync and worktree cleanup. Its
+  setup script runs only in a linked worktree, so before editing or installing
   create one linked worktree from it
   (`git worktree add ../agent-lcars-<task> -b <branch>`), run
   `./tools/setup-worktree.sh` there and work in it, as
