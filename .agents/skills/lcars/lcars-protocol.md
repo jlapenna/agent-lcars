@@ -39,9 +39,9 @@ mutation. Repository-scoped Agent LCARS App tokens preserve the normal
 main-branch push chain, linked-issue closure and repository branch deletion.
 The App private key crosses only a `pull_request_target` trusted-base workflow;
 that workflow must never check out or execute PR-head content.
-A parked PR is disarmed on its label event and by each sweep, whoever armed it.
-The sweep skips drafts and PRs into other branches: those are disarmed only when
-a later PR event finds them armed.
+Adding a park label disarms a PR, whoever armed it. The sweep repeats that only
+for PRs it would otherwise arm, so it skips drafts, other base branches, forks
+and dependency bots' PRs.
 
 ## Repository development boundaries
 
