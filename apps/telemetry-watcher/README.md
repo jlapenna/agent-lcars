@@ -51,6 +51,9 @@ printed only for `--help`.
   ([operator messages](../../docs/lifecycle/operator-messages.md#operator-messages-to-local-sessions)).
   Off by default. The switch is the owner-only file
   `~/.config/agent-lcars/session-messages.json`, which is never uploaded.
+- `lcars session openclaw list [--agent <id>]` and
+  `lcars session openclaw read <session-id> [--agent <id>]`: read OpenClaw
+  sessions stored on this host ([OpenClaw sessions](#openclaw-sessions)).
 - `lcars watch` / `lcars watches` / `lcars unwatch`: subscribe the current
   session (or dispatched Work) to event notices, list active watches, or
   remove one (`src/lib/session-events-command.ts`). The retired
@@ -309,6 +312,24 @@ over once a sharer has run for ten minutes. It reports:
   A session the consent or allowlist excludes is in neither.
 - `lcars_events_agent_transcript_sharing_snapshots_total{outcome}`:
   snapshots `archived` and `failed`.
+
+## OpenClaw sessions
+
+`lcars session openclaw list` prints one JSON record per stored session,
+newest first: `sessionId`, `agentId`, `sessionKey`, and when recorded
+`title`, `status`, `channel`, `startedAt`, `endedAt` and `spawnedBy` (the
+session key that started it). `--agent` limits it to one OpenClaw agent.
+
+`lcars session openclaw read <session-id>` prints that session as JSONL: the
+same record with `type: "openclaw_session"` and `version: 1`, then every event
+as OpenClaw stored it. It is complete and unredacted, so treat the output as
+private.
+
+Both read `$OPENCLAW_STATE_DIR` (default `~/.openclaw`), open databases
+read-only and work while the Gateway runs. Neither reports nor uploads
+anything. Sessions deleted in OpenClaw are not listed. Exit status is 0, 1 when
+a session or database cannot be read, or 2 for a usage error. See
+[the format contract](../../docs/hooks-telemetry-design.md#openclaw-sessions).
 
 ## Session titles (issue #1212)
 
