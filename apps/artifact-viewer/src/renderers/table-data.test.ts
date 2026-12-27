@@ -10,6 +10,13 @@ describe('parseTable', () => {
     });
   });
 
+  it('counts an empty final TSV cell beyond the header width', () => {
+    expect(parseTable('a\tb\n1\t2\t', 'tsv')).toEqual({
+      fields: ['a', 'b', 'column 3'],
+      rows: [['1', '2', '']],
+    });
+  });
+
   it('splits TSV on tabs only', () => {
     expect(parseTable('a\tb\n1,5\t2', 'tsv').rows).toEqual([['1,5', '2']]);
   });
