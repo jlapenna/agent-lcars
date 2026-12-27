@@ -27,6 +27,6 @@ A request to run this handoff authorizes publishing the agreed work, filing one 
    lcars work handoff '<owner/repo>#<number>'
    ```
 
-   Without it the fleet treats a pull request carrying this session's commits as this session's own and will not fix it. It refuses when the checkout's commit is not the one pushed; push, then run it again. If the installed `lcars` has no `work handoff`, say so in the report and continue.
+   Without it the fleet treats a pull request carrying this session's commits as this session's own and will not fix it. It checks only `origin`, whichever remote step 4 used, and refuses when `origin` does not hold the checkout's commit on this branch. If step 4 pushed to `origin`, push again and rerun it. If step 4 pushed to another remote, run it from a temporary clone of the issue's repository instead (`gh repo clone <owner/repo> <scratch-dir> -- --branch <branch>`), where `origin` is that repository. Do not use `--no-branch` for this: it records neither the branch nor the commit, so the fleet's pull request would still count as this session's own. If the installed `lcars` has no `work handoff`, say so in the report and continue.
 
 Report the issue URL, branch and SHA, dispatch receipt and handoff record. Leave the published branch available for the receiving worker and stop local implementation once LCARS accepts the handoff. Use `lcars-usage` for event subscriptions if the user asks to monitor the run.
