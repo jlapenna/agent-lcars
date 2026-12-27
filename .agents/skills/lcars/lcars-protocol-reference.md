@@ -148,8 +148,10 @@ passes, including the open-PR remediation sweep that reads GitHub, are in
   either path requests a fresh run for the same task with the same
   pipeline/params until the budget from `maxAutoRetries`
   (`libs/orchestrator/src/decide.ts`) is spent: two for ordinary runs, none for
-  effectful ones, or a job's own `maxAttempts`. A run that never got a node is
-  retried without using it, up to `MAX_PLACEMENT_WAITS`. Then it's left parked
+  effectful ones, or `maxAttempts - 1` for a repository job. A run that never
+  got a node is requeued without spending that budget for the first
+  `MAX_PLACEMENT_WAITS` waits; later ones spend it like any loss. An effectful
+  run with no budget is never replayed. Once it is spent, the task is left parked
   (`status:needs-human`, via the outcome comment the outbox drain posts).
   A manual reply/label request still works on a parked task at any time —
   it is not blocked by the exhausted auto-retry budget, only unattempted by
