@@ -7,7 +7,15 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ read: vi.fn(), pushStatus: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
+  pushStatus: vi.fn(),
+  clearResolved: vi.fn(),
+}));
+// Covered by its own suite; here only the opt-in observer uses the browser APIs.
+vi.mock('./use-clear-resolved-notifications', () => ({
+  useClearResolvedNotifications: mocks.clearResolved,
+}));
 vi.mock('./inbox-push-actions', () => ({ inboxPushStatus: mocks.pushStatus }));
 vi.mock('./inbox-push-toggle', () => ({ InboxPushToggle: () => null }));
 vi.mock('../lib/inbox-notifications-client', () => ({
@@ -196,6 +204,8 @@ describe('opt-in Inbox notification delivery', () => {
     expect(openTabStatus()).toHaveTextContent(
       'Notifications on — delivered while an Inbox tab is open',
     );
+    // Clearing resolved notifications does not need an open Inbox.
+    expect(mocks.clearResolved).toHaveBeenCalledWith('viewer');
     expect(mocks.read).toHaveBeenCalledOnce();
     expect(showNotification).not.toHaveBeenCalled();
   });
@@ -338,7 +348,12 @@ describe('opt-in Inbox notification delivery', () => {
       'Choose storage backend',
       expect.objectContaining({
         body: 'Should native decisions use Firestore or GitHub?',
-        data: { href: '/inbox?item=work%3A01ABC' },
+        data: {
+          href: '/inbox?item=work%3A01ABC',
+          principalId: 'viewer',
+          sourceTimes: { queue: now, activity: now, native: now },
+          decisions: [second],
+        },
       }),
     );
     expect(localStorage.getItem(storageKey)).not.toContain(
@@ -455,7 +470,7 @@ describe('opt-in Inbox notification delivery', () => {
     expect(showNotification).toHaveBeenCalledWith(
       'Agent LCARS',
       expect.objectContaining({
-        data: { href: '/inbox?item=owner%2Frepo%231' },
+        data: expect.objectContaining({ href: '/inbox?item=owner%2Frepo%231' }),
       }),
     );
     await tick();
@@ -564,7 +579,9 @@ describe('opt-in Inbox notification delivery', () => {
       expect(showNotification).toHaveBeenCalledExactlyOnceWith(
         'Agent LCARS',
         expect.objectContaining({
-          data: { href: '/inbox?item=owner%2Frepo%231' },
+          data: expect.objectContaining({
+            href: '/inbox?item=owner%2Frepo%231',
+          }),
         }),
       );
       expect(
@@ -909,7 +926,9 @@ describe('opt-in Inbox notification delivery', () => {
     await tick();
     expect(showNotification).toHaveBeenCalledExactlyOnceWith(
       'Agent LCARS',
-      expect.objectContaining({ data: { href: '/inbox?item=work%3A01ABC' } }),
+      expect.objectContaining({
+        data: expect.objectContaining({ href: '/inbox?item=work%3A01ABC' }),
+      }),
     );
   });
   it('retains opt-in without a baseline that expires while acquiring the activation lock', async () => {

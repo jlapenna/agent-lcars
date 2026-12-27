@@ -38,6 +38,23 @@ export const NOTIFICATION_COALESCED_DEFAULT_BODY =
 export const NOTIFICATION_MODE_LOCK = 'agent-lcars:notification-mode';
 export const NOTIFICATION_SCOPE = '/inbox/';
 export const NOTIFICATION_WORKER = '/inbox-notifications-sw.js';
+/** Tag of the background Web Push notification; the worker repeats it. */
+export const NOTIFICATION_PUSH_TAG = 'lcars-inbox-push';
+
+export function openTabNotificationTag(principalId: string): string {
+  return `inbox:${encodeURIComponent(principalId)}`;
+}
+
+/** Carried by a displayed notification, so a page can later tell which of its
+ * decisions were resolved. The worker writes the same shape. */
+export interface DisplayedNotificationData {
+  href: string;
+  principalId: string;
+  sourceTimes: NotificationSourceTimes;
+  decisions: NotificationDecision[];
+  /** Background notifications only: the push attempt that displayed it. */
+  attemptAt?: number;
+}
 
 /** One wait: a decision that reopens has a new generation. */
 export function decisionKey({ id, generation }: NotificationDecision) {
@@ -174,6 +191,26 @@ export function notificationSnapshotFresh(
   );
 }
 
+/** An older read of any source cannot show that a decision was resolved. */
+export function notificationSourcesRegressed(
+  next: NotificationSourceTimes,
+  previous: NotificationSourceTimes,
+): boolean {
+  return (['queue', 'activity', 'native'] as const).some(
+    (key) => next[key] < previous[key],
+  );
+}
+
+/** The snapshot's entries, with previews, for those `decisions` that still
+ * wait. A reopened decision is a new generation, so it does not match. */
+export function decisionsStillWaiting(
+  decisions: readonly NotificationDecision[],
+  snapshot: InboxNotificationSnapshot,
+): NotificationDecisionSnapshot[] {
+  const keys = new Set(decisions.map(decisionKey));
+  return snapshot.decisions.filter((d) => keys.has(decisionKey(d)));
+}
+
 /** A complete fresh snapshot observes disappearance/reopening. Partial,
  * stale and older snapshots cannot erase the active set or invent reopenings.
  * First observation is a quiet baseline, including on explicit re-enable. */
@@ -185,11 +222,7 @@ export function advanceNotificationState(
   if (
     !state.enabled ||
     !notificationSnapshotFresh(snapshot, now) ||
-    Object.keys(state.sourceTimes).some(
-      (key) =>
-        snapshot.sourceTimes[key as keyof NotificationSourceTimes] <
-        state.sourceTimes[key as keyof NotificationSourceTimes],
-    ) ||
+    notificationSourcesRegressed(snapshot.sourceTimes, state.sourceTimes) ||
     Object.keys(state.sourceTimes).every(
       (key) =>
         snapshot.sourceTimes[key as keyof NotificationSourceTimes] ===

@@ -15,6 +15,7 @@ import {
 
 import {
   advanceNotificationState,
+  type DisplayedNotificationData,
   formatInboxNotification,
   NOTIFICATION_MODE_LOCK,
   NOTIFICATION_RATE_MS,
@@ -23,12 +24,14 @@ import {
   notificationHref,
   notificationSnapshotFresh,
   notificationStorageKey,
+  openTabNotificationTag,
   parseNotificationState,
   stripDecisionPreview,
 } from '../lib/inbox-notifications';
 import { readInboxNotificationSnapshot } from '../lib/inbox-notifications-client';
 import { inboxPushStatus } from './inbox-push-actions';
 import { InboxPushToggle } from './inbox-push-toggle';
+import { useClearResolvedNotifications } from './use-clear-resolved-notifications';
 
 function supported() {
   return (
@@ -89,7 +92,7 @@ function useInboxNotificationsController(
   const watchingRef = useRef(watching);
   const observeRef = useRef<() => void>(undefined);
   const key = notificationStorageKey(principalId);
-  const tag = `inbox:${encodeURIComponent(principalId)}`;
+  const tag = openTabNotificationTag(principalId);
   useEffect(() => {
     latest.current = principalId;
   }, [principalId]);
@@ -228,7 +231,12 @@ function useInboxNotificationsController(
               body,
               tag,
               renotify: true,
-              data: { href },
+              data: {
+                href,
+                principalId,
+                sourceTimes: fresh.sourceTimes,
+                decisions: candidates.map(stripDecisionPreview),
+              } satisfies DisplayedNotificationData,
             };
             await bounded(registration.showNotification(title, options));
             if (current())
@@ -462,6 +470,7 @@ export function InboxNotificationsProvider({
 }) {
   const [watchers, setWatchers] = useState(0);
   const controller = useInboxNotificationsController(principalId, watchers > 0);
+  useClearResolvedNotifications(principalId);
   const watch = useCallback(() => {
     setWatchers((count) => count + 1);
     return () => setWatchers((count) => count - 1);

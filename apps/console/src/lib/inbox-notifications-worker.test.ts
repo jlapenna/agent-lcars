@@ -54,6 +54,7 @@ describe('actual notification worker click boundary', () => {
       expect(Object.keys(handlers).sort()).toEqual([
         'install',
         'notificationclick',
+        'notificationclose',
         'push',
       ]);
     },
@@ -128,11 +129,12 @@ describe('closed-tab push receiver', () => {
     await push();
     expect(showNotification).toHaveBeenCalledWith(
       'repo #1: Rotate staging key',
-      {
+      expect.objectContaining({
         body: 'Approve rotating the staging key now?',
         tag: 'lcars-inbox-push',
-        data: { href: '/inbox?item=owner%2Frepo%231' },
-      },
+        silent: false,
+        data: expect.objectContaining({ href: '/inbox?item=owner%2Frepo%231' }),
+      }),
     );
     showNotification.mockClear();
     fetch.mockResolvedValueOnce({
@@ -160,11 +162,12 @@ describe('closed-tab push receiver', () => {
     await push();
     expect(showNotification).toHaveBeenCalledWith(
       'Agent LCARS — 2 human decisions',
-      {
+      expect.objectContaining({
         body: '• repo #1: First — Approve deploy?\n• Choose storage — Firestore or GitHub?',
         tag: 'lcars-inbox-push',
-        data: { href: '/inbox' },
-      },
+        silent: false,
+        data: expect.objectContaining({ href: '/inbox' }),
+      }),
     );
     showNotification.mockClear();
     await push('previous-user');
@@ -235,4 +238,102 @@ describe('closed-tab push receiver', () => {
       expect(showNotification).toHaveBeenCalledOnce();
     },
   );
+});
+
+describe('clearing resolved decisions', () => {
+  const sourceTimes = { queue: 1, activity: 1, native: 1 };
+  function worker(displayed: { close: () => void }[], response: object) {
+    const handlers: Record<string, (event: unknown) => unknown> = {};
+    const showNotification = vi.fn().mockResolvedValue(undefined);
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        available: true,
+        principalId: 'viewer',
+        sourceTimes,
+        ...response,
+      }),
+    });
+    runInNewContext(source, {
+      self: {
+        addEventListener: (name: string, cb: (event: unknown) => unknown) => {
+          handlers[name] = cb;
+        },
+        registration: {
+          pushManager: {
+            getSubscription: async () => ({ endpoint: 'https://push/e' }),
+          },
+          getNotifications: async () => displayed,
+          showNotification,
+        },
+      },
+      fetch,
+      URLSearchParams,
+      AbortSignal,
+    });
+    const dispatch = async (name: string, event: object) => {
+      let done: unknown;
+      handlers[name]({
+        ...event,
+        waitUntil: (promise: unknown) => (done = promise),
+      });
+      await done;
+    };
+    const push = () =>
+      dispatch('push', {
+        data: { json: () => ({ principalId: 'viewer', attemptAt: 9 }) },
+      });
+    return { push, dispatch, showNotification, fetch };
+  }
+  const waiting = { id: 'owner/repo#1', generation: 'g', title: 'Still open' };
+
+  it('closes the notification when nothing it listed still waits', async () => {
+    const close = vi.fn();
+    const { push, showNotification } = worker([{ close }], {
+      refresh: true,
+      decisions: [],
+    });
+    await push();
+    expect(close).toHaveBeenCalledOnce();
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+  it('silently lists what remains, with what a page needs to clear it', async () => {
+    const { push, showNotification } = worker([{ close: vi.fn() }], {
+      refresh: true,
+      decisions: [waiting],
+    });
+    await push();
+    expect(showNotification).toHaveBeenCalledExactlyOnceWith(
+      'Still open',
+      expect.objectContaining({
+        tag: 'lcars-inbox-push',
+        silent: true,
+        data: {
+          href: '/inbox?item=owner%2Frepo%231',
+          principalId: 'viewer',
+          sourceTimes,
+          decisions: [{ id: 'owner/repo#1', generation: 'g' }],
+          attemptAt: 9,
+        },
+      }),
+    );
+  });
+  it('never brings back a dismissed notification', async () => {
+    const { push, showNotification } = worker([], {
+      refresh: true,
+      decisions: [waiting],
+    });
+    await push();
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+  it('reports a dismissal by the attempt that displayed it', async () => {
+    const { dispatch, fetch } = worker([], {});
+    await dispatch('notificationclose', {
+      notification: { data: { attemptAt: 9 } },
+    });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      endpoint: 'https://push/e',
+      dismissedAt: 9,
+    });
+  });
 });

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import {
   NOTIFICATION_MODE_LOCK,
+  NOTIFICATION_PUSH_TAG,
   NOTIFICATION_SCOPE,
   NOTIFICATION_WORKER,
 } from '../lib/inbox-notifications';
@@ -89,7 +90,7 @@ export function InboxPushToggle({
             // Revoke server consent before browser cleanup; failed cleanup cannot deliver.
             await disableInboxPush(subscription.endpoint, principalId);
             const notices = await registration?.getNotifications({
-              tag: 'lcars-inbox-push',
+              tag: NOTIFICATION_PUSH_TAG,
             });
             for (const notice of notices ?? []) notice.close();
             await subscription.unsubscribe();

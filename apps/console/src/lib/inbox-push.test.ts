@@ -151,12 +151,13 @@ describe('durable Inbox push delivery', () => {
       'Decision text',
     );
     vi.spyOn(Date, 'now').mockReturnValue(now + 3);
-    expect(await store.receive('user', subscription.endpoint, now + 2)).toEqual(
-      [{ id: 'new', generation: 'park' }],
-    );
-    expect(
-      await store.receive('user', subscription.endpoint, now + 2),
-    ).toBeUndefined();
+    const receive = () =>
+      store.receive('user', subscription.endpoint, now + 2, fresh);
+    expect(await receive()).toMatchObject({
+      decisions: [{ id: 'new', generation: 'park' }],
+      refresh: false,
+    });
+    expect(await receive()).toBeUndefined();
     vi.restoreAllMocks();
     await store.remove('user', subscription.endpoint);
     expect(
@@ -184,9 +185,14 @@ describe('durable Inbox push delivery', () => {
         minutes(n),
       );
     const receive = async (n: number) =>
-      (await store.receive('user', subscription.endpoint, minutes(n)))?.map(
-        ({ id }) => id,
-      );
+      (
+        await store.receive(
+          'user',
+          subscription.endpoint,
+          minutes(n),
+          snapshot(minutes(n), ['old', 'a', 'c', 'd']),
+        )
+      )?.decisions.map(({ id }) => id);
 
     expect(await tick(5, ['old', 'a', 'b'])).toBeDefined();
     // Nobody received it, and with nothing new it is not sent again.
@@ -201,6 +207,87 @@ describe('durable Inbox push delivery', () => {
     // Received decisions are not carried again.
     expect(await tick(20, ['old', 'a', 'c', 'd'])).toBeDefined();
     expect(await receive(20)).toEqual(['d']);
+  });
+  describe('after a displayed decision resolves', () => {
+    const start = Date.now();
+    const minutes = (n: number) => start + n * 60_000;
+    async function displayed(ids: string[], endpoint = subscription.endpoint) {
+      const { store, revision } = fixture();
+      const rev = await store.begin('user', 'login', {
+        ...subscription,
+        endpoint,
+      });
+      await store.activate('user', endpoint, rev, snapshot(start));
+      expect(revision()).toBe(rev);
+      const tick = (n: number, now: string[]) =>
+        store.claim(
+          'user',
+          endpoint,
+          rev,
+          snapshot(minutes(n), now),
+          minutes(n),
+        );
+      const receive = async (n: number, now: string[], at = n) => {
+        const result = await store.receive(
+          'user',
+          endpoint,
+          minutes(n),
+          snapshot(minutes(at), now),
+        );
+        return (
+          result && {
+            ids: result.decisions.map(({ id }) => id),
+            refresh: result.refresh,
+          }
+        );
+      };
+      expect(await tick(5, ids)).toMatchObject({ refresh: false });
+      expect(await receive(5, ids)).toEqual({ ids, refresh: false });
+      return { store, tick, receive, endpoint };
+    }
+
+    it('refreshes to what remains, then closes, once each', async () => {
+      const { tick, receive } = await displayed(['a', 'b']);
+      expect(await tick(10, ['a', 'b'])).toBeUndefined();
+      expect(await tick(15, ['b'])).toMatchObject({ refresh: true });
+      expect(await receive(15, ['b'])).toEqual({ ids: ['b'], refresh: true });
+      expect(await tick(20, ['b'])).toBeUndefined();
+      expect(await tick(25, [])).toMatchObject({ refresh: true });
+      // Never received: a phone that is off gets no repeat every tick.
+      expect(await tick(30, [])).toBeUndefined();
+      expect(await receive(25, [], 31)).toEqual({ ids: [], refresh: true });
+      expect(await tick(35, [])).toBeUndefined();
+    });
+    it('sends nothing for a notification the user dismissed', async () => {
+      const { store, tick, endpoint } = await displayed(['a']);
+      await store.dismiss('user', endpoint, minutes(1));
+      await store.dismiss('user', endpoint, minutes(5));
+      expect(await tick(10, [])).toBeUndefined();
+    });
+    it('ignores a dismissal of an earlier notification', async () => {
+      const { store, tick, endpoint } = await displayed(['a']);
+      await store.dismiss('user', endpoint, minutes(1));
+      expect(await tick(10, [])).toMatchObject({ refresh: true });
+    });
+    it('keeps the display when the new decision resolves before it is shown', async () => {
+      const { tick, receive } = await displayed(['a']);
+      expect(await tick(10, ['a', 'b'])).toMatchObject({ refresh: false });
+      expect(await receive(10, ['a'])).toEqual({ ids: ['a'], refresh: true });
+    });
+    it('does not clear on sources older than the last observation', async () => {
+      const { tick, receive } = await displayed(['a', 'b']);
+      expect(await tick(4, [])).toBeUndefined();
+      expect(await tick(15, ['b'])).toMatchObject({ refresh: true });
+      expect(await receive(15, [], 14)).toBeUndefined();
+    });
+    it('sends a closing push only where the push service allows silent ones', async () => {
+      const { tick } = await displayed(
+        ['a', 'b'],
+        'https://web.push.apple.com/test',
+      );
+      expect(await tick(10, ['b'])).toMatchObject({ refresh: true });
+      expect(await tick(15, [])).toBeUndefined();
+    });
   });
   it('drops resolved pending decisions, refuses stale sources and fences renewed consent', async () => {
     const { store, revision } = fixture();
