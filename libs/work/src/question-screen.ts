@@ -39,7 +39,12 @@ const httpsLink = z
   .max(1000)
   .refine((value) => {
     const url = URL.parse(value);
-    return url?.protocol === 'https:' && !url.username && !url.password;
+    return (
+      url?.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !/[<>|\s]/u.test(value)
+    );
   }, 'Provide an HTTPS link without credentials.');
 
 export const displayComponentSchema = z.discriminatedUnion('component', [

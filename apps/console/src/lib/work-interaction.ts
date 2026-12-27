@@ -39,6 +39,7 @@ export interface ConversationState {
   seen?: boolean;
   retired?: string[];
   update?: {
+    runId?: string;
     requestId: string;
     text?: string;
     presentation?: WorkPresentation;
@@ -101,11 +102,13 @@ export function transition(
       const presentation = input.surface
         ? compilePresentation(input.surface)
         : undefined;
-      if (current.update?.requestId === input.requestId) {
+      const sameRound =
+        (current.update?.runId ?? current.runId) === current.runId;
+      if (sameRound && current.update?.requestId === input.requestId) {
         if (
           current.update.text !== input.text ||
           !isDeepStrictEqual(current.update.presentation, presentation) ||
-          !isDeepStrictEqual(current.update.blocks, input.blocks)
+          current.update.blocks !== undefined
         )
           conflict();
         return current;
@@ -113,10 +116,10 @@ export function transition(
       return {
         ...current,
         update: {
+          runId: current.runId,
           requestId: input.requestId,
           ...(input.text ? { text: input.text } : {}),
           ...(presentation ? { presentation } : {}),
-          ...(input.blocks ? { blocks: input.blocks } : {}),
         },
       };
     }
@@ -207,6 +210,7 @@ export function project(
 ): InteractionView & { pause?: string } {
   const { runId, form, answer, update, notes } = record;
   const slack = op.startsWith('slack-');
+  const showUpdate = !slack || (update?.runId ?? runId) === runId;
   const paused =
     op === 'slack-view' && state === 'parked' && (!form || record.seen);
   return {
@@ -227,9 +231,11 @@ export function project(
               }),
         }
       : {}),
-    ...(update?.text ? { update: update.text } : {}),
-    ...(update?.presentation ? { presentation: update.presentation } : {}),
-    ...(update?.blocks ? { blocks: update.blocks } : {}),
+    ...(showUpdate && update?.text ? { update: update.text } : {}),
+    ...(showUpdate && update?.presentation
+      ? { presentation: update.presentation }
+      : {}),
+    ...(showUpdate && update?.blocks ? { blocks: update.blocks } : {}),
     ...(paused ? { pause: slackPause(handoff) } : {}),
     ...(op === 'inbox' && notes
       ? { notes: notes.map(({ actor, text }) => ({ actor, text })) }

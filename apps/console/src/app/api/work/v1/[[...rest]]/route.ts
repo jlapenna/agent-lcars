@@ -367,9 +367,14 @@ async function handle(request: Request): Promise<Response> {
     return withNoStore(result.response ?? new Response(null, { status: 404 }));
   }
   if (pathname === PREFIX + '/interactions') {
+    const canReadAll = consoleViewer(principal, session) !== undefined;
     const result = await interactionsHandler.handle(request, {
       prefix: PREFIX,
-      context: { ...workContext, ...(bearerToken ? { bearerToken } : {}) },
+      context: {
+        ...workContext,
+        ...(bearerToken ? { bearerToken } : {}),
+        ...(canReadAll ? { canReadAll: true } : {}),
+      },
     });
     return withNoStore(result.response ?? new Response(null, { status: 404 }));
   }

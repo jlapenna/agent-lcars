@@ -161,21 +161,61 @@ it('round trips the shared API through real run schemas and the active token gat
     runId,
     requestId: 'step1',
     text: 'Report ready',
-    blocks: [
-      {
-        kind: 'deliverable',
-        url: 'https://example.org/report',
-        title: 'Report',
-        description: 'Summary',
+    surface: {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'step1',
+        catalogId: 'lcars.jlapenna.net:present/v1',
+        components: [
+          { id: 'root', component: 'Column', children: ['report'] },
+          {
+            id: 'report',
+            component: 'Link',
+            text: 'Report',
+            url: 'https://example.org/report',
+          },
+        ],
       },
-    ],
+    },
   };
-  expect((await send(say, agent)).data).toMatchObject({ blocks: say.blocks });
+  expect((await send(say, agent)).data).toMatchObject({
+    presentation: {
+      components: [
+        { id: 'root', component: 'Column', children: ['report'] },
+        {
+          id: 'report',
+          component: 'Link',
+          text: 'Report',
+          url: 'https://example.org/report',
+        },
+      ],
+    },
+  });
   expect(
     (await send({ ...say, requestId: 'step2', text: 'Latest' }, agent)).status,
   ).toBe(200);
-  expect((await send({ ...say, blocks: [] }, agent)).status).toBe(400);
-  expect((await send({ ...say, blocks: undefined }, agent)).status).toBe(409);
+  expect(
+    (
+      await send(
+        {
+          op: 'say',
+          runId,
+          requestId: 'legacy',
+          text: 'Legacy',
+          blocks: [
+            {
+              kind: 'deliverable',
+              url: 'https://example.org/report',
+              title: 'Report',
+              description: 'Summary',
+            },
+          ],
+        },
+        agent,
+      )
+    ).status,
+  ).toBe(400);
+  expect((await send({ ...say, surface: undefined }, agent)).status).toBe(409);
   expect((await send(say, agent)).data).toMatchObject({ update: 'Latest' });
   const ask = { op: 'ask', runId, form };
   expect((await send(ask, { bearerToken: 'expired' })).status).toBe(403);
@@ -673,4 +713,293 @@ it('scopes slack-view pullRequest projection to the current run and merged deliv
     result: { ok: true, summary: 'completed' },
   });
   expect((await view()).activity?.pullRequest).toBeUndefined();
+});
+
+it('persists public say updates across rounds for Console and read-only viewers without re-posting to Slack', async () => {
+  vi.stubEnv('PROJECT_ID', 'test-project');
+  vi.stubEnv('DISPATCH_FIRESTORE_DATABASE_ID', 'test-db');
+  vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', repo);
+  vi.stubEnv(
+    'AGENT_LCARS_SLACK_POLICY',
+    JSON.stringify({
+      app: 'A',
+      team: 'T',
+      routes: [
+        {
+          channel: 'C',
+          repo,
+          pipeline: 'codex',
+          users: { U: 'user:jlapenna' },
+        },
+      ],
+    }),
+  );
+  const thread = 'T/C/1.000020';
+  const threadKey = createHash('sha256')
+    .update('A/' + thread)
+    .digest('hex');
+  docs.set('slack-threads/' + threadKey, {
+    id,
+    actor: operator.principal,
+    thread,
+    app: 'A',
+    repo,
+  });
+  const task = { workId: id };
+  const taskPath = 'orchestrator-tasks/' + encodeURIComponent('work:' + id);
+  const run1Path = 'orchestrator-runs/' + encodeURIComponent(runId);
+  const run2 = 'work:' + id + '/r2';
+  const run2Path = 'orchestrator-runs/' + encodeURIComponent(run2);
+  const work = {
+    origin: {
+      principal: 'svc:lcars-slack-jlapenna',
+      channel: 'slack',
+      thread,
+    },
+    spec: {
+      target: { repo },
+      title: 'Report task',
+      description: 'Audit queue',
+      pipeline: 'codex',
+      deliverable: 'report' as const,
+    },
+  };
+  const live1 = {
+    task,
+    runId,
+    requestId: id,
+    requestSource: 'caller',
+    events: [],
+    state: 'running',
+    pipeline: 'codex',
+    createdAt: now,
+    updatedAt: now,
+    leaseExpiresAt: '2026-12-01T01:00:00Z',
+    queue: { state: 'claimed', tokenHash: hashRunToken('r1-token') },
+  };
+  docs.set(taskPath, {
+    revision: 1,
+    task: {
+      task,
+      activeRunId: runId,
+      runCount: 1,
+      consecutiveLost: 0,
+      updatedAt: now,
+      work,
+    },
+  });
+  docs.set(run1Path, live1);
+
+  const surface = {
+    version: '1.0' as const,
+    createSurface: {
+      surfaceId: 'result',
+      catalogId: 'lcars.jlapenna.net:present/v1' as const,
+      components: [
+        { id: 'root', component: 'Column' as const, children: ['checks'] },
+        {
+          id: 'checks',
+          component: 'Checklist' as const,
+          items: [{ text: 'Round 1 verified', done: true }],
+        },
+      ],
+    },
+  };
+  expect(
+    (
+      await send(
+        {
+          op: 'say',
+          runId,
+          requestId: 'result',
+          text: 'Round 1 [summary](https://example.org/r1)',
+          surface,
+        },
+        { bearerToken: 'r1-token' },
+      )
+    ).status,
+  ).toBe(200);
+
+  // Read-only viewers (work.reader, pipeline-restricted operator, Console admin) can read, not answer.
+  const workReader = {
+    principal: 'user:viewer',
+    subject: 'github:viewer',
+    via: 'session',
+    pipelines: [],
+    scopes: new Set(['work.reader']),
+  };
+  const claudeOnlyOperator = {
+    principal: 'user:claude-op',
+    subject: 'github:claude-op',
+    via: 'session',
+    pipelines: ['claude'],
+    scopes: new Set(['work.operator']),
+  };
+  const wrongRepoReader = {
+    ...workReader,
+    sourceRepository: 'jlapenna/other-repo',
+  };
+  expect(
+    (await send({ op: 'read', id }, { principal: workReader })).status,
+  ).toBe(200);
+  expect(
+    (await send({ op: 'read', id }, { principal: claudeOnlyOperator })).status,
+  ).toBe(200);
+  expect((await send({ op: 'read', id }, { canReadAll: true })).status).toBe(
+    200,
+  );
+  expect(
+    (await send({ op: 'read', id }, { principal: wrongRepoReader })).status,
+  ).toBe(403);
+  expect(
+    (
+      await send(
+        {
+          op: 'answer',
+          id,
+          runId,
+          questionId: 'q1',
+          requestId: 'a1',
+          values: {},
+        },
+        { principal: workReader },
+      )
+    ).status,
+  ).toBe(403);
+
+  // Advance to Round 2: Console keeps Round 1's update + A2UI presentation,
+  // while Slack omits update/presentation so Round 1's card is not re-posted.
+  docs.set(taskPath, {
+    revision: 2,
+    task: {
+      task,
+      activeRunId: run2,
+      runCount: 2,
+      consecutiveLost: 0,
+      updatedAt: now,
+      work,
+    },
+  });
+  docs.set(run2Path, {
+    ...live1,
+    runId: run2,
+    queue: { state: 'claimed', tokenHash: hashRunToken('r2-token') },
+  });
+
+  const consoleRead = await send({ op: 'read', id }, { principal: workReader });
+  expect(consoleRead.status).toBe(200);
+  expect(consoleRead.data).toMatchObject({
+    id,
+    runId: run2,
+    update: 'Round 1 [summary](https://example.org/r1)',
+    presentation: {
+      components: [
+        { id: 'root', component: 'Column', children: ['checks'] },
+        {
+          id: 'checks',
+          component: 'Checklist',
+          items: [{ text: 'Round 1 verified', done: true }],
+        },
+      ],
+    },
+  });
+
+  const slackAuth = {
+    principal: {
+      principal: 'svc:lcars-slack-jlapenna',
+      subject: 'svc:lcars-slack-jlapenna',
+      via: 'slack',
+      channel: 'slack',
+      pipelines: ['codex'],
+      scopes: new Set(['slack.interact']),
+    },
+  };
+  const slackQuery = {
+    op: 'slack-view' as const,
+    app: 'A',
+    team: 'T',
+    channel: 'C',
+    root: '1.000020',
+    repo,
+  };
+  const slackViewR2Running = await interact(slackQuery, {
+    ...slackAuth,
+    now: () => new Date(now),
+  } as unknown as WorkContext);
+  expect(slackViewR2Running.update).toBeUndefined();
+  expect(slackViewR2Running.presentation).toBeUndefined();
+  expect(slackViewR2Running.activity?.latest).toBe(
+    'Round 1 [summary](https://example.org/r1)',
+  );
+
+  // Round 2 finishes as a deliverable: report without calling say: Slack projects activity.report.
+  docs.set(taskPath, {
+    revision: 3,
+    task: {
+      task,
+      runCount: 2,
+      consecutiveLost: 0,
+      updatedAt: now,
+      work,
+    },
+  });
+  docs.set(run2Path, {
+    ...live1,
+    runId: run2,
+    state: 'finished',
+    result: {
+      ok: true,
+      summary: 'report',
+      message:
+        '# Queue audit\n\nAll [checks](https://example.org/checks) green.',
+      recoveredAfterProviderExit: 137,
+    },
+  });
+  const slackViewReport = await interact(slackQuery, {
+    ...slackAuth,
+    now: () => new Date(now),
+  } as unknown as WorkContext);
+  expect(slackViewReport.activity?.report).toEqual({
+    text: '# Queue audit\n\nAll [checks](https://example.org/checks) green.',
+    recovered: true,
+  });
+
+  // Round 3 reuses requestId 'result' cleanly to replace Round 1's update.
+  const run3 = 'work:' + id + '/r3';
+  docs.set(taskPath, {
+    revision: 4,
+    task: {
+      task,
+      activeRunId: run3,
+      runCount: 3,
+      consecutiveLost: 0,
+      updatedAt: now,
+      work,
+    },
+  });
+  docs.set('orchestrator-runs/' + encodeURIComponent(run3), {
+    ...live1,
+    runId: run3,
+    queue: { state: 'claimed', tokenHash: hashRunToken('r3-token') },
+  });
+  expect(
+    (
+      await send(
+        {
+          op: 'say',
+          runId: run3,
+          requestId: 'result',
+          text: 'Round 3 replacement',
+        },
+        { bearerToken: 'r3-token' },
+      )
+    ).data,
+  ).toMatchObject({
+    runId: run3,
+    update: 'Round 3 replacement',
+  });
+  expect(
+    (await send({ op: 'read', id }, { principal: workReader })).data
+      .presentation,
+  ).toBeUndefined();
 });

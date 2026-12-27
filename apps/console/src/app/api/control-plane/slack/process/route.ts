@@ -9,6 +9,22 @@ import { slackCredentials } from '@/lib/slack-http';
 import { processControl, processSlack } from '@/lib/slack-work';
 import { googleIdTokenVerifier, rawBearerToken } from '@/lib/work-auth';
 
+const ROOT_ARRIVAL_RACE_WINDOW_MS = 60_000;
+
+function mayAwaitRootAdmission(
+  op: string | undefined,
+  root: string | undefined,
+  nowMs = Date.now(),
+): boolean {
+  if (op !== 'slack-reply' || !root) return false;
+  const rootMs = Number(root) * 1000;
+  return (
+    Number.isFinite(rootMs) &&
+    nowMs >= rootMs - 5_000 &&
+    nowMs - rootMs < ROOT_ARRIVAL_RACE_WINDOW_MS
+  );
+}
+
 export async function POST(request: Request) {
   const respond = (status: number) =>
     new Response(null, { status, headers: { 'cache-control': 'no-store' } });
@@ -24,10 +40,14 @@ export async function POST(request: Request) {
   } catch {
     return respond(401);
   }
+  let taskOp: string | undefined;
+  let taskRoot: string | undefined;
   try {
     const body: unknown = await request.json();
     const control = slackControlSchema.safeParse(body);
     if (control.success) {
+      taskOp = control.data.op;
+      taskRoot = control.data.address.root;
       const credentials = await slackCredentials();
       if (!credentials) return respond(503);
       await processControl(control.data, credentials.botToken);
@@ -40,15 +60,20 @@ export async function POST(request: Request) {
       !('app' in parsed.data)
     )
       return respond(400);
+    taskOp = parsed.data.op;
+    taskRoot = parsed.data.root;
     const credentials = await slackCredentials();
     if (!credentials) return respond(503);
     await processSlack(parsed.data, credentials.botToken);
     return respond(204);
   } catch (error) {
-    // A reply may arrive before the root. Let the queue retry NOT_FOUND.
+    // A reply posted right after a fresh root may arrive ahead of slack-root;
+    // unrooted threads outside that brief window settle cleanly without retries.
     if (
       error instanceof ORPCError &&
-      ['BAD_REQUEST', 'CONFLICT', 'FORBIDDEN'].includes(error.code)
+      (['BAD_REQUEST', 'CONFLICT', 'FORBIDDEN'].includes(error.code) ||
+        (error.code === 'NOT_FOUND' &&
+          !mayAwaitRootAdmission(taskOp, taskRoot)))
     ) {
       logger.warn('Slack task rejected', { code: error.code });
       return respond(204);

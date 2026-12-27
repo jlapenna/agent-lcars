@@ -35,6 +35,7 @@ import {
   replyToWorkItem,
   updateItem,
 } from '../work/actions';
+import { ReadOnlyAgentInteraction } from '../work/agent-form';
 import { DeployStatus } from '../work/deploy-status';
 import { EditWork } from '../work/edit-work';
 import { WorkSourceEvents } from '../work/event-work-activity';
@@ -101,6 +102,8 @@ export interface ItemPageProps {
   handoff?: HandoffView;
   /** The admin gate covers both session links and GitHub deployment evidence. */
   canViewSessions: boolean;
+  /** Whether the viewer holds `work.operator` for this native item's pipeline. */
+  canOperate?: boolean;
   watchedRepos?: WatchedRepo[];
 }
 
@@ -126,12 +129,32 @@ export function nativeItemActions(
   item: ItemView,
   workspace = false,
   watchedRepos: WatchedRepo[] = [],
+  canOperate = true,
 ) {
+  if (!canOperate) {
+    return workspace && item.spec.pipeline !== 'goose' ? (
+      <ReadOnlyAgentInteraction
+        id={item.id}
+        runId={latestRun(item.runs)?.runId}
+      />
+    ) : undefined;
+  }
   if (
     isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
     item.state === 'canceled' ||
     (item.spec.pipeline === 'goose' && item.state === 'done')
   ) {
+    if (
+      workspace &&
+      item.state === 'canceled' &&
+      item.spec.pipeline !== 'goose'
+    )
+      return (
+        <ReadOnlyAgentInteraction
+          id={item.id}
+          runId={latestRun(item.runs)?.runId}
+        />
+      );
     return item.state === 'done' &&
       watchedRepos.some(
         (repo) => repoKey(repo) === workRepository(item.spec),
@@ -150,6 +173,7 @@ export function nativeItemActions(
     <WorkActions
       key={item.id}
       workspace={workspace}
+      showInteraction
       context={{
         title: item.spec.title,
         message: latestRun(item.runs)?.result?.message,
@@ -176,6 +200,7 @@ export function nativeItemActions(
 function nativeSections(
   item: NativeItemDetail,
   watchedRepos: WatchedRepo[],
+  canOperate: boolean,
 ): Sections {
   const sourceManaged = isSourceManagedWork({
     origin: item.origin,
@@ -191,7 +216,7 @@ function nativeSections(
     ),
     source: item.issue ? (
       <IssueSourcePanel issue={item.issue} />
-    ) : sourceManaged || item.spec.pipeline === 'goose' ? (
+    ) : sourceManaged || item.spec.pipeline === 'goose' || !canOperate ? (
       <Text>{item.spec.description}</Text>
     ) : item.state === 'running' ? undefined : (
       <EditWork
@@ -202,7 +227,7 @@ function nativeSections(
         update={updateItem}
       />
     ),
-    actions: nativeItemActions(item, false, watchedRepos),
+    actions: nativeItemActions(item, false, watchedRepos, canOperate),
     timeline: item.timeline ?? [],
     history: item,
   };
@@ -345,6 +370,7 @@ export function ItemPageContent({
   detail,
   handoff,
   canViewSessions,
+  canOperate = true,
   watchedRepos = [],
 }: ItemPageProps) {
   if (detail.status === 'error') {
@@ -358,7 +384,7 @@ export function ItemPageContent({
   }
   const sections = detail.task
     ? githubSections(detail.task, canViewSessions)
-    : nativeSections(detail.item, watchedRepos);
+    : nativeSections(detail.item, watchedRepos, canOperate);
   const artifactFilter = detail.task
     ? {
         kind: 'github' as const,
@@ -396,12 +422,28 @@ export function ItemPageContent({
     </>
   );
   const deliveries = acceptanceDeliveries(detail.item?.runs ?? []);
-  const actions = sections.actions && (
+  const readOnlyInteraction =
+    !sections.actions &&
+    detail.item &&
+    !isSourceManagedWork({
+      origin: detail.item.origin,
+      spec: detail.item.spec,
+    }) &&
+    detail.item.spec.pipeline !== 'goose' ? (
+      <ReadOnlyAgentInteraction
+        id={detail.item.id}
+        runId={latestRun(detail.item.runs)?.runId}
+        panel
+      />
+    ) : undefined;
+  const actions = sections.actions ? (
     <OpsPanel title="Actions">
       <div id="item-actions" tabIndex={-1}>
         {sections.actions}
       </div>
     </OpsPanel>
+  ) : (
+    readOnlyInteraction
   );
   return (
     <ConsoleWorkspace variant="detail" ariaLabel="Work item">

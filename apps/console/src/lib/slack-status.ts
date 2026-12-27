@@ -133,6 +133,20 @@ function elapsed(view: SlackView) {
   );
 }
 
+function reportSnippet(
+  report: NonNullable<SlackView['activity']>['report'],
+): string | undefined {
+  if (!report) return undefined;
+  const prefix = report.recovered
+    ? '_Recovered report — may be incomplete._\n\n'
+    : '';
+  const body =
+    report.text.length > 600
+      ? `${report.text.slice(0, 600).trimEnd()}…`
+      : report.text;
+  return prefix + body;
+}
+
 export function statusDialog(
   view: SlackView,
   url: string,
@@ -140,7 +154,10 @@ export function statusDialog(
 ) {
   const base = slackNotice(view, url, false);
   const title = stateTitle(view);
-  const latest = view.activity?.latest ?? view.update;
+  const latest =
+    view.activity?.latest ??
+    view.update ??
+    reportSnippet(view.activity?.report);
   const reason =
     view.activity?.failure ??
     view.pause ??

@@ -27,7 +27,8 @@ import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement, ORPCError } from '@orpc/server';
 
 import { runTokenMatches } from './run-token';
-import type { SlackPullRequest } from './slack-control';
+import type { SlackPullRequest, SlackReport } from './slack-control';
+import { repositoryForbiddenReason } from './work-authorization';
 import { grantForPrincipal } from './work-grants';
 import {
   claimedAt,
@@ -55,6 +56,7 @@ import {
 
 type Context = WorkContext & {
   bearerToken?: string;
+  canReadAll?: boolean;
   defer?: (task: () => Promise<void>) => void;
 };
 const os = implement(interactionsContract).$context<Context>();
@@ -142,6 +144,40 @@ function slackPullRequest(
   };
 }
 
+function slackReport(
+  spec: { deliverable?: string },
+  run: Run,
+  state: string,
+): SlackReport | undefined {
+  if (
+    spec.deliverable !== 'report' ||
+    state !== 'done' ||
+    !run.result?.ok ||
+    run.result.summary !== 'report'
+  )
+    return undefined;
+  const text = run.result.message?.trim();
+  if (!text) return undefined;
+  return {
+    text,
+    ...(run.result.messageOverflow ? { overflow: true } : {}),
+    ...(run.result.recoveredAfterProviderExit !== undefined
+      ? { recovered: true }
+      : {}),
+  };
+}
+
+function canReadInteraction(
+  principal: WorkContext['principal'],
+  canReadAll?: boolean,
+): boolean {
+  return Boolean(
+    canReadAll ||
+    principal?.scopes.has('work.operator') ||
+    principal?.scopes.has('work.reader'),
+  );
+}
+
 export async function interact(input: Interaction, context: Context) {
   const agent =
     input.op === 'ask' || input.op === 'say' || input.op === 'inbox';
@@ -149,7 +185,9 @@ export async function interact(input: Interaction, context: Context) {
   if (
     agent
       ? !context.bearerToken
-      : !slack && !isWorkOperatorPrincipal(context.principal)
+      : input.op === 'read'
+        ? !canReadInteraction(context.principal, context.canReadAll)
+        : !slack && !isWorkOperatorPrincipal(context.principal)
   )
     denied();
   const id =
@@ -208,6 +246,20 @@ export async function interact(input: Interaction, context: Context) {
         )
       )
         denied();
+    } else if (input.op === 'read') {
+      const principal = context.principal;
+      const adminViewer =
+        context.canReadAll === true &&
+        principal?.sourceRepository === undefined;
+      if (
+        adminViewer
+          ? repositoryForbiddenReason({}, spec.target.repo) !== undefined
+          : !principal ||
+            (!principal.scopes.has('work.operator') &&
+              !principal.scopes.has('work.reader')) ||
+            repositoryForbiddenReason(principal, spec.target.repo) !== undefined
+      )
+        denied();
     } else {
       const principal = context.principal;
       if (
@@ -228,7 +280,13 @@ export async function interact(input: Interaction, context: Context) {
     }
     const saved = await tx.get(ref);
     const current: ConversationState = saved.get('record') ?? { runId };
-    const baseline = current.runId === runId ? current : { runId };
+    const carriedUpdate = current.update
+      ? { ...current.update, runId: current.update.runId ?? current.runId }
+      : undefined;
+    const baseline: ConversationState =
+      current.runId === runId
+        ? current
+        : { runId, ...(carriedUpdate ? { update: carriedUpdate } : {}) };
     if (
       (input.op === 'slack-answer' || input.op === 'answer') &&
       input.runId !== runId
@@ -290,9 +348,7 @@ export async function interact(input: Interaction, context: Context) {
       const digest = createHash('sha256')
         .update(
           JSON.stringify(
-            input.surface
-              ? [input.text ?? null, input.surface]
-              : [input.text, input.blocks],
+            input.surface ? [input.text ?? null, input.surface] : [input.text],
           ),
         )
         .digest('hex');
@@ -354,6 +410,7 @@ export async function interact(input: Interaction, context: Context) {
         input.op === 'slack-view'
           ? (() => {
               const pullRequest = slackPullRequest(owner, run, state);
+              const report = slackReport(spec, run, state);
               return {
                 started: run.createdAt,
                 claimed: claimedAt(run),
@@ -368,6 +425,7 @@ export async function interact(input: Interaction, context: Context) {
                   updateSummaryText(baseline.update) ??
                   (saved.get('publicProgress') as string | undefined),
                 ...(pullRequest ? { pullRequest } : {}),
+                ...(report ? { report } : {}),
               };
             })()
           : undefined,
