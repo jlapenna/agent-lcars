@@ -235,8 +235,9 @@ must survive.
   start the whole script again, so work that opens one belongs in a prompt job
   or an LCARS workflow.
 - A Console release from before this feature cannot read a catalog that holds a
-  workflow job, and all jobs stop there. Before rolling back that far, remove
-  the job and let the current release refresh, which drops its definition.
+  workflow job, and all jobs stop there. Before rolling back that far, give the
+  job a prompt under the same name and let the current release refresh it.
+  Deleting the job is not enough: the catalog keeps a deleted job's definition.
 - A retry after a lost worker starts the script from the beginning.
 
 Print mode abandons background work after ten idle minutes. The run brief marks
