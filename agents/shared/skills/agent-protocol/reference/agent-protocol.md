@@ -93,9 +93,8 @@ only `body`/`body_html` (`gh issue view`, or `gh api .../issues/<n>`) can
 make an anchor look unchanged when it is not. This matters most on a
 redispatch after a prior park: removing and re-adding `agent:claude` is this
 fleet's own documented recovery step (see a failed run's own comment, which
-says exactly that), and that label-triggered redispatch hands your brief only
-the anchor's original title and body — never anything posted since,
-including a maintainer's direct response to your own prior blocker. Before
+says exactly that). The brief then lists comments posted since the previous
+run in `new_comments`, but not older ones. Before
 repeating an identical `PARK`, or otherwise concluding a blocker still holds,
 read the anchor's comments too — with pagination, the same way the shared
 attachment helper already does, so a newer comment past the first page is
@@ -222,10 +221,9 @@ comment accompanying an issue close:
 ```
 
 Substitute your run's own `$ATTEMPT_ID` value (exported to your environment
-by your dispatch workflow) in place of the literal text `$ATTEMPT_ID`. Some
-dispatch harnesses stamp this marker onto the artifact for you at creation
-time, so you may find it already present — that is fine, and adding it twice
-is harmless. The shared fleet lane stamps supported artifacts. Every
+by your dispatch workflow) in place of the literal text `$ATTEMPT_ID`. Write
+it yourself: nothing adds it to a pull request or comment. Only
+`lcars work review` adds it for you. Every
 fleet dispatch exports `ATTEMPT_ID`; if yours is somehow unset, do not
 invent a value — the marker names one specific attempt, and a fabricated
 one claims work for an attempt that does not exist. There is no fallback: a
@@ -250,9 +248,6 @@ do not infer the job from labels:
 | `review`    | pull request | submit a real pull-request review with a body; push nothing        |
 | `reply`     | either       | a comment may be the complete deliverable                          |
 | `event`     | work         | resume after the event notice in `reply` (§4, Waiting on an event) |
-
-The shared lane stamps the accepted PR, comment, or review artifact with the
-attempt marker required above. Do not remove it.
 
 `mode: implement` on a **pull request** anchor (including automatic
 review-comment or merge-conflict remediation) follows
@@ -311,13 +306,10 @@ The working directory is a fresh clone that belongs to this run and is
 destroyed with it. Do not make a second clone of this repository or run
 checkout cleanup (primary sync, prune, worktree removal). This overrides a
 repository's shared-workstation checkout procedure, and only that procedure.
-Decide where to work before you edit or install anything. If the
-repository's commit hooks refuse commits from a primary checkout (hooks that
-call repo-tools' `repo-require-worktree` do, so
-`grep -rls repo-require-worktree .githooks .husky` finds them), create one
-linked worktree from this clone first, run the repository's worktree setup
-there, and do all the work in it. Otherwise create your branch in the clone.
-Never bypass a hook.
+Create your branch in this clone before you edit or install anything;
+repo-tools' `repo-require-worktree` hook allows it here. If the repository's
+setup script or a hook refuses the clone, create one linked worktree from it
+first and do all the work there. Never bypass a hook.
 
 Wait for a running command; do not poll it. Run installs, tests and hooks in
 the foreground with a timeout that covers them. If the tool hands back a
@@ -404,7 +396,7 @@ you did not actually manage to set.
 
 **Situational** — moved to
 [`index.md`](index.md#13-cross-repo-credential-agent-optioncross-repo).
-Read it only when your dispatch brief reports `crossRepo: true`, or a task
+Read it only when your anchor carries `agent-option:cross-repo`, or a task
 needs you to read a watched repository other than your anchor's own.
 
 ## 14. Homelab host facts (`lcars investigate`)

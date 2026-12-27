@@ -193,9 +193,7 @@ The answer carries `action`, the name of the button the person pressed, with
 
 Before parking with the same blocker a prior run on this anchor already
 reported, check the anchor's comments for a response first — see "The
-anchor's comments carry newer information than its body" in agent-protocol.md §0. A
-label-triggered redispatch carries none of that context into your brief for
-you.
+anchor's comments carry newer information than its body" in agent-protocol.md §0.
 
 When you leave an issue idle because it is waiting on an elapsed time
 window — a scheduled job, a systemd timer, some other event that will post
@@ -390,7 +388,7 @@ automatic review-comment or merge-conflict remediation):
    pushing and resolving threads.
 
 Reply dispatches recognize `@claude`, the generic `@agent` alias for Claude,
-`/codex`, `/opencode`, `/oc`, `/agy`, and `/antigravity` in an owner or
+`/codex`, `/opencode`, `/oc`, `/agy`, `/antigravity`, and `/pi` in an owner or
 member's comment. GitHub-style `@claude`/`@agent` mentions may appear in
 ordinary prose; slash commands must begin an unquoted line. Mentions and
 commands inside blockquotes or code are inert.
