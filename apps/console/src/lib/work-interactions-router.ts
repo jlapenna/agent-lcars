@@ -102,7 +102,11 @@ function slackPullRequest(
   run: Run,
   state: string,
 ): SlackPullRequest | undefined {
-  if (owner.delivery) {
+  if (
+    owner.delivery &&
+    (owner.delivery.runId === run.runId ||
+      owner.delivery.correctionRunId === run.runId)
+  ) {
     const merged =
       owner.delivery.state === 'complete' ||
       Boolean(owner.delivery.mergeCommit);
@@ -120,7 +124,12 @@ function slackPullRequest(
         : {}),
     };
   }
-  if (!run.result?.ok || !run.result.ref) return undefined;
+  if (
+    !run.result?.ok ||
+    run.result.summary !== 'merged-deliverable' ||
+    !run.result.ref
+  )
+    return undefined;
   const match =
     /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)$/u.exec(
       run.result.ref.trim(),
@@ -129,7 +138,7 @@ function slackPullRequest(
   return {
     repo: match[1],
     number: Number(match[2]),
-    state: run.result.summary === 'merged-deliverable' ? 'merged' : 'open',
+    state: 'merged',
   };
 }
 

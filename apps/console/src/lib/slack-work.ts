@@ -480,10 +480,8 @@ async function publishUpdates(
   const failure = current.activity?.failure;
   const pr = current.activity?.pullRequest;
   const prCompletion =
-    state === 'done' && pr
-      ? pr.state === 'merged'
-        ? `Merged ${pullRequestMarkdownLink(pr)}${pr.mergeCommit ? ` (\`${pr.mergeCommit.slice(0, 7)}\`).` : '.'}`
-        : `Delivered ${pullRequestMarkdownLink(pr)}.`
+    state === 'done' && pr?.state === 'merged'
+      ? `Merged ${pullRequestMarkdownLink(pr)}${pr.mergeCommit ? ` (\`${pr.mergeCommit.slice(0, 7)}\`).` : '.'}`
       : undefined;
   const text = pause ?? update;
   if (text || (!pause && hasRich)) {
@@ -529,10 +527,6 @@ async function publishUpdates(
   }
   if (state === 'running' || (state === 'parked' && form && !pause)) return;
   const status = { id, state, runId };
-  const terminalKey =
-    prCompletion && pr
-      ? digest([id, state, pr.repo, pr.number, pr.state])
-      : digest(status);
   await publish(
     token,
     address,
@@ -544,7 +538,7 @@ async function publishUpdates(
           ? { update: prCompletion }
           : {}),
     },
-    terminalKey,
+    digest(status),
   );
 }
 

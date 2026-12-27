@@ -254,8 +254,8 @@ the thread. Send only public questions, updates and bounded status metadata.
 ### Thread controls
 
 Keep thread controls on the first LCARS reply. Leave the human root intact.
-This acknowledgement has one compact section with the current state, any bound
-or delivered GitHub pull-request link (`owner/repo#number`), an Open
+This acknowledgement has one compact section with the current state, any
+current run's bound or merged GitHub pull-request link (`owner/repo#number`), an Open
 in LCARS link and a Status button. The state says whether the work is queued,
 working and since when, waiting on checks and review after a ready pull-request
 handoff, waiting for an answer, paused, completed, failed or
@@ -268,11 +268,11 @@ put the controls first and keep them off that content.
 Below it, show progress as the agent's text without a running label. A change
 in state alone must not repost that text. When a run hands off a ready pull
 request without having posted a public update, announce the formatted pull
-request once as waiting on review and checks; when the item finishes `done` with
-a merged or delivered pull request, include its formatted link (and short merge
-commit when merged) on the completion update rather than posting a bare status
-line. If the update has already appeared and there is no pull-request merge to
-announce, send only the final status. Render agent Markdown — updates, prompts, screen `Text`,
+request once as waiting on review and checks; when that run finishes `done`
+with a merged pull request, include its formatted link (and short merge commit
+when known) on the completion update rather than posting a bare status line. If
+the update has already appeared and there is no pull-request merge to announce,
+send only the final status. Render agent Markdown — updates, prompts, screen `Text`,
 pause explanations and status dialog details — as `verbatim` Slack `mrkdwn`
 after escaping `&`, `<` and `>`, so raw HTML and Slack broadcast or user tokens
 stay literal text. Format safe HTTPS Markdown links (`[label](https://...)`)
@@ -316,8 +316,8 @@ for done and a cross for failure. Cancellation clears the reaction. Change
 only reactions owned by the bot. Reaction failures must leave message and
 question delivery available. Require reactions:write on the installation.
 
-The private Status dialog shows current activity, elapsed round time, any bound
-or delivered pull-request link, latest
+The private Status dialog shows current activity, elapsed round time, any
+current run's bound or merged pull-request link, latest
 public update, pending question or public wait reason and the Work link.
 A failed outcome includes a safe category and next step in the thread and
 dialog. Never copy raw run output or diagnostics. Persist an answer receipt

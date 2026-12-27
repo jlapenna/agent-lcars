@@ -1282,6 +1282,23 @@ it('links a bound pull request through ready-delivery wait, status dialog and me
       view.id +
       '|Open in LCARS>',
   );
+
+  // A subsequent Continue round that finishes done without its own PR still posts its completion once.
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    runId: view.runId + '3',
+    state: 'done',
+    activity: {
+      started: '2026-12-27T01:12:00Z',
+      claimed: '2026-12-27T01:12:05Z',
+      updated: '2026-12-27T01:14:00Z',
+      queued: false,
+    },
+  });
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage')).toHaveLength(4);
+  expect(JSON.stringify(sent('chat.postMessage')[3])).not.toContain('Merged');
+  expect(JSON.stringify(sent('chat.postMessage')[3])).toContain('LCARS · done');
 });
 
 const screen: WorkForm = {
