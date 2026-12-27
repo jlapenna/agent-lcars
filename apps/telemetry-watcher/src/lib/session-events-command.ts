@@ -226,7 +226,14 @@ export function defaultSessionEventsCommandDeps(
     env,
     stdout: (line) => process.stdout.write(`${line}\n`),
     stderr: (line) => process.stderr.write(`${line}\n`),
-    call: (socketPath, request) => callEventsAgent(socketPath, request),
+    // A pull request watch answers only once its stream is attached and its
+    // state read, behind the reads of a restart that may be under way.
+    call: (socketPath, request) =>
+      callEventsAgent(
+        socketPath,
+        request,
+        request.op === 'subscribe' ? { timeoutMs: 120_000 } : undefined,
+      ),
     fetch: globalThis.fetch,
     selfLogin: () => ghLogin(env),
   };

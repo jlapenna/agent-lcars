@@ -1,7 +1,10 @@
 import type { AgentEventSubscriptionView } from '@agent-lcars/work';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { GithubSourceError } from './github-stream-failure';
+import {
+  GithubSourceError,
+  type GithubSourceFailure,
+} from './github-stream-failure';
 import type { OpenPreviewListener } from './github-stream-process';
 import type { GithubPreviewRead } from './github-stream-source';
 import { GithubStreams } from './github-streams';
@@ -76,11 +79,12 @@ function setup({
     attach: () => void;
     event: (e: unknown) => void;
     detach: (reason?: 'reconnect' | 'error') => void;
+    close: (reason?: GithubSourceFailure) => void;
     stop: ReturnType<typeof vi.fn>;
   }[] = [];
   const open: OpenPreviewListener = vi.fn((_url, attach, event, detach) => {
-    let close: () => void;
-    const closed = new Promise<void>((resolve) => {
+    let close: (reason?: GithubSourceFailure) => void;
+    const closed = new Promise<GithubSourceFailure | undefined>((resolve) => {
       close = resolve;
     });
     const stop = vi.fn(async () => {
@@ -90,6 +94,7 @@ function setup({
       attach,
       event,
       detach: (reason = 'reconnect') => detach?.(reason),
+      close: (reason) => close(reason),
       stop,
     });
     return {
@@ -119,6 +124,7 @@ function setup({
       };
     }),
     pages: vi.fn<GithubPreviewRead['pages']>(async () => [[]]),
+    stop: vi.fn(),
   };
   const metrics = new DeliveryMetrics();
   const log = vi.fn();
@@ -204,6 +210,45 @@ describe('host GitHub stream lifecycle', () => {
       expect(t.log).toHaveBeenCalledWith(expect.objectContaining({ reason }));
     },
   );
+  it('retries a restored watch whose listener could not be started', async () => {
+    vi.useFakeTimers();
+    const t = setup({ existing: true });
+    vi.mocked(t.open).mockImplementationOnce(() => {
+      throw new GithubSourceError('host-limit');
+    });
+    await t.streams.restore();
+    expect(t.metrics.githubSourcesFailed).toBe(1);
+    expect(t.log).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'host-limit' }),
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.metrics.githubStreamsOpen).toBe(1);
+    expect(t.metrics.githubSourcesFailed).toBe(0);
+  });
+  it('renews a listener without calling it a failure, and names a real one', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await t.subscribe();
+    t.handles[0].close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.open).toHaveBeenCalledTimes(2);
+    expect(t.metrics.githubStreamsOpen).toBe(1);
+    expect(t.metrics.githubErrors).toBe(0);
+    expect(t.metrics.githubReconnects).toBe(1);
+    expect(t.log).not.toHaveBeenCalled();
+    t.handles[1].close('host-limit');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.log).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'host-limit' }),
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.metrics.githubStreamsOpen).toBe(1);
+  });
+  it('starts no further read once it stops', async () => {
+    const t = setup();
+    await t.streams.stop();
+    expect(t.api.stop).toHaveBeenCalled();
+  });
   it('stops retrying an obsolete attachment after a guarded rollback conflicts', async () => {
     const t = setup({ attachFailure: true });
     vi.mocked(t.base.unsubscribe).mockResolvedValueOnce({
@@ -416,8 +461,8 @@ describe('host GitHub stream lifecycle', () => {
     expect(await t.subscribe()).toMatchObject({ ok: false });
     let finishAttach!: () => void;
     let close!: () => void;
-    const closed = new Promise<void>((resolve) => {
-      close = resolve;
+    const closed = new Promise<undefined>((resolve) => {
+      close = () => resolve(undefined);
     });
     const stop = vi.fn(async () => close());
     vi.mocked(t.open).mockImplementationOnce((_url, attach) => ({

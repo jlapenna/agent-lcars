@@ -47,8 +47,8 @@ export function classifyGhFailure(
   )
     return 'host-limit';
   if (code === 'ENOENT') return 'gh-missing';
-  if (/subscriptions are not enabled/iu.test(stderr)) return 'not-enabled';
-  if (/subscription limit exceeded/iu.test(stderr)) return 'subscription-limit';
+  if (/not enabled for this account/iu.test(stderr)) return 'not-enabled';
+  if (/subscription limit/iu.test(stderr)) return 'subscription-limit';
   if (/rate limit/iu.test(stderr)) return 'rate-limited';
   if (/gh auth login|HTTP 401|bad credentials/iu.test(stderr))
     return 'gh-signed-out';

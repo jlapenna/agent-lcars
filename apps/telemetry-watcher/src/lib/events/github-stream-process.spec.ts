@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { classifyGhFailure } from './github-stream-failure';
 import {
   classifyPreviewStatus,
-  githubCommand,
+  githubReader,
   openGithubPreviewListener,
 } from './github-stream-process';
 
@@ -92,17 +92,55 @@ describe('openGithubPreviewListener', () => {
   it('says gh is missing', async () => {
     process.env['PATH'] = bin;
     await expect(open().ready).rejects.toMatchObject({ reason: 'gh-missing' });
-    await expect(githubCommand(['api', 'user'])).rejects.toMatchObject({
+    await expect(githubReader().get('user')).rejects.toMatchObject({
       reason: 'gh-missing',
     });
+  });
+
+  it('tells its planned renewal from a failure after it attached', async () => {
+    gh('echo "Listening for events." >&2; exit 8');
+    const renewed = open();
+    await renewed.ready;
+    expect(await renewed.closed).toBeUndefined();
+    gh(
+      'echo "Listening for events." >&2; echo "fatal error: newosproc" >&2; exit 2',
+    );
+    const failed = open();
+    await failed.ready;
+    expect(await failed.closed).toBe('host-limit');
+  });
+
+  it('tells a read that took too long from one that said too much', async () => {
+    gh('exec sleep 5');
+    await expect(
+      githubReader({ timeout: 50 }).get('user'),
+    ).rejects.toMatchObject({ reason: 'timed-out' });
+    gh('echo 123456789; exec sleep 5');
+    await expect(
+      githubReader({ maxBuffer: 4 }).get('user'),
+    ).rejects.toMatchObject({ reason: 'gh-failed' });
+  });
+
+  it('starts none of the waiting reads after a stop', async () => {
+    gh(`echo x >> "${bin}/ran"; sleep 0.1; echo 1`);
+    const reader = githubReader();
+    const reads = Array.from({ length: 12 }, () => reader.get('user'));
+    const settled = Promise.allSettled(reads);
+    await vi.waitFor(() =>
+      expect(readFileSync(path.join(bin, 'ran'), 'utf8')).toBe('x\n'.repeat(4)),
+    );
+    reader.stop();
+    await settled;
+    expect(readFileSync(path.join(bin, 'ran'), 'utf8')).toBe('x\n'.repeat(4));
   });
 
   it('runs at most four reads at a time, and all of them', async () => {
     // Each read counts the reads that run beside it.
     gh(`d="${bin}/run"; mkdir -p "$d"; : > "$d/$$"; sleep 0.05
 set -- "$d"/*; echo $#; rm "$d/$$"`);
+    const { get } = githubReader();
     const beside = await Promise.all(
-      Array.from({ length: 12 }, () => githubCommand(['api', 'user'])),
+      Array.from({ length: 12 }, () => get('user')),
     );
     expect(beside).toHaveLength(12);
     expect(Math.max(...beside.map(Number))).toBeLessThanOrEqual(4);
@@ -114,7 +152,17 @@ describe('classifyGhFailure', () => {
     ['EAGAIN', '', 'host-limit'],
     ['ENOMEM', '', 'host-limit'],
     [1, 'fatal error: newosproc', 'host-limit'],
+    [
+      1,
+      'request rejected, or the subscription limit may have been reached',
+      'subscription-limit',
+    ],
     [1, 'HTTP 422: Subscription limit exceeded', 'subscription-limit'],
+    [
+      1,
+      'event subscriptions are in preview and not enabled for this account',
+      'not-enabled',
+    ],
     [1, 'HTTP 403: API rate limit exceeded for user', 'rate-limited'],
     [4, 'To get started with GitHub CLI, run: gh auth login', 'gh-signed-out'],
     [1, 'gh: Not Found (HTTP 404)', 'not-found'],

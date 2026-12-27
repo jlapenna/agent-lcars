@@ -43,7 +43,7 @@ session-end report to clean up listeners.
 
 ## Refused pull request watches
 
-A pull request outside the App's repositories is watched by the host's events agent through its GitHub CLI. The agent confirms a watch only after the event stream is attached and the pull request's current state is read and accepted. Otherwise `lcars watch` fails, removes the new registration and names the cause: `watch not confirmed (<reason>): <what it means>`. The agent's log carries the same `reason`.
+A pull request outside the App's repositories is watched by the host's events agent through its GitHub CLI. The agent confirms a watch only after the event stream is attached and the pull request's current state is read and accepted. That can take up to two minutes while the agent restarts. Otherwise `lcars watch` fails, removes the new registration and names the cause: `watch not confirmed (<reason>): <what it means>`. The agent's log carries the same `reason`.
 
 | Reason               | Cause                                                            |
 | -------------------- | ---------------------------------------------------------------- |

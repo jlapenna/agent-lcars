@@ -323,56 +323,63 @@ export class GithubStreams {
       stream.retry = undefined;
     }
     stream.starting = (async () => {
-      const listener = this.deps.open(
-        `https://github.com/${stream.repository}/pull/${stream.number}`,
-        () => {
-          stream.attached = true;
-          this.updateMetrics();
-          stream.dirty = true;
-          // On first attach start() performs the read; on reconnect retry it.
-          if (stream.listener)
+      let listener: PreviewListener | undefined;
+      try {
+        const opened = this.deps.open(
+          `https://github.com/${stream.repository}/pull/${stream.number}`,
+          () => {
+            stream.attached = true;
+            this.updateMetrics();
+            stream.dirty = true;
+            // On first attach start() performs the read; on reconnect retry it.
+            if (stream.listener)
+              void this.snapshot(stream).catch((error: unknown) =>
+                this.retry(stream, error),
+              );
+          },
+          (input) => {
+            if (
+              !validGithubPreviewNotice(input, stream.repository, stream.number)
+            )
+              return;
+            stream.dirty = true;
             void this.snapshot(stream).catch((error: unknown) =>
               this.retry(stream, error),
             );
-        },
-        (input) => {
-          if (
-            !validGithubPreviewNotice(input, stream.repository, stream.number)
-          )
-            return;
-          stream.dirty = true;
-          void this.snapshot(stream).catch((error: unknown) =>
-            this.retry(stream, error),
-          );
-        },
-        (reason) => {
-          stream.attached = false;
-          if (reason === 'reconnect') this.deps.metrics.githubReconnects++;
-          else this.deps.metrics.githubErrors++;
-          this.updateMetrics();
-        },
-      );
-      try {
-        await listener.ready;
+          },
+          (reason) => {
+            stream.attached = false;
+            if (reason === 'reconnect') this.deps.metrics.githubReconnects++;
+            else this.deps.metrics.githubErrors++;
+            this.updateMetrics();
+          },
+        );
+        listener = opened;
+        await opened.ready;
         if (stream.stopped) {
-          await listener.stop();
+          await opened.stop();
           return;
         }
-        stream.listener = listener;
+        stream.listener = opened;
         this.updateMetrics();
         await this.snapshot(stream);
         if (!stream.stopped && !stream.attached)
           throw new GithubSourceError('reconnecting');
         stream.failures = 0;
-        void listener.closed.then(() => {
-          if (stream.listener === listener) stream.listener = undefined;
+        void opened.closed.then((reason) => {
+          if (stream.listener === opened) stream.listener = undefined;
           stream.attached = false;
           this.updateMetrics();
-          if (!stream.stopped)
-            this.retry(stream, new GithubSourceError('gh-failed'));
+          if (stream.stopped) return;
+          if (reason) this.retry(stream, new GithubSourceError(reason));
+          else {
+            // The planned renewal. A failed one schedules its own retry.
+            this.deps.metrics.githubReconnects++;
+            void this.start(stream).catch(() => undefined);
+          }
         });
       } catch (error) {
-        await listener.stop();
+        await listener?.stop();
         stream.listener = undefined;
         stream.attached = false;
         this.updateMetrics();
@@ -483,6 +490,7 @@ export class GithubStreams {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.deps.api.stop?.();
     if (this.restoreRetry) clearTimeout(this.restoreRetry);
     for (const timer of this.cleanupTimers.values()) clearTimeout(timer);
     this.cleanupTimers.clear();
