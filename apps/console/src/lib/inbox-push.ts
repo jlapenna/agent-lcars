@@ -15,13 +15,15 @@ import { z } from 'zod';
 import { isAdminGithubLogin } from './deployment';
 import {
   advanceNotificationState,
-  decisionKey,
+  decisionsStillWaiting,
   emptyNotificationState,
   type InboxNotificationSnapshot,
   type InboxNotificationState,
   NOTIFICATION_RATE_MS,
   type NotificationDecision,
+  type NotificationDecisionSnapshot,
   notificationSnapshotFresh,
+  notificationSourcesRegressed,
   stripDecisionPreview,
 } from './inbox-notifications';
 import { loadNotificationSnapshotFor } from './inbox-notifications-data';
@@ -62,6 +64,11 @@ interface Browser {
   revision: string;
   receivedAt?: number;
   sentDecisions?: NotificationDecision[];
+  /** The latest attempt was a refresh, so it announced nothing and
+   * `sentDecisions` still waits for the next announcement. */
+  refreshing?: boolean;
+  /** What the browser's notification lists, by the attempt that displayed it. */
+  shown?: { attemptAt: number; decisions: NotificationDecision[] };
   expiresAt: number;
   state: InboxNotificationState;
 }
@@ -89,6 +96,12 @@ export function pushConfiguration() {
 }
 export function pushEndpointId(endpoint: string) {
   return createHash('sha256').update(endpoint).digest('hex');
+}
+
+/** Closing the last notification is a silent push. Chrome budgets those;
+ * other push services may revoke the subscription instead. */
+function allowsClosingPush(endpoint: string) {
+  return new URL(endpoint).hostname === 'fcm.googleapis.com';
 }
 
 /** One bounded preference document per authenticated user. Transactions fence
@@ -236,13 +249,20 @@ export class InboxPushStore {
     });
   }
   /** Consumes the browser's latest attempt once. Age does not matter: a
-   * device can wake its worker long after the send, and the caller shows only
-   * decisions that still wait. */
+   * device can wake its worker long after the send, and only decisions that
+   * still wait are returned. `refresh` means there is nothing new to announce:
+   * the decisions are what remains of the notification already on display.
+   * A worker from before refreshes shows every reply as new and reports no
+   * dismissal, so its display is not tracked. */
   async receive(
     userId: string,
     endpoint: string,
     attemptAt: number,
-  ): Promise<NotificationDecision[] | undefined> {
+    snapshot: InboxNotificationSnapshot,
+    canRefresh: boolean,
+  ): Promise<
+    { decisions: NotificationDecisionSnapshot[]; refresh: boolean } | undefined
+  > {
     const ref = this.document(userId);
     return this.firestore.runTransaction(async (tx) => {
       const data = (await tx.get(ref)).data() as Subscriber | undefined;
@@ -256,9 +276,53 @@ export class InboxPushStore {
         browser.receivedAt === attemptAt
       )
         return undefined;
-      data.browsers[id] = { ...browser, receivedAt: attemptAt };
+      const { shown, ...rest } = browser;
+      const announced = browser.refreshing
+        ? []
+        : decisionsStillWaiting(browser.sentDecisions ?? [], snapshot);
+      const refresh =
+        canRefresh &&
+        (browser.refreshing === true ||
+          (announced.length === 0 && shown !== undefined));
+      if (
+        refresh &&
+        notificationSourcesRegressed(
+          snapshot.sourceTimes,
+          browser.state.sourceTimes,
+        )
+      )
+        return undefined;
+      const decisions = refresh
+        ? decisionsStillWaiting(shown?.decisions ?? [], snapshot)
+        : announced;
+      data.browsers[id] = {
+        ...rest,
+        receivedAt: attemptAt,
+        ...(canRefresh && decisions.length > 0
+          ? {
+              shown: {
+                attemptAt,
+                decisions: decisions.map(stripDecisionPreview),
+              },
+            }
+          : {}),
+      };
       tx.set(ref, boundedSubscriber(data));
-      return browser.sentDecisions;
+      return { decisions, refresh };
+    });
+  }
+  /** The notification that attempt displayed is gone, so nothing on this
+   * browser needs a refresh. A newer notification is unaffected. */
+  async dismiss(userId: string, endpoint: string, attemptAt: number) {
+    const ref = this.document(userId);
+    await this.firestore.runTransaction(async (tx) => {
+      const data = (await tx.get(ref)).data() as Subscriber | undefined;
+      const id = pushEndpointId(endpoint);
+      const browser = data?.browsers[id];
+      if (!data || browser?.shown?.attemptAt !== attemptAt) return;
+      const { shown: _shown, ...rest } = browser;
+      data.browsers[id] = rest;
+      tx.set(ref, boundedSubscriber(data));
     });
   }
   async subscribers(): Promise<Subscriber[]> {
@@ -293,29 +357,39 @@ export class InboxPushStore {
       // This send supersedes the last attempt, so it carries what that one
       // never delivered. Only a new decision causes a send.
       const missed =
-        browser.receivedAt === state.lastSentAt
+        browser.receivedAt === state.lastSentAt && !browser.refreshing
           ? []
           : (browser.sentDecisions ?? []);
-      const stillWaiting = (decisions: NotificationDecision[]) => {
-        const keys = new Set(decisions.map(decisionKey));
-        return snapshot.decisions
-          .filter((decision) => keys.has(decisionKey(decision)))
-          .map(stripDecisionPreview);
-      };
+      const stillWaiting = (decisions: NotificationDecision[]) =>
+        decisionsStillWaiting(decisions, snapshot).map(stripDecisionPreview);
       const candidates = stillWaiting([...missed, ...state.pending]);
-      const send =
-        stillWaiting(state.pending).length > 0 &&
-        now - state.lastSentAt >= NOTIFICATION_RATE_MS;
+      const due = now - state.lastSentAt >= NOTIFICATION_RATE_MS;
+      const announce = due && stillWaiting(state.pending).length > 0;
+      // Only an advanced state proves a displayed decision was resolved. The
+      // remainder is recorded before the send, so a lost refresh is not
+      // repeated on every tick.
+      const { shown } = browser;
+      const remaining =
+        shown && state !== browser.state ? stillWaiting(shown.decisions) : [];
+      const refresh =
+        due &&
+        !announce &&
+        shown !== undefined &&
+        state !== browser.state &&
+        remaining.length < shown.decisions.length &&
+        (remaining.length > 0 || allowsClosingPush(endpoint));
+      const send = announce || refresh;
       data.browsers[id] = {
         ...browser,
         state: send ? { ...state, pending: [], lastSentAt: now } : state,
-        ...(send ? { sentDecisions: candidates } : {}),
+        ...(send ? { sentDecisions: candidates, refreshing: refresh } : {}),
+        ...(refresh ? { shown: { ...shown, decisions: remaining } } : {}),
       };
       tx.set(ref, boundedSubscriber(data));
       return send
         ? {
-            principalId: userId,
-            attemptAt: now,
+            payload: { principalId: userId, attemptAt: now },
+            refresh,
           }
         : undefined;
     });
@@ -359,6 +433,14 @@ export const INBOX_PUSH_SEND_OPTIONS = {
   topic: 'lcars-inbox',
 } as const;
 
+/** Clearing a resolved decision must not wake a phone, and stays useful for
+ * as long as the notification is on display. */
+export const INBOX_PUSH_REFRESH_OPTIONS = {
+  ...INBOX_PUSH_SEND_OPTIONS,
+  TTL: 24 * 60 * 60,
+  urgency: 'normal',
+} as const;
+
 /** Called by the existing authenticated schedule tick. No detached work:
  * failures are observable, attempts are never automatically retried ambiguously. */
 export async function deliverInboxPush() {
@@ -388,19 +470,25 @@ export async function deliverInboxPush() {
         );
         continue;
       }
-      const payload = await store.claim(
+      const claimed = await store.claim(
         user.userId,
         browser.subscription.endpoint,
         browser.revision,
         snapshot,
         Date.now(),
       );
-      if (!payload) continue;
+      if (!claimed) continue;
       try {
-        await sendNotification(browser.subscription, JSON.stringify(payload), {
-          ...INBOX_PUSH_SEND_OPTIONS,
-          vapidDetails: config,
-        });
+        await sendNotification(
+          browser.subscription,
+          JSON.stringify(claimed.payload),
+          {
+            ...(claimed.refresh
+              ? INBOX_PUSH_REFRESH_OPTIONS
+              : INBOX_PUSH_SEND_OPTIONS),
+            vapidDetails: config,
+          },
+        );
       } catch (error) {
         const status = (error as { statusCode?: number }).statusCode;
         if (status === 404 || status === 410)

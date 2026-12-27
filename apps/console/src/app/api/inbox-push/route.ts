@@ -3,10 +3,7 @@ import { required } from '@agent-lcars/util-server';
 
 import { auth } from '../../../auth';
 import { isAdminGithubLogin } from '../../../lib/deployment';
-import {
-  decisionKey,
-  notificationSnapshotFresh,
-} from '../../../lib/inbox-notifications';
+import { notificationSnapshotFresh } from '../../../lib/inbox-notifications';
 import { getInboxPushStore, pushSnapshot } from '../../../lib/inbox-push';
 import { withinDeadline } from '../../../lib/within-deadline';
 
@@ -17,7 +14,8 @@ const CHECK_IN_DEADLINE_MS = 5_000;
 
 /** A woken worker rechecks subscription, cookie identity, grants and snoozes
  * before requesting an OS notification with the bounded human decision preview.
- * Endpoints never enter URLs/logs.
+ * With `dismissedAt` instead of `attemptAt`, it reports that the notification
+ * that attempt displayed is gone. Endpoints never enter URLs/logs.
  * The public origin is AUTH_URL: behind App Hosting, request.url carries the
  * internal Cloud Run host, which no browser Origin header ever matches. */
 export async function POST(request: Request) {
@@ -39,16 +37,25 @@ export async function POST(request: Request) {
           throw new CheckInRefused('unauthorized');
         const raw = await request.text();
         if (raw.length > 4096) throw new CheckInRefused('invalid input');
-        const { endpoint, attemptAt } = JSON.parse(raw) as {
+        const { endpoint, attemptAt, dismissedAt, canRefresh } = JSON.parse(
+          raw,
+        ) as {
+          canRefresh?: unknown;
           endpoint?: unknown;
+          dismissedAt?: unknown;
           attemptAt?: unknown;
         };
-        if (
-          typeof attemptAt !== 'number' ||
-          !Number.isFinite(attemptAt) ||
-          typeof endpoint !== 'string' ||
-          endpoint.length > 2048
-        )
+        if (typeof endpoint !== 'string' || endpoint.length > 2048)
+          throw new CheckInRefused('invalid input');
+        if (typeof dismissedAt === 'number') {
+          await getInboxPushStore().dismiss(
+            session.user.id,
+            endpoint,
+            dismissedAt,
+          );
+          return undefined;
+        }
+        if (typeof attemptAt !== 'number' || !Number.isFinite(attemptAt))
           throw new CheckInRefused('invalid input');
         sentAt = attemptAt;
         // This browser's cookie names the current principal; a copy of its
@@ -66,28 +73,23 @@ export async function POST(request: Request) {
         // the next send carries its decisions.
         if (Date.now() - startedAt >= CHECK_IN_DEADLINE_MS)
           throw new CheckInRefused(CHECK_IN_TIMED_OUT);
-        const candidates = await getInboxPushStore().receive(
+        const received = await getInboxPushStore().receive(
           session.user.id,
           endpoint,
           attemptAt,
+          snapshot,
+          canRefresh === true,
         );
-        if (!candidates)
+        if (!received)
           throw new CheckInRefused('attempt superseded or already received');
-        const currentByKey = new Map(
-          snapshot.decisions.map((current) => [decisionKey(current), current]),
-        );
-        return {
-          ...snapshot,
-          decisions: candidates.flatMap((decision) => {
-            const current = currentByKey.get(decisionKey(decision));
-            return current ? [current] : [];
-          }),
-        };
+        return { ...snapshot, ...received };
       })(),
       CHECK_IN_DEADLINE_MS,
       CHECK_IN_TIMED_OUT,
     );
-    return Response.json(result, { headers });
+    return result
+      ? Response.json(result, { headers })
+      : new Response(null, { status: 204, headers });
   } catch (error) {
     const timedOut =
       error instanceof Error && error.message === CHECK_IN_TIMED_OUT;

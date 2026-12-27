@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   release: vi.fn(),
   receive: vi.fn(),
+  dismiss: vi.fn(),
   pushSnapshot: vi.fn(),
   warn: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock('../../../lib/inbox-push', () => ({
     status: mocks.status,
     release: mocks.release,
     receive: mocks.receive,
+    dismiss: mocks.dismiss,
   }),
   pushSnapshot: mocks.pushSnapshot,
 }));
@@ -33,7 +35,7 @@ const decisionWithPreview = {
   decision: 'Approve rotating the staging key?',
 };
 // App Hosting forwards to the internal Cloud Run host; browsers send the public one.
-const checkIn = (origin?: string) =>
+const checkIn = (origin?: string, body: object = { attemptAt: 1 }) =>
   POST(
     new Request(
       'https://agent-lcars-611425338852.us-central1.run.app/api/inbox-push',
@@ -42,7 +44,7 @@ const checkIn = (origin?: string) =>
         headers: origin ? { origin } : {},
         body: JSON.stringify({
           endpoint: 'https://push.example/e',
-          attemptAt: 1,
+          ...body,
         }),
       },
     ),
@@ -58,7 +60,10 @@ beforeEach(() => {
     principalId: 'viewer',
     decisions: [decisionWithPreview],
   });
-  mocks.receive.mockResolvedValue([decision]);
+  mocks.receive.mockResolvedValue({
+    decisions: [decisionWithPreview],
+    refresh: false,
+  });
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -83,6 +88,38 @@ describe('worker check-in origin gate', () => {
     expect(response.status).toBe(403);
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
     expect(mocks.auth).not.toHaveBeenCalled();
+  });
+});
+
+describe('worker refresh support', () => {
+  it.each([
+    [{ attemptAt: 1 }, false],
+    [{ attemptAt: 1, canRefresh: true }, true],
+  ])('passes on what the worker declares: %o', async (body, canRefresh) => {
+    await checkIn('https://lcars.jlapenna.net', body);
+    expect(mocks.receive).toHaveBeenCalledExactlyOnceWith(
+      'viewer',
+      'https://push.example/e',
+      1,
+      expect.objectContaining({ principalId: 'viewer' }),
+      canRefresh,
+    );
+  });
+});
+
+describe('worker dismissal report', () => {
+  it('records the dismissal without consuming an attempt or reading decisions', async () => {
+    const response = await checkIn('https://lcars.jlapenna.net', {
+      dismissedAt: 7,
+    });
+    expect(response.status).toBe(204);
+    expect(mocks.dismiss).toHaveBeenCalledExactlyOnceWith(
+      'viewer',
+      'https://push.example/e',
+      7,
+    );
+    expect(mocks.receive).not.toHaveBeenCalled();
+    expect(mocks.pushSnapshot).not.toHaveBeenCalled();
   });
 });
 
