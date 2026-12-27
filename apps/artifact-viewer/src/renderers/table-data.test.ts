@@ -21,6 +21,21 @@ describe('parseTable', () => {
     });
   });
 
+  it('shows JSON Lines numbers as written', () => {
+    expect(
+      parseTable(
+        '{"id":9007199254740993,"n":{"x":1.10}}\n12345678901234567890',
+        'jsonl',
+      ),
+    ).toEqual({
+      fields: ['id', 'n', 'value'],
+      rows: [
+        ['9007199254740993', '{"x":1.10}'],
+        [undefined, undefined, '12345678901234567890'],
+      ],
+    });
+  });
+
   it('collects JSON Lines fields across records', () => {
     expect(parseTable('{"a":1}\n\n{"b":{"c":2}}\n7\n', 'jsonl')).toEqual({
       fields: ['a', 'b', 'value'],
