@@ -1,7 +1,7 @@
 import { use, useEffect, useRef } from 'react';
 
 import { SANDBOX_URL } from '../deployment';
-import type { RendererProps } from '../surfaces';
+import type { RendererProps } from '../renderer-props';
 
 /**
  * An untrusted page, isolated as docs/artifacts.md §6.5 describes. The frame

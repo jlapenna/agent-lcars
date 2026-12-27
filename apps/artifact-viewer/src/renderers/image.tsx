@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { makeAnchor } from '../anchors';
-import type { RendererProps } from '../surfaces';
+import type { RendererProps } from '../renderer-props';
 import { SpotLayer } from './spot-layer';
 
 export default function ImageRenderer({

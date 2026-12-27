@@ -2,7 +2,10 @@ import Papa from 'papaparse';
 
 export interface TableData {
   fields: string[];
-  /** Cell text by field position, so a field's name is never used as a key. */
+  /**
+   * Cell text by field position, so a field's name is never used as a key.
+   * Sparse: records that share no keys must not fill a cell for every pair.
+   */
   rows: string[][];
 }
 
@@ -23,13 +26,17 @@ function parseJsonLines(text: string): TableData {
           : [['value', value]],
       );
     });
-  const fields = [...new Set(records.flatMap((record) => [...record.keys()]))];
-  return {
-    fields,
-    rows: records.map((record) =>
-      fields.map((field) => cellText(record.get(field))),
-    ),
-  };
+  const positions = new Map<string, number>();
+  const rows = records.map((record) => {
+    const row: string[] = [];
+    for (const [field, value] of record) {
+      const position = positions.get(field) ?? positions.size;
+      positions.set(field, position);
+      row[position] = cellText(value);
+    }
+    return row;
+  });
+  return { fields: [...positions.keys()], rows };
 }
 
 /**

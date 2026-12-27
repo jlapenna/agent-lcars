@@ -304,6 +304,130 @@ test('scrolls to the place of a comment on a zoomed PDF page, every time', async
   await expect(page.locator('.marker')).toBeInViewport();
 });
 
+test('goes to a PDF page chosen while the file is still loading', async ({
+  page,
+  outline,
+}) => {
+  outline.addComment(
+    `📎 manual.pdf (attachment ${ATT}) · page 2 \`lcars-anchor:{"version":1,"kind":"viewport","label":"page 2","details":{"x":0.5,"y":0.5,"page":2}}\`\n\nHere`,
+  );
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route('**/api/attachments.redirect*', async (route) => {
+    await held;
+    return route.fallback();
+  });
+  await page.setViewportSize(DESKTOP);
+  await open(page, outline, 'manual.pdf');
+  await panel(page).getByRole('button', { name: 'page 2' }).click();
+  release();
+  await expect(page.locator('canvas[data-page="2"]')).toBeVisible();
+  await expect(page.locator('.marker')).toBeInViewport();
+});
+
+test('shows a commented spot on the far side of a 3D model', async ({
+  page,
+  outline,
+}) => {
+  // The view starts above the cube; this corner is underneath, behind it.
+  outline.addComment(
+    `📎 cube.stl (attachment ${ATT}) · corner \`lcars-anchor:{"version":1,"kind":"model3d","label":"corner","details":{"position":[0,0,0]}}\`\n\nHere`,
+  );
+  await page.setViewportSize(DESKTOP);
+  await open(page, outline, 'cube.stl');
+  await SHOWN['cube.stl'](page);
+  await panel(page).getByRole('button', { name: 'corner' }).click();
+  const box = await page.locator('canvas').boundingBox();
+  if (!box) throw new Error('The model has no canvas.');
+  await expect
+    .poll(async () => {
+      const shot = await page.screenshot({
+        clip: {
+          x: Math.round(box.x + box.width / 2) - 1,
+          y: Math.round(box.y + box.height / 2) - 1,
+          width: 2,
+          height: 2,
+        },
+      });
+      return page.evaluate(async (png) => {
+        const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes]));
+        const context = new OffscreenCanvas(2, 2).getContext('2d');
+        context?.drawImage(image, 0, 0);
+        return [...(context?.getImageData(0, 0, 1, 1).data ?? [])];
+      }, shot.toString('base64'));
+    })
+    .toEqual([0xd9, 0x30, 0x4f, 255]);
+});
+
+test('takes no comments for a document that does not link to the file', async ({
+  page,
+  outline,
+}) => {
+  outline.documentText = `Mentions ${ATT} but links [another](/api/attachments.redirect?id=${DOC}).`;
+  await page.setViewportSize(PHONE);
+  await open(page, outline, 'parts.csv');
+  await SHOWN['parts.csv'](page);
+  await expect(page.getByText('Commenting is off')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Comments' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /Comment as/ })).toHaveCount(
+    0,
+  );
+  expect(outline.calls.map((call) => call.method)).not.toContain(
+    'comments.list',
+  );
+});
+
+test('loses no words or pins while a comment is being sent', async ({
+  page,
+  outline,
+}) => {
+  outline.addComment(`📎 parts.csv (attachment ${ATT})\n\nFirst`);
+  await page.setViewportSize(DESKTOP);
+  await open(page, outline, 'parts.csv');
+  await SHOWN['parts.csv'](page);
+  const { promise, resolve: release } = Promise.withResolvers<void>();
+  outline.sending = promise;
+  const box = page.getByRole('textbox', { name: 'Comment as Joe' });
+  await box.fill('Sent');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(box).not.toBeEditable();
+  await page.locator('.tabulator-row .tabulator-cell').nth(1).click();
+  await expect(panel(page).getByText(/^On row 1/)).toBeVisible();
+  release();
+  await expect(box).toBeEditable();
+  await expect(box).toHaveValue('');
+  await expect(panel(page).getByText(/^On row 1/)).toBeVisible();
+
+  // Closing a reply keeps it too.
+  const reply = panel(page).getByRole('button', { name: 'Reply', exact: true });
+  const words = page.getByRole('textbox', { name: 'Reply to Reviewer' });
+  await reply.first().click();
+  await expect(words).toBeFocused();
+  await words.fill('Half a reply');
+  await reply.first().click();
+  await expect(words).toBeHidden();
+  await reply.first().click();
+  await expect(words).toHaveValue('Half a reply');
+});
+
+test('shows a commented row that a filter was hiding', async ({
+  page,
+  outline,
+}) => {
+  outline.addComment(
+    `📎 parts.csv (attachment ${ATT}) · row 3 \`lcars-anchor:{"version":1,"kind":"table","label":"row 3","details":{"row":3,"col":"file.name","index":1}}\`\n\nHere`,
+  );
+  await page.setViewportSize(DESKTOP);
+  await open(page, outline, 'parts.csv');
+  await SHOWN['parts.csv'](page);
+  const filter = page.getByRole('searchbox', { name: 'Filter all columns' });
+  await filter.fill('no such text');
+  await expect(page.locator('.tabulator-row')).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'row 3' }).click();
+  await expect(page.locator('.picked')).toBeInViewport();
+  await expect(filter).toHaveValue('');
+});
+
 test('takes no pin while the next PDF page is still being drawn', async ({
   page,
   outline,

@@ -1,4 +1,11 @@
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 
 import {
   type Anchor,
@@ -23,6 +30,7 @@ export function CommentsPanel({
   pins,
   onStartPinning,
   onClearPin,
+  onSent,
   onRecall,
   onClose,
 }: {
@@ -36,6 +44,7 @@ export function CommentsPanel({
   pins: 'spot' | 'item';
   onStartPinning: () => void;
   onClearPin: () => void;
+  onSent: (pin: Anchor | null) => void;
   onRecall: (anchor: Anchor) => void;
   onClose: () => void;
 }) {
@@ -72,8 +81,8 @@ export function CommentsPanel({
             documentId,
             commentMarkdown(file, pin, body),
           );
-          onClearPin();
-          await threads.refresh();
+          onSent(pin);
+          void threads.refresh();
         }}
       >
         <div className="flex min-h-11 items-center gap-2">
@@ -221,19 +230,17 @@ function ThreadItem({
           {error}
         </p>
       )}
-      {replying && (
-        <CommentForm
-          className="mt-2"
-          label={`Reply to ${author}`}
-          submit="Send reply"
-          focusOnOpen
-          onSubmit={async (body) => {
-            await outline.createComment(documentId, body, root.id);
-            setReplying(false);
-            await onChanged();
-          }}
-        />
-      )}
+      <CommentForm
+        className="mt-2"
+        label={`Reply to ${author}`}
+        submit="Send reply"
+        shown={replying}
+        onSubmit={async (body) => {
+          await outline.createComment(documentId, body, root.id);
+          setReplying(false);
+          void onChanged();
+        }}
+      />
     </li>
   );
 }
@@ -243,7 +250,7 @@ function CommentForm({
   label,
   placeholder,
   submit,
-  focusOnOpen = false,
+  shown,
   onSubmit,
   children,
 }: {
@@ -251,13 +258,19 @@ function CommentForm({
   label: string;
   placeholder?: string;
   submit: string;
-  focusOnOpen?: boolean;
+  /** For a form that opens and closes: closing keeps the draft. */
+  shown?: boolean;
   onSubmit: (body: string) => Promise<void>;
   children?: ReactNode;
 }) {
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (shown) input.current?.focus();
+  }, [shown]);
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
@@ -276,7 +289,11 @@ function CommentForm({
   };
 
   return (
-    <form className={`grid gap-2 ${className}`} onSubmit={send}>
+    <form
+      className={`grid gap-2 ${className}`}
+      hidden={shown === false}
+      onSubmit={send}
+    >
       {children}
       {error && (
         <p className="text-fail-ink" role="alert">
@@ -291,7 +308,8 @@ function CommentForm({
           placeholder={placeholder ?? label}
           required
           value={body}
-          ref={focusOnOpen ? focusOnMount : undefined}
+          ref={input}
+          readOnly={sending}
           onChange={(event) => setBody(event.target.value)}
         />
         <button
@@ -305,5 +323,3 @@ function CommentForm({
     </form>
   );
 }
-
-const focusOnMount = (element: HTMLTextAreaElement | null) => element?.focus();

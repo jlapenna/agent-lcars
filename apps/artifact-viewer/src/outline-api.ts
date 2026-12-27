@@ -1,4 +1,9 @@
-import type { ProseMirrorNode } from './anchors';
+export interface ProseMirrorNode {
+  type: string;
+  text?: string;
+  marks?: { type: string }[];
+  content?: ProseMirrorNode[];
+}
 
 export interface OutlineComment {
   id: string;
@@ -12,7 +17,18 @@ export interface OutlineComment {
 export interface OutlineDocument {
   title: string;
   url: string;
+  /** The document as Markdown. */
+  text: string;
 }
+
+/**
+ * Whether a document links to an attachment. Outline keeps no other record of
+ * where an attachment belongs, and a crafted address can pair any two.
+ */
+export const linksTo = (document: OutlineDocument, attachmentId: string) =>
+  [`att=${attachmentId}`, `attachments.redirect?id=${attachmentId}`].some(
+    (link) => document.text.includes(link),
+  );
 
 export class OutlineError extends Error {
   constructor(

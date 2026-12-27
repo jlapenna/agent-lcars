@@ -1,7 +1,7 @@
 import { use, useEffect, useMemo, useState } from 'react';
 
 import { makeAnchor } from '../anchors';
-import type { RendererProps } from '../surfaces';
+import type { RendererProps } from '../renderer-props';
 import {
   ancestorsOf,
   flattenJson,

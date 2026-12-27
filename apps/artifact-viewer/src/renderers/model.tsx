@@ -3,7 +3,7 @@ import type { Group } from 'three';
 
 import { makeAnchor } from '../anchors';
 import type { AttachmentFile } from '../outline-api';
-import type { RendererProps } from '../surfaces';
+import type { RendererProps } from '../renderer-props';
 import { loadModel, type ModelView, showModel } from './model-view';
 import { SpotLayer } from './spot-layer';
 
@@ -43,7 +43,7 @@ export default function ModelRenderer({
   useEffect(() => {
     const position =
       mark?.anchor.kind === 'model3d' ? mark.anchor.details?.position : null;
-    view?.mark(isPosition(position) ? position : null);
+    view?.mark(isPosition(position) ? position : null, mark?.reveal ?? false);
   }, [view, mark]);
 
   return (

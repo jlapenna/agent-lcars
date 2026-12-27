@@ -29,7 +29,8 @@ export interface ModelView {
   size: Position;
   /** The surface under a spot, or `null` where there is only background. */
   pick: (spot: Spot) => { position: Position; label: string } | null;
-  mark: (position: Position | null) => void;
+  /** `reveal` also brings the marker to the middle of the view. */
+  mark: (position: Position | null, reveal: boolean) => void;
   dispose: () => void;
 }
 
@@ -105,8 +106,14 @@ export function showModel(stage: HTMLElement, group: Group): ModelView {
 
   const pin = new Mesh(
     new SphereGeometry(reach / 80),
-    new MeshBasicMaterial({ color: 0xd9304f }),
+    // Drawn over the model, so a pin on its far side still shows.
+    new MeshBasicMaterial({
+      color: 0xd9304f,
+      depthTest: false,
+      transparent: true,
+    }),
   );
+  pin.renderOrder = 1;
   pin.visible = false;
   const light = new DirectionalLight(0xffffff, 1.6);
   light.position.set(1, 2, 3);
@@ -160,9 +167,16 @@ export function showModel(stage: HTMLElement, group: Group): ModelView {
         label: `surface point ${describe(hit.point)} · camera at ${describe(camera.position)} looking at ${describe(controls.target)}`,
       };
     },
-    mark(position) {
+    mark(position, reveal) {
       pin.visible = position !== null;
-      if (position) pin.position.set(...position);
+      if (position) {
+        pin.position.set(...position);
+        if (reveal) {
+          camera.position.add(pin.position).sub(controls.target);
+          controls.target.copy(pin.position);
+          controls.update();
+        }
+      }
       draw();
     },
     dispose() {

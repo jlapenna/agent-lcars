@@ -24,11 +24,7 @@ describe('parseTable', () => {
   it('collects JSON Lines fields across records', () => {
     expect(parseTable('{"a":1}\n\n{"b":{"c":2}}\n7\n', 'jsonl')).toEqual({
       fields: ['a', 'b', 'value'],
-      rows: [
-        ['1', '', ''],
-        ['', '{"c":2}', ''],
-        ['', '', '7'],
-      ],
+      rows: [['1'], [undefined, '{"c":2}'], [undefined, undefined, '7']],
     });
   });
 });

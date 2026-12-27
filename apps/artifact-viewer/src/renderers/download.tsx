@@ -1,4 +1,4 @@
-import type { RendererProps } from '../surfaces';
+import type { RendererProps } from '../renderer-props';
 
 export default function DownloadRenderer({ file }: RendererProps) {
   return (

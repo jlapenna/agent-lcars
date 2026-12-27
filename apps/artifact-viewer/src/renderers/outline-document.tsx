@@ -1,4 +1,4 @@
-import type { EmbedProps } from '../surfaces';
+import type { EmbedProps } from '../renderer-props';
 
 /** Outline's own page, with its own editor and comments. */
 export default function OutlineDocumentRenderer({ document }: EmbedProps) {

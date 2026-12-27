@@ -1,4 +1,4 @@
-import type { OutlineComment } from './outline-api';
+import type { OutlineComment, ProseMirrorNode } from './outline-api';
 import { oneLine } from './params';
 
 /** Pinned-comment wire format (docs/artifacts.md §6.3). */
@@ -10,13 +10,6 @@ export interface Anchor {
   kind: string;
   label: string;
   details?: Record<string, unknown>;
-}
-
-export interface ProseMirrorNode {
-  type: string;
-  text?: string;
-  marks?: { type: string }[];
-  content?: ProseMirrorNode[];
 }
 
 export interface Thread {

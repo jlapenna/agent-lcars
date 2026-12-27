@@ -8,7 +8,7 @@ import { use, useEffect, useRef, useState } from 'react';
 
 import { makeAnchor } from '../anchors';
 import type { AttachmentFile } from '../outline-api';
-import type { RendererProps } from '../surfaces';
+import type { RendererProps } from '../renderer-props';
 import { SpotLayer } from './spot-layer';
 import { useSize } from './use-size';
 
@@ -58,7 +58,7 @@ export default function PdfRenderer({
   const details =
     mark?.anchor.kind === 'viewport' ? mark.anchor.details : undefined;
   const markPage = typeof details?.page === 'number' ? details.page : 1;
-  const [revealed, setRevealed] = useState(mark);
+  const [revealed, setRevealed] = useState<typeof mark>(null);
   if (mark !== revealed) {
     setRevealed(mark);
     if (mark?.reveal && markPage >= 1 && markPage <= pdf.numPages) {

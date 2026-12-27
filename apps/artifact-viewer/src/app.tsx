@@ -5,15 +5,16 @@ import { Boundary, Failure } from './boundary';
 import { CommentsPanel } from './comments-panel';
 import {
   AttachmentFile,
+  linksTo,
   outline,
   type OutlineDocument,
   OutlineError,
 } from './outline-api';
 import { extensionOf, type Target } from './params';
+import type { Mark } from './renderer-props';
 import {
   type EmbedSurface,
   type FileSurface,
-  type Mark,
   OUTLINE_DOCUMENT,
   showsCommentUi,
   surfaceForFile,
@@ -156,9 +157,16 @@ function FileView({
     () => new AttachmentFile(target.att, target.name, extensionOf(target.name)),
     [target.att, target.name],
   );
-  if (!showsCommentUi(surface)) {
+  const pinnable = showsCommentUi(surface);
+  if (!pinnable || !linksTo(source, file.id)) {
     return (
       <Frame title={file.name} document={source}>
+        {pinnable && (
+          <p className="border-b border-hairline px-4 py-2" role="status">
+            Commenting is off: the document “{source.title}” does not link to
+            this file.
+          </p>
+        )}
         <main className="relative min-h-0 flex-1">
           <Boundary loading="Loading…">
             <surface.Component
@@ -224,6 +232,11 @@ function PinnedFileView({
   const clearPin = () => {
     setPin(null);
     setMark(null);
+  };
+  // A pin chosen while the last comment was being sent is for the next one.
+  const forgetPin = (sent: Anchor | null) => {
+    setPin((current) => (current === sent ? null : current));
+    setMark((current) => (current?.anchor === sent ? null : current));
   };
   useEffect(() => {
     if (!pinning) return;
@@ -309,6 +322,7 @@ function PinnedFileView({
           pins={surface.pins ?? 'item'}
           onStartPinning={startPinning}
           onClearPin={clearPin}
+          onSent={forgetPin}
           onRecall={(anchor) => setMark({ anchor, reveal: true })}
           onClose={close}
         />

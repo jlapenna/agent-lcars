@@ -8,7 +8,7 @@ import {
 } from 'tabulator-tables';
 
 import { makeAnchor } from '../anchors';
-import type { RendererProps } from '../surfaces';
+import type { RendererProps } from '../renderer-props';
 import { parseTable, pinnedColumn } from './table-data';
 
 type RowData = Record<string, string | number>;
@@ -57,10 +57,12 @@ export default function TableRenderer({ file, mark, onPin }: RendererProps) {
   useEffect(() => {
     if (!holder.current) return;
     const created = new Tabulator(holder.current, {
-      data: rows.map((row, index): RowData => ({
-        [ROW]: index + 1,
-        ...Object.fromEntries(row.map((cell, i) => [fieldKey(i), cell])),
-      })),
+      data: rows.map((row, index) => {
+        const data: RowData = { [ROW]: index + 1 };
+        // Skips the cells a sparse row does not have.
+        row.forEach((cell, i) => (data[fieldKey(i)] = cell));
+        return data;
+      }),
       index: ROW,
       columns: [
         { title: '#', field: ROW, width: 64, hozAlign: 'right' },
@@ -93,13 +95,12 @@ export default function TableRenderer({ file, mark, onPin }: RendererProps) {
       return;
     }
     table.setFilter((data: RowData) =>
-      fields.some((_, i) =>
-        String(data[fieldKey(i)] ?? '')
-          .toLowerCase()
-          .includes(query),
+      Object.entries(data).some(
+        ([key, cell]) =>
+          key !== ROW && String(cell).toLowerCase().includes(query),
       ),
     );
-  }, [table, filter, fields]);
+  }, [table, filter]);
 
   useEffect(() => {
     const details =
@@ -122,8 +123,13 @@ export default function TableRenderer({ file, mark, onPin }: RendererProps) {
       }
     };
     if (mark?.reveal) {
+      if (
+        !table.getRows('active').some((each) => each.getIndex() === details.row)
+      ) {
+        table.clearFilter(true);
+        setFilter('');
+      }
       // Rows off screen have no elements until the table scrolls to them.
-      // Rejects when a filter hides the row; the comment still names it.
       table
         .scrollToRow(details.row, 'center', true)
         .then(show, () => undefined);

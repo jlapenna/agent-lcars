@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import type { Mark } from '../surfaces';
+import type { Mark } from '../renderer-props';
 
 /** A position as fractions of the pinned area's width and height. */
 export interface Spot {

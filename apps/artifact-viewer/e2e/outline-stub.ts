@@ -77,6 +77,9 @@ export class OutlineStub {
   /** Requests that left the two hosts this page may use. */
   readonly strays: string[] = [];
   signedIn = true;
+  documentText = `[file](${SHARE}/share-viewer/?doc=${DOC}&att=${ATT}&name=file)`;
+  /** Holds answers back: await it before `comments.create` finishes. */
+  sending: Promise<void> = Promise.resolve();
   file: { name: string; body: Buffer | string } = { name: 'x', body: '' };
 
   addComment(text: string, more: Partial<StubComment> = {}) {
@@ -116,6 +119,7 @@ export class OutlineStub {
         return route.abort();
       }
       if (url.pathname.startsWith('/api/')) {
+        if (url.pathname.endsWith('/comments.create')) await this.sending;
         return route.fulfill(this.#api(url, route.request()));
       }
       if (url.pathname.startsWith('/share-viewer/')) {
@@ -166,7 +170,11 @@ export class OutlineStub {
       case 'auth.info':
         return json({ user: { name: 'Joe' } });
       case 'documents.info':
-        return json({ title: 'Plate review', url: '/doc/plate-review-abc123' });
+        return json({
+          title: 'Plate review',
+          url: '/doc/plate-review-abc123',
+          text: this.documentText,
+        });
       case 'comments.list': {
         const { offset, limit } = body as unknown as Record<string, number>;
         return json(this.comments.slice(offset, offset + limit));

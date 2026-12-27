@@ -1,7 +1,7 @@
 import { memo, use, useDeferredValue, useEffect, useState } from 'react';
 
 import { makeAnchor } from '../anchors';
-import type { RendererProps } from '../surfaces';
+import type { RendererProps } from '../renderer-props';
 
 function diffClass(line: string): string {
   if (line.startsWith('@@')) return 'diff-hunk';
