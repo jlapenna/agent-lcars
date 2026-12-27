@@ -21,6 +21,7 @@ import {
   FIRESTORE_DOCUMENT_MAX_BYTES,
   firestoreDocumentBytes,
 } from './firestore-document-size';
+import { jobWorkflowSchema, parseWorkflowScript } from './job-workflow-script';
 import { fileParameterRecipe } from './repository-job-recipe';
 
 const name = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
@@ -89,7 +90,9 @@ export const harnessJobExecutionSchema = z
         'Fallback harnesses must be unique',
       )
       .optional(),
-    prompt: z.literal('./prompt.md'),
+    prompt: z.literal('./prompt.md').optional(),
+    /** A Claude Code workflow script the run starts instead of a prompt. */
+    workflow: z.literal('./workflow.js').optional(),
     profile: name,
     timeout: z
       .string()
@@ -102,6 +105,16 @@ export const harnessJobExecutionSchema = z
   .refine(
     (exec) => !exec.fallbackHarnesses?.includes(exec.harness),
     'Fallback harnesses must differ from harness',
+  )
+  .refine(
+    (exec) => (exec.prompt === undefined) !== (exec.workflow === undefined),
+    'Name either prompt or workflow',
+  )
+  .refine(
+    (exec) =>
+      exec.workflow === undefined ||
+      (exec.harness === 'claude' && !exec.fallbackHarnesses?.length),
+    'Only the claude harness runs a workflow, without fallbacks',
   );
 export type JobExecution =
   | z.infer<typeof gooseJobExecutionSchema>
@@ -182,6 +195,13 @@ export const repositoryJobSchema = z
   })
   .superRefine((job, ctx) => {
     if (isHarnessJobExecution(job.execution)) {
+      if (job.execution.workflow && job.state.previousSuccessfulResult) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['state', 'previousSuccessfulResult'],
+          message: 'Workflow jobs do not receive the previous result',
+        });
+      }
       if (
         job.result.contract !== 'report-v1' &&
         job.result.contract !== 'deliverable-v1'
@@ -222,7 +242,10 @@ export const jobDefinitionSchema = z.strictObject({
   job: repositoryJobSchema,
   /** The built-in job this definition was expanded from. */
   builtin: name.optional(),
+  /** The committed recipe, prompt or workflow script. */
   recipeText: z.string(),
+  /** What a workflow script's `meta` declares. */
+  workflow: jobWorkflowSchema.optional(),
   parameters: z.array(recipeParameterSchema).default([]),
 });
 export type JobDefinition = z.infer<typeof jobDefinitionSchema>;
@@ -375,6 +398,7 @@ export function parseJobDefinition(
     pinnedAudit(job.followUp, repo, revision, '0'.repeat(26), revision);
   }
   let parameters: z.infer<typeof recipeParameterSchema>[];
+  let workflow: JobDefinition['workflow'];
   if (isHarnessJobExecution(job.execution)) {
     if (!recipeText.trim()) throw new Error('Prompt must not be empty');
     const declared = job.parameters ?? [];
@@ -396,6 +420,11 @@ export function parseJobDefinition(
       )
     )
       throw new Error('Scheduled job parameters need defaults');
+    if (job.execution.workflow) {
+      if (keys.has('repository') || 'repository' in job.inputs)
+        throw new Error('repository is reserved in workflow args');
+      workflow = parseWorkflowScript(recipeText);
+    }
     parameters = declared;
   } else {
     const recipe = z
@@ -451,6 +480,7 @@ export function parseJobDefinition(
     job,
     ...(builtin ? { builtin: builtin.name } : {}),
     recipeText,
+    ...(workflow ? { workflow } : {}),
     parameters,
     digest: jobDigest([
       jobText,
@@ -615,6 +645,37 @@ export function renderJobArtifactInstructions(
   return lines.join('\n');
 }
 
+/** Tells the run to start its committed workflow script. The script comes from
+ * the pinned commit, so it is never copied through the model. */
+function renderWorkflowJobPrompt(
+  definition: JobDefinition,
+  parameters: Record<string, string>,
+  artifactSuffix: string,
+): string {
+  const { name: jobName, repository: repo, revision, job } = definition;
+  const script = `/tmp/${jobName}-workflow.js`;
+  const args = JSON.stringify({
+    repository: repo,
+    ...parameters,
+    ...job.inputs,
+  });
+  return `Repository job \`${jobName}\` in \`${repo}\` (pinned definition commit \`${revision}\`, timeout \`${job.execution.timeout}\`).
+
+This job is a Claude Code workflow. The maintainer committed it and asks you to run it:
+
+1. Run \`git show ${revision}:.lcars/jobs/${jobName}/workflow.js > ${script}\`.
+2. Call the Workflow tool once with \`scriptPath\` \`${script}\` and exactly this JSON object as \`args\`:
+
+\`\`\`json
+${args}
+\`\`\`
+
+3. The tool returns before the workflow finishes. End your turn; the runner keeps this session alive and the result starts your next turn. Do not poll, sleep or do the work meanwhile.
+4. The workflow returns the report as a string. Deliver that string unchanged as this run's report, followed only by artifact links this brief asks for. When the job delivers a pull request, check that the workflow opened it and settle the run on it.
+
+If the script cannot be read, the Workflow tool is unavailable, or the workflow fails or returns anything but a non-empty string, state the exact error and finish without a report or outcome record. Never edit the script, write a replacement report or do its work yourself.${artifactSuffix}`;
+}
+
 /** Renders a native harness job's committed `prompt.md` with fixed inputs,
  *  resolved parameters, bounded prior baseline and optional artifact-storage
  *  instructions for the minted Work item. */
@@ -632,6 +693,10 @@ export function renderHarnessJobPrompt(
         : JSON.stringify(baseline);
   const trimmedArtifacts = artifactInstructions.trim();
   const artifactSuffix = trimmedArtifacts ? `\n\n${trimmedArtifacts}` : '';
+  if (definition.workflow)
+    return workDescriptionSchema.parse(
+      renderWorkflowJobPrompt(definition, parameters, artifactSuffix),
+    );
   const build = (baselineText: string, suffix = artifactSuffix) => {
     const values: Record<string, string> = {
       repository: definition.repository,

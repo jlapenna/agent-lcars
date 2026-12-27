@@ -430,7 +430,7 @@ case "$url" in
 JSON
     elif [ "${FAKE_BRIEF_NO_RESUME:-}" = "1" ]; then
       cat <<JSON
-{"id":"01DIRECTRUNNERTESTFIXTURE1","spec":{"title":"t","description":"d","pipeline":"${FAKE_PIPELINE:-claude}","target":{"repo":"octo/example"}${FAKE_SPEC_EXTRA:-}}$brief_pipeline,"mode":"${FAKE_MODE:-implement}","reply":"${FAKE_REPLY:-}","replyChannel":"${FAKE_REPLY_CHANNEL:-}","replyPrincipal":"${FAKE_REPLY_PRINCIPAL:-}","anchor":{"type":"work","id":"01DIRECTRUNNERTESTFIXTURE1","title":"t","body":"d","target_repo":"octo/example","html_url":"https://lcars.test/work/01DIRECTRUNNERTESTFIXTURE1"},"attemptId":"g1:work:01DIRECTRUNNERTESTFIXTURE1/r1","generation":1,"intentId":"work:01DIRECTRUNNERTESTFIXTURE1/r1"}
+{"id":"01DIRECTRUNNERTESTFIXTURE1","spec":{"title":"t","description":"d","pipeline":"${FAKE_PIPELINE:-claude}","target":{"repo":"octo/example"}${FAKE_SPEC_EXTRA:-}}$brief_pipeline,${FAKE_BRIEF_EXTRA:-}"mode":"${FAKE_MODE:-implement}","reply":"${FAKE_REPLY:-}","replyChannel":"${FAKE_REPLY_CHANNEL:-}","replyPrincipal":"${FAKE_REPLY_PRINCIPAL:-}","anchor":{"type":"work","id":"01DIRECTRUNNERTESTFIXTURE1","title":"t","body":"d","target_repo":"octo/example","html_url":"https://lcars.test/work/01DIRECTRUNNERTESTFIXTURE1"},"attemptId":"g1:work:01DIRECTRUNNERTESTFIXTURE1/r1","generation":1,"intentId":"work:01DIRECTRUNNERTESTFIXTURE1/r1"}
 JSON
     else
       cat <<JSON
@@ -732,6 +732,7 @@ if [ -n "${FAKE_NATIVE_OUTCOME:-}" ]; then
     "$FAKE_NATIVE_OUTCOME" "$ATTEMPT_ID" "$ATTEMPT_ID" > "$NATIVE_WORK_OUTCOME_FILE"
 fi
 printf '%s' "${CLAUDE_CODE_OAUTH_TOKEN:-}|${GITHUB_TOKEN:-}${GH_TOKEN:-}" > "$CLAUDE_ENV_TOKEN_LOG"
+printf '%s' "${CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:-default}" > "$CLAUDE_ENV_TOKEN_LOG.bg-wait"
 if [ -n "${FAKE_CREDENTIAL_USE_AFTER_SLEEP:-}" ]; then
   python3 "$FIXTURE_TIMING_HELPER" workload "$FAKE_CREDENTIAL_USE_AFTER_SLEEP" || exit $?
   git push
@@ -4030,6 +4031,11 @@ jq -e '.disabled == true and (.apiToken // null) == null' "$HOME/.hindsight/codi
   fail "expected disabled coding-agent.json when HINDSIGHT_TOKEN_FILE is absent"
 grep -Fq 'Bash,Edit,Write,MultiEdit,mcp__hindsight__*' "$CLAUDE_ARGS_LOG" ||
   fail "claude --allowedTools did not include mcp__hindsight__*"
+
+[ "$(cat "$CLAUDE_ENV_TOKEN_LOG.bg-wait")" = default ] || fail "an ordinary Claude run lost the background-wait limit"
+# A Claude Code workflow job works in the background; only its deadline ends it.
+FAKE_BRIEF_NO_RESUME=1 FAKE_BRIEF_EXTRA='"jobWorkflow":true,' run_scenario claude-workflow-job claude
+[ "$(cat "$CLAUDE_ENV_TOKEN_LOG.bg-wait")" = 0 ] || fail "a workflow job kept the background-wait limit"
 
 printf 'fake-hindsight-token-secret987654\n' > "$tmp/hindsight-api-token"
 export HINDSIGHT_TOKEN_FILE="$tmp/hindsight-api-token"

@@ -1572,6 +1572,9 @@ const runBriefSharedSchema = {
    *  runner fetches `GET /runs/{runId}/job-secrets` before starting the
    *  provider process and cleans up materialized secret files on exit. */
   jobSecrets: z.literal(true).optional(),
+  /** True iff this repository job runs a Claude Code workflow; the runner then
+   *  lets background work run until the run's own deadline. */
+  jobWorkflow: z.literal(true).optional(),
 };
 
 /** Native Work preserves its existing top-level `id`/`spec` fields so an

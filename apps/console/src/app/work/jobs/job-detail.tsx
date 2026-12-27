@@ -326,6 +326,23 @@ export function JobDetail({
               </>
             ) : null}
           </dl>
+          {!job.error && definition?.workflow ? (
+            <details>
+              <summary>Steps inside the run</summary>
+              <p className={styles.muted}>
+                {definition.workflow.description}. One Claude run splits this
+                into subagents.
+              </p>
+              <ol>
+                {definition.workflow.phases.map(({ title, detail }) => (
+                  <li key={title}>
+                    <strong>{title}</strong>
+                    {detail ? ` · ${detail}` : null}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
           {!job.error && definition?.job.triggers.schedule && (
             <ScheduledWorkflow definition={definition} />
           )}
@@ -388,7 +405,11 @@ export function JobDetail({
               </details>
               <details open>
                 <summary>
-                  {'harness' in definition.job.execution ? 'Prompt' : 'Recipe'}
+                  {definition.workflow
+                    ? 'Workflow script'
+                    : 'harness' in definition.job.execution
+                      ? 'Prompt'
+                      : 'Recipe'}
                 </summary>
                 <pre>{definition.recipeText}</pre>
               </details>
