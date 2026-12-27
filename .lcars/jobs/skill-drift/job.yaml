@@ -1,0 +1,25 @@
+version: 1
+description: Checks each agent skill in this repository against the code it describes. One subagent per skill, report only.
+triggers:
+  manual: true
+execution:
+  harness: claude
+  workflow: ./workflow.js
+  profile: repository
+  timeout: 45m
+  maxAttempts: 1
+  resources:
+    requests: { cpu: 2, memory: 6Gi, storage: 24Gi }
+    limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
+inputs: {}
+parameters:
+  - key: only
+    description: Skill directory names to check, separated by spaces. Empty checks all of them.
+    input_type: string
+    requirement: optional
+    default: ''
+concurrency: { maxRuns: 1, overlap: skip }
+state: { previousSuccessfulResult: false }
+result:
+  contract: report-v1
+  requiredArtifacts: [report.md]
