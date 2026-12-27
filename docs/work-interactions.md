@@ -198,16 +198,22 @@ so these questions do not appear there.
 ## Protocol
 
 POST JSON to `/api/work/v1/interactions`. Use the Work bearer or same-origin
-session for operators and the active native run token for agent commands.
-The generated Work contract defines the wire shapes. A run can ask, send a
-short public update or read input only on its own current coding task. The
-operator can read and answer by Work ID or `owner/repo#number`. Slack operations are internal to Console. Only verified Slack deliveries
-can enter the Slack handler. Resolve a permitted
-actor for the enrolled app, team and channel at the server. Recheck current
-Work grants, pipeline and repository on every write.
+session for human reads and answers, and the active native run token for agent
+commands. The generated Work contract defines the wire shapes. A run can ask,
+send a short public update or read input only on its own current coding task.
+Operators, Work readers and Console admins can read interactions by Work ID or
+`owner/repo#number` within their repository scope; only an operator for that
+repository and pipeline can submit an answer. Slack operations are internal to
+Console. Only verified Slack deliveries can enter the Slack handler. Resolve a
+permitted actor for the enrolled app, team and channel at the server. Recheck
+current Work grants, pipeline and repository on every write.
 
 One open question per task. The run ID and request ID identify its immutable
-version. Only the first valid submission wins, recorded with channel and actor.
+version. The latest public `say` update (Markdown text and any A2UI
+presentation surface) stays readable in Console across continuation rounds and
+after completion or cancellation — including for read-only Console viewers —
+until a later round publishes a newer update, while Slack threads keep each
+round's card posted once without repeating earlier rounds' updates. Only the first valid submission wins, recorded with channel and actor.
 Replaying its request ID with identical content is safe. Reject stale, changed,
 cross-item or unauthorized submissions. Concurrent submissions serialize with
 the owning task and run. Explicit submission sends typed values to the agent.
@@ -245,11 +251,16 @@ single-dot source file such as `<http://slack-blocks.ts|slack-blocks.ts>`),
 and unescape `&amp;`, `&lt;` and `&gt;` while preserving inline and fenced code.
 Reserve a Work ULID once per app,
 team, channel and root. Duplicate root delivery reuses that admission. Replies
-resolve the existing binding and never start a second item. Ignore bot echoes
+resolve the existing binding and never start a second item; a reply in a thread
+that has no LCARS root binding settles as a no-op once the brief root-arrival
+race window has passed rather than retrying `NOT_FOUND`. Ignore bot echoes
 and edits. A running reply becomes input. A parked reply resumes its exact
 round. A completed item requires deliberate follow-up. Use a thread action to
 open the modal and check the actor again at submission. Keep the result in
 the thread. Send only public questions, updates and bounded status metadata.
+When a `slack-deliveries` reservation stays in `sending` past 30 seconds after
+an interrupted delivery worker, reconcile it to `uncertain` so later thread
+updates and status edits proceed without replaying an ambiguous post.
 
 ### Thread controls
 
@@ -270,9 +281,14 @@ in state alone must not repost that text. When a run hands off a ready pull
 request without having posted a public update, announce the formatted pull
 request once as waiting on review and checks; when that run finishes `done`
 with a merged pull request, include its formatted link (and short merge commit
-when known) on the completion update rather than posting a bare status line. If
-the update has already appeared and there is no pull-request merge to announce,
-send only the final status. Render agent Markdown — updates, prompts, screen `Text`,
+when known) on the completion update rather than posting a bare status line.
+When a `deliverable: report` run settles `done` with verified `report` findings
+and has not posted a public update for that round, project its Markdown report
+(noting if the report was recovered, bounded to Slack's 9,000-character and
+50-block limits, with a link to read the full report in LCARS) on the
+completion card. If the update has already appeared and there is no
+pull-request merge or unannounced report to publish, send only the final
+status. Render agent Markdown — updates, prompts, screen `Text`,
 pause explanations and status dialog details — as `verbatim` Slack `mrkdwn`
 after escaping `&`, `<` and `>`, so raw HTML and Slack broadcast or user tokens
 stay literal text. Format safe HTTPS Markdown links (`[label](https://...)`)
@@ -393,11 +409,14 @@ place on the Work item. Slack renders the same Markdown and A2UI components as
 images and stored items compile into the same presentation view for backwards
 compatibility. No arbitrary HTML, raw Block Kit, actions or scripts. Require
 HTTPS links without credentials.
-LCARS never copies a run's final response into a thread, so an agent that
-finishes native Work a person asked for or answered publishes the result this
-way first. Without it the thread ends with only the final status.
+LCARS never copies an implementation run's raw final response into a thread, so
+an implementation agent that finishes native Work a person asked for or
+answered publishes the result with `lcars work say` first (whereas a
+`deliverable: report` item projects its verified `report` deliverable when no
+`say` update was sent for that round). Without a public update, merged pull
+request or verified report, the thread ends with only the final status.
 Keep private screenshots behind authenticated links. An update ID cannot be
-reused with different content.
+reused with different content within the same run.
 
 ## Invitation onboarding
 
