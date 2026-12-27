@@ -1,11 +1,11 @@
 import { type ReactNode, use, useEffect, useMemo, useState } from 'react';
 
 import type { Anchor } from './anchors';
+import { linksTo } from './attachment-link';
 import { Boundary, Failure } from './boundary';
 import { CommentsPanel } from './comments-panel';
 import {
   AttachmentFile,
-  linksTo,
   outline,
   type OutlineDocument,
   OutlineError,

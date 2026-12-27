@@ -359,11 +359,22 @@ test('shows a commented spot on the far side of a 3D model', async ({
     .toEqual([0xd9, 0x30, 0x4f, 255]);
 });
 
+test('shows comments on a phone held sideways', async ({ page, outline }) => {
+  outline.addComment(`📎 plate.png (attachment ${ATT})\n\nFirst`);
+  await page.setViewportSize({ width: 640, height: 360 });
+  await open(page, outline, 'plate.png');
+  await commentButton(page).click();
+  await expect(panel(page).getByText('First')).toBeInViewport();
+  const send = page.getByRole('button', { name: 'Comment', exact: true });
+  await send.scrollIntoViewIfNeeded();
+  await expect(send).toBeInViewport({ ratio: 1 });
+});
+
 test('takes no comments for a document that does not link to the file', async ({
   page,
   outline,
 }) => {
-  outline.documentText = `Mentions ${ATT} but links [another](/api/attachments.redirect?id=${DOC}).`;
+  outline.documentLink = `/api/attachments.redirect?id=${DOC}`;
   await page.setViewportSize(PHONE);
   await open(page, outline, 'parts.csv');
   await SHOWN['parts.csv'](page);

@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { commentMarkdown, makeAnchor, rootBody, threadsFor } from './anchors';
-import {
-  linksTo,
-  type OutlineComment,
-  type ProseMirrorNode,
-} from './outline-api';
+import { type OutlineComment, type ProseMirrorNode } from './outline-api';
 
 const ATT = '11111111-2222-3333-4444-555555555555';
 const file = { id: ATT, name: 'plate_v2.png' };
@@ -91,20 +87,5 @@ describe('threadsFor', () => {
     ]);
     expect(plain.anchor).toMatchObject({ kind: 'legacy', label: 'line 7' });
     expect(broken.anchor).toMatchObject({ kind: 'legacy', label: 'line 8' });
-  });
-});
-
-describe('linksTo', () => {
-  const linked = (text: string) =>
-    linksTo({ title: 'Plate', url: '/doc/plate', text }, ID);
-  const ID = 'bbbbbbbb-0000-4000-8000-000000000002';
-
-  it('needs a link to the file, not a mention of it', () => {
-    expect(linked(`[a](https://x/share-viewer/?doc=1&att=${ID}&name=a)`)).toBe(
-      true,
-    );
-    expect(linked(`![a](/api/attachments.redirect?id=${ID})`)).toBe(true);
-    expect(linked(`📎 a.png (attachment ${ID})`)).toBe(false);
-    expect(linked('')).toBe(false);
   });
 });

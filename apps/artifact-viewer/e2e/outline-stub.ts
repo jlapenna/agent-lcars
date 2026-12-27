@@ -77,7 +77,8 @@ export class OutlineStub {
   /** Requests that left the two hosts this page may use. */
   readonly strays: string[] = [];
   signedIn = true;
-  documentText = `[file](${SHARE}/share-viewer/?doc=${DOC}&att=${ATT}&name=file)`;
+  /** Where the document's one link leads. */
+  documentLink = `${SHARE}/share-viewer/?doc=${DOC}&att=${ATT}&name=file`;
   /** Holds answers back: await it before `comments.create` finishes. */
   sending: Promise<void> = Promise.resolve();
   file: { name: string; body: Buffer | string } = { name: 'x', body: '' };
@@ -170,10 +171,25 @@ export class OutlineStub {
       case 'auth.info':
         return json({ user: { name: 'Joe' } });
       case 'documents.info':
+        if (request.headers()['x-api-version'] !== '3') {
+          return json('The stub answers version 3 only', 400);
+        }
         return json({
-          title: 'Plate review',
-          url: '/doc/plate-review-abc123',
-          text: this.documentText,
+          document: {
+            id: DOC,
+            title: 'Plate review',
+            url: '/doc/plate-review-abc123',
+            data: {
+              type: 'doc',
+              content: [
+                {
+                  type: 'text',
+                  text: `Logged: ${this.url('file')}`,
+                  marks: [{ type: 'link', attrs: { href: this.documentLink } }],
+                },
+              ],
+            },
+          },
         });
       case 'comments.list': {
         const { offset, limit } = body as unknown as Record<string, number>;
