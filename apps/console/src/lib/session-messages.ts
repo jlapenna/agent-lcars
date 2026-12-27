@@ -17,7 +17,6 @@ import {
   type AgentEventPublisher,
   defaultAgentEventPublisher,
 } from './agent-event-routing';
-import { sessionLiveOnHost } from './agent-event-subscriptions-router';
 import {
   sessionMessagePending,
   type SessionMessageStore,
@@ -74,14 +73,20 @@ function publicationRejected(error: unknown): boolean {
   return typeof code === 'number' && REJECTED_PUBLICATION.has(code);
 }
 
-/** The host a session can be messaged on: a CLI session its telemetry
- * shows as live or idle there. */
+/** The host a session can be messaged on: a CLI session whose telemetry has
+ * recorded no end. The gate reads the stored liveness, not the decayed
+ * display value (docs/lifecycle/operator-messages.md, "Sending"): a session
+ * left quiet at its prompt stays messaged, because the host is the final
+ * authority and reports what it cannot type into. A recorded end — `ended`,
+ * or a stored `stale` as the terminal watch already treats it — closes it. */
 export function sessionMessageHost(
   doc: SessionDoc | undefined,
-  now: Date,
 ): string | undefined {
-  const host = doc?.source === 'cli' ? doc.host?.toLowerCase() : undefined;
-  return host && sessionLiveOnHost(doc, host, now) ? host : undefined;
+  if (doc?.source !== 'cli') return undefined;
+  const host = doc.host?.toLowerCase();
+  if (!host || doc.liveness === 'ended' || doc.liveness === 'stale')
+    return undefined;
+  return host;
 }
 
 const inputSchema = z.strictObject({
@@ -108,7 +113,7 @@ export async function sendSessionMessage(
     };
   const { sessionId, messageId } = parsed.data;
   const now = deps.now();
-  const host = sessionMessageHost(await deps.getSessionDoc(sessionId), now);
+  const host = sessionMessageHost(await deps.getSessionDoc(sessionId));
   if (!host)
     return {
       ok: false,
@@ -279,7 +284,7 @@ export async function sessionMessagePanel(
   deps: Pick<SessionMessageDeps, 'store'> = defaultSessionMessageDeps,
 ): Promise<SessionMessagePanel | undefined> {
   if (doc.source !== 'cli') return undefined;
-  const host = sessionMessageHost(doc, now);
+  const host = sessionMessageHost(doc);
   let recent: SessionMessageView[] = [];
   try {
     recent = sessionMessageViews(await deps.store.list(doc.sessionId), now);

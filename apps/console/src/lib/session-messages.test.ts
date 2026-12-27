@@ -159,14 +159,8 @@ describe('sendSessionMessage', () => {
     ['is unknown', 'unknown' as const],
     ['is a fleet session', cliSession({ source: 'issue-agent' } as never)],
     ['has ended', cliSession({ liveness: 'ended' })],
+    ['has gone stale', cliSession({ liveness: 'stale' })],
     ['has no host', cliSession({ host: undefined } as never)],
-    [
-      'has been quiet too long to be shown live',
-      cliSession({
-        lastActivityAt: '2026-12-24T12:00:00.000Z',
-        observedAt: '2026-12-24T12:00:00.000Z',
-      }),
-    ],
   ])('refuses a session that %s', async (_name, doc) => {
     const t = setup(doc);
     expect(await t.send('hello')).toEqual({
@@ -175,6 +169,31 @@ describe('sendSessionMessage', () => {
         'This session is not live on a workstation, so it cannot be messaged.',
     });
     expect(t.published).toEqual([]);
+  });
+
+  it('stores and publishes a message to a session quiet past the display hour', async () => {
+    const t = setup(
+      cliSession({
+        liveness: 'idle',
+        lastActivityAt: '2026-12-24T12:00:00.000Z',
+        observedAt: '2026-12-24T12:00:00.000Z',
+      }),
+    );
+    // Left at its prompt: the display has decayed the session, but no end
+    // is recorded, so the host still holds it and answers for what it
+    // cannot type into.
+    expect(await t.send('hello')).toMatchObject({ ok: true });
+    expect((await readSessionMessages(t.deps, SESSION))[0]).toMatchObject({
+      messageId: FIRST,
+      host: 'pike',
+      status: 'sending',
+    });
+    expect(t.published).toHaveLength(1);
+    expect(t.published[0]?.attributes).toMatchObject({
+      host: 'pike',
+      source: 'operator-message',
+      delivery_id: FIRST,
+    });
   });
 
   it.each([
@@ -634,6 +653,24 @@ describe('sessionMessagePanel', () => {
     expect(panel?.recent).toHaveLength(1);
   });
 
+  it('offers a session quiet past the display hour', async () => {
+    const t = setup();
+    const panel = await sessionMessagePanel(
+      cliSession({
+        liveness: 'idle',
+        lastActivityAt: '2026-12-24T12:00:00.000Z',
+        observedAt: '2026-12-24T12:00:00.000Z',
+      }),
+      NOW,
+      t.deps,
+    );
+    expect(panel?.target).toEqual({
+      sessionId: SESSION,
+      title: 'Tune the alert',
+      host: 'pike',
+    });
+  });
+
   it('is absent for a fleet session', async () => {
     const t = setup();
     expect(
@@ -643,7 +680,7 @@ describe('sessionMessagePanel', () => {
         t.deps,
       ),
     ).toBeUndefined();
-    expect(sessionMessageHost(undefined, NOW)).toBeUndefined();
+    expect(sessionMessageHost(undefined)).toBeUndefined();
   });
 });
 
