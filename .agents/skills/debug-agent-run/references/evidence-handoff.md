@@ -12,7 +12,9 @@ reply; this is a procedure, not a new Work API, credential grant or probe broker
    implementation that already landed.
 2. Establish available capability before probing. `run-evidence.sh` uses an
    operator bastion; worker credentials and the run-token Work API do not grant
-   SSH, Kubernetes or cross-repository access. If an authorized read fails,
+   SSH or Kubernetes access. Ask `lcars investigate` for host facts first. Other
+   repositories are readable only when the anchor carried
+   `agent-option:cross-repo` at dispatch. If an authorized read fails,
    preserve its actual bounded, credential-free error and exit status. Record
    the selector and command, without tokens or private credential paths. Do not
    print raw logs or arbitrary API error bodies. `Host key verification failed`
@@ -33,8 +35,7 @@ reply; this is a procedure, not a new Work API, credential grant or probe broker
    specifies. Do not write a GitHub comment for unanchored Work. A transport
    timeout or pending natural event alone is not a human blocker.
 
-Keep the complete request within the existing reply limit of 16,384 characters;
-prefer a short receipt and durable references over pasted inventories.
+Prefer a short receipt and durable references over pasted inventories.
 
 ```text
 Operator evidence request
