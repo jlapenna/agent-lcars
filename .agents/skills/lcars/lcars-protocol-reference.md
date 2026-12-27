@@ -12,10 +12,10 @@ enough.
 - **Dispatch (current, #1015):** a webhook delivery is interpreted by
   `apps/console/src/lib/orchestrator-ingest.ts`'s `interpretDelivery`, pure
   and stateless: an `issues`/`pull_request` `labeled` event whose label is
-  `agent:claude`/`agent:codex`/`agent:opencode`/`agent:agy` requests mode `implement`
+  an `agent:*` pipeline label requests mode `implement`
   (issue or PR); a non-draft `pull_request` `opened` / `ready_for_review` /
-  `synchronize` / `reopened` event in any repository, a unified `review` or `review:claude`/`review:codex`/
-  `review:opencode`/`review:agy` label on a PR, or a `/review` PR comment by an
+  `synchronize` / `reopened` event (except from a fork or an excluded
+  dependency bot), a `review` or `review:*` label on a PR, or a `/review` PR comment by an
   `OWNER` or `MEMBER` requests mode `review`, routed by
   `apps/console/src/lib/pr-review-routing.ts` to an opposite model with quota
   `fallbackPipelines` (the authoring model last) under principal
@@ -62,13 +62,11 @@ enough.
 > the shared agent protocol's "Dispatch mode" table. This
 > section is only how a label becomes a mode.
 
-Tagging an **issue** with `agent:claude`/`agent:codex`/`agent:opencode`/`agent:agy`
-dispatches `mode: implement`. Tagging a **pull request** with the same
+Tagging an **issue** with an `agent:*` pipeline label dispatches `mode: implement`. Tagging a **pull request** with the same
 `agent:*` label dispatches `mode: implement` too (#567). A pull request
 opened as non-draft, marked `ready_for_review`, pushed to or reopened (the same
 in every repository), commented with `/review` by an
-`OWNER` or `MEMBER`, or tagged with `review` or
-`review:claude`/`review:codex`/`review:opencode`/`review:agy` dispatches
+`OWNER` or `MEMBER`, or tagged with `review` or `review:*` dispatches
 `mode: review` (#565/#568, revised by #567 and unified under cross-model
 routing in `pr-review-routing.ts`, which selects an opposite model and wires
 quota `fallbackPipelines`). The two label families are independent: a PR
@@ -82,17 +80,17 @@ anchor PR, from your bot login on its own: both were inference clauses that
 could not tell your run's work from an unrelated bot touch in the same
 window.
 
-The GitHub App subscribes to issue, issue-comment, and pull-request events.
+`tools/configure-github-app-webhook.mjs` lists the events the GitHub App needs.
 `orchestrator-ingest.ts` acts on `labeled` for both label families (#565), on
-non-draft `pull_request` `opened` and `ready_for_review` events for automatic
-cross-model review, and on `issue_comment`'s `created` action for reply and
+the non-draft `pull_request` events above for automatic cross-model review, and on `issue_comment`'s `created` action for reply and
 `/review` commands. An
 `issues` or `pull_request` `closed` action also retires a queued, unclaimed
-`mode: implement` run for that anchor (#1937). The transition is transactional
-with queue claiming and fenced by GitHub's `closed_at`, so claimed workers and
-a newer post-reopen generation survive a racing or delayed close delivery.
-Review and tagged-reply modes remain usable on closed anchors. `unlabeled`,
-`reopened`, and other actions are otherwise received but ignored
+`mode: implement` run for that anchor, or a review of a recorded head (#1937).
+The transition is transactional with queue claiming and fenced by the anchor's
+current GitHub update time, so claimed workers and a newer post-reopen
+generation survive a racing or delayed close delivery. Tagged replies remain
+usable on closed anchors; labels and PR events there are ignored. `unlabeled`,
+an issue's `reopened`, and other actions are otherwise received but ignored
 (`ignore('unhandled-action')` / `ignore('unhandled-event')`). The native
 outcome verifier keeps the deliverable contract aligned for every mode
 regardless of how the run was requested.
@@ -104,22 +102,22 @@ is canceled at the one moment it could start a worker. The lifecycle read has
 one four-second deadline covering token minting and HTTP. If it cannot prove
 the anchor's state, claim atomically returns the run to `queued` under the
 exact claimant and token identity; uncertain data neither launches nor
-discards implementation work. Maintenance performs no GitHub reads.
+discards implementation work.
 
 ## Reconciliation and lease recovery
 
 There is no ledger to reconcile today. The runner autoscaler's five-minute
 maintenance ticker calls `/api/work/v1/maintenance/tick` using its existing
-`work.cron` service identity; it is the only maintenance clock. It runs
-`Orchestrator.sweepExpired()`
-(`libs/orchestrator/src/orchestrator.ts`) followed by an outbox drain
-(`apps/console/src/lib/orchestrator-dispatch.ts`). What it actually does:
+`work.cron` service identity; it is the only maintenance clock. Its
+passes, including the open-PR remediation sweep that reads GitHub, are in
+`handleReconcile` (`apps/console/src/lib/orchestrator-routes.ts`). For runs:
 
 - **Capacity waits stay queued.** The singleton QueueExecutor reserves local
   host capacity before requesting a claim. A full fleet produces the bounded
   `capacity_wait` poll outcome without claiming work. Queued runs do not expire
   or consume execution retries; claiming atomically starts a fresh two-hour
-  execution lease. A failed launch after claiming uses a fifteen-minute
+  execution lease. While the claimed Job waits for a node, its startup deadline
+  renews for up to an hour. Otherwise a failed launch after claiming uses a fifteen-minute
   first-heartbeat deadline, because the launch may have had side effects.
   The first accepted heartbeat switches recovery to the ordinary renewable
   execution lease. Process-local reservations do not coordinate separately
@@ -140,18 +138,18 @@ maintenance ticker calls `/api/work/v1/maintenance/tick` using its existing
   every exit, deduplicated by run and original fingerprint. The 2-hour lease (`decide.ts`'s
   `RUN_LEASE_MS`), extended by dispatch, claim, or renewal, remains the
   backstop for what the executor cannot see after a first heartbeat.
-  Claimed runs without a heartbeat instead expire at their fifteen-minute
-  startup deadline; the five-minute maintenance tick normally settles them
-  within twenty minutes of claim. Token routes fence late bootstrap and
+  Claimed runs without a heartbeat instead expire at their startup deadline;
+  the five-minute maintenance tick settles them. Token routes fence late bootstrap and
   callbacks at that deadline even before settlement. When either deadline
   is past due, maintenance marks the run `lost` and releases its task's mutex.
   There is nothing for you to hand-repair here; you do not need to
   reconstruct or edit any state.
 - **Bounded, automatic retry.** Immediately after marking a run `lost`,
   either path requests a fresh run for the same task with the same
-  pipeline/params — unless the task has gone `lost` more than
-  `MAX_AUTO_RETRIES` (2) times in a row since its last `finished`/
-  `canceled` settlement, in which case it's left parked instead
+  pipeline/params until the budget from `maxAutoRetries`
+  (`libs/orchestrator/src/decide.ts`) is spent: two for ordinary runs, none for
+  effectful ones, or a job's own `maxAttempts`. A run that never got a node is
+  retried without using it, up to `MAX_PLACEMENT_WAITS`. Then it's left parked
   (`status:needs-human`, via the outcome comment the outbox drain posts).
   A manual reply/label request still works on a parked task at any time —
   it is not blocked by the exhausted auto-retry budget, only unattempted by
