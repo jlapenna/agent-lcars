@@ -51,6 +51,30 @@ model, turns, tool calls and separate input, output, cache read and cache
 write counts. Workstation telemetry never uploads the transcript. Runner
 archives support the Console timeline and same-provider replies.
 
+## OpenClaw sessions
+
+OpenClaw has no LCARS hook and no transcript file. Its sessions live in one
+SQLite database per agent,
+`${OPENCLAW_STATE_DIR:-~/.openclaw}/agents/<agent>/agent/openclaw-agent.sqlite`.
+An event is stored as JSON, as zstd, or in a cold archive under that agent's
+`sessions/cold/`. LCARS reads them on request with
+[`lcars session openclaw`](../apps/telemetry-watcher/README.md#openclaw-sessions).
+The read is local and read-only. It reports nothing to LCARS and uploads
+nothing.
+
+The reader writes JSONL: one `openclaw_session` record naming the agent and
+session, then the session's events, byte for byte and in stored order. It
+checks each cold archive against the size, SHA-256 and event count OpenClaw
+recorded, and fails rather than return part of a session.
+
+The OpenClaw adapter reads that JSONL. The leading record is required: an
+OpenClaw event stream otherwise looks like a Pi session. Tools that ran inside
+another tool count as tool calls. A message OpenClaw re-appended while
+rewriting history (`supersedesEntryId`) counts once, as first recorded.
+Messages OpenClaw wrote itself, such as delivery mirrors, do not name the
+model. The timeline shows prompts, replies, tool calls and results, and
+failed or aborted replies. It omits reasoning and injected runtime context.
+
 ## Runners and OpenCode
 
 **Runners:** every QueueExecutor pipeline (Claude, Codex, OpenCode,

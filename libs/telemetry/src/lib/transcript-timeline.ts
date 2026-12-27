@@ -2,6 +2,10 @@ import type { Action } from '@assistant-ui/trajectory';
 import { antigravityFold } from '@assistant-ui/trajectory/convert';
 
 import { extractAntigravityUserRequest } from './antigravity-transcript-adapter';
+import {
+  isOpenclawCopy,
+  openclawNestedTool,
+} from './openclaw-transcript-adapter';
 import { SessionAgent } from './types';
 import {
   asArray,
@@ -39,6 +43,7 @@ export const RENDERABLE_TRANSCRIPT_AGENTS: readonly SessionAgent[] = [
   'opencode',
   'antigravity',
   'pi',
+  'openclaw',
 ];
 
 /** Whether {@link parseTranscriptTimeline} can render this agent's raw
@@ -279,6 +284,92 @@ function eventsFromPiLine(
         timestamp,
       });
   }
+  return events;
+}
+
+/** Tool output as text, with an image named rather than spelled out. */
+function openclawOutput(content: unknown): string {
+  const blocks = asArray(content);
+  if (!blocks) return contentToText(content) ?? '';
+  return (
+    contentToText(
+      blocks.map((block) => {
+        const b = asRecord(block);
+        return b?.['type'] === 'image'
+          ? { text: `[image ${asString(b['mimeType']) ?? ''}]` }
+          : block;
+      }),
+    ) ?? ''
+  );
+}
+
+function eventsFromOpenclawLine(
+  raw: Record<string, unknown>,
+  timestamp?: string,
+): TranscriptTimelineEvent[] {
+  if (raw['type'] === 'custom_message') {
+    // The run ended with no assistant message to carry the failure.
+    const subtype = asString(raw['customType']);
+    return subtype === 'run-failed-before-reply'
+      ? [{ kind: 'result', subtype, isError: true, timestamp }]
+      : [];
+  }
+  const message = asRecord(raw['message']);
+  if (raw['type'] !== 'message' || !message || isOpenclawCopy(raw)) return [];
+  const nested = openclawNestedTool(message);
+  if (nested)
+    return [
+      {
+        kind: 'tool_use',
+        callId: nested.callId,
+        name: nested.name,
+        inputJson: JSON.stringify(nested.input ?? {}, null, 2),
+        timestamp,
+      },
+      {
+        kind: 'tool_result',
+        callId: nested.callId,
+        isError: nested.isError,
+        content: openclawOutput(nested.content),
+        timestamp,
+      },
+    ];
+  const role = message['role'];
+  const content = message['content'];
+  if (role === 'toolResult')
+    return [
+      {
+        kind: 'tool_result',
+        callId: asString(message['toolCallId']),
+        isError: asBoolean(message['isError']),
+        content: openclawOutput(content),
+        timestamp,
+      },
+    ];
+  if (role !== 'user' && role !== 'assistant') return [];
+  const events: TranscriptTimelineEvent[] = [];
+  const blocks =
+    typeof content === 'string'
+      ? [{ type: 'text', text: content }]
+      : (asArray(content) ?? []);
+  for (const block of blocks) {
+    const b = asRecord(block);
+    const text = asString(b?.['text']);
+    const name = asString(b?.['name']);
+    if (b?.['type'] === 'text' && text)
+      events.push({ kind: 'text', role, text, timestamp });
+    if (role === 'assistant' && b?.['type'] === 'toolCall' && name)
+      events.push({
+        kind: 'tool_use',
+        callId: asString(b['id']),
+        name,
+        inputJson: JSON.stringify(b['arguments'] ?? {}, null, 2),
+        timestamp,
+      });
+  }
+  const stop = role === 'assistant' ? message['stopReason'] : undefined;
+  if (stop === 'error' || stop === 'aborted')
+    events.push({ kind: 'result', subtype: stop, isError: true, timestamp });
   return events;
 }
 
@@ -788,10 +879,12 @@ function parseRecords(
     }
 
     const timestamp = asString(raw['timestamp']) ?? asString(raw['created_at']);
-    if (readAntigravity || agent === 'pi') {
+    if (readAntigravity || agent === 'pi' || agent === 'openclaw') {
       const lineEvents = readAntigravity
         ? readAntigravity(raw, trimmed, nextByteOffset, timestamp)
-        : eventsFromPiLine(raw, timestamp);
+        : agent === 'openclaw'
+          ? eventsFromOpenclawLine(raw, timestamp)
+          : eventsFromPiLine(raw, timestamp);
       appendItems(events, lineEvents);
       pendingToolResults = updatePendingToolResults(
         pendingToolResults,

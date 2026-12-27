@@ -18,6 +18,7 @@ const clips = {
   antigravity: 'timeline-antigravity.jsonl',
   opencode: 'timeline-opencode.json',
   pi: 'pi-session.jsonl',
+  openclaw: 'timeline-openclaw.jsonl',
 };
 function clip(agent: keyof typeof clips) {
   return readFileSync(join(__dirname, 'fixtures', clips[agent]), 'utf8');
@@ -29,32 +30,35 @@ describe('native transcript corpus', () => {
       [...RENDERABLE_TRANSCRIPT_AGENTS].sort(),
     );
   });
-  it.each(['claude-code', 'codex', 'antigravity', 'opencode'] as const)(
-    'preserves the %s conversation and tool pairing',
-    (agent) => {
-      const { events, hadUnparseableLines } = parseTranscriptTimeline(
-        clip(agent),
-        agent,
-      );
-      expect(hadUnparseableLines).toBe(false);
-      const call = events[1];
-      if (call.kind !== 'tool_use') throw new Error('Missing tool call');
-      expect(call.callId).toBeTruthy();
-      expect(events).toMatchObject([
-        { kind: 'text', role: 'user', text: 'Inspect file' },
-        {
-          kind: 'tool_use',
-          name: expect.any(String),
-          inputJson: expect.stringContaining('demo'),
-        },
-        { kind: 'tool_result', callId: call.callId, content: 'contents' },
-        { kind: 'text', role: 'assistant', text: 'Done' },
-        ...(agent === 'opencode'
-          ? [{ kind: 'result', subtype: 'succeeded' }]
-          : []),
-      ]);
-    },
-  );
+  it.each([
+    'claude-code',
+    'codex',
+    'antigravity',
+    'opencode',
+    'openclaw',
+  ] as const)('preserves the %s conversation and tool pairing', (agent) => {
+    const { events, hadUnparseableLines } = parseTranscriptTimeline(
+      clip(agent),
+      agent,
+    );
+    expect(hadUnparseableLines).toBe(false);
+    const call = events[1];
+    if (call.kind !== 'tool_use') throw new Error('Missing tool call');
+    expect(call.callId).toBeTruthy();
+    expect(events).toMatchObject([
+      { kind: 'text', role: 'user', text: 'Inspect file' },
+      {
+        kind: 'tool_use',
+        name: expect.any(String),
+        inputJson: expect.stringContaining('demo'),
+      },
+      { kind: 'tool_result', callId: call.callId, content: 'contents' },
+      { kind: 'text', role: 'assistant', text: 'Done' },
+      ...(agent === 'opencode'
+        ? [{ kind: 'result', subtype: 'succeeded' }]
+        : []),
+    ]);
+  });
   it('keeps resumed Pi turns in order and omits system instructions', () => {
     expect(parseTranscriptTimeline(clip('pi'), 'pi')).toMatchObject({
       hadUnparseableLines: false,

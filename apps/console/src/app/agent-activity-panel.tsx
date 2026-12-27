@@ -209,6 +209,7 @@ const AGENT_LABELS: Record<SessionAgent, string> = {
   antigravity: 'antigravity',
   opencode: 'opencode',
   pi: 'pi',
+  openclaw: 'openclaw',
 };
 
 const AGENT_COLORS: Record<SessionAgent, string> = {
@@ -218,6 +219,7 @@ const AGENT_COLORS: Record<SessionAgent, string> = {
   antigravity: 'grape',
   opencode: 'var(--lcars-periwinkle)',
   pi: 'teal',
+  openclaw: 'red',
 };
 
 /**
