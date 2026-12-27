@@ -1,12 +1,42 @@
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
+import { classifyGhFailure, GithubSourceError } from './github-stream-failure';
 import type { GithubPreviewRead } from './github-stream-source';
 import { GITHUB_PREVIEW_EVENTS } from './github-stream-source';
 
+/** Each PR holds one gh process, because GitHub streams one PR per request. gh
+ * mostly waits, so one Go scheduler thread is enough: by default Go sizes
+ * itself to the host's CPUs, and the threads used up the service's task limit. */
+const ghEnv = (): NodeJS.ProcessEnv => ({
+  ...process.env,
+  GH_PROMPT_DISABLED: '1',
+  GH_HOST: 'github.com',
+  GOMAXPROCS: '1',
+});
+
+/** A restart restores every watch at once. Unbounded, their state reads
+ * would together pass the service's memory limit. */
+const MAX_READS = 4;
+let reading = 0;
+const waiting: (() => void)[] = [];
+
 /** Bounded authenticated reads through the host's existing gh identity.
  * No shell, no URLs from event data, and no stderr/API body in diagnostics. */
-export function githubCommand(args: readonly string[]): Promise<string> {
+export async function githubCommand(args: readonly string[]): Promise<string> {
+  if (reading < MAX_READS) reading++;
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  try {
+    return await runGh(args);
+  } finally {
+    // Hand the place over, or give it back.
+    const next = waiting.shift();
+    if (next) next();
+    else reading--;
+  }
+}
+
+function runGh(args: readonly string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       'gh',
@@ -14,10 +44,17 @@ export function githubCommand(args: readonly string[]): Promise<string> {
       {
         timeout: 30_000,
         maxBuffer: 16 * 1024 * 1024,
-        env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_HOST: 'github.com' },
+        env: ghEnv(),
       },
-      (error, stdout) => {
-        if (error) reject(new Error('GitHub command failed'));
+      (error, stdout, stderr) => {
+        if (error)
+          reject(
+            new GithubSourceError(
+              error.killed
+                ? 'timed-out'
+                : classifyGhFailure(error.code, stderr),
+            ),
+          );
         else resolve(stdout);
       },
     );
@@ -104,10 +141,15 @@ export const openGithubPreviewListener: OpenPreviewListener = (
     ],
     {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_HOST: 'github.com' },
+      env: ghEnv(),
     },
   );
   let attached = false;
+  // Kept only to name a failure before the first attachment.
+  let said = '';
+  child.stderr.on('data', (chunk: Buffer) => {
+    if (!attached) said = (said + chunk.toString()).slice(0, 16_384);
+  });
   let resolveReady: () => void;
   let rejectReady: (error: Error) => void;
   const ready = new Promise<void>((resolve, reject) => {
@@ -115,7 +157,10 @@ export const openGithubPreviewListener: OpenPreviewListener = (
     rejectReady = reject;
   });
   const timeout = setTimeout(() => {
-    rejectReady(new Error('GitHub stream attach timed out'));
+    const reason = classifyGhFailure(undefined, said);
+    rejectReady(
+      new GithubSourceError(reason === 'gh-failed' ? 'timed-out' : reason),
+    );
     child.kill('SIGTERM');
   }, 30_000);
   const out = createInterface({ input: child.stdout });
@@ -141,15 +186,16 @@ export const openGithubPreviewListener: OpenPreviewListener = (
     resolveReady();
   });
   const closed = new Promise<void>((resolve) => {
-    const finish = () => {
+    const finish = (code?: string) => {
       clearTimeout(timeout);
       out.close();
       err.close();
-      if (!attached) rejectReady(new Error('GitHub stream unavailable'));
+      if (!attached)
+        rejectReady(new GithubSourceError(classifyGhFailure(code, said)));
       resolve();
     };
-    child.once('error', finish);
-    child.once('close', finish);
+    child.once('error', (error: NodeJS.ErrnoException) => finish(error.code));
+    child.once('close', () => finish());
   });
   return {
     ready,

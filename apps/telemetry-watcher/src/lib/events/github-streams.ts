@@ -8,6 +8,11 @@ import {
 
 import type { DeliveryLog } from './delivery-agent';
 import {
+  GITHUB_SOURCE_FAILURES,
+  GithubSourceError,
+  githubSourceFailure,
+} from './github-stream-failure';
+import {
   type OpenPreviewListener,
   type PreviewListener,
 } from './github-stream-process';
@@ -98,7 +103,8 @@ export class GithubStreams {
             await this.add(registration);
             this.cancelCleanup(subscribed.value.id);
             return subscribed;
-          } catch {
+          } catch (error) {
+            const reason = githubSourceFailure(error);
             const stream = this.streams.get(registration.key);
             if (
               previous?.createdAt === registration.createdAt &&
@@ -108,13 +114,12 @@ export class GithubStreams {
             if (!before.value.some((s) => s.id === subscribed.value.id)) {
               await this.cleanup(registration);
               if (stream?.subscriptions.has(subscribed.value.id))
-                this.retry(stream);
+                this.retry(stream, error);
             }
             return {
               ok: false,
               error: 'unavailable',
-              message:
-                'GitHub preview stream or authoritative state read unavailable; subscription not confirmed',
+              message: `watch not confirmed (${reason}): ${GITHUB_SOURCE_FAILURES[reason]}`,
               retryable: true,
             } as const;
           }
@@ -298,17 +303,17 @@ export class GithubStreams {
       return stream.starting;
     }
     if (!stream.listener) return this.start(stream);
-    if (!stream.attached) throw new Error('GitHub stream is reconnecting');
+    if (!stream.attached) throw new GithubSourceError('reconnecting');
     // A new subscriber still needs the post-registration read, even when
     // another session already holds the stream.
     try {
       await this.snapshot(stream);
-    } catch {
-      this.retry(stream);
-      throw new Error('GitHub state read failed');
+    } catch (error) {
+      this.retry(stream, error);
+      throw error;
     }
     if (!stream.stopped && !stream.attached)
-      throw new Error('GitHub stream detached during state read');
+      throw new GithubSourceError('reconnecting');
   }
 
   private start(stream: Stream): Promise<void> {
@@ -326,7 +331,9 @@ export class GithubStreams {
           stream.dirty = true;
           // On first attach start() performs the read; on reconnect retry it.
           if (stream.listener)
-            void this.snapshot(stream).catch(() => this.retry(stream));
+            void this.snapshot(stream).catch((error: unknown) =>
+              this.retry(stream, error),
+            );
         },
         (input) => {
           if (
@@ -334,7 +341,9 @@ export class GithubStreams {
           )
             return;
           stream.dirty = true;
-          void this.snapshot(stream).catch(() => this.retry(stream));
+          void this.snapshot(stream).catch((error: unknown) =>
+            this.retry(stream, error),
+          );
         },
         (reason) => {
           stream.attached = false;
@@ -353,21 +362,22 @@ export class GithubStreams {
         this.updateMetrics();
         await this.snapshot(stream);
         if (!stream.stopped && !stream.attached)
-          throw new Error('GitHub stream detached during state read');
+          throw new GithubSourceError('reconnecting');
         stream.failures = 0;
         void listener.closed.then(() => {
           if (stream.listener === listener) stream.listener = undefined;
           stream.attached = false;
           this.updateMetrics();
-          if (!stream.stopped) this.retry(stream);
+          if (!stream.stopped)
+            this.retry(stream, new GithubSourceError('gh-failed'));
         });
-      } catch {
+      } catch (error) {
         await listener.stop();
         stream.listener = undefined;
         stream.attached = false;
         this.updateMetrics();
-        this.retry(stream);
-        throw new Error('GitHub source unavailable');
+        this.retry(stream, error);
+        throw error;
       }
     })().finally(() => {
       stream.starting = undefined;
@@ -404,7 +414,7 @@ export class GithubStreams {
           // The response can arrive after a new registration reused the ID.
           const recipients = [...stream.subscriptions.values()];
           const result = await this.deps.forwarder.reportGithub(event);
-          if (!result.ok) throw new Error('GitHub event publication failed');
+          if (!result.ok) throw new GithubSourceError('report-failed');
           for (const s of recipients) {
             if (
               subscriptionMatches(s, event) &&
@@ -435,7 +445,7 @@ export class GithubStreams {
     return stream.reading;
   }
 
-  private retry(stream: Stream): void {
+  private retry(stream: Stream, error: unknown): void {
     if (stream.stopped || stream.retry) return;
     stream.failed = true;
     this.updateMetrics();
@@ -445,13 +455,14 @@ export class GithubStreams {
       msg: 'GitHub preview source failed; retry scheduled',
       component: 'github-stream',
       stage: stream.listener ? 'snapshot' : 'attach',
+      reason: githubSourceFailure(error),
     });
     const delay = Math.min(60_000, 1000 * 2 ** Math.min(stream.failures++, 6));
     stream.retry = setTimeout(() => {
       stream.retry = undefined;
       if (stream.stopped) return;
       void (stream.listener ? this.snapshot(stream) : this.start(stream)).catch(
-        () => this.retry(stream),
+        (again: unknown) => this.retry(stream, again),
       );
     }, delay);
   }

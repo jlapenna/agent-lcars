@@ -1,6 +1,7 @@
 import type { AgentEventSubscriptionView } from '@agent-lcars/work';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { GithubSourceError } from './github-stream-failure';
 import type { OpenPreviewListener } from './github-stream-process';
 import type { GithubPreviewRead } from './github-stream-source';
 import { GithubStreams } from './github-streams';
@@ -93,7 +94,7 @@ function setup({
     });
     return {
       ready: attachFailure
-        ? Promise.reject(new Error('offline'))
+        ? Promise.reject(new GithubSourceError('host-limit'))
         : Promise.resolve().then(attach),
       closed,
       stop,
@@ -120,6 +121,7 @@ function setup({
     pages: vi.fn<GithubPreviewRead['pages']>(async () => [[]]),
   };
   const metrics = new DeliveryMetrics();
+  const log = vi.fn();
   const cursors = new Map<string, string>();
   const checkpoints = {
     get: (key: string) => cursors.get(key),
@@ -133,7 +135,7 @@ function setup({
     checkpoints,
     open,
     metrics,
-    log: vi.fn(),
+    log,
     now: () => now,
   });
   subscriptions.add(streams);
@@ -150,6 +152,7 @@ function setup({
     handles,
     api,
     metrics,
+    log,
     subscribe,
     rows,
     checkpoints,
@@ -183,6 +186,22 @@ describe('host GitHub stream lifecycle', () => {
       expect(t.rows.size).toBe(0);
       expect(t.metrics.githubStreamsWanted).toBe(0);
       expect(t.handles[0].stop).toHaveBeenCalled();
+    },
+  );
+  it.each([
+    [{ attachFailure: true }, 'host-limit', 'no process or memory room'],
+    [{ readFailure: true }, 'read-failed', 'could not be read'],
+  ] as const)(
+    'refuses with the real cause %j',
+    async (options, reason, says) => {
+      const t = setup(options);
+      const refusal = await t.subscribe();
+      expect(refusal).toMatchObject({
+        ok: false,
+        message: expect.stringContaining(`(${reason})`),
+      });
+      expect(refusal).toMatchObject({ message: expect.stringContaining(says) });
+      expect(t.log).toHaveBeenCalledWith(expect.objectContaining({ reason }));
     },
   );
   it('stops retrying an obsolete attachment after a guarded rollback conflicts', async () => {
