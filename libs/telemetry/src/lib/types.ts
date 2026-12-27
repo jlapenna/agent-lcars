@@ -9,7 +9,13 @@ export type SessionSource = 'cli' | 'issue-agent';
  * remains reserved in the persisted union for CLI/console badge compatibility.
  */
 export type SessionAgent =
-  'claude-code' | 'codex' | 'gemini' | 'antigravity' | 'opencode' | 'pi';
+  | 'claude-code'
+  | 'codex'
+  | 'gemini'
+  | 'antigravity'
+  | 'opencode'
+  | 'pi'
+  | 'openclaw';
 
 /** Every {@link SessionAgent} value, for validating config/env input against
  * the union at runtime (TypeScript unions have no runtime representation). */
@@ -20,6 +26,7 @@ export const SESSION_AGENTS: readonly SessionAgent[] = [
   'antigravity',
   'opencode',
   'pi',
+  'openclaw',
 ];
 
 export function isSessionAgent(value: unknown): value is SessionAgent {

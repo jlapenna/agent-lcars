@@ -1,0 +1,8 @@
+{"type":"openclaw_session","version":1,"agentId":"main","sessionId":"session-1","sessionKey":"agent:main:main","startedAt":"2026-12-26T00:00:00.000Z"}
+{"type":"session","version":4,"id":"session-1","timestamp":"2026-12-26T00:00:00.000Z","cwd":"/project"}
+{"type":"message","id":"m1","parentId":"m0","timestamp":"2026-12-26T00:00:01.000Z","message":{"role":"user","content":"Inspect file"}}
+{"type":"custom_message","customType":"openclaw.runtime-context","content":"hidden context","display":false,"id":"m2","parentId":"m1","timestamp":"2026-12-26T00:00:02.000Z"}
+{"type":"message","id":"m3","parentId":"m2","timestamp":"2026-12-26T00:00:03.000Z","message":{"role":"assistant","provider":"homelab","model":"demo-model","api":"openai-completions","stopReason":"toolUse","usage":{"input":10,"output":5,"cacheRead":3,"cacheWrite":2,"totalTokens":20},"content":[{"type":"thinking","thinking":"hidden reasoning"},{"type":"toolCall","id":"call-1","name":"read","arguments":{"path":"/project/demo"}}]}}
+{"type":"message","id":"m4","parentId":"m3","timestamp":"2026-12-26T00:00:04.000Z","message":{"role":"toolResult","toolCallId":"call-1","toolName":"read","isError":false,"content":[{"type":"text","text":"contents"}]}}
+{"type":"custom","customType":"openclaw.cache-ttl","data":{},"id":"m5","parentId":"m4","timestamp":"2026-12-26T00:00:05.000Z"}
+{"type":"message","id":"m6","parentId":"m5","timestamp":"2026-12-26T00:00:06.000Z","message":{"role":"assistant","provider":"homelab","model":"demo-model","api":"openai-completions","stopReason":"stop","usage":{"input":20,"output":7,"cacheRead":0,"cacheWrite":0,"totalTokens":27},"content":[{"type":"text","text":"Done"}]}}

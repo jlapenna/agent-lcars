@@ -18,6 +18,10 @@ import {
   executeInvestigateCommand,
 } from './lib/investigate-command';
 import {
+  executeOpenclawCommand,
+  openclawStateDirectory,
+} from './lib/openclaw-sessions';
+import {
   defaultSessionEventsCommandDeps,
   executeSessionEventsCommand,
   retiredSessionForm,
@@ -68,6 +72,18 @@ void (async () => {
     process.exitCode = executeSessionMessagesCommand(argv.slice(2), {
       filePath: sessionMessagesPath(os.homedir()),
       now: () => new Date(),
+      out: (text) => process.stdout.write(text),
+      err: (text) => process.stderr.write(text),
+    });
+    return;
+  }
+  if (argv[0] === 'session' && argv[1] === 'openclaw') {
+    // `read | head` closes the pipe early.
+    process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EPIPE') throw error;
+    });
+    process.exitCode = executeOpenclawCommand(argv.slice(2), {
+      stateDirectory: openclawStateDirectory(process.env, os.homedir()),
       out: (text) => process.stdout.write(text),
       err: (text) => process.stderr.write(text),
     });
