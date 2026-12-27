@@ -513,6 +513,11 @@ addresses are permanent: documents already contain them.
 - `doc` and `att` must be exactly UUIDs; anything else is refused before any
   request. `name` is reduced to one line of plain text. A crafted link can
   therefore add nothing to a comment the reader posts.
+- Commenting needs proof that the file belongs to `doc`, because a pin can quote
+  the file to everyone who reads that document. Outline does not record an
+  attachment's document, so the proof is the document's own text: it must link to
+  `att`, through the viewer or `attachments.redirect`. Otherwise the file is
+  shown alone, no comments are read, and a line says why commenting is off.
 - A reader who is signed out goes to Outline's sign-in page.
 
 ### 6.2 Surfaces and who owns comments
@@ -570,7 +575,8 @@ answers with `lcars comment`.
   still resolve by name.
 - **Threads.** The panel pages through `comments.list`, joins replies by
   `parentCommentId`, and offers reply, resolve and unresolve. Choosing a
-  comment's anchor scrolls to that place in the file.
+  comment's anchor scrolls to that place in the file, clearing a table filter
+  that hides it.
 
 ### 6.4 Layout
 
