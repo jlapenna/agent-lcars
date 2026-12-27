@@ -1,5 +1,7 @@
 import Papa from 'papaparse';
 
+import { isContainer, parseJson } from './parse-json';
+
 export interface TableData {
   fields: string[];
   /**
@@ -19,9 +21,9 @@ function parseJsonLines(text: string): TableData {
     .split(/\r?\n/)
     .filter((line) => line.trim())
     .map((line) => {
-      const value = JSON.parse(line) as unknown;
+      const value = parseJson(line);
       return new Map(
-        typeof value === 'object' && value !== null && !Array.isArray(value)
+        isContainer(value) && !Array.isArray(value)
           ? Object.entries(value)
           : [['value', value]],
       );

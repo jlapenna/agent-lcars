@@ -1,3 +1,5 @@
+import { isContainer } from './parse-json';
+
 export interface JsonRow {
   /** Position in the flattened document; a stable identity. */
   id: number;
@@ -38,7 +40,7 @@ export function flattenJson(document: unknown): JsonRow[] {
   for (let next = pending.pop(); next; next = pending.pop()) {
     const { value, parent, depth, key, path, plainPath } = next;
     const id = rows.length;
-    const container = typeof value === 'object' && value !== null;
+    const container = isContainer(value);
     const entries = container ? Object.entries(value) : [];
     const isArray = Array.isArray(value);
     rows.push({

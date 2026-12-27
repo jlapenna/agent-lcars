@@ -9,12 +9,13 @@ import {
   rowAt,
   visibleRows,
 } from './json-rows';
+import { parseJson } from './parse-json';
 
 const OPEN_DEPTH = 3;
 
 export default function JsonRenderer({ file, mark, onPin }: RendererProps) {
   const text = use(file.text());
-  const rows = useMemo(() => flattenJson(JSON.parse(text)), [text]);
+  const rows = useMemo(() => flattenJson(parseJson(text)), [text]);
   const containers = useMemo(() => rows.filter((row) => row.container), [rows]);
   const [open, setOpen] = useState(
     () =>

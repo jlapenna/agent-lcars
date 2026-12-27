@@ -7,6 +7,7 @@ import {
   rowAt,
   visibleRows,
 } from './json-rows';
+import { parseJson } from './parse-json';
 
 const rows = flattenJson({ jobs: [{ name: 'build' }, null], ok: true });
 
@@ -31,6 +32,14 @@ describe('JSON rows', () => {
     expect(rowAt(dotted, '$.a.b')?.text).toBe('2');
     expect(rowAt(dotted, '$.c[0]')?.text).toBe('3');
     expect(rowAt(dotted, '$.gone')).toBeUndefined();
+  });
+
+  it('shows numbers as written', () => {
+    const [, id, price] = flattenJson(
+      parseJson('{"id":9007199254740993,"price":1.10}'),
+    );
+    expect(id).toMatchObject({ text: '9007199254740993', container: false });
+    expect(price.text).toBe('1.10');
   });
 
   it('hides everything inside a closed container', () => {
