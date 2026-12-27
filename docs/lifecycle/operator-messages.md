@@ -27,7 +27,12 @@ message that is waiting for its session's prompt.
 against the current admin list, not only the session's claim, and it is not
 part of the Work API, so no service identity can send one. It accepts 1 to
 4,000 characters with no control character other than a newline, for a CLI
-session the telemetry shows as live or idle. A session takes one message at a
+session with no recorded end. The gate reads the session's stored liveness,
+not the decayed display value: a session left quiet at its prompt is still
+messaged after the display has stopped showing it live, because the host is
+the final authority and reports `undeliverable` for a session it can no
+longer type into. A recorded end — `ended`, or a stored `stale` — is the
+only telemetry that closes the composer. A session takes one message at a
 time: a second is refused while the first has no outcome and has not expired.
 The Console keeps one `sessionMessages/<sessionId>` document in the dispatch
 database with the session's last twenty messages (id, host, author login,

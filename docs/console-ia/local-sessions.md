@@ -55,9 +55,11 @@ nothing behind.
 
 An admin can type a message to a live workstation session without opening
 its terminal. `/sessions/<id>` offers **Message session** in the Session
-panel, under the session header, for a CLI session the telemetry shows as
-live or idle. The Inbox does not offer it. Ended sessions, fleet sessions and
-sessions on other sources do not offer it either.
+panel, under the session header, for a CLI session the telemetry has
+recorded no end for: a session left quiet at its prompt is still offered
+one, and the host answers for a session it no longer holds. The Inbox does
+not offer it. Sessions whose telemetry records an end or has gone stale,
+fleet sessions and sessions on other sources do not offer it either.
 
 The dialog is the shared reply dialog: one text field and **Send**. It
 names the session and says that its host types the message into the
