@@ -264,6 +264,36 @@ describe('host GitHub stream lifecycle', () => {
       expect.objectContaining({ reason: 'reconnecting' }),
     );
   });
+  it('counts a short session queue wait against the confirmation deadline', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    vi.mocked(t.base.subscribe).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30_000));
+      return refused;
+    });
+    const answer = await t.api.get();
+    t.api.get.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 65_000));
+      return answer;
+    });
+
+    const first = t.subscribe();
+    const queued = t.subscribe();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await first).toEqual(refused);
+    expect(t.rows.size).toBe(1);
+
+    // The read fits a fresh 90 seconds, but only 60 remain after queueing.
+    await vi.advanceTimersByTimeAsync(60_000);
+    const registrationsAtDeadline = t.rows.size;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(registrationsAtDeadline).toBe(0);
+    expect(await queued).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('(timed-out)'),
+    });
+    expect(t.metrics.githubStreamsOpen).toBe(0);
+  });
   it('retries a restored watch whose listener could not be started', async () => {
     vi.useFakeTimers();
     const t = setup({ existing: true });
