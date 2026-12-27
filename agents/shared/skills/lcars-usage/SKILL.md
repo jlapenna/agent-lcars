@@ -259,7 +259,9 @@ Every Console view has an HTTP interface under `/api/work/v1`, so read it
 there instead of opening a browser. The
 [Console API](https://github.com/jlapenna/agent-lcars/blob/main/docs/console-api.md)
 owns paths, filters and errors. It works from an interactive session on the
-maintainer's hosts; dispatched workers and GitHub Actions are refused.
+maintainer's hosts, and from a job on the `lcars-admin` profile with its run
+token ([administrative jobs](https://github.com/jlapenna/agent-lcars/blob/main/docs/repository-jobs.md#administrative-jobs)).
+Other dispatched workers and GitHub Actions are refused.
 
 ```bash
 token=$(gcloud auth print-identity-token \

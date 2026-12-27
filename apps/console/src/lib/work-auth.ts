@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
+import { RUN_ID_HEADER } from './run-token';
 import { resolvePrincipal, type WorkGrant } from './work-grants';
 
 export type WorkScope =
@@ -23,7 +24,7 @@ export interface WorkPrincipal {
   subject: string;
   scopes: ReadonlySet<WorkScope>;
   pipelines: readonly string[];
-  via: 'google' | 'session' | 'oidc' | 'slack';
+  via: 'google' | 'session' | 'oidc' | 'slack' | 'job';
   /** Present only for a GitHub Actions OIDC identity. GitHub-anchor
    * dispatch keeps the anchor bound to this signed source repository. */
   sourceRepository?: string;
@@ -48,6 +49,9 @@ export interface WorkAuthDeps {
   verifyGithubActionsWorkOidcToken: (
     token: string,
   ) => Promise<{ repository: string; subject: string }>;
+  /** The grant subject of a live repository-job run presenting its own run
+   *  token (`job-run-auth.ts`), or `undefined`. */
+  jobRunSubject: (token: string, runId: string) => Promise<string | undefined>;
   session: () => Promise<{ user?: { login?: string } } | null>;
   grants: () => WorkGrant[];
 }
@@ -113,8 +117,8 @@ export function rawBearerToken(request: Request): string | undefined {
 }
 
 /**
- * Bearer token first, tried against Google and the two GitHub Actions OIDC
- * identities; an Auth.js session only when no bearer header is present.
+ * Bearer token first: a run token when the request names its run, otherwise
+ * tried against Google and the two GitHub Actions OIDC identities; an Auth.js session only when no bearer header is present.
  * A bearer that fails every verifier never falls back to the session -- a
  * caller that presented a credential is judged on it.
  */
@@ -127,6 +131,13 @@ export async function authenticateWorkRequest(
     const match = /^Bearer\s+(\S+)$/iu.exec(header);
     if (match === null) return undefined;
     const token = match[1] ?? '';
+    const runId = request.headers.get(RUN_ID_HEADER);
+    if (runId !== null) {
+      const subject = await deps.jobRunSubject(token, runId);
+      return subject === undefined
+        ? undefined
+        : principalFor(subject, 'job', deps.grants());
+    }
     try {
       const { email, emailVerified } = await deps.verifyGoogleIdToken(token);
       if (emailVerified && email !== '') {

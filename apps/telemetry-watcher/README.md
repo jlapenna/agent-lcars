@@ -82,7 +82,9 @@ printed only for `--help`.
 
 A dispatched run holds its run token, plus whatever job secrets its recipe
 grants. It has no events agent and no operator credential, so some commands
-work only when their condition holds:
+work only when their condition holds. Operator `work` commands send the run
+token, which the Work API accepts only from an
+[administrative job](../../docs/repository-jobs.md#administrative-jobs):
 
 | Command                                             | Works in a run when                                           |
 | --------------------------------------------------- | ------------------------------------------------------------- |
@@ -91,7 +93,7 @@ work only when their condition holds:
 | `watch`, `watches`, `unwatch`                       | The run belongs to native Work, in a mode an event can resume |
 | `artifact publish outline`, `artifact feedback`     | The run was granted `OUTLINE_AGENT_API_KEY`                   |
 | `artifact publish garage`                           | The run was granted the `garage-rclone` file                  |
-| `work owner` and the other operator `work` commands | Never: the run's dispatch already made it the owner           |
+| `work owner` and the other operator `work` commands | The run is an administrative job                              |
 
 The help of `watch`, `artifact` and `work` states these limits, and
 `src/lib/run-commands.spec.ts` runs each command with only a run's credentials.

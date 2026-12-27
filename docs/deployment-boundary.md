@@ -170,6 +170,11 @@ historical account name remains stable. Only the maintainer's Google
 account may impersonate it; see
 [fleet credentials](fleet-credentials.md#work-reader-interactive-work-owner-query).
 
+`svc:lcars-admin-job` holds the same scopes and pipelines for the runs of an
+[administrative job](repository-jobs.md#administrative-jobs). Its subject,
+`job-profile:lcars-admin`, names a job profile, not an external identity: only a
+live run of a job on that profile resolves to it.
+
 #### Queue executor routing
 
 QueueExecutor is the only execution route; there is no App Hosting flag or

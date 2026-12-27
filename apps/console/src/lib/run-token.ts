@@ -27,3 +27,7 @@ export function runTokenMatches(token: string, storedHash: string): boolean {
     crypto.timingSafeEqual(candidate, stored)
   );
 }
+
+/** Names the run whose token the bearer is. Only an administrative job sends
+ * it; the run routes carry the run ID in their path. */
+export const RUN_ID_HEADER = 'x-lcars-run-id';

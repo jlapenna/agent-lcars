@@ -5,6 +5,7 @@ import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
+import { jobProfileSchema } from './repository-job-definition';
 import {
   grantForPrincipal,
   parseWorkGrants,
@@ -173,7 +174,41 @@ describe('grant scopes', () => {
       grants
         .filter((grant) => grant.scopes.includes('work.reader'))
         .map((grant) => grant.principal),
-    ).toEqual(['svc:work-reader']);
+    ).toEqual(['svc:work-reader', 'svc:lcars-admin-job']);
+  });
+
+  it("gives administrative job runs the interactive identity's authority and no more", () => {
+    const { env } = parseYaml(
+      readFileSync(
+        path.join(import.meta.dirname, '../../apphosting.yaml'),
+        'utf8',
+      ),
+    ) as { env: { variable: string; value?: string }[] };
+    const value = (name: string) =>
+      env.find((entry) => entry.variable === name)?.value;
+    const grants = parseWorkGrants(value('AGENT_LCARS_WORK_GRANTS'));
+    const admin = resolvePrincipal('job-profile:lcars-admin', grants);
+    const reader = grants.find((g) => g.principal === 'svc:work-reader');
+    expect(admin?.principal).toBe('svc:lcars-admin-job');
+    expect(admin?.scopes).toEqual(reader?.scopes);
+    expect(admin?.pipelines).toEqual(reader?.pipelines);
+    expect(admin?.scopes).not.toContain('secrets.admin');
+    // No other profile's runs hold API authority.
+    expect(
+      grants
+        .flatMap((grant) => grant.subjects)
+        .filter((subject) => subject.startsWith('job-profile:')),
+    ).toEqual(['job-profile:lcars-admin']);
+    // An administrative run cannot start another one.
+    const profiles = jobProfileSchema
+      .array()
+      .parse(JSON.parse(value('AGENT_LCARS_JOB_PROFILES') ?? '[]'));
+    expect(
+      profiles.find((profile) => profile.name === 'lcars-admin')?.principals,
+    ).toEqual(['user:jlapenna', 'svc:work-reader', 'svc:job-scheduler']);
+    expect(
+      profiles.filter((p) => p.principals.includes('svc:lcars-admin-job')),
+    ).toEqual([]);
   });
 
   it('commits work.cron only to the never-runner-mounted scheduler identity (#3217)', () => {

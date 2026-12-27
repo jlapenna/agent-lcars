@@ -43,7 +43,7 @@ import { ulid } from 'ulid';
 
 import { executeJobSecretsCommand } from './job-secrets-command';
 import { resolveSessionId } from './session-id';
-import type { WorkCommandDeps } from './work-command-deps';
+import { operatorHeaders, type WorkCommandDeps } from './work-command-deps';
 import { executeHandoffCommand } from './work-handoff-command';
 
 export type { WorkCommandDeps } from './work-command-deps';
@@ -73,7 +73,7 @@ export const WORK_CLI_USAGE =
   '       --watch polls every 15 seconds until done, parked, failed, or canceled.\n' +
   '       status exits 1 for failed work (with or without --watch); other states exit 0.\n' +
   '       owner exits 0 with any verdict (fleet-run, interactive-session, none); 1 when session telemetry was unavailable.\n' +
-  '       Inside a dispatched run only ask, say, inbox, source and review work; the rest need an operator credential, and a run already owns its own work.';
+  '       Inside a dispatched run only ask, say, inbox, source and review work; the rest need an administrative job, and a run already owns its own work.';
 
 const execFileAsync = promisify(execFile);
 
@@ -102,10 +102,11 @@ export function defaultWorkCommandDeps(
       if (env['LCARS_TOKEN']) return env['LCARS_TOKEN'];
       const sa = env['LCARS_SERVICE_ACCOUNT'];
       if (!sa) {
+        // The Work API decides: only an administrative job's run is admitted.
+        if (env['LCARS_RUN_ID'] && env['LCARS_RUN_TOKEN'])
+          return env['LCARS_RUN_TOKEN'];
         throw new Error(
-          env['LCARS_RUN_ID']
-            ? 'this command needs an operator credential, which a dispatched run does not hold; the run already owns the work it was dispatched for'
-            : 'set LCARS_TOKEN, or LCARS_SERVICE_ACCOUNT for gcloud impersonation',
+          'set LCARS_TOKEN, or LCARS_SERVICE_ACCOUNT for gcloud impersonation',
         );
       }
       const { stdout } = await execFileAsync('gcloud', [
@@ -124,7 +125,7 @@ function client(deps: WorkCommandDeps): RouterContractClient<ItemsContract> {
   const link = new OpenAPILink(itemsContract, {
     origin: deps.origin,
     url: '/api/work/v1',
-    headers: async () => ({ authorization: `Bearer ${await deps.token()}` }),
+    headers: () => operatorHeaders(deps),
     fetch: deps.fetchImpl,
   });
   return createORPCClient(link);
@@ -137,10 +138,21 @@ function dispatchesClient(
   const link = new OpenAPILink(dispatchesContract, {
     origin: deps.origin,
     url: '/api/work/v1',
-    headers: async () => ({ authorization: `Bearer ${await deps.token()}` }),
+    headers: () => operatorHeaders(deps),
     fetch: deps.fetchImpl,
   });
   return createORPCClient(link);
+}
+
+/** Commands any run may use with its own token, whatever its job profile. */
+const RUN_COMMANDS = new Set(['ask', 'say', 'inbox', 'source', 'review']);
+
+/** The API did not accept the caller at all. An administrative job's own
+ * refusals are 403s, which keep their message. */
+function unauthenticated(error: unknown): boolean {
+  return error instanceof ORPCError
+    ? error.code === 'UNAUTHORIZED'
+    : error instanceof Error && /\bHTTP 401\b/u.test(error.message);
 }
 
 function flag(argv: string[], name: string): string | undefined {
@@ -478,9 +490,7 @@ export async function executeWorkCommand(
             new OpenAPILink(workflowsContract, {
               origin: deps.origin,
               url: '/api/work/v1',
-              headers: async () => ({
-                authorization: `Bearer ${await deps.token()}`,
-              }),
+              headers: () => operatorHeaders(deps),
               fetch: deps.fetchImpl,
             }),
           );
@@ -654,7 +664,7 @@ export async function executeWorkCommand(
           {
             method: body === undefined ? 'GET' : 'POST',
             headers: {
-              authorization: `Bearer ${await deps.token()}`,
+              ...(await operatorHeaders(deps)),
               ...(body === undefined
                 ? {}
                 : { 'Content-Type': 'application/json' }),
@@ -1036,7 +1046,11 @@ export async function executeWorkCommand(
     deps.stderr(
       `error: ${error instanceof Error ? error.message : String(error)}`,
     );
-    if (sub === 'reply' && error instanceof ORPCError) {
+    if (deps.runId && !RUN_COMMANDS.has(sub ?? '') && unauthenticated(error)) {
+      deps.stderr(
+        'only an administrative job may use this command inside a run; the run already owns the work it was dispatched for',
+      );
+    } else if (sub === 'reply' && error instanceof ORPCError) {
       if (error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN') {
         deps.stderr(
           'check the bearer identity and its Work operator, repository and pipeline grants',

@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 
 import { readProtectedStdin } from './protected-stdin';
-import type { WorkCommandDeps } from './work-command-deps';
+import { operatorHeaders, type WorkCommandDeps } from './work-command-deps';
 
 /** Only non-secret metadata reaches stdout. Upload errors are deliberately
  * independent of the response body and input, including malformed JSON. */
@@ -58,7 +58,7 @@ export async function executeJobSecretsCommand(
       {
         method: body === undefined ? 'GET' : 'POST',
         headers: {
-          authorization: `Bearer ${await deps.token()}`,
+          ...(await operatorHeaders(deps)),
           'content-type': 'application/json',
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

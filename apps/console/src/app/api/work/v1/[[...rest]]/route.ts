@@ -38,6 +38,7 @@ import {
   REVIEWER_THREAD_PERMISSIONS,
 } from '@/lib/github-app-tokens';
 import { hookSourceRegistry } from '@/lib/hook-event-source';
+import { jobRunSubject } from '@/lib/job-run-auth';
 import { jobSecretsHttp } from '@/lib/job-secrets-http';
 import {
   createOrchestratorRuntime,
@@ -46,6 +47,7 @@ import {
 import { publishOutlineSourceJob } from '@/lib/outline-event-source';
 import { outlineEventStore } from '@/lib/outline-event-store';
 import { repositoryJobsHttp } from '@/lib/repository-jobs-http';
+import { repositoryJobs } from '@/lib/repository-jobs-runtime';
 import { runControlStream } from '@/lib/run-control-stream';
 import { createRunsHandler } from '@/lib/runs-router';
 import { sessionAttentionStore } from '@/lib/session-attention-store';
@@ -125,6 +127,14 @@ async function handle(request: Request): Promise<Response> {
         repository: identity.repository,
         subject: githubActionsWorkSubject(identity.repository),
       };
+    },
+    jobRunSubject: (token, runId) => {
+      const runtime = createOrchestratorRuntime();
+      return jobRunSubject(token, runId, {
+        readRun: (id) => runtime.store.readRun(id),
+        jobs: () => repositoryJobs(runtime),
+        now: () => new Date(),
+      });
     },
     session: async () => {
       session = await auth();

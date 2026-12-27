@@ -52,7 +52,10 @@ function stubConsole(runId: string): void {
         url.origin !== 'https://lcars.test' ||
         request.headers.get('authorization') !== 'Bearer run-token'
       )
-        return reply({ message: 'refused' }, 401);
+        return reply(
+          { defined: false, code: 'UNAUTHORIZED', message: 'refused' },
+          401,
+        );
       const api = url.pathname.replace('/api/work/v1', '');
       if (api === `/runs/${encodeURIComponent(runId)}/artifacts`)
         return reply(
@@ -61,7 +64,10 @@ function stubConsole(runId: string): void {
             : { artifact: { id: 'a' }, canWatch: false },
         );
       if (!api.startsWith('/events/subscriptions') || runId !== WORK_RUN)
-        return reply({ message: 'refused' }, 403);
+        return reply(
+          { defined: false, code: 'FORBIDDEN', message: 'refused' },
+          403,
+        );
       if (request.method === 'GET') return reply({ subscriptions: [] });
       if (request.method === 'DELETE')
         return reply({ id: SUBSCRIPTION, deleted: true });
@@ -132,9 +138,45 @@ it.each([
   expect(await failure(argv, runEnv(runId))).toBeUndefined();
 });
 
-it('says why a run cannot ask who owns an issue', async () => {
-  stubConsole(ISSUE_RUN);
+it('says why an ordinary run cannot ask who owns an issue', async () => {
+  // The Console resolves no principal for it.
+  vi.stubGlobal('fetch', async () =>
+    Response.json(
+      { defined: false, code: 'UNAUTHORIZED', message: 'refused' },
+      { status: 401 },
+    ),
+  );
   expect(
     await failure(['work', 'owner', 'o/r#1'], runEnv(ISSUE_RUN)),
   ).toContain('the run already owns the work it was dispatched for');
+});
+
+it("keeps an administrative job's own refusal", async () => {
+  vi.stubGlobal('fetch', async () =>
+    Response.json(
+      { defined: false, code: 'FORBIDDEN', message: 'not yours' },
+      { status: 403 },
+    ),
+  );
+  expect(await failure(['work', 'owner', 'o/r#1'], runEnv(WORK_RUN))).toBe(
+    'error: not yours',
+  );
+});
+
+it.each([
+  ['work', 'list'],
+  ['work', 'job', 'get', 'a'.repeat(64)],
+])("identifies its run to the operator API for '%s %s'", async (...argv) => {
+  const sent: (string | null)[][] = [];
+  vi.stubGlobal(
+    'fetch',
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const { headers } = new Request(input, init);
+      sent.push([headers.get('authorization'), headers.get('x-lcars-run-id')]);
+      return Response.json({ items: [] });
+    },
+  );
+  const env = runEnv(WORK_RUN);
+  expect(await failure(argv, env)).toBeUndefined();
+  expect(sent).toEqual([[`Bearer ${env['LCARS_RUN_TOKEN']}`, WORK_RUN]]);
 });
