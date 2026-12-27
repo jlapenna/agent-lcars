@@ -36,6 +36,12 @@ describe('slack-markdown', () => {
     );
   });
 
+  it('keeps a Markdown link intact when its label contains an unmatched backtick', () => {
+    expect(markdownToMrkdwn('[Type ` here](https://example.org/help)')).toBe(
+      '<https://example.org/help|Type ` here>',
+    );
+  });
+
   it('neutralizes Slack broadcasts, raw HTML, unsafe link schemes and spoofed link hosts', () => {
     expect(
       markdownToMrkdwn(
