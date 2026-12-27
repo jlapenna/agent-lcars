@@ -176,7 +176,7 @@ binds the LCARS reviewer to this run, pull request and head:
   lcars work review resolve-threads <thread-id>... (your own fixed threads)
 
 Do not use the NO-OP comment path. The review event is the verdict.
-COMMENT counts only when the pull request's author is the publishing identity.
+A COMMENT is never a verdict.
 End a submitted review with REVIEW <url> or a park with PARK <blocker and resume trigger>.
 CRITICAL: the pull-request review body must contain this exact literal
 line, verbatim:
@@ -194,5 +194,5 @@ LCARS reviews newer heads separately."
   AGENT_PROMPT="$AGENT_PROMPT
 
 $supersession"
-  WORKER_COMPLETION_PROMPT="$WORKER_COMPLETION_PROMPT Complete the Anthropic review procedure at \$AGENT_REVIEW_PATH. Use lcars work review submit --commit <reviewed SHA> --event APPROVE|REQUEST_CHANGES --body-file <file> with $claim verbatim in the body (COMMENT only when the author is the publishing identity). Do not push commits or post a NO-OP comment. $supersession"
+  WORKER_COMPLETION_PROMPT="$WORKER_COMPLETION_PROMPT Complete the Anthropic review procedure at \$AGENT_REVIEW_PATH. Use lcars work review submit --commit <reviewed SHA> --event APPROVE|REQUEST_CHANGES --body-file <file> with $claim verbatim in the body. Do not push commits or post a NO-OP comment. $supersession"
 }
