@@ -46,6 +46,7 @@ import {
   supportedAgentPipelines,
   type WatchedRepo,
 } from '../lib/watched-repo';
+import { LazyConsoleMarkdown } from './lazy-console-markdown';
 import { NewSessionCheckbox } from './new-session-checkbox';
 import {
   readQuickTaskPreferences,
@@ -602,15 +603,14 @@ export function QuickTaskDialog({
             </Text>
             {followUp.context.message && (
               <Text
+                component="div"
+                className="conversation"
                 size="sm"
-                style={{
-                  maxHeight: '25dvh',
-                  overflow: 'auto',
-                  whiteSpace: 'pre-wrap',
-                  overflowWrap: 'anywhere',
-                }}
+                style={{ maxHeight: '25dvh', overflow: 'auto' }}
               >
-                {followUp.context.message}
+                <LazyConsoleMarkdown hideImages>
+                  {followUp.context.message}
+                </LazyConsoleMarkdown>
               </Text>
             )}
             {followUp.continueTask && watchedRepos.length > 0 ? (
