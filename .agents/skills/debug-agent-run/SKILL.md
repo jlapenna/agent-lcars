@@ -5,27 +5,20 @@ description: Diagnose a dispatched QueueExecutor/direct-runner agent run using t
 
 # Debugging a dispatched agent run
 
-**You do not have to wait for GitHub.** This is the single most common mistake
-when triaging a run, and it costs an hour every time. `gh run view --log`
-returns `BlobNotFound` for a job that is still running — GitHub does not
-publish the log blob until the job ends. That is a fact about GitHub, not a
-fact about what you can observe.
-
-The runner is a **Kubernetes Job's pod** in the queue deployment's namespace.
-Its workspace,
-its git state, and the model traffic it is generating are all readable _right
-now_. Reach for those first and reserve `gh run view --log` for the
-post-mortem measurements in §4.
+**Do not look for a GitHub log.** QueueExecutor starts these runs as Kubernetes
+Jobs, not GitHub Actions jobs, so `gh run view --log` has nothing for them.
+The pod runs in the queue deployment's namespace. Its workspace and git state
+are readable while it runs; its transcript is in the Console (§4).
 
 ## 0. The two questions worth answering first
 
 Almost every triage reduces to one of these, and both are answerable in under
 a minute without GitHub:
 
-| Question                           | Where the answer is                  |
-| ---------------------------------- | ------------------------------------ |
-| Has it actually produced anything? | The runner's working tree — §2       |
-| Is it working, throttled, or hung? | LiteLLM completion rate in Loki — §3 |
+| Question                           | Where the answer is                                                  |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| Has it actually produced anything? | The runner's working tree — §2                                       |
+| Is it working, throttled, or hung? | Console session activity; LiteLLM rate for OpenCode and Pi only — §3 |
 
 An agent can look identical from GitHub whether it is thinking hard, starved
 by a competing run, or wedged. It does not look identical in these two places.
@@ -35,8 +28,8 @@ by a competing run, or wedged. It does not look identical in these two places.
 The helper below is **operator-only**: it requires an already trusted SSH
 bastion and authorized runtime reads. Its presence in a checkout does not
 grant a dispatched runner that capability. A worker without that context
-first reads retained evidence on its anchor; if evidence is insufficient,
-use the [bounded evidence handoff](references/evidence-handoff.md) through
+first reads retained evidence on its anchor and asks `lcars investigate` for
+host facts; if evidence is still insufficient, use the [bounded evidence handoff](references/evidence-handoff.md) through
 the existing result/decision/reply path. Do not request unrestricted SSH,
 change host trust, or repeat an access-failing probe.
 
@@ -52,7 +45,8 @@ It connects to the operator SSH bastion and reads the running controller's
 mounted `/config/orchestrator.yml` and inspects Jobs in its `kubernetes`
 section's declared namespace. The helper prints exact run identity, original Job UID and bounded state,
 without container environments, Secret contents, credentials, or raw logs.
-The bastion needs Python 3, PyYAML, and `kubectl`.
+The bastion needs Python 3, PyYAML, `kubectl`, and Docker unless
+`DEBUG_RUN_CONFIG` is set.
 
 Kubernetes Jobs are matched by the `agent-lcars.run-id` annotation, and pods
 are matched to the exact Job owner UID. A retained failed pod is never
@@ -106,8 +100,10 @@ inferring a direct-run identity from a random runner name.
 
 ## 3. Is it working, or starved?
 
-LiteLLM's logs in Loki give the model-call rate, which is the agent's real
-pulse:
+Every run's Console session shows its last activity. OpenCode and Pi runs also
+call their model through LiteLLM, whose logs in Loki give the model-call rate.
+Claude, Codex and Antigravity runs do not, so a quiet LiteLLM says nothing
+about them.
 
 ```bash
 curl -sG "http://localhost:3100/loki/api/v1/query_range" \
@@ -117,14 +113,12 @@ curl -sG "http://localhost:3100/loki/api/v1/query_range" \
   --data-urlencode "step=300"
 ```
 
-A bucket near zero while the run is live means throttling or a wedged engine,
-not thinking.
+A bucket near zero while an OpenCode or Pi run is live means throttling or a
+wedged engine, not thinking.
 
-**Serialise inference-backed OpenCode dispatches.** Two concurrent OpenCode runs measured ~2.3
-completions/min _combined_ — roughly half throughput each, with a five-minute
-near-stall. Picard is one GPU with a two-session ceiling. Dispatching a second
-agent to "get evidence faster" makes both runs slower and confounds whatever
-you were measuring.
+OpenCode and Pi share one live claim (`QUEUE_PIPELINE_MAX_LIVE_CLAIMS`), so a
+second run of either waits in the queue. It neither slows the first run nor
+gets evidence faster.
 
 ### Do not attribute background noise to your run
 
@@ -137,46 +131,25 @@ Useful error greps against `{container="litellm"}`: `capacity`, `503`,
 group**, so a capacity rejection
 hard-fails the run.
 
-## 4. What Loki does _not_ have
+## 4. After the run ends
 
-For native QueueExecutor runs, inspect the Console run and durable transcript
-archive. The GitHub log guidance below applies to GitHub Actions runners.
-
-The runner containers' stdout in Loki is the **GitHub Actions runner agent's
-own diagnostics** — `JobServerQueue`, `HostContext`, lease renewals — not the
-agent step's output. The same is true of `/home/runner/_diag/Worker_*.log`
-inside the container. The step's stdout is batched straight to GitHub.
-
-So the model transcript really does need the finished run. Once it completes,
-these are the measurements worth taking:
-
-```bash
-gh run view <run-id> --log | perl -pe 's/\e\[[0-9;]*m//g' > run.log
-grep -c 'agent: "compaction"' run.log      # vs step count: see below
-grep -c 'step: [0-9]'         run.log
-grep -c '"command":"[^"]*git commit' run.log
-```
-
-**Compactions per step is the diagnostic that matters.** Compaction evicts the
-file contents the agent has read, so a high rate means an agent whose working
-memory is being wiped and who re-reads the same documents forever. Better than
-one per ~15 steps is healthy; one per ~5 means the declared context limit is
-wrong — see [docs/opencode-context-limit.md](../../../docs/opencode-context-limit.md),
-which has the measured history and the bounds.
+Read the Console run and its archived transcript. For OpenCode and Pi, judge
+context settings by the acceptance guidance in
+[docs/opencode-context-limit.md](../../../docs/opencode-context-limit.md);
+a compaction count alone does not show whether the run delivered useful work.
 
 ## 5. Order of operations
 
 1. Establish the evidence context: workers consume retained operator receipts or request the [bounded handoff](references/evidence-handoff.md); authorized operators use `run-evidence.sh` for exact run and backend state. Inspect worktrees only with the appropriate operator access.
-2. If `commits=0, dirty=0`: it has not started. Check the LLM rate before
-   assuming it is stuck.
+2. If `commits=0, dirty=0`: nothing is written yet. Check §3 before assuming it
+   is stuck.
 3. If `dirty>0`: work exists and is at risk. That is the urgent case.
-4. If the rate is near zero: check for contention (another agent run) and for
-   capacity errors, in that order.
-5. Only after the run ends, pull the transcript for compaction/step counts.
+4. If an OpenCode or Pi rate is near zero: check LiteLLM for capacity errors.
+5. After the run ends, read its transcript (§4).
 
 ## Related
 
-- **oncall** (homelab) — bastion access, the fleet's alert pipeline, and Picard
+- **oncall** (homelab) — bastion access, the fleet's alert pipeline, and
   inference troubleshooting when the model server itself is the problem.
 - **github-ci-monitor** — for _PRs_ awaiting checks, which is a different
   question from a _run_ behaving badly.
