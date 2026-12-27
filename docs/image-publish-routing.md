@@ -26,6 +26,7 @@ registry-side promotion contract.
 | `control-plane-runner`    | `apps/runner-autoscaler/control-plane-image` | `apps/runner-autoscaler/control-plane-image/Dockerfile` | `latest`               |
 | `homelab-runner`          | `apps/runner-autoscaler/runner-image`        | `apps/runner-autoscaler/runner-image/Dockerfile`        | `jit-node24`           |
 | `github-actions-exporter` | `apps/github-actions-exporter`               | `apps/github-actions-exporter/Dockerfile`               | `latest`               |
+| `artifact-viewer`         | repo root                                    | `apps/artifact-viewer/Dockerfile`                       | `latest`               |
 | `e2e`                     | `tools/e2e`                                  | `tools/e2e/Dockerfile`                                  | `df-<Dockerfile hash>` |
 | `e2e-runner`              | repo root                                    | `tools/e2e-runner/Dockerfile`                           | `latest`               |
 | `claw-runner`             | `apps/runner-autoscaler/claw-image`          | `apps/runner-autoscaler/claw-image/Dockerfile`          | `latest`               |
@@ -130,6 +131,9 @@ homelab operation. Select:
   requires re-publishing `homelab-runner`.
 - `github-actions-exporter` for its Dockerfile, `exporter.py`, or
   `requirements.lock`.
+- `artifact-viewer` for `apps/artifact-viewer/**`, `design/assets/fonts/**`,
+  `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` or
+  `tsconfig.base.json`: the image builds the viewer from the workspace lockfile.
 - `e2e` and `e2e-runner` together when `tools/e2e/Dockerfile` changes.
 - `claw-runner` alone for `apps/runner-autoscaler/claw-image/**`. Zone
   executors pin it by digest, so promotion alone changes no running agent;
