@@ -6,6 +6,7 @@ import {
   markdownSections,
   markdownToMrkdwn,
   SLACK_SECTION_LIMIT,
+  slackToMarkdown,
   splitMrkdwn,
 } from './slack-markdown';
 
@@ -140,5 +141,27 @@ describe('slack-markdown', () => {
     expect(
       markdownSections('```\nconst x = 1;\n```', createSlackBudget(6)),
     ).toEqual([]);
+  });
+
+  it('normalizes inbound Slack wire links, auto-linked filenames and entities to Markdown', () => {
+    expect(
+      slackToMarkdown(
+        [
+          'Fix <https://github.com/jlapenna/agent-lcars/pull/4480?a=1&amp;b=2|PR [4480]\\> &amp; check <http://slack-blocks.ts|slack-blocks.ts> in <#C0CUWN99DEZ|agent-lcars>.',
+          'Bare: <https://lcars.jlapenna.net/work/01J5> and <https://example.org/docs|example.org/docs/>.',
+          'Inline `a &lt; b &amp;&amp; <https://literal.test|stay>` and ```npm test``` &gt; 0.',
+          '```\nif (x &lt; 1 &amp;&amp; y &gt; 2) {\n  // <https://literal.test|keep>\n}\n```',
+          'Double-encoded entity stays safe: &amp;lt;script&amp;gt;',
+        ].join('\n'),
+      ),
+    ).toBe(
+      [
+        'Fix [PR \\[4480\\]\\\\](https://github.com/jlapenna/agent-lcars/pull/4480?a=1&b=2) & check slack-blocks.ts in #agent-lcars.',
+        'Bare: https://lcars.jlapenna.net/work/01J5 and https://example.org/docs.',
+        'Inline `a < b && <https://literal.test|stay>` and ```npm test``` > 0.',
+        '```\nif (x < 1 && y > 2) {\n  // <https://literal.test|keep>\n}\n```',
+        'Double-encoded entity stays safe: &lt;script&gt;',
+      ].join('\n'),
+    );
   });
 });
