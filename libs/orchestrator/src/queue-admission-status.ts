@@ -9,7 +9,18 @@ import {
  * shared inference backend; Codex has one subscription credential lease.
  * Claude remains bounded by host capacity. Claw runtimes have no ceiling
  * here: the executor runtime bounds their concurrency
- * (docs/repository-agents.md). */
+ * (docs/repository-agents.md).
+ *
+ * OpenCode and Pi share one claim because their backend serves 8 requests at
+ * once for every caller, and some callers give up after 15 s without a slot.
+ * Measured 2026-12-27 with long OpenCode jobs added to normal traffic:
+ * - up to 3 added (65 min): 6.8 slots used on average, all full 30% of the
+ *   time, and 8 of 62 calls from one such caller gave up;
+ * - up to 2 added (3 h, newer model version): 5.9 slots, full 7%, 0 of 143
+ *   gave up. Output per request fell from 40.8 tokens/s with 5 requests
+ *   running to 38.9 with 6 and 33.7 with 8.
+ * Two claims therefore look workable, on one afternoon's evidence. Before
+ * raising this, check that those callers have a working fallback. */
 export const QUEUE_PIPELINE_MAX_LIVE_CLAIMS: Readonly<
   Record<string, number | undefined>
 > = Object.freeze({
