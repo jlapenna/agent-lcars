@@ -30,14 +30,13 @@ These files only enable a [built-in job](../../docs/repository-jobs.md#built-in-
 its prompt is in `apps/console/builtin-jobs/`. Change the shared behavior there
 and this repository's schedule and facts here.
 
-| Job                    | Schedule (Pacific)  | Result                                                                         |
-| ---------------------- | ------------------- | ------------------------------------------------------------------------------ |
-| `ci-times`             | Thursday, 14:00 UTC | One PR that fixes a proven CI slowdown, or a clean week. A manual run can too. |
-| `session-review`       | Monday 06:00        | One PR that prevents the costliest recurring agent mistakes                    |
-| `dev-speed`            | Tuesday 06:00       | One PR with the best ways to speed up development                              |
-| `hindsight-dream`      | Nightly 00:45       | Report on this repository's curated Hindsight memory                           |
-| `skill-regressions`    | Sunday 06:15        | Report of skill regression candidates                                          |
-| `skill-regressions-pi` | Manual only         | Temporary trial of `skill-regressions` on Pi (#4465); remove when it ends      |
+| Job                 | Schedule (Pacific)  | Result                                                                         |
+| ------------------- | ------------------- | ------------------------------------------------------------------------------ |
+| `ci-times`          | Thursday, 14:00 UTC | One PR that fixes a proven CI slowdown, or a clean week. A manual run can too. |
+| `session-review`    | Monday 06:00        | One PR that prevents the costliest recurring agent mistakes                    |
+| `dev-speed`         | Tuesday 06:00       | One PR with the best ways to speed up development                              |
+| `hindsight-dream`   | Nightly 00:45       | Report on this repository's curated Hindsight memory                           |
+| `skill-regressions` | Sunday 06:15        | Report of skill regression candidates                                          |
 
 `skill-regressions` reports counts, topic labels and opaque candidate IDs. From
 the repository root, run
