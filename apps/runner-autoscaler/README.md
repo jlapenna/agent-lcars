@@ -417,6 +417,13 @@ created and decides the order
 the label came from a Console or executor older than this contract, or from a
 value the executor does not know.
 
+Homelab places `background` Pods with ordinary CI, so one can wait a long time.
+It must not hold up other work: while the only waiting Pod is `background`, the
+executor claims with `skipBackground`, and the Console returns only `urgent` and
+`normal` runs. A second background run is not admitted until the first is placed.
+A waiting `urgent` or `normal` Pod keeps the one-Pending gate: only a review that
+fits the free room may pass it.
+
 ### Declared runtimes and zone executors
 
 `kubernetes.runtimes` declares per-pipeline execution runtimes for the
