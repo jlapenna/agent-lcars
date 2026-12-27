@@ -405,10 +405,11 @@ Console renders Markdown updates and `Text` components with `ConsoleMarkdown`
 (images hidden and raw HTML escaped) and shows A2UI presentation surfaces in
 place on the Work item. Slack renders the same Markdown and A2UI components as
 `verbatim` `mrkdwn` sections, code blocks and formatted HTTPS links within the
-9,000-character content budget. Legacy `blocks` payloads from older runner
-images and stored items compile into the same presentation view for backwards
-compatibility. No arbitrary HTML, raw Block Kit, actions or scripts. Require
-HTTPS links without credentials.
+9,000-character content budget. New `say` updates accept only Markdown `text`
+and A2UI presentation surfaces (`blocks` payloads are rejected on write, while
+previously stored items with `blocks` remain readable in Console and Slack).
+No arbitrary HTML, raw Block Kit, actions or scripts. Require HTTPS links
+without credentials.
 LCARS never copies an implementation run's raw final response into a thread, so
 an implementation agent that finishes native Work a person asked for or
 answered publishes the result with `lcars work say` first (whereas a
