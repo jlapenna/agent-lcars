@@ -515,9 +515,12 @@ addresses are permanent: documents already contain them.
   therefore add nothing to a comment the reader posts.
 - Commenting needs proof that the file belongs to `doc`, because a pin can quote
   the file to everyone who reads that document. Outline does not record an
-  attachment's document, so the proof is the document's own text: it must link to
-  `att`, through the viewer or `attachments.redirect`. Otherwise the file is
-  shown alone, no comments are read, and a line says why commenting is off.
+  attachment's document, so the proof is the document's own content, read as
+  Outline's structured nodes: a link, image or embed whose target is this
+  viewer's address with exactly this `doc` and `att`, or Outline's
+  `attachments.redirect` with this `id`. Text, code and addresses for another
+  document prove nothing. Otherwise the file is shown alone, no comments are
+  read, and a line says why commenting is off.
 - A reader who is signed out goes to Outline's sign-in page.
 
 ### 6.2 Surfaces and who owns comments
