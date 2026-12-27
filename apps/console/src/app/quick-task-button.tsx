@@ -32,6 +32,7 @@ export function QuickTaskButton({
   primary = false,
   openInWorkspace = false,
   followUp,
+  retired = false,
 }: {
   watchedRepos: WatchedRepo[];
   initialRepoKey?: string;
@@ -45,6 +46,9 @@ export function QuickTaskButton({
   /** Open the admitted task in the developer workspace. */
   openInWorkspace?: boolean;
   followUp?: QuickTaskFollowUp;
+  /** Another control replaced this one. It leaves the page unless someone has
+   * opened it: their draft stays. */
+  retired?: boolean;
 }) {
   const [hydrated, setHydrated] = useState(false);
   const [activation, setActivation] = useState<QuickTaskActivation | null>(
@@ -52,6 +56,7 @@ export function QuickTaskButton({
   );
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => setHydrated(true), []);
+  if (retired && !activation) return null;
   return (
     <>
       <Button

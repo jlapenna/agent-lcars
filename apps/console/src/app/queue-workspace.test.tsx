@@ -143,6 +143,21 @@ function renderWorkspace(
   );
 }
 
+it('gives no count or all-clear when a source could not be read', () => {
+  render(
+    <MantineProvider>
+      <QueueWorkspace
+        cards={[]}
+        watchedRepos={[{ owner: 'agent', name: 'lcars' }]}
+        incomplete
+      />
+    </MantineProvider>,
+  );
+  expect(screen.getByText('— decisions')).toBeInTheDocument();
+  expect(screen.getByText('Inbox incomplete')).toBeInTheDocument();
+  expect(screen.queryByText('Nothing needs you right now.')).toBeNull();
+});
+
 it('reloads recent messages when the same session parks on a new run', async () => {
   const fetchPreview = vi
     .spyOn(globalThis, 'fetch')

@@ -40,7 +40,7 @@ export function SessionLivenessMark({
 }) {
   const { liveness, stopFailure } = session;
   return (
-    <>
+    <span className="session-liveness">
       <StateMark tone={SESSION_LIVENESS_TONE[liveness]} data-testid={testId}>
         {sessionLivenessLabel(session)}
       </StateMark>
@@ -51,6 +51,6 @@ export function SessionLivenessMark({
             `: ${stopFailure.reason.replaceAll('_', ' ')}`}
         </StateMark>
       )}
-    </>
+    </span>
   );
 }

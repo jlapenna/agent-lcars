@@ -19,14 +19,14 @@ import Link from 'next/link';
 export function DeckInboxSummary({
   count,
   inboxHref,
-  nativeAvailable = true,
+  available = true,
   compact = false,
 }: {
   count: number;
   inboxHref: string;
-  nativeAvailable?: boolean;
+  available?: boolean;
   /** The toolbar's primary action alone, as in the mockup: the count is in
-   * its label. Only a degraded native read keeps its note. */
+   * its label. Only a degraded read keeps its note. */
   compact?: boolean;
 }) {
   // The Bridge toolbar's primary action, so it wears the Bridge's accent like
@@ -39,17 +39,17 @@ export function DeckInboxSummary({
       wrap="wrap"
       className="decision-summary"
       data-testid="deck-inbox-summary"
-      data-empty={count === 0 && nativeAvailable ? '' : undefined}
+      data-empty={count === 0 && available ? '' : undefined}
     >
       {compact ? null : (
         <Text component="span" fw={700} className="decision-summary__count">
-          {count}
+          {available ? count : '—'}
         </Text>
       )}
-      {compact && nativeAvailable ? null : (
+      {compact && available ? null : (
         <Text component="span" fw={600} className="decision-summary__label">
-          {!nativeAvailable
-            ? 'GitHub decisions waiting · native unavailable'
+          {!available
+            ? 'Some decisions could not be read'
             : count === 0
               ? 'No decisions waiting'
               : 'Decisions waiting'}
@@ -68,7 +68,7 @@ export function DeckInboxSummary({
         fw={700}
         className="decision-summary__action"
       >
-        {!nativeAvailable
+        {!available
           ? 'Review queue'
           : count === 0
             ? compact

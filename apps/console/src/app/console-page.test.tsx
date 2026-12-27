@@ -175,6 +175,23 @@ describe('resolveConsolePage', () => {
     expect(screen.queryByText(/Quick task/)).toBeNull();
   });
 
+  it.each([
+    ['signed-in', false],
+    ['login', false],
+    ['admin', true],
+  ] as const)(
+    'offers the quick task on a %s page that says nothing: %s',
+    async (access, offered) => {
+      await show({
+        current: 'work',
+        title: 'Performance',
+        access,
+        render: () => ({ subtitle: 'Outcomes', body: null }),
+      });
+      expect(screen.queryAllByText(/Quick task/).length > 0).toBe(offered);
+    },
+  );
+
   it('sends a moved saved link before the gate, whoever follows it', async () => {
     auth.mockResolvedValue(null);
     const render = vi.fn();

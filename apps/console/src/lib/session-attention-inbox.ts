@@ -87,7 +87,12 @@ export async function readSessionAttentionCards(
             // the live view stays offered past telemetry's idle hour.
             session: {
               ...session,
-              liveness: session.liveness === 'live' ? 'live' : 'idle',
+              // Telemetry's own block names what the session needs.
+              liveness: session.blocked
+                ? 'blocked'
+                : session.liveness === 'live'
+                  ? 'live'
+                  : 'idle',
               ...(entry.terminal !== undefined && {
                 herdrPaneId: entry.terminal,
               }),

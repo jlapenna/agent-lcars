@@ -27,8 +27,9 @@ export type ConsoleAccess = 'admin' | 'signed-in' | 'login';
 
 /** The header's utility cluster, as the page configures it. */
 export interface ConsolePageUtilities {
-  /** Native creation needs a work.operator grant: pages that admit logins
-   * without it say whether this one holds it. Offered by default. */
+  /** Native creation needs a work.operator grant. Admin pages offer it by
+   * default; a page that admits other logins offers it only when it says this
+   * one holds the grant. */
   includeQuickTask?: boolean;
   initialRepoKey?: string;
   sourceIdentities?: QuickTaskSourceIdentity[];
@@ -93,16 +94,18 @@ export function gateConsolePage(
  * the destination menu, whose links are the rail's. */
 function PageUtilities({
   current,
+  access,
   utilities = {},
   scope = {},
-}: Pick<ConsolePageView, 'utilities' | 'scope'> & { current: NavKey }) {
+}: Pick<ConsolePageView, 'utilities' | 'scope'> &
+  Pick<ConsolePageSpec<unknown>, 'current' | 'access'>) {
   const shared = {
     current,
     navigationHrefs: consoleNavigationHrefs(scope),
     watchedRepos: getWatchedRepos(),
     includeQuickTask:
       consoleArea(current) === 'Developer' &&
-      (utilities.includeQuickTask ?? true),
+      (utilities.includeQuickTask ?? access === 'admin'),
     initialRepoKey: utilities.initialRepoKey,
     sourceIdentities: utilities.sourceIdentities,
     refreshesAuthoritativeQueue: utilities.refreshesAuthoritativeQueue,
@@ -141,6 +144,7 @@ export async function resolveConsolePage<RouteProps>(
       utilities={
         <PageUtilities
           current={spec.current}
+          access={spec.access}
           utilities={view.utilities}
           scope={view.scope}
         />

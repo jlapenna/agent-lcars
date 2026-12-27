@@ -50,6 +50,7 @@ async function InboxBody({
     allCards,
     queuedCards,
     sessionsByRunId,
+    partial,
     warnings,
     snapshotStartedAt,
     itemsFetchedAt,
@@ -132,6 +133,7 @@ async function InboxBody({
         }
         mobileScopeLabel={mobileScopeLabel}
         repoScoped={repoFilter !== undefined}
+        incomplete={partial.session}
         toolbarStart={
           <RepositorySelector
             repos={watchedRepos}

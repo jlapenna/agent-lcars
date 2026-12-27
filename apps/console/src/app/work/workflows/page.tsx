@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { controlPlaneRepository } from '@/lib/deployment';
+import { loginCanCreateWork } from '@/lib/work-grants';
 
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
@@ -174,6 +175,7 @@ export default consolePage<{ searchParams: Promise<Query> }>({
     const query = await route.searchParams;
     return {
       subtitle: 'Dependent Work items',
+      utilities: { includeQuickTask: loginCanCreateWork(session.user?.login) },
       body: (
         <>
           <WorkSubnav current="workflows" />

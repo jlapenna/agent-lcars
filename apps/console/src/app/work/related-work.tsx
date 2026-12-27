@@ -10,6 +10,7 @@ export function RelatedWork({
   title,
   failures,
   message,
+  retired,
 }: {
   repos: WatchedRepo[];
   repository: string;
@@ -18,6 +19,7 @@ export function RelatedWork({
   title: string;
   failures?: string[];
   message?: string;
+  retired?: boolean;
 }) {
   if (!repos.some((repo) => repoKey(repo) === repository)) return null;
   const fix = !!failures?.length;
@@ -57,6 +59,7 @@ export function RelatedWork({
         { label: kind === 'PR' ? 'Pull request' : 'Task', value: id },
       ]}
       openInWorkspace
+      retired={retired}
       followUp={
         kind === 'task'
           ? {

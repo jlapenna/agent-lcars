@@ -3,7 +3,7 @@ import { Stack, Text } from '@mantine/core';
 import { cache } from 'react';
 
 import { controlPlaneRepository } from '@/lib/deployment';
-import { resolvePrincipal, workGrants } from '@/lib/work-grants';
+import { loginCanCreateWork } from '@/lib/work-grants';
 
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
@@ -107,12 +107,7 @@ export default consolePage({
   loadingRows: 4,
   access: 'signed-in',
   render({ session }) {
-    const canCreateWork =
-      session.user?.login !== undefined &&
-      resolvePrincipal(
-        `github:${session.user.login}`,
-        workGrants(),
-      )?.scopes.includes('work.operator') === true;
+    const canCreateWork = loginCanCreateWork(session.user?.login);
     return {
       subtitle: 'Recurring native work',
       utilities: { includeQuickTask: canCreateWork },

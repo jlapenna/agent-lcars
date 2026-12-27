@@ -489,6 +489,7 @@ async function IndexBody({
   if (view.q) inboxQuery.set('q', view.q);
   const inboxHref = inboxQuery.size ? `/inbox?${inboxQuery}` : '/inbox';
   const decisionCount = decisionCards.length;
+  const inboxAvailable = nativeInbox.available && sessionAttention.available;
   // The figure the frame's rail shows, from the activity read the Bridge
   // already holds: no separate autoscaler read for one count. Both islands
   // expire it in the browser at the producers' own deadline.
@@ -529,7 +530,7 @@ async function IndexBody({
             <DeckInboxSummary
               compact
               count={decisionCount}
-              nativeAvailable={nativeInbox.available}
+              available={inboxAvailable}
               inboxHref={inboxHref}
             />
           }
@@ -578,7 +579,7 @@ async function IndexBody({
           shuttlebayHref,
           inboxHref,
           decisionCount,
-          nativeInboxAvailable: nativeInbox.available,
+          inboxAvailable,
           workHref,
           spend,
           costsHref: repoFilterKey

@@ -6,6 +6,7 @@ import { required } from '@agent-lcars/util-server';
 import { Firestore } from '@google-cloud/firestore';
 
 import type { DashboardSignal } from './dashboard-stream-contract';
+import { SESSION_ATTENTION } from './session-attention-store';
 
 // One connection per server process; each subscription is owned by its request.
 let broker: Firestore | undefined;
@@ -24,7 +25,7 @@ export function subscribeDashboardChanges(
   const stops: (() => void)[] = [];
   let closed = false;
   let degraded = false;
-  let remaining = 6;
+  let remaining = 7;
   const signal = () => {
     if (!closed && remaining === 0)
       onSignal({ state: degraded ? 'degraded' : 'live', changed: true });
@@ -100,6 +101,9 @@ export function subscribeDashboardChanges(
     listen(broker, 'orchestrator-tasks', 'task.updatedAt');
     listen(broker, 'orchestrator-runs', 'updatedAt');
     listen(broker, 'work-interactions', 'updatedAt');
+    // Not reportedAt: hosts re-confirm a standing wait every few minutes, and
+    // that changes nothing the Inbox shows.
+    listen(broker, SESSION_ATTENTION, 'since');
     void Promise.resolve(getAgentTelemetryReaderFirestore())
       .then((telemetry) => {
         if (closed) return;

@@ -8,7 +8,7 @@ import {
   parseRepoFilterParam,
   repoKey,
 } from '@/lib/github-client';
-import { resolvePrincipal, workGrants } from '@/lib/work-grants';
+import { loginCanCreateWork } from '@/lib/work-grants';
 
 import { consolePage } from '../console-page';
 import { ToolbarSelect } from '../console-toolbar';
@@ -357,12 +357,7 @@ export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
       firstParamValues(await route.searchParams);
     const repo = workRepoScope(query.repo);
     const isAdmin = session.user?.isAdmin === true;
-    const canCreateWork =
-      session.user?.login !== undefined &&
-      resolvePrincipal(
-        `github:${session.user.login}`,
-        workGrants(),
-      )?.scopes.includes('work.operator') === true;
+    const canCreateWork = loginCanCreateWork(session.user?.login);
     const watchedRepos = getWatchedRepos();
     // Keep existing filtered links, including stopped-work previews, on Items.
     const home =

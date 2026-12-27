@@ -30,6 +30,37 @@ vi.mock('@mantine/notifications', () => ({
 
 const REPO = { owner: 'supersprinklesracing', name: 'sprinkles' };
 
+describe('a replaced control', () => {
+  const button = (retired: boolean) => (
+    <MantineProvider>
+      <QuickTaskButton
+        watchedRepos={[REPO]}
+        label="Follow up"
+        retired={retired}
+      />
+    </MantineProvider>
+  );
+
+  it('leaves the page when nobody opened it', () => {
+    const view = render(button(false));
+    view.rerender(button(true));
+    expect(screen.queryByRole('button', { name: 'Follow up' })).toBeNull();
+  });
+
+  it('keeps an open draft', async () => {
+    const view = render(button(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Follow up' }));
+    const field = await screen.findByLabelText(
+      /Instructions|Description|Request/,
+      {},
+      { timeout: 5_000 },
+    );
+    fireEvent.change(field, { target: { value: 'Half a thought' } });
+    view.rerender(button(true));
+    expect(screen.getByDisplayValue('Half a thought')).toBeInTheDocument();
+  });
+});
+
 describe('Task follow-up', () => {
   const id = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
   const followUp = (continueTask = vi.fn().mockResolvedValue(true)) => ({
