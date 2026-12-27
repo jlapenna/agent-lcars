@@ -203,6 +203,21 @@ function receipt(address: Address, key: string) {
     .doc(digest([address, key]));
 }
 
+const SENDING_RESERVATION_TTL_MS = 30_000;
+
+function createdAtMillis(value: unknown): number | undefined {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (
+    value &&
+    typeof value === 'object' &&
+    'toMillis' in value &&
+    typeof (value as { toMillis: unknown }).toMillis === 'function'
+  )
+    return (value as { toMillis: () => number }).toMillis();
+  return undefined;
+}
+
 // Reserve each public projection once. A lost response is ambiguous, so
 // never blindly replay chat.postMessage after a transport failure.
 async function publish(
@@ -211,35 +226,60 @@ async function publish(
   view: InteractionView,
   key: string,
   first?: ReturnType<typeof acknowledgement>,
+  cardOptions?: { overflow?: boolean; reportLink?: boolean },
 ) {
   const ref = receipt(address, key);
   const db = interactionDb();
-  const existing = await db.runTransaction(async (tx) => {
+  const nowMs = Date.now();
+  const reservation = await db.runTransaction(async (tx) => {
     const prior = await tx.get(ref);
-    if (prior.exists) return prior;
-    tx.create(ref, {
-      state: 'sending',
-      createdAt: new Date(),
-      workState: view.state,
-    });
-    return undefined;
+    if (!prior.exists) {
+      tx.create(ref, {
+        state: 'sending',
+        createdAt: new Date(nowMs),
+        workState: view.state,
+      });
+      return { kind: 'reserved' as const };
+    }
+    if (prior.get('state') === 'sending') {
+      const startedAt =
+        prior.createTime?.toMillis() ?? createdAtMillis(prior.get('createdAt'));
+      if (
+        startedAt !== undefined &&
+        nowMs - startedAt < SENDING_RESERVATION_TTL_MS
+      )
+        return { kind: 'in-progress' as const };
+      tx.set(
+        ref,
+        { state: 'uncertain', reconciledAt: new Date(nowMs) },
+        { merge: true },
+      );
+      return {
+        kind: 'reconciled' as const,
+        workState: prior.get('workState') as string | undefined,
+      };
+    }
+    return {
+      kind: 'existing' as const,
+      workState: prior.get('workState') as string | undefined,
+    };
   });
-  if (existing) {
-    // Do not let a concurrent refresh overtake a post still in flight.
-    // An abandoned reservation stays fenced without starving later messages.
-    if (
-      existing.get('state') === 'sending' &&
-      Date.now() - (existing.createTime?.toMillis() ?? Date.now()) < 30_000
-    )
-      throw new Error('Slack delivery in progress');
-    return existing.get('workState') as string | undefined;
+  if (reservation.kind === 'in-progress')
+    throw new Error('Slack delivery in progress');
+  if (reservation.kind === 'reconciled') {
+    logger.warn(
+      'Slack delivery reservation expired; fenced uncertain receipt for %s',
+      view.id,
+    );
+    return reservation.workState;
   }
+  if (reservation.kind === 'existing') return reservation.workState;
   let result;
   try {
     result = await slackApi(token, 'chat.postMessage', {
       channel: address.channel,
       thread_ts: address.root,
-      ...(first?.message ?? slackCard(view, consoleUrl())),
+      ...(first?.message ?? slackCard(view, consoleUrl(), cardOptions)),
       unfurl_links: false,
       unfurl_media: false,
     });
@@ -526,6 +566,13 @@ async function publishUpdates(
     return;
   }
   if (state === 'running' || (state === 'parked' && form && !pause)) return;
+  const report =
+    state === 'done' && !pause && !update && !hasRich
+      ? current.activity?.report
+      : undefined;
+  const reportText = report
+    ? `${report.recovered ? '_Recovered report — may be incomplete._\n\n' : ''}${report.text}`
+    : undefined;
   const status = { id, state, runId };
   await publish(
     token,
@@ -536,9 +583,13 @@ async function publishUpdates(
         ? { update: failure }
         : prCompletion
           ? { update: prCompletion }
-          : {}),
+          : reportText
+            ? { update: reportText }
+            : {}),
     },
     digest(status),
+    undefined,
+    report ? { overflow: report.overflow, reportLink: true } : undefined,
   );
 }
 

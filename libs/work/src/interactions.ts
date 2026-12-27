@@ -140,22 +140,15 @@ const sayBodyFields = {
   requestId: key,
   text: z.string().trim().min(1).max(4000).optional(),
   surface: presentSurfaceSchema.optional(),
-  blocks: updateBlocksSchema.optional(),
 };
 function validateSayBody(
-  value: { text?: string; surface?: unknown; blocks?: unknown },
+  value: { text?: string; surface?: unknown },
   ctx: z.RefinementCtx,
 ) {
   if (!value.text && !value.surface)
     ctx.addIssue({
       code: 'custom',
       message: 'Provide Markdown text or an A2UI surface.',
-    });
-  if (value.surface && value.blocks)
-    ctx.addIssue({
-      code: 'custom',
-      path: ['blocks'],
-      message: 'Use an A2UI surface without legacy blocks.',
     });
 }
 export const sayUpdateSchema = z

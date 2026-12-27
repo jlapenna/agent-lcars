@@ -277,6 +277,36 @@ describe('native item page', () => {
     );
     expect(screen.queryByTestId('item-summary')).toBeNull();
   });
+
+  it('keeps Edit and Cancel for a pipeline-restricted operator while hiding dispatch and read-only mutations', () => {
+    render(
+      <MantineProvider>
+        <ItemPageContent
+          detail={{ status: 'ok', item: parkedItem }}
+          canViewSessions={false}
+          canOperate
+          canDispatch={false}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reply/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Retry/i })).toBeNull();
+    cleanup();
+    render(
+      <MantineProvider>
+        <ItemPageContent
+          detail={{ status: 'ok', item: parkedItem }}
+          canViewSessions={false}
+          canOperate={false}
+          canDispatch={false}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
 });
 
 describe('claw agent run detail', () => {

@@ -1,11 +1,12 @@
 // @vitest-environment node
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 import {
   type FormValues,
   type ScreenComponent,
   type WorkForm,
 } from '@agent-lcars/work';
+import { ORPCError } from '@orpc/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { POST as processTask } from '@/app/api/control-plane/slack/process/route';
@@ -18,7 +19,11 @@ import { slackApi, verifyChannel } from './slack-http';
 import { acknowledgement } from './slack-status';
 import { processSlack, slackMessage } from './slack-work';
 import { interact } from './work-interactions-router';
-import { discoverRoute, slackQuestionKey } from './work-slack';
+import {
+  discoverRoute,
+  slackQuestionKey,
+  unboundSlackThread,
+} from './work-slack';
 
 const receipts = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 vi.mock('./work-slack', async (original) => ({
@@ -60,6 +65,13 @@ vi.mock('./work-slack', async (original) => ({
           receipts.set(id, data),
       }),
   }),
+}));
+vi.mock('./work-auth', async (original) => ({
+  ...(await original<typeof import('./work-auth')>()),
+  googleIdTokenVerifier: () => async (token: string) => {
+    if (token !== 'worker-oidc') throw new Error('invalid token');
+    return { email: 'worker@example.com', emailVerified: true };
+  },
 }));
 vi.mock('./orchestrator-runtime', () => ({
   createScheduleStore: () => ({}),
@@ -1708,4 +1720,192 @@ it('answers on one press, and opens the dialog only when it cannot', async () =>
   await press('stay');
   expect(answers().at(-1)).toMatchObject({ action: 'stay', values: {} });
   expect(sent('views.open')).toHaveLength(2);
+});
+
+it('projects deliverable: report findings to Slack within block budgets and links to LCARS', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  const headings = Array.from(
+    { length: 55 },
+    (_, i) =>
+      `### Finding ${i + 1}\n\nSee [doc ${i + 1}](https://example.org/doc/${i + 1}).`,
+  ).join('\n\n');
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    state: 'done',
+    activity: {
+      started: '2026-12-27T01:00:00Z',
+      claimed: '2026-12-27T01:00:05Z',
+      updated: '2026-12-27T01:04:00Z',
+      queued: false,
+      report: {
+        text: headings,
+        overflow: true,
+        recovered: true,
+      },
+    },
+  });
+  await processSlack(address, 'test');
+  const posts = sent('chat.postMessage');
+  expect(posts).toHaveLength(2);
+  const reportPost = posts[1] as { blocks: unknown[] };
+  expect(reportPost.blocks.length).toBeLessThanOrEqual(50);
+  const payload = JSON.stringify(reportPost);
+  expect(payload).toContain('Recovered report');
+  expect(payload).toContain('<https://example.org/doc/1|doc 1>');
+  expect(payload).toContain(
+    `<https://lcars.test/work/${view.id}|This update continues in LCARS.>`,
+  );
+  expect(payload).toContain(
+    `<https://lcars.test/work/${view.id}|Read full report in LCARS>`,
+  );
+
+  // If the round already posted an explicit lcars work say update, do not duplicate the report.
+  receipts.clear();
+  vi.mocked(fetch).mockClear();
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    state: 'done',
+    update: 'Custom [summary](https://example.org/custom).',
+    activity: {
+      started: '2026-12-27T01:00:00Z',
+      claimed: '2026-12-27T01:00:05Z',
+      updated: '2026-12-27T01:04:00Z',
+      queued: false,
+      report: { text: '# Full report body' },
+    },
+  });
+  await processSlack(address, 'test');
+  const customPosts = sent('chat.postMessage');
+  expect(customPosts).toHaveLength(2);
+  expect(JSON.stringify(customPosts[1])).toContain(
+    '<https://example.org/custom|summary>',
+  );
+  expect(JSON.stringify(customPosts[1])).not.toContain('Full report body');
+});
+
+it('reconciles stranded sending reservations past 30s and drops unrooted thread replies outside the root race window', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    state: 'done',
+    update: 'Completed cleanly.',
+  });
+  // First seed a fresh sending reservation (< 30s): concurrent delivery defers.
+  const normalizedAddress = {
+    op: 'slack-view' as const,
+    app: address.app,
+    team: address.team,
+    channel: address.channel,
+    repo: address.repo,
+    root: address.root,
+  };
+  const startDigest = createHash('sha256')
+    .update(
+      JSON.stringify({
+        id: view.id,
+        state: 'running',
+        runId: 'work:' + view.id + '/r1',
+      }),
+    )
+    .digest('hex');
+  const startKey = createHash('sha256')
+    .update(JSON.stringify([normalizedAddress, startDigest]))
+    .digest('hex');
+  receipts.set(startKey, {
+    state: 'sending',
+    createdAt: new Date(Date.now() - 5_000),
+    workState: 'running',
+  });
+  await expect(processSlack(address, 'test')).rejects.toThrow(
+    'Slack delivery in progress',
+  );
+
+  // Age the stranded reservation past 30s: it reconciles to uncertain and unblocks subsequent thread updates.
+  receipts.set(startKey, {
+    state: 'sending',
+    createdAt: new Date(Date.now() - 35_000),
+    workState: 'running',
+  });
+  await processSlack(address, 'test');
+  expect(receipts.get(startKey)).toMatchObject({ state: 'uncertain' });
+  expect(receipts.get(startKey)?.['reconciledAt']).toBeInstanceOf(Date);
+  expect(sent('chat.postMessage')).toHaveLength(1);
+  expect(JSON.stringify(sent('chat.postMessage')[0])).toContain(
+    'Completed cleanly.',
+  );
+
+  // Unrooted thread reply: 204 no-op only for unbound threads past the 25h root retry ceiling;
+  // unbound threads inside the 25h window and bound threads missing their minted task retry with 503.
+  vi.mocked(interact).mockImplementation(async () => unboundSlackThread());
+  const taskReq = (body: object) =>
+    new Request('https://lcars.test/api/control-plane/slack/process', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer worker-oidc',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  const expiredUnrooted = ((Date.now() - 26 * 60 * 60 * 1000) / 1000).toFixed(
+    6,
+  );
+  const retryingRootWindow = ((Date.now() - 2 * 60 * 60 * 1000) / 1000).toFixed(
+    6,
+  );
+  expect(
+    (
+      await processTask(
+        taskReq({
+          op: 'slack-reply',
+          app: 'A',
+          team: 'T',
+          channel: 'C',
+          repo,
+          root: expiredUnrooted,
+          user: 'U',
+          requestId: 'r_old',
+          text: 'Unrooted historic thread chatter',
+        }),
+      )
+    ).status,
+  ).toBe(204);
+  expect(
+    (
+      await processTask(
+        taskReq({
+          op: 'slack-reply',
+          app: 'A',
+          team: 'T',
+          channel: 'C',
+          repo,
+          root: retryingRootWindow,
+          user: 'U',
+          requestId: 'r_delayed_root',
+          text: 'Reply while root may still retry on queue',
+        }),
+      )
+    ).status,
+  ).toBe(503);
+  vi.mocked(interact).mockRejectedValue(new ORPCError('NOT_FOUND'));
+  expect(
+    (
+      await processTask(
+        taskReq({
+          op: 'slack-reply',
+          app: 'A',
+          team: 'T',
+          channel: 'C',
+          repo,
+          root: expiredUnrooted,
+          user: 'U',
+          requestId: 'r_bound_unminted',
+          text: 'Bound thread whose task mint is still retrying',
+        }),
+      )
+    ).status,
+  ).toBe(503);
 });

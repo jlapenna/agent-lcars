@@ -262,7 +262,11 @@ function questionBlocks(
   ];
 }
 
-export function slackCard(view: InteractionView, url: string) {
+export function slackCard(
+  view: InteractionView,
+  url: string,
+  options?: { overflow?: boolean; reportLink?: boolean },
+) {
   const { form, state, update, presentation } = view;
   if (form && view.answeredBy) return closedQuestion(form.prompt, true);
   const blocks: object[] = [];
@@ -274,7 +278,15 @@ export function slackCard(view: InteractionView, url: string) {
       (form.screen ? 2 : 0)
     : 1;
   const maxUpdateBlocks = Math.max(1, SLACK_MAX_BLOCKS - reservedForForm - 1);
-  if (update) blocks.push(...markdownSections(update, budget));
+  if (update) {
+    for (const item of markdownSections(update, budget)) {
+      if (blocks.length >= maxUpdateBlocks) {
+        budget.truncated = true;
+        break;
+      }
+      blocks.push(item);
+    }
+  }
   if (presentation)
     blocks.push(
       ...displayBlocks(
@@ -295,10 +307,10 @@ export function slackCard(view: InteractionView, url: string) {
       }
     }
   }
-  if (!presentation && budget.truncated)
+  if (!presentation && (budget.truncated || options?.overflow))
     blocks.push({
       type: 'context',
-      elements: [plain('This update continues in LCARS.')],
+      elements: [workLink(view.id, url, 'This update continues in LCARS.')],
     });
   if (form) {
     blocks.push(...questionBlocks(view, form, url, blocks.length));
@@ -307,8 +319,14 @@ export function slackCard(view: InteractionView, url: string) {
   if (state === 'running') return { text: 'LCARS · Update', blocks };
   const text = 'LCARS · ' + state;
   const hasContent = Boolean(update || presentation || view.blocks?.length);
+  const footerElements = [
+    plain(text),
+    ...(options?.reportLink
+      ? [workLink(view.id, url, 'Read full report in LCARS')]
+      : []),
+  ];
   blocks.push(
-    hasContent ? { type: 'context', elements: [plain(text)] } : section(text),
+    hasContent ? { type: 'context', elements: footerElements } : section(text),
   );
   return { text, blocks };
 }

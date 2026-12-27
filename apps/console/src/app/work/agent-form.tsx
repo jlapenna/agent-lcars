@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { LazyConsoleMarkdown } from '../lazy-console-markdown';
+import { OpsPanel } from '../ops-primitives';
 import { useResolution } from '../work/triage';
 import { AgentScreen } from './agent-screen';
 import { FieldControl } from './field-control';
@@ -114,6 +115,30 @@ function PublicUpdate({ view }: { view: InteractionView }) {
       ))}
     </Stack>
   );
+}
+
+export function hasInteractionContent(
+  view: InteractionView | undefined,
+): view is InteractionView {
+  return Boolean(
+    view &&
+    (view.form || view.update || view.presentation || view.blocks?.length),
+  );
+}
+
+export function ReadOnlyAgentInteraction({
+  id,
+  runId,
+  panel = false,
+}: {
+  id: string;
+  runId?: string;
+  panel?: boolean;
+}) {
+  const view = useAgentQuestion(id, runId);
+  if (!hasInteractionContent(view)) return null;
+  const content = <AgentForm view={view} disabled />;
+  return panel ? <OpsPanel title="Latest update">{content}</OpsPanel> : content;
 }
 
 export function AgentForm({

@@ -33,12 +33,11 @@ export default consolePage<PageProps>({
   async render({ route, session }) {
     const { id } = await route.params;
     const admin = session.user?.isAdmin === true;
-    const canCreateWork =
-      session.user?.login !== undefined &&
-      resolvePrincipal(
-        `github:${session.user.login}`,
-        workGrants(),
-      )?.scopes.includes('work.operator') === true;
+    const grant =
+      session.user?.login !== undefined
+        ? resolvePrincipal(`github:${session.user.login}`, workGrants())
+        : undefined;
+    const canCreateWork = grant?.scopes.includes('work.operator') === true;
     const [[err, item], handoff] = await Promise.all([
       getItem({ id, timeline: 'full' }),
       // The item carries its handoff scoped to its own repository; an admin
@@ -77,6 +76,12 @@ export default consolePage<PageProps>({
           }
         : { status: 'ok', item };
 
+    const canDispatch =
+      detail.status === 'ok' && detail.item !== undefined
+        ? canCreateWork &&
+          grant?.pipelines.includes(detail.item.spec.pipeline) === true
+        : false;
+
     return {
       title: detail.status === 'ok' ? workTitle(detail.item) : undefined,
       subtitle:
@@ -94,6 +99,8 @@ export default consolePage<PageProps>({
           detail={detail}
           handoff={handoff}
           canViewSessions={admin}
+          canOperate={canCreateWork}
+          canDispatch={canDispatch}
           watchedRepos={canCreateWork ? getWatchedRepos() : []}
         />
       ),

@@ -14,7 +14,11 @@ import { QuickTaskButton } from '../quick-task-button';
 import { replyAdmissionMessage } from '../reply-admission-message';
 import { showErrorToast } from '../show-error-toast';
 import { useResolution } from '../work/triage';
-import { AgentForm, useAgentQuestion } from './agent-form';
+import {
+  AgentForm,
+  hasInteractionContent,
+  useAgentQuestion,
+} from './agent-form';
 
 /**
  * Deliberately looser than the exact `ProcedureServerFunction` type
@@ -79,6 +83,7 @@ export function WorkActions({
   issueBacked = false,
   workspace = false,
   takesReplies = false,
+  showInteraction = false,
   watchedRepos = [],
   repository,
 }: {
@@ -96,7 +101,7 @@ export function WorkActions({
   context?: { title: string; message?: string };
   latestRunId?: string;
   cancel: WorkAction;
-  redispatch: RedispatchAction;
+  redispatch?: RedispatchAction;
   /** Optional: Work's `ParkedWorkPanel` renders `WorkActions`
    *  without a reply channel (it has no per-item conversation view to
    *  return to) and keeps its existing Cancel/Retry-only behavior. */
@@ -106,6 +111,8 @@ export function WorkActions({
   workspace?: boolean;
   /** The agent at work reads a reply during its current run. */
   takesReplies?: boolean;
+  /** Detail views load the latest public update or form even when read-only. */
+  showInteraction?: boolean;
   watchedRepos?: WatchedRepo[];
   repository?: string;
 }) {
@@ -131,12 +138,13 @@ export function WorkActions({
 
   const question = useAgentQuestion(
     id,
-    reply && !recipe ? latestRunId : undefined,
+    (showInteraction || Boolean(reply)) && !recipe ? latestRunId : undefined,
   );
   const canCancel = state !== 'done' && state !== 'canceled';
   const canRedispatch =
     (!question?.form || !!question.answeredBy) &&
     !recipe &&
+    redispatch !== undefined &&
     (state === 'parked' || state === 'failed');
   // A reply is new information for a stopped item: parked (the agent asked
   // a question) or done ("one more tweak" on a finished item is a reply,
@@ -148,9 +156,11 @@ export function WorkActions({
     !recipe &&
     (state === 'parked' || state === 'failed' || state === 'done' || live) &&
     reply !== undefined;
+  const hasControls = canCancel || canRedispatch || canReply;
 
-  // Canceled items have no controls or admission feedback.
-  if (!canCancel && !canRedispatch && !canReply) return null;
+  // Canceled items have no controls or admission feedback; read-only or
+  // canceled items with a persisted update or form still render it.
+  if (!hasControls && !hasInteractionContent(question)) return null;
 
   const named = (action: string) => (label ? `${action} ${label}` : undefined);
 
@@ -168,6 +178,7 @@ export function WorkActions({
   };
 
   const runRedispatch = () => {
+    if (!redispatch) return;
     startTransition(async () => {
       const [err] = await redispatch({
         id,
@@ -237,21 +248,23 @@ export function WorkActions({
   );
   return (
     <Stack gap="xs">
-      {question && <AgentForm view={question} />}
-      {admission?.id === id && admission.runId === latestRunId && (
-        <Stack gap={2} data-testid="work-reply-confirmation">
-          <Text size="xs" c="dimmed">
-            {admission.title}
-          </Text>
-          <Text role="status" size="sm">
-            {replyAdmissionMessage(
-              admission.resumed,
-              admission.fresh,
-              admission.steered,
-            )}
-          </Text>
-        </Stack>
-      )}
+      {question && <AgentForm view={question} disabled={reply === undefined} />}
+      {hasControls &&
+        admission?.id === id &&
+        admission.runId === latestRunId && (
+          <Stack gap={2} data-testid="work-reply-confirmation">
+            <Text size="xs" c="dimmed">
+              {admission.title}
+            </Text>
+            <Text role="status" size="sm">
+              {replyAdmissionMessage(
+                admission.resumed,
+                admission.fresh,
+                admission.steered,
+              )}
+            </Text>
+          </Stack>
+        )}
       {canReply && state !== 'done' && (
         <ReplyDialog
           context={context}
@@ -315,53 +328,55 @@ export function WorkActions({
           </Stack>
         </Modal>
       )}
-      <Group gap="xs">
-        {retryFirst && retryButton}
-        {canReply &&
-          (state === 'done' ? (
-            <QuickTaskButton
-              key={round}
-              primary
-              watchedRepos={watchedRepos}
-              initialRepoKey={repository}
-              label="Follow up"
-              sourceIdentities={[{ label: 'Task', value: id }]}
-              openInWorkspace={workspace}
-              followUp={{
-                context: context ?? { title: label ?? id },
-                sourceHref: itemHref({ workId: id }),
-                continueTask,
-                draft: { text: replyText, onChange: setReplyText },
-              }}
-            />
-          ) : (
+      {hasControls && (
+        <Group gap="xs">
+          {retryFirst && retryButton}
+          {canReply &&
+            (state === 'done' ? (
+              <QuickTaskButton
+                key={round}
+                primary
+                watchedRepos={watchedRepos}
+                initialRepoKey={repository}
+                label="Follow up"
+                sourceIdentities={[{ label: 'Task', value: id }]}
+                openInWorkspace={workspace}
+                followUp={{
+                  context: context ?? { title: label ?? id },
+                  sourceHref: itemHref({ workId: id }),
+                  continueTask,
+                  draft: { text: replyText, onChange: setReplyText },
+                }}
+              />
+            ) : (
+              <Button
+                size="compact-sm"
+                variant={retryFirst || live ? 'default' : 'filled'}
+                aria-label={named('Reply to')}
+                aria-haspopup="dialog"
+                disabled={isPending}
+                onClick={() => setReplyFor(round)}
+              >
+                Reply
+              </Button>
+            ))}
+          {!retryFirst && retryButton}
+          {canCancel && (
             <Button
+              variant="subtle"
+              color="red"
               size="compact-sm"
-              variant={retryFirst || live ? 'default' : 'filled'}
-              aria-label={named('Reply to')}
-              aria-haspopup="dialog"
+              aria-label={named('Cancel')}
               disabled={isPending}
-              onClick={() => setReplyFor(round)}
+              loading={isPending}
+              aria-haspopup={workspace ? 'dialog' : undefined}
+              onClick={workspace ? () => setCancelFor(round) : runCancel}
             >
-              Reply
+              Cancel
             </Button>
-          ))}
-        {!retryFirst && retryButton}
-        {canCancel && (
-          <Button
-            variant="subtle"
-            color="red"
-            size="compact-sm"
-            aria-label={named('Cancel')}
-            disabled={isPending}
-            loading={isPending}
-            aria-haspopup={workspace ? 'dialog' : undefined}
-            onClick={workspace ? () => setCancelFor(round) : runCancel}
-          >
-            Cancel
-          </Button>
-        )}
-      </Group>
+          )}
+        </Group>
+      )}
     </Stack>
   );
 }

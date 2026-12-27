@@ -35,6 +35,22 @@ export function slackQuestionKey(runId: string, questionId: string) {
 export function denied(): never {
   throw new ORPCError('FORBIDDEN');
 }
+export function unboundSlackThread(): never {
+  throw new ORPCError('NOT_FOUND', {
+    message: 'Unbound Slack thread',
+    data: { unboundSlackThread: true },
+  });
+}
+export function isUnboundSlackThreadError(error: unknown): boolean {
+  return (
+    error instanceof ORPCError &&
+    error.code === 'NOT_FOUND' &&
+    typeof error.data === 'object' &&
+    error.data !== null &&
+    'unboundSlackThread' in error.data &&
+    (error.data as { unboundSlackThread?: unknown }).unboundSlackThread === true
+  );
+}
 export function installation() {
   const raw = process.env['AGENT_LCARS_SLACK_POLICY'];
   if (!raw) return undefined;
@@ -155,7 +171,7 @@ export async function bindSlack(input: SlackInput, context: WorkContext) {
         denied();
       return String(prior.get('id'));
     }
-    if (input.op !== 'slack-root') throw new ORPCError('NOT_FOUND');
+    if (input.op !== 'slack-root') unboundSlackThread();
     const reserved = ulid();
     tx.create(ref, {
       id: reserved,

@@ -21,6 +21,12 @@ export interface SlackPullRequest {
   mergeCommit?: string;
 }
 
+export interface SlackReport {
+  text: string;
+  overflow?: boolean;
+  recovered?: boolean;
+}
+
 export type SlackView = InteractionView & {
   pause?: string;
   activity?: {
@@ -32,6 +38,7 @@ export type SlackView = InteractionView & {
     failure?: string;
     latest?: string;
     pullRequest?: SlackPullRequest;
+    report?: SlackReport;
   };
 };
 

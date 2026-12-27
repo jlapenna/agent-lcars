@@ -231,8 +231,36 @@ it.each([
       op: 'say',
       runId,
       requestId: 'demo',
+      surface: {
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'demo',
+          catalogId: 'lcars.jlapenna.net:present/v1',
+          components: [
+            { id: 'root', component: 'Column', children: ['link'] },
+            { id: 'link', component: 'Link', text: 'Demo', url },
+          ],
+        },
+      },
+    }).success,
+  ).toBe(false);
+});
+
+it('rejects retired blocks payloads on new say updates', () => {
+  expect(
+    interactionSchema.safeParse({
+      op: 'say',
+      runId,
+      requestId: 'demo',
       text: 'Result',
-      blocks: [{ kind: 'screenshot', url, title: 'Demo', alt: 'Status' }],
+      blocks: [
+        {
+          kind: 'deliverable',
+          url: 'https://example.org/report',
+          title: 'Report',
+          description: 'Summary',
+        },
+      ],
     }).success,
   ).toBe(false);
 });

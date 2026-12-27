@@ -603,7 +603,12 @@ export async function TaskThread({
       repository={workRepository(item.spec)}
       details={itemHref({ workId: item.id })}
       label={wait ? 'Waiting for ' + wait.kind : label}
-      actions={nativeItemActions(item, true, operatorLogin ? watchedRepos : [])}
+      actions={nativeItemActions(
+        item,
+        true,
+        operatorLogin ? watchedRepos : [],
+        Boolean(operatorLogin),
+      )}
     />
   );
 }

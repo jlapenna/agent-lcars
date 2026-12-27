@@ -1,3 +1,10 @@
+import {
+  compilePresentation,
+  compileScreen,
+  PRESENT_CATALOG_ID,
+  presentSurfaceSchema,
+  screenQuestionSchema,
+} from '@agent-lcars/work';
 import { MantineProvider } from '@mantine/core';
 import {
   act,
@@ -8,7 +15,16 @@ import {
 } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ReadOnlyAgentInteraction } from './agent-form';
 import { WorkActions } from './work-actions';
+
+vi.mock('../lazy-console-markdown', async () => ({
+  LazyConsoleMarkdown: (
+    await vi.importActual<typeof import('../console-markdown')>(
+      '../console-markdown',
+    )
+  ).ConsoleMarkdown,
+}));
 
 // 'use client' component needs an app router context - mocked the same way
 // refresh-button.test.tsx does, since no <AppRouterContext.Provider> is
@@ -469,5 +485,118 @@ describe('WorkActions', () => {
     );
     expect(screen.getByRole('textbox')).toHaveValue('Keep my refused draft.');
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('renders persisted Markdown and A2UI updates for read-only and canceled views without mutation buttons', async () => {
+    const presentation = compilePresentation(
+      presentSurfaceSchema.parse({
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'res',
+          catalogId: PRESENT_CATALOG_ID,
+          components: [
+            { id: 'root', component: 'Column', children: ['checks'] },
+            {
+              id: 'checks',
+              component: 'Checklist',
+              items: [{ text: 'Inbound Slack links normalized', done: true }],
+            },
+          ],
+        },
+      }),
+    );
+    const form = compileScreen(
+      screenQuestionSchema.parse({
+        requestId: 'q1',
+        prompt: 'Deploy now?',
+        surface: {
+          version: '1.0',
+          createSurface: {
+            surfaceId: 'q1',
+            catalogId: 'lcars.jlapenna.net:question/v1',
+            components: [
+              {
+                id: 'root',
+                component: 'Column',
+                children: ['why', 'go', 'no'],
+              },
+              { id: 'why', component: 'Text', text: 'Ready for production.' },
+              { id: 'go-label', component: 'Text', text: 'Ship it' },
+              {
+                id: 'go',
+                component: 'Button',
+                variant: 'primary',
+                child: 'go-label',
+                action: { event: { name: 'ship' } },
+              },
+              { id: 'no-label', component: 'Text', text: 'Hold' },
+              {
+                id: 'no',
+                component: 'Button',
+                child: 'no-label',
+                action: { event: { name: 'hold' } },
+              },
+            ],
+          },
+        },
+      }),
+    );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () =>
+        Response.json({
+          id: '01J5Z3K9QX8F0N2B4V6C8D1E3G',
+          runId: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r2',
+          state: 'running',
+          update:
+            'Shipped [PR #4487](https://github.com/jlapenna/agent-lcars/pull/4487).',
+          presentation,
+          form,
+        }),
+      );
+    try {
+      const { unmount } = render(
+        <MantineProvider>
+          <WorkActions
+            id="01J5Z3K9QX8F0N2B4V6C8D1E3G"
+            latestRunId="work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r2"
+            state="canceled"
+            showInteraction
+            cancel={vi.fn()}
+            redispatch={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+      expect(
+        await screen.findByRole('link', { name: 'PR #4487' }),
+      ).toHaveAttribute(
+        'href',
+        'https://github.com/jlapenna/agent-lcars/pull/4487',
+      );
+      expect(
+        screen.getByText(/Inbound Slack links normalized/),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Ship it' })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: /Cancel/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Retry/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Reply/i })).toBeNull();
+      unmount();
+
+      render(
+        <MantineProvider>
+          <ReadOnlyAgentInteraction
+            id="01J5Z3K9QX8F0N2B4V6C8D1E3G"
+            runId="work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r2"
+            panel
+          />
+        </MantineProvider>,
+      );
+      expect(
+        await screen.findByRole('heading', { name: 'Latest update' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Ship it' })).toBeDisabled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
