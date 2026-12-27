@@ -33,7 +33,8 @@ activation; permission alone is not proof of display.
 
 An opted-in Inbox checks an authenticated, private no-store GET snapshot every
 30 seconds independently of rendered Inbox props or a manual refresh. Disabled
-notifications and revoked browser permission make no snapshot reads. Browser
+notifications and revoked browser permission make no snapshot reads, except to
+[clear a notification still on display](#resolved-decisions-leave-the-notification). Browser
 fetch and server response waits have five-second deadlines;
 optional polling does not enter the Server Action mutation queue used by Work
 replies. Aborting or timing out cannot cancel an underlying read-store call,
@@ -109,6 +110,41 @@ authentication and current permission checks. Its push handler rechecks
 authenticated subscription, current grants and snoozes before requesting a
 preview. It caches no authenticated responses.
 
+## Resolved decisions leave the notification
+
+A notification lists only decisions that still wait. When one it shows is
+answered, closed, snoozed or otherwise leaves the Inbox, the notification is
+replaced without sound by one listing the rest; when none is left, it closes.
+Nobody has to swipe away a request that needs nothing. Two paths do this, for
+open-tab and background notifications alike unless noted:
+
+- **An open Console page.** Any signed-in page, not only the Inbox, checks when
+  it opens, when it becomes visible and every 30 seconds while visible. It
+  reads the decision snapshot only when this browser is showing one of its
+  notifications. A snapshot that is stale, partial, for another account, or
+  older in any source than the one that produced the notification changes
+  nothing.
+- **A closed Console (background notifications only).** The schedule tick
+  compares what the browser last displayed with the current decisions and
+  sends one refresh push, so an update can take one tick (about five minutes).
+  Refreshes have normal urgency, since clearing a notice must not wake a
+  phone, and a 24-hour TTL. Each resolution is attempted once: a lost refresh
+  is not repeated, and the next open Console page or later push corrects the
+  notification.
+
+The worker reports a notification the user opened or dismissed, so the server
+sends no refresh for it, and a refresh never brings back a dismissed one.
+
+A push that only closes a notification is a silent push, which browsers limit.
+Chrome budgets at most about six a day for a fully engaged site, then shows its
+own "updated in the background" notice
+([budget](https://chromium.googlesource.com/chromium/src/+/main/chrome/browser/push_messaging/budget_database.cc),
+[enforcement](https://chromium.googlesource.com/chromium/src/+/main/chrome/browser/push_messaging/push_messaging_notification_manager.cc)).
+A refresh that leaves decisions on display costs nothing. Only Chrome/FCM
+subscriptions get closing pushes: other push services may revoke a
+subscription for silent pushes, so there the last notification closes at the
+next Console visit.
+
 ## Delivery and operational handoff
 
 Normal Console delivery must publish `/inbox-notifications-sw.js` with the
@@ -152,7 +188,7 @@ most 20 user records and stops starting further browser sends after 20 seconds;
 each provider request has a five-second socket timeout. Source reads retain
 their existing datastore deadlines. This is best-effort delivery, not an SLA.
 
-Push has a 60-second TTL and high urgency, and carries only the user
+A push for new decisions has a 60-second TTL and high urgency. Every push carries only the user
 identifier and attempt timestamp (`principalId`, `attemptAt`). High urgency matters on phones: push
 services defer normal-urgency messages while a device idles, so a 60-second
 message would expire before delivery. Candidate identifiers/generations stay in the bounded server ledger
@@ -191,7 +227,8 @@ cron or daemon is needed.
 Verify on a real opted-in browser: close every Inbox tab, create a real eligible
 human decision, observe the OS notice carrying the human decision, and follow
 its selection link.
-Also verify snooze, resolution-before-delivery, revoked consent/permission,
+Then resolve the decision with the Console closed and observe the notice clear
+after the next tick. Also verify snooze, resolution-before-delivery, revoked consent/permission,
 account change, expired sign-in, duplicate ticks and provider failure. Tests
 use fake transports and do not establish physical OS delivery.
 
