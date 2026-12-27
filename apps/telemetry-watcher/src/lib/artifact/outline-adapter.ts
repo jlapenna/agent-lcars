@@ -58,6 +58,621 @@ const VIEWABLE_EXTS = new Set([
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
 const MARKDOWN_EXTS = new Set(['.md', '.markdown']);
 
+const ASCII_PUNCTUATION = new Set(
+  '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~'.split(''),
+);
+
+type InlineToken =
+  | { readonly kind: 'text'; readonly raw: string }
+  | { readonly kind: 'code'; readonly raw: string }
+  | {
+      readonly kind: 'link';
+      readonly raw: string;
+      readonly label: string;
+      readonly suffix: string;
+    }
+  | {
+      readonly kind: 'boldDelim';
+      readonly raw: '**';
+      readonly canOpen: boolean;
+      readonly canClose: boolean;
+    };
+
+function isUnicodeWhitespace(ch: string): boolean {
+  return /^\s$/u.test(ch);
+}
+
+function isUnicodePunctuation(ch: string): boolean {
+  return /^[\p{P}\p{S}]$/u.test(ch);
+}
+
+function prevCodePoint(text: string, index: number): string {
+  if (index <= 0) return ' ';
+  const slice = text.slice(Math.max(0, index - 2), index);
+  const chars = [...slice];
+  return chars.at(-1) ?? ' ';
+}
+
+function nextCodePoint(text: string, index: number): string {
+  if (index >= text.length) return ' ';
+  const cp = text.codePointAt(index);
+  return cp === undefined ? ' ' : String.fromCodePoint(cp);
+}
+
+function scanInlineCodeSpan(
+  text: string,
+  start: number,
+): { readonly end: number; readonly matched: boolean } {
+  let openEnd = start;
+  while (openEnd < text.length && text[openEnd] === '`') {
+    openEnd += 1;
+  }
+  const tickCount = openEnd - start;
+  let pos = openEnd;
+  while (pos < text.length) {
+    if (text[pos] !== '`') {
+      pos += 1;
+      continue;
+    }
+    let closeEnd = pos;
+    while (closeEnd < text.length && text[closeEnd] === '`') {
+      closeEnd += 1;
+    }
+    if (closeEnd - pos === tickCount) {
+      return { end: closeEnd, matched: true };
+    }
+    pos = closeEnd;
+  }
+  return { end: openEnd, matched: false };
+}
+
+function tryParseInlineLink(
+  text: string,
+  start: number,
+  failedStarts: Set<number>,
+): {
+  readonly end: number;
+  readonly isImage: boolean;
+  readonly label: string;
+  readonly suffix: string;
+  readonly hasCode: boolean;
+} | null {
+  if (failedStarts.has(start)) return null;
+  const isImage = text[start] === '!' && text[start + 1] === '[';
+  if (!isImage && text[start] !== '[') return null;
+  const labelStart = start + (isImage ? 2 : 1);
+  let i = labelStart;
+  let bracketDepth = 1;
+  let hasCode = false;
+  while (i < text.length && bracketDepth > 0) {
+    const ch = text[i];
+    if (ch === undefined) break;
+    if (ch === '\\' && i + 1 < text.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === '`') {
+      const span = scanInlineCodeSpan(text, i);
+      if (span.matched && !isImage) hasCode = true;
+      i = span.end;
+      continue;
+    }
+    if (ch === '[') {
+      bracketDepth += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === ']') {
+      bracketDepth -= 1;
+      if (bracketDepth === 0) break;
+      i += 1;
+      continue;
+    }
+    i += 1;
+  }
+  if (bracketDepth !== 0 || text[i] !== ']' || text[i + 1] !== '(') {
+    failedStarts.add(start);
+    return null;
+  }
+  let j = i + 2;
+  let parenDepth = 1;
+  let inAngle = false;
+  let quoteChar: '"' | "'" | null = null;
+  while (j < text.length && parenDepth > 0) {
+    const c = text[j];
+    if (c === undefined) break;
+    if (c === '\\' && j + 1 < text.length) {
+      j += 2;
+      continue;
+    }
+    if (quoteChar !== null) {
+      if (c === quoteChar) quoteChar = null;
+      j += 1;
+      continue;
+    }
+    if (inAngle) {
+      if (c === '>') {
+        inAngle = false;
+        j += 1;
+        continue;
+      }
+      if (c === '\n' || c === '\r' || c === '<') {
+        failedStarts.add(start);
+        return null;
+      }
+      j += 1;
+      continue;
+    }
+    if (c === '<' && /^\(\s*$/u.test(text.slice(i + 1, j))) {
+      inAngle = true;
+      j += 1;
+      continue;
+    }
+    if (
+      (c === '"' || c === "'") &&
+      isUnicodeWhitespace(prevCodePoint(text, j))
+    ) {
+      quoteChar = c;
+      j += 1;
+      continue;
+    }
+    if (c === '(') {
+      parenDepth += 1;
+      j += 1;
+      continue;
+    }
+    if (c === ')') {
+      parenDepth -= 1;
+      if (parenDepth === 0) break;
+      j += 1;
+      continue;
+    }
+    j += 1;
+  }
+  if (parenDepth !== 0 || text[j] !== ')') {
+    failedStarts.add(start);
+    return null;
+  }
+  return {
+    end: j + 1,
+    isImage,
+    label: text.slice(labelStart, i),
+    suffix: text.slice(i, j + 1),
+    hasCode,
+  };
+}
+
+function tokenizeInline(text: string): InlineToken[] {
+  const tokens: InlineToken[] = [];
+  const failedLinkStarts = new Set<number>();
+  let textBuf = '';
+  const flushText = () => {
+    if (textBuf) {
+      tokens.push({ kind: 'text', raw: textBuf });
+      textBuf = '';
+    }
+  };
+
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === undefined) break;
+    const nextCh = text[i + 1];
+    if (ch === '\\' && nextCh !== undefined && ASCII_PUNCTUATION.has(nextCh)) {
+      textBuf += text.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (ch === '`') {
+      const span = scanInlineCodeSpan(text, i);
+      if (span.matched) {
+        flushText();
+        tokens.push({ kind: 'code', raw: text.slice(i, span.end) });
+      } else {
+        textBuf += text.slice(i, span.end);
+      }
+      i = span.end;
+      continue;
+    }
+    if (text.startsWith('<!--', i)) {
+      const endComment = text.indexOf('-->', i + 4);
+      if (endComment !== -1) {
+        textBuf += text.slice(i, endComment + 3);
+        i = endComment + 3;
+        continue;
+      }
+    }
+    if (ch === '<') {
+      const autolink =
+        /^<(?:[a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^<>\s]+|[^<>\s@]+@[^<>\s@]+)>/u.exec(
+          text.slice(i),
+        );
+      if (autolink) {
+        textBuf += autolink[0];
+        i += autolink[0].length;
+        continue;
+      }
+    }
+    if (ch === '[' || (ch === '!' && nextCh === '[')) {
+      const parsedLink = tryParseInlineLink(text, i, failedLinkStarts);
+      if (parsedLink) {
+        if (!parsedLink.isImage && parsedLink.hasCode) {
+          flushText();
+          tokens.push({
+            kind: 'link',
+            raw: text.slice(i, parsedLink.end),
+            label: parsedLink.label,
+            suffix: parsedLink.suffix,
+          });
+        } else {
+          textBuf += text.slice(i, parsedLink.end);
+        }
+        i = parsedLink.end;
+        continue;
+      }
+    }
+    if (ch === '*') {
+      let end = i;
+      while (end < text.length && text[end] === '*') {
+        end += 1;
+      }
+      if (end - i === 2) {
+        const before = prevCodePoint(text, i);
+        const after = nextCodePoint(text, end);
+        const leftFlanking =
+          !isUnicodeWhitespace(after) &&
+          (!isUnicodePunctuation(after) ||
+            isUnicodeWhitespace(before) ||
+            isUnicodePunctuation(before));
+        const rightFlanking =
+          !isUnicodeWhitespace(before) &&
+          (!isUnicodePunctuation(before) ||
+            isUnicodeWhitespace(after) ||
+            isUnicodePunctuation(after));
+        if (leftFlanking || rightFlanking) {
+          flushText();
+          tokens.push({
+            kind: 'boldDelim',
+            raw: '**',
+            canOpen: leftFlanking,
+            canClose: rightFlanking,
+          });
+        } else {
+          textBuf += '**';
+        }
+      } else {
+        textBuf += text.slice(i, end);
+      }
+      i = end;
+      continue;
+    }
+    textBuf += ch;
+    i += 1;
+  }
+  flushText();
+  return tokens;
+}
+
+function wrapSingleLineBold(line: string): string {
+  const core = line.trim();
+  if (!core || /^\*+$/u.test(core)) return line;
+  const start = line.indexOf(core);
+  const leadingWs = line.slice(0, start);
+  const trailingWs = line.slice(start + core.length);
+  return `${leadingWs}**${core}**${trailingWs}`;
+}
+
+function wrapBoldSegment(segment: string): string {
+  if (!segment) return '';
+  if (!segment.includes('\n')) {
+    return wrapSingleLineBold(segment);
+  }
+  const parts = segment.split(/(\r?\n)/u);
+  let out = '';
+  for (let idx = 0; idx < parts.length; idx += 1) {
+    const part = parts[idx] ?? '';
+    if (part === '\n' || part === '\r\n') {
+      out += part;
+      continue;
+    }
+    if (idx > 0) {
+      const bq = /^\s*(?:>[ \t]?)+/u.exec(part);
+      if (bq) {
+        const prefix = bq[0];
+        out += `${prefix}${wrapSingleLineBold(part.slice(prefix.length))}`;
+        continue;
+      }
+    }
+    out += wrapSingleLineBold(part);
+  }
+  return out;
+}
+
+function renderBoldInterior(
+  tokens: readonly InlineToken[],
+  matchedPairs: ReadonlyMap<number, number>,
+  matchedClosers: ReadonlySet<number>,
+  startIdx: number,
+  endIdx: number,
+): string {
+  let out = '';
+  let textSeg = '';
+  const flushSeg = () => {
+    if (textSeg) {
+      out += wrapBoldSegment(textSeg);
+      textSeg = '';
+    }
+  };
+  for (let k = startIdx; k < endIdx; k += 1) {
+    const tok = tokens[k];
+    if (!tok) continue;
+    if (tok.kind === 'code') {
+      flushSeg();
+      out += tok.raw;
+    } else if (tok.kind === 'link') {
+      flushSeg();
+      const innerTokens = tokenizeInline(tok.label);
+      const innerPairs = matchBoldDelimiters(innerTokens);
+      out += `[${renderBoldInterior(innerTokens, innerPairs.openToClose, innerPairs.closers, 0, innerTokens.length)}${tok.suffix}`;
+    } else if (tok.kind === 'boldDelim') {
+      // Redundant inner matched `**...**` inside an already-bolded outer span
+      // is absorbed into the outer bold text segment; unmatched `**` stays literal.
+      if (!matchedPairs.has(k) && !matchedClosers.has(k)) {
+        textSeg += tok.raw;
+      }
+    } else {
+      textSeg += tok.raw;
+    }
+  }
+  flushSeg();
+  return out;
+}
+
+function matchBoldDelimiters(tokens: readonly InlineToken[]): {
+  readonly openToClose: Map<number, number>;
+  readonly closers: Set<number>;
+} {
+  const openToClose = new Map<number, number>();
+  const closers = new Set<number>();
+  const stack: number[] = [];
+  for (let idx = 0; idx < tokens.length; idx += 1) {
+    const tok = tokens[idx];
+    if (tok?.kind !== 'boldDelim') continue;
+    if (tok.canClose && stack.length > 0) {
+      const openIdx = stack.pop();
+      if (openIdx !== undefined) {
+        openToClose.set(openIdx, idx);
+        closers.add(idx);
+      }
+    } else if (tok.canOpen) {
+      stack.push(idx);
+    }
+  }
+  return { openToClose, closers };
+}
+
+function transformInlineUnit(text: string): string {
+  if (!text.includes('`') || !text.includes('**')) return text;
+  const tokens = tokenizeInline(text);
+  const { openToClose, closers } = matchBoldDelimiters(tokens);
+  let out = '';
+  let i = 0;
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    if (!tok) break;
+    const closeIdx = tok.kind === 'boldDelim' ? openToClose.get(i) : undefined;
+    if (closeIdx !== undefined) {
+      let containsCode = false;
+      for (let k = i + 1; k < closeIdx; k += 1) {
+        const inner = tokens[k];
+        if (inner?.kind === 'code' || inner?.kind === 'link') {
+          containsCode = true;
+          break;
+        }
+      }
+      if (containsCode) {
+        out += renderBoldInterior(
+          tokens,
+          openToClose,
+          closers,
+          i + 1,
+          closeIdx,
+        );
+        i = closeIdx + 1;
+        continue;
+      }
+    }
+    if (tok.kind === 'link') {
+      out += `[${transformInlineUnit(tok.label)}${tok.suffix}`;
+      i += 1;
+      continue;
+    }
+    out += tok.raw;
+    i += 1;
+  }
+  return out;
+}
+
+function transformTableRow(line: string): string {
+  if (!line.includes('`') || !line.includes('**')) return line;
+  const cells: string[] = [];
+  let cellStart = 0;
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '\\' && i + 1 < line.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === '`') {
+      const span = scanInlineCodeSpan(line, i);
+      i = span.end;
+      continue;
+    }
+    if (ch === '|') {
+      cells.push(transformInlineUnit(line.slice(cellStart, i)));
+      cellStart = i + 1;
+    }
+    i += 1;
+  }
+  cells.push(transformInlineUnit(line.slice(cellStart)));
+  return cells.join('|');
+}
+
+function isTableDelimiterRow(stripped: string): boolean {
+  const trimmed = stripped.trim();
+  if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
+  const inner = trimmed.replace(/^\|/u, '').replace(/\|$/u, '');
+  const cells = inner.split('|');
+  return (
+    cells.length > 0 && cells.every((cell) => /^:?-+:?$/u.test(cell.trim()))
+  );
+}
+
+function parseOpeningFence(
+  stripped: string,
+): { readonly char: '`' | '~'; readonly length: number } | null {
+  const trimmedStart = stripped.trimStart();
+  const fenceChar = trimmedStart[0];
+  if (fenceChar !== '`' && fenceChar !== '~') return null;
+  let length = 0;
+  while (length < trimmedStart.length && trimmedStart[length] === fenceChar) {
+    length += 1;
+  }
+  if (length < 3) return null;
+  const info = trimmedStart.slice(length);
+  if (fenceChar === '`' && info.includes('`')) return null;
+  return { char: fenceChar, length };
+}
+
+function isClosingFence(
+  stripped: string,
+  activeFence: { readonly char: '`' | '~'; readonly length: number },
+): boolean {
+  const trimmed = stripped.trim();
+  if (trimmed.length < activeFence.length) return false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    if (trimmed[i] !== activeFence.char) return false;
+  }
+  return true;
+}
+
+/**
+ * Splits `**...**` bold emphasis around inline code spans so Outline's
+ * ProseMirror serializer preserves bold text and clean `code_inline` nodes
+ * without tangling literal `**` markers inside backticks. Leaves fenced code
+ * blocks (` ``` ` and `~~~`) and inline code interiors untouched.
+ */
+export function splitBoldAroundInlineCode(markdown: string): string {
+  if (!markdown.includes('`') || !markdown.includes('**')) return markdown;
+
+  const lines: { readonly content: string; readonly eol: string }[] = [];
+  let cursor = 0;
+  while (cursor < markdown.length) {
+    const nl = markdown.indexOf('\n', cursor);
+    if (nl === -1) {
+      lines.push({ content: markdown.slice(cursor), eol: '' });
+      break;
+    }
+    const hasCr = nl > cursor && markdown[nl - 1] === '\r';
+    lines.push({
+      content: markdown.slice(cursor, hasCr ? nl - 1 : nl),
+      eol: hasCr ? '\r\n' : '\n',
+    });
+    cursor = nl + 1;
+  }
+
+  let out = '';
+  let activeFence: {
+    readonly char: '`' | '~';
+    readonly length: number;
+  } | null = null;
+  let paragraphBuf = '';
+  let paragraphBqDepth = 0;
+
+  const flushParagraph = () => {
+    if (!paragraphBuf) return;
+    const trailingEolMatch = /(\r?\n)$/u.exec(paragraphBuf);
+    if (trailingEolMatch) {
+      const body = paragraphBuf.slice(0, -trailingEolMatch[0].length);
+      out += transformInlineUnit(body) + trailingEolMatch[0];
+    } else {
+      out += transformInlineUnit(paragraphBuf);
+    }
+    paragraphBuf = '';
+  };
+
+  for (const { content, eol } of lines) {
+    const bqMatch = /^(?: {0,3}>[ \t]?)*/u.exec(content);
+    const bqPrefix = bqMatch?.[0] ?? '';
+    const bqDepth = (bqPrefix.match(/>/gu) ?? []).length;
+    const stripped = content.slice(bqPrefix.length);
+
+    if (activeFence !== null) {
+      out += content + eol;
+      if (isClosingFence(stripped, activeFence)) {
+        activeFence = null;
+      }
+      continue;
+    }
+
+    const openedFence = parseOpeningFence(stripped);
+    if (openedFence) {
+      flushParagraph();
+      activeFence = openedFence;
+      out += content + eol;
+      continue;
+    }
+
+    if (/^\s*$/u.test(stripped)) {
+      flushParagraph();
+      out += content + eol;
+      continue;
+    }
+
+    if (
+      /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/u.test(
+        stripped,
+      ) ||
+      isTableDelimiterRow(stripped)
+    ) {
+      flushParagraph();
+      out += content + eol;
+      continue;
+    }
+
+    if (/^ {0,3}#{1,6}(?:\s|$)/u.test(stripped)) {
+      flushParagraph();
+      out += transformInlineUnit(content) + eol;
+      continue;
+    }
+
+    if (stripped.trimStart().startsWith('|')) {
+      flushParagraph();
+      out += transformTableRow(content) + eol;
+      continue;
+    }
+
+    const isListStart = /^\s*(?:[-*+]|\d{1,9}[.)])\s+/u.test(stripped);
+    const isAlertStart =
+      /^\s*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/u.test(stripped);
+    if (
+      paragraphBuf &&
+      (isListStart || isAlertStart || bqDepth !== paragraphBqDepth)
+    ) {
+      flushParagraph();
+    }
+
+    if (!paragraphBuf) {
+      paragraphBqDepth = bqDepth;
+    }
+    paragraphBuf += content + eol;
+  }
+
+  flushParagraph();
+  return out;
+}
+
 function normalizeTitleForComparison(value: string): string {
   return value.replace(/`/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
 }
@@ -84,14 +699,15 @@ function buildProseBody(
   title: string | undefined,
 ): string {
   const blocks: string[] = [];
-  const trimmedSummary = stripDuplicateTitleHeading(summary, title);
+  const trimmedSummary = splitBoldAroundInlineCode(
+    stripDuplicateTitleHeading(summary, title),
+  );
   if (trimmedSummary) {
     blocks.push(trimmedSummary);
   }
   for (const mdPath of markdownPaths) {
-    const cleaned = stripDuplicateTitleHeading(
-      fs.readFileSync(mdPath, 'utf8'),
-      title,
+    const cleaned = splitBoldAroundInlineCode(
+      stripDuplicateTitleHeading(fs.readFileSync(mdPath, 'utf8'), title),
     );
     if (cleaned && !blocks.includes(cleaned)) {
       blocks.push(cleaned);

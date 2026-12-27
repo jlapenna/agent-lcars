@@ -15,6 +15,7 @@ import {
   parseOutlineAnchor,
   reconstructOutlineFeedback,
 } from './feedback';
+import { splitBoldAroundInlineCode } from './outline-adapter';
 import type { ArtifactTransport } from './transport';
 
 const tempDirs: string[] = [];
@@ -1102,5 +1103,155 @@ describe('lcars artifact CLI commands', () => {
     );
     expect(conflictAfterRename).toBe(1);
     expect(err.join('\n')).toContain('Human edit conflict');
+  });
+
+  it('splits bold emphasis around inline code spans using lines from the Reviewer Personas RFC while leaving fenced code blocks untouched', async () => {
+    const dir = makeTempDir();
+    const rfcPath = path.join(dir, 'reviewer-personas-rfc.md');
+    const summaryLine =
+      'Summary: **One `{ workId }` Run per triggered role** with **at most 25% of `AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR`**.';
+    const rawRfcBody = [
+      '# RFC: Repository-Configured Pull Request Reviewer Personas (`.lcars/reviewers/`)',
+      '',
+      '```yaml',
+      '# .lcars/reviewers/prove-it/reviewer.yaml (built-in persona)',
+      'version: 1',
+      'uses: prove-it',
+      'triggers:',
+      '  paths:',
+      '    - "apps/**"',
+      '    - "libs/**"',
+      '```',
+      '',
+      '```markdown',
+      'Keep **fenced `code` spans** and `**literal**` untouched inside fences.',
+      '```',
+      '',
+      '~~~markdown',
+      'Keep **tilde-fenced `code` spans** untouched too.',
+      '~~~',
+      '',
+      '* **One `{ workId }` Run per triggered role (Author decision, Dec 26, 2026):** Each role (`baseline` plus up to `3` repository personas) executes as its own native `{ workId }` Run.',
+      "* **Advisory budget isolation:** `advisory` roles run at `priority: 'background'`, occupy at most **1 active slot fleet-wide**, consume at most **25% of `AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR`**, and shed queued runs.",
+      '* **`Round 2+` delta pruning:** Intersects `triggers.paths` with changed files.',
+      '1. **Capability-inverted `LCARS_RUN_TOKEN`:** No persona worker token can publish a GitHub `APPROVE` (`pass | block | fail`).',
+      '2. **Dual-UID sidecar sandbox (`2 CPU / 6 GiB`):** Roles declaring `execution: workspace` exclude `fitsReviewSlot` (`1 CPU / 2 GiB`).',
+      '* **Candidate preview on `.lcars/reviewers/**` PRs:** Active roles always load from `main`.',
+      '* **PR 3 (`workspace` Sandbox & `prove-it`):** Dual-UID (`1002`) sidecar execution.',
+      '',
+      '| Surface / Event | `blocking` Persona (+ `baseline`) | `advisory` Persona (Trial / Shadow) |',
+      '| :--- | :--- | :--- |',
+      '| **Live GitHub Check Run (`agent-lcars[bot]`)** | `in_progress` -> `success` or `failure` | `in_progress` -> `neutral` |',
+      '| **Holds back `agent-lcars-reviewer[bot]` review?** | **Yes** — `APPROVE` waits for all `blocking` roles | **Never** — `APPROVE` publishes immediately |',
+      '| **`pr-remediation.ts` & `Protect main` interaction** | `failingHeadChecks()` excludes `agent-lcars[bot]` reviewer Check Runs | Ignored by `pr-remediation.ts` |',
+    ].join('\n');
+    fs.writeFileSync(rfcPath, rawRfcBody);
+
+    const docId = '12121212-3434-4567-89ab-cdef01234567';
+    const { transport } = memoryTransport();
+    let submittedText = '';
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (url.endsWith('/api/collections.list')) {
+        return Response.json({ data: [{ id: 'col-1', name: 'Shares' }] });
+      }
+      if (url.endsWith('/api/documents.create')) {
+        submittedText = String(body.text ?? '');
+        return Response.json({
+          data: {
+            id: docId,
+            url: `/doc/rfc-${docId}`,
+            title: String(body.title ?? ''),
+            revision: 1,
+            text: submittedText,
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const code = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--title',
+        'RFC: Repository-Configured Pull Request Reviewer Personas (.lcars/reviewers/)',
+        '--summary',
+        summaryLine,
+        '--no-watch',
+        '--no-open',
+        rfcPath,
+      ],
+      {
+        env: { OUTLINE_AGENT_API_KEY: 'test-key' },
+        stdout: () => undefined,
+        stderr: () => undefined,
+        fetchImpl,
+        transport,
+      },
+    );
+    expect(code).toBe(0);
+
+    // Summary and body lines split `**...**` cleanly outside every inline code span.
+    expect(submittedText).toContain(
+      'Summary: **One** `{ workId }` **Run per triggered role** with **at most 25% of** `AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR`.',
+    );
+    expect(submittedText).toContain(
+      '* **One** `{ workId }` **Run per triggered role (Author decision, Dec 26, 2026):** Each role (`baseline` plus up to `3` repository personas) executes as its own native `{ workId }` Run.',
+    );
+    expect(submittedText).toContain(
+      "* **Advisory budget isolation:** `advisory` roles run at `priority: 'background'`, occupy at most **1 active slot fleet-wide**, consume at most **25% of** `AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR`, and shed queued runs.",
+    );
+    expect(submittedText).toContain(
+      '* `Round 2+` **delta pruning:** Intersects `triggers.paths` with changed files.',
+    );
+    expect(submittedText).toContain(
+      '1. **Capability-inverted** `LCARS_RUN_TOKEN`**:** No persona worker token can publish a GitHub `APPROVE` (`pass | block | fail`).',
+    );
+    expect(submittedText).toContain(
+      '2. **Dual-UID sidecar sandbox (**`2 CPU / 6 GiB`**):** Roles declaring `execution: workspace` exclude `fitsReviewSlot` (`1 CPU / 2 GiB`).',
+    );
+    expect(submittedText).toContain(
+      '* **Candidate preview on** `.lcars/reviewers/**` **PRs:** Active roles always load from `main`.',
+    );
+    expect(submittedText).toContain(
+      '* **PR 3 (**`workspace` **Sandbox &** `prove-it`**):** Dual-UID (`1002`) sidecar execution.',
+    );
+    expect(submittedText).toContain(
+      '| **Live GitHub Check Run (**`agent-lcars[bot]`**)** | `in_progress` -> `success` or `failure` | `in_progress` -> `neutral` |',
+    );
+    expect(submittedText).toContain(
+      '| **Holds back** `agent-lcars-reviewer[bot]` **review?** | **Yes** — `APPROVE` waits for all `blocking` roles | **Never** — `APPROVE` publishes immediately |',
+    );
+    expect(submittedText).toContain(
+      '| `pr-remediation.ts` **&** `Protect main` **interaction** | `failingHeadChecks()` excludes `agent-lcars[bot]` reviewer Check Runs | Ignored by `pr-remediation.ts` |',
+    );
+
+    // Fenced code blocks (` ``` ` and `~~~`) and globs inside code stay byte-for-byte untouched.
+    expect(submittedText).toContain('    - "apps/**"\n    - "libs/**"');
+    expect(submittedText).toContain(
+      '```markdown\nKeep **fenced `code` spans** and `**literal**` untouched inside fences.\n```',
+    );
+    expect(submittedText).toContain(
+      '~~~markdown\nKeep **tilde-fenced `code` spans** untouched too.\n~~~',
+    );
+
+    // Idempotent when re-run on already-normalized prose, and handles links + wrapped lines.
+    expect(splitBoldAroundInlineCode(submittedText)).toBe(submittedText);
+    expect(
+      splitBoldAroundInlineCode(
+        '**See [the `prove-it` rubric](https://example.com/apps/**) now**',
+      ),
+    ).toBe(
+      '**See** [**the** `prove-it` **rubric**](https://example.com/apps/**) **now**',
+    );
+    expect(
+      splitBoldAroundInlineCode(
+        '- **Prettier-wrapped bold phrase before\n  `someLongIdentifier` in bullet:** details.',
+      ),
+    ).toBe(
+      '- **Prettier-wrapped bold phrase before**\n  `someLongIdentifier` **in bullet:** details.',
+    );
   });
 });
