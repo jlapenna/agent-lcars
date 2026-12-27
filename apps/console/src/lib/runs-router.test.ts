@@ -1059,18 +1059,24 @@ describe('claim', () => {
   });
 
   it.each([
-    ['claude', 'pending'],
-    ['codex', 'canceled'],
+    ['claude', 'work.operator', 'first run', 'pending'],
+    ['codex', 'work.operator', 'first run', 'canceled'],
+    ['claude', 'work.reader', 'first run', 'canceled'],
+    ['claude', 'work.operator', 'retry', 'pending'],
+    ['codex', 'work.operator', 'retry', 'canceled'],
   ])(
-    "rechecks a scheduled item's creator, now granted %s, when it starts",
-    async (granted, state) => {
+    "rechecks a scheduled item's creator, now granted %s with %s, on its %s",
+    async (granted, scope, attempt, state) => {
       const { store, orchestrator, now } = fixture();
       const workId = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
       await orchestrator.request({
         taskId: { workId },
         requestId: workId,
+        // An automatic retry carries no start time of its own.
+        ...(attempt === 'retry'
+          ? { requestSource: 'auto-retry' as const }
+          : { startAt: NOW }),
         pipeline: 'claude',
-        startAt: NOW,
         params: { mode: 'implement' },
         work: {
           origin: { principal: 'user:scheduler', channel: 'api' },
@@ -1092,7 +1098,7 @@ describe('claim', () => {
             principal: 'user:scheduler',
             subjects: ['github:scheduler'],
             pipelines: [granted],
-            scopes: ['work.operator'],
+            scopes: [scope],
           },
         ]),
       );

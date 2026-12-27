@@ -1349,15 +1349,25 @@ export const runsRouter = os.router({
       const storedTask = isWorkAnchor(claimed.task)
         ? (await context.store.readTask(claimed.task))?.task
         : undefined;
-      if (claimed.startAt !== undefined && storedTask !== undefined) {
+      if (
+        storedTask?.work['startAt'] !== undefined &&
+        // An automatic successor has no `startAt` of its own: without this, a
+        // claim lost before its cancel landed would be retried unchecked.
+        (claimed.startAt !== undefined ||
+          claimed.requestSource === 'auto-retry' ||
+          claimed.requestSource === 'provider-fallback')
+      ) {
         // The creator chose when this runs, so their grant must still hold
         // now, as a schedule's must at each occurrence. No run token has left
         // this handler, so canceling interrupts no worker.
         const { origin, spec } = storedWorkPayloadSchema.parse(storedTask.work);
+        const grant = grantForPrincipal(origin.principal);
         const forbidden = workForbiddenReason(
           {
             principal: origin.principal,
-            pipelines: grantForPrincipal(origin.principal)?.pipelines ?? [],
+            pipelines: grant?.scopes.includes('work.operator')
+              ? grant.pipelines
+              : [],
           },
           spec,
         );
