@@ -10,6 +10,7 @@ import type { DeliveryLog } from './delivery-agent';
 import {
   GITHUB_SOURCE_FAILURES,
   GithubSourceError,
+  type GithubSourceFailure,
   githubSourceFailure,
 } from './github-stream-failure';
 import {
@@ -54,6 +55,28 @@ export interface GithubStreamsDeps {
   readonly now: () => number;
 }
 
+/** `lcars watch` gives up after 120 seconds. The agent must refuse and remove
+ * the registration before that, or a late confirmation would leave a watch its
+ * user saw fail. What is left covers the Console calls around the attachment,
+ * 15 seconds each: up to three before it and one for the removal. */
+const CONFIRM_WITHIN_MS = 90_000;
+const BEGIN_WITHIN_MS = 45_000;
+
+async function within(work: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new GithubSourceError('timed-out')),
+      Math.max(0, ms),
+    );
+  });
+  try {
+    await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Owns only host PR sources; existing Pub/Sub delivery still owns notices.
  * One live stream per key, shared by this host's sessions. No polling; reads
  * happen at attachment, on notifications, or after a failed read/connection.
@@ -72,8 +95,12 @@ export class GithubStreams {
     const base = deps.forwarder;
     this.forwarder = {
       ...base,
-      subscribe: (sessionId, request) =>
-        this.forSession(sessionId, async () => {
+      subscribe: (sessionId, request) => {
+        const asked = Date.now();
+        return this.forSession(sessionId, async () => {
+          // It waited behind the session's other requests; nothing is registered.
+          if (Date.now() - asked > BEGIN_WITHIN_MS)
+            return this.refuse('timed-out');
           const ordinary = await base.subscribe(sessionId, request);
           if (ordinary.ok && !ordinary.value.githubStream) return ordinary;
           if (
@@ -100,7 +127,10 @@ export class GithubStreams {
             .get(registration.key)
             ?.subscriptions.get(registration.id);
           try {
-            await this.add(registration);
+            await within(
+              this.add(registration),
+              asked + CONFIRM_WITHIN_MS - Date.now(),
+            );
             this.cancelCleanup(subscribed.value.id);
             return subscribed;
           } catch (error) {
@@ -116,14 +146,10 @@ export class GithubStreams {
               if (stream?.subscriptions.has(subscribed.value.id))
                 this.retry(stream, error);
             }
-            return {
-              ok: false,
-              error: 'unavailable',
-              message: `watch not confirmed (${reason}): ${GITHUB_SOURCE_FAILURES[reason]}`,
-              retryable: true,
-            } as const;
+            return this.refuse(reason);
           }
-        }),
+        });
+      },
       unsubscribe: async (id, expectedCreatedAt) => {
         const previous = [...this.streams.values()]
           .map((stream) => stream.subscriptions.get(id))
@@ -155,6 +181,21 @@ export class GithubStreams {
         return result;
       },
     };
+  }
+
+  private refuse(reason: GithubSourceFailure) {
+    this.deps.log({
+      level: 'warn',
+      msg: 'GitHub watch refused',
+      component: 'github-stream',
+      reason,
+    });
+    return {
+      ok: false,
+      error: 'unavailable',
+      message: `watch not confirmed (${reason}): ${GITHUB_SOURCE_FAILURES[reason]}`,
+      retryable: true,
+    } as const;
   }
 
   // A repeated watch can reuse the very same registration. Wait for an

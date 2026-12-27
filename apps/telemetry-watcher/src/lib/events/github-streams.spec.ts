@@ -210,6 +210,60 @@ describe('host GitHub stream lifecycle', () => {
       expect(t.log).toHaveBeenCalledWith(expect.objectContaining({ reason }));
     },
   );
+  it.each([false, true])(
+    'refuses a watch before the CLI gives up, and a late success revives nothing (already watched: %s)',
+    async (existing) => {
+      vi.useFakeTimers();
+      const t = setup({ existing });
+      // A read held up behind a restart's other reads.
+      const answer = await t.api.get();
+      let finish!: () => void;
+      t.api.get.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve(answer);
+          }),
+      );
+      const pending = t.subscribe();
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(await pending).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('(timed-out)'),
+      });
+      expect(t.log).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'timed-out' }),
+      );
+      finish();
+      await vi.advanceTimersByTimeAsync(5_000);
+      // Only a registration this request made is removed.
+      expect(t.rows.size).toBe(existing ? 1 : 0);
+      expect(t.metrics.githubStreamsWanted).toBe(existing ? 1 : 0);
+      expect(t.metrics.githubStreamsOpen).toBe(existing ? 1 : 0);
+    },
+  );
+  it('registers nothing for a request that waited too long to begin', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.api.get.mockImplementationOnce(() => new Promise(() => undefined));
+    const first = t.subscribe();
+    const second = t.subscribe();
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(await first).toMatchObject({ ok: false });
+    expect(await second).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('(timed-out)'),
+    });
+    expect(t.rows.size).toBe(0);
+  });
+  it('logs why it refused to join a listener that is reconnecting', async () => {
+    const t = setup();
+    await t.subscribe();
+    t.handles[0].detach();
+    expect(await t.subscribe('s2')).toMatchObject({ ok: false });
+    expect(t.log).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'reconnecting' }),
+    );
+  });
   it('retries a restored watch whose listener could not be started', async () => {
     vi.useFakeTimers();
     const t = setup({ existing: true });
