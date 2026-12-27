@@ -1508,6 +1508,8 @@ export const runClaimResponseSchema = z.strictObject({
   /** The run's Work mode. The executor launches `review` runs with its
    * smaller review shape when one is configured. */
   mode: z.string().min(1).max(64).optional(),
+  /** The run's priority. The executor labels the worker Pod with it. */
+  priority: workSpecSchema.shape.priority,
   /** A goose recipe whose admitted profile runs its tools on Claude or
    * Antigravity; the executor projects that credential only into that worker. */
   providerAuth: z.enum(['claude', 'agy']).optional(),
@@ -1880,6 +1882,8 @@ export const runsContract = {
         runner: z.string().min(1).max(256),
         placementAware: z.literal(true).optional(),
         reviewOnly: z.literal(true).optional(),
+        /** Set while a background Pod waits for room; returns other work. */
+        skipBackground: z.literal(true).optional(),
       }),
     )
     .output(runClaimResponseSchema.optional()),

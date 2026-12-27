@@ -733,6 +733,8 @@ export interface OrchestratorStore extends IssueSnapshotReader {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    /** Leaves `background` runs queued. */
+    skipBackground?: boolean;
     deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;

@@ -409,6 +409,21 @@ A full process restart is required for backend, credentials, topology or
 resource configuration changes. `--check-config` performs the environment
 checks and the read-only Kubernetes preflight described above.
 
+Each Job and its Pod carry the label `agent-lcars.priority` with the claimed
+run's priority: `urgent`, `normal` or `background`. The claim response names it.
+The executor sets no scheduling class. Homelab reads the label when the Pod is
+created and decides the order
+([homelab#5053](https://github.com/jlapenna/homelab/issues/5053)). A Pod without
+the label came from a Console or executor older than this contract, or from a
+value the executor does not know.
+
+Homelab places `background` Pods with ordinary CI, so one can wait a long time.
+It must not hold up other work: while the only waiting Pod is `background`, the
+executor claims with `skipBackground`, and the Console returns only `urgent` and
+`normal` runs. A second background run is not admitted until the first is placed.
+A waiting `urgent` or `normal` Pod keeps the one-Pending gate: only a review that
+fits the free room may pass it.
+
 ### Declared runtimes and zone executors
 
 `kubernetes.runtimes` declares per-pipeline execution runtimes for the

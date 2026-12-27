@@ -1335,6 +1335,7 @@ export const runsRouter = os.router({
         claimedBy: input.runner,
         placementAware: input.placementAware,
         reviewOnly: input.reviewOnly,
+        skipBackground: input.skipBackground,
         deferScheduledDreams: context.deferScheduledDreams,
         excludeReviews,
         automaticReviewsEnabledSince: policy.automaticReviewsEnabledSince,
@@ -1449,6 +1450,7 @@ export const runsRouter = os.router({
         ...(typeof claimed.params?.['mode'] === 'string'
           ? { mode: claimed.params['mode'] }
           : {}),
+        priority: claimed.priority ?? 'normal',
         ...(claimed.pipeline === 'goose' &&
         (claimed.params?.['providerAuth'] === 'claude' ||
           claimed.params?.['providerAuth'] === 'agy')
