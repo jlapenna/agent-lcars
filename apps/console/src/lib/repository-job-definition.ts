@@ -701,10 +701,20 @@ export function renderHarnessJobPrompt(
         : JSON.stringify(baseline);
   const trimmedArtifacts = artifactInstructions.trim();
   const artifactSuffix = trimmedArtifacts ? `\n\n${trimmedArtifacts}` : '';
-  if (definition.workflow)
-    return workDescriptionSchema.parse(
-      renderWorkflowJobPrompt(definition, parameters, artifactSuffix),
+  if (definition.workflow) {
+    const full = renderWorkflowJobPrompt(
+      definition,
+      parameters,
+      artifactSuffix,
     );
+    // Admission checked the brief without artifact instructions, so that form
+    // always fits; a throw here would leave the admitted job busy.
+    return workDescriptionSchema.parse(
+      fitsWorkDescription(full)
+        ? full
+        : renderWorkflowJobPrompt(definition, parameters, ''),
+    );
+  }
   const build = (baselineText: string, suffix = artifactSuffix) => {
     const values: Record<string, string> = {
       repository: definition.repository,

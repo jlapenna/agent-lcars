@@ -81,6 +81,11 @@ describe('workflow scripts', () => {
     ['a syntax error', `${script}\nconst = 1`, /Unexpected token/],
     ['a later export', `${script}\nexport const y = 1`, /import.*export/],
     ['a later import', `${script}\nimport fs from 'fs'`, /import/],
+    [
+      'a dynamic import',
+      `${script}\nawait import('./helper.js')`,
+      /cannot import/,
+    ],
     ['no meta', `const x = 1\n${script}`, /must start with/],
     [
       'a computed meta',
@@ -118,6 +123,24 @@ describe('workflow jobs', () => {
     });
     expect(text).not.toContain('export const meta');
     expect(text).toContain('## Artifact outputs');
+  });
+
+  it('drops artifact instructions that no longer fit an admitted brief', () => {
+    const definition = define();
+    const render = (areas: string, artifacts = '') =>
+      renderHarnessJobPrompt(definition, { areas }, null, artifacts);
+    let size = 250_000;
+    const fits = (length: number) => {
+      try {
+        return Boolean(render('x'.repeat(length)));
+      } catch {
+        return false;
+      }
+    };
+    while (fits(size + 100)) size += 100;
+    expect(fits(size)).toBe(true);
+    const text = render('x'.repeat(size), `## Artifact ${'y'.repeat(500)}`);
+    expect(text).toBe(render('x'.repeat(size)));
   });
 
   it.each([

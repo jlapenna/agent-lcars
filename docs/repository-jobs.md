@@ -219,8 +219,8 @@ must survive.
   report; the agent never does the work itself instead, and the run's one
   correction round may only restart a script that failed. `agent()` returns
   `null` when a subagent fails, so a script must check for it.
-- The catalog parses the script without running it. A syntax error, an
-  `import` or second `export`, a missing
+- The catalog parses the script without running it. A syntax error, any
+  `import` (static or dynamic), a second `export`, a missing
   `meta` first statement, or a `meta` that is not a plain literal with `name`,
   `description` and optional `phases` makes the definition invalid. Jobs ›
   Overview lists the phases.
@@ -235,8 +235,10 @@ must survive.
   start the whole script again, so work that opens one belongs in a prompt job
   or an LCARS workflow.
 - A Console release from before this feature cannot read a catalog that holds a
-  workflow job, and all jobs stop there. Before rolling back that far, give the
-  job a prompt under the same name and let the current release refresh it.
+  workflow job, and all jobs stop there. Before rolling back that far, let its
+  active run finish reconciling, give the job a prompt under the same name with
+  `previousSuccessfulResult: false`, let the current release refresh it, and
+  wait for one successful prompt run to replace the stored baseline.
   Deleting the job is not enough: the catalog keeps a deleted job's definition.
 - A retry after a lost worker starts the script from the beginning.
 

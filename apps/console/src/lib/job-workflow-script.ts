@@ -1,4 +1,10 @@
-import { type Expression, parse, type Pattern } from 'acorn';
+import {
+  type Expression,
+  parse,
+  type Pattern,
+  type Token,
+  tokTypes,
+} from 'acorn';
 import { z } from 'zod';
 
 /** What the catalog keeps from a Claude Code workflow script's `meta`. */
@@ -66,10 +72,22 @@ export function parseWorkflowScript(
     throw new Error('Workflow must start with `export const meta = { … }`');
   // Claude Code runs the rest as the body of an async function, where module
   // syntax such as a second export is an error.
+  const tokens: Token[] = [];
   parse(`(async () => {${text.slice(first!.end)}\n})`, {
     ecmaVersion: 'latest',
     sourceType: 'script',
+    onToken: tokens,
   });
+  // Claude Code also refuses a dynamic import, and only this file is staged.
+  if (
+    tokens.some(
+      ({ type }, index) =>
+        type === tokTypes._import &&
+        tokens[index - 1]?.type !== tokTypes.dot &&
+        tokens[index + 1]?.type === tokTypes.parenL,
+    )
+  )
+    throw new Error('Workflow scripts cannot import other files');
   return jobWorkflowSchema
     .extend({ name: z.string().min(1) })
     .transform(({ description, phases }) => ({ description, phases }))
