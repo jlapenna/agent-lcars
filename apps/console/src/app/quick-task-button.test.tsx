@@ -102,10 +102,30 @@ describe('Task follow-up', () => {
     );
   }
 
+  it('renders the latest response as Markdown without loading remote images', async () => {
+    const options = followUp();
+    options.context.message =
+      'See [report](https://example.com/report).\n\n' +
+      '- **Setup:** Run `backup`.\n- **Undo:** Remove the job.\n\n' +
+      '![pixel](https://example.com/pixel.png)';
+    await openFollowUp(options);
+
+    const report = await screen.findByRole(
+      'link',
+      { name: 'report' },
+      { timeout: 5_000 },
+    );
+    expect(report).toHaveAttribute('href', 'https://example.com/report');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText('Setup:', { selector: 'strong' })).toBeVisible();
+    expect(screen.getByText('backup', { selector: 'code' })).toBeVisible();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
   it('keeps one draft across outcomes and dismissal, then continues the same task', async () => {
     const options = followUp();
     await openFollowUp(options);
-    expect(screen.getByText('Backups are verified.')).toBeVisible();
+    expect(await screen.findByText('Backups are verified.')).toBeVisible();
     expect(
       screen.getByRole('radio', { name: 'Continue this task' }),
     ).toBeChecked();
