@@ -121,8 +121,14 @@ describe('slack-markdown', () => {
       expect(fenceLines.length % 2).toBe(0);
     }
 
-    // Escaped backticks in prose never emit a raw Slack code fence.
+    // Escaped backticks and inline triple-backtick spans never open a raw Slack code fence.
     expect(markdownToMrkdwn('\\`\\`\\`not a fence')).not.toContain('```');
+    expect(
+      markdownToMrkdwn('```npm test``` passes now.\nNext line stays prose.'),
+    ).toBe('`npm test` passes now.\nNext line stays prose.');
+    expect(markdownToMrkdwn('`` `quoted` `` and ```unclosed ``ok``')).toBe(
+      '`ʼquotedʼ` and `\u200b``unclosed `ok`',
+    );
 
     // Tiny budget truncating on a fence boundary emits no partial `` marker.
     expect(

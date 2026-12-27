@@ -241,11 +241,11 @@ export async function interact(input: Interaction, context: Context) {
       const receipt = await tx.get(refUpdate);
       const digest = createHash('sha256')
         .update(
-          JSON.stringify([
-            input.text ?? null,
-            input.blocks ?? null,
-            input.surface ?? null,
-          ]),
+          JSON.stringify(
+            input.surface
+              ? [input.text ?? null, input.surface]
+              : [input.text, input.blocks],
+          ),
         )
         .digest('hex');
       if (receipt.exists) {

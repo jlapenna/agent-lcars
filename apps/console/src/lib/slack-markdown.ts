@@ -200,6 +200,25 @@ function slackLink(rawUrl: string, rawLabel?: string): string {
   return `<${formatSlackHref(url)}|${label}>`;
 }
 
+function findExactBacktickClose(
+  text: string,
+  from: number,
+  ticks: number,
+): number {
+  let pos = from;
+  while (pos < text.length) {
+    if (text[pos] !== '`') {
+      pos++;
+      continue;
+    }
+    let run = 0;
+    while (text[pos + run] === '`') run++;
+    if (run === ticks) return pos;
+    pos += run;
+  }
+  return -1;
+}
+
 function readBracketed(text: string, start: number): [string, number] | null {
   if (text[start] !== '[') return null;
   let depth = 0;
@@ -213,8 +232,11 @@ function readBracketed(text: string, start: number): [string, number] | null {
     if (ch === '`') {
       let ticks = 0;
       while (text[i + ticks] === '`') ticks++;
-      const close = text.indexOf('`'.repeat(ticks), i + ticks);
-      if (close === -1) return null;
+      const close = findExactBacktickClose(text, i + ticks, ticks);
+      if (close === -1) {
+        i += ticks;
+        continue;
+      }
       i = close + ticks;
       continue;
     }
@@ -323,8 +345,11 @@ function findClosingDelimiter(
     if (text[i] === '`') {
       let ticks = 0;
       while (text[i + ticks] === '`') ticks++;
-      const close = text.indexOf('`'.repeat(ticks), i + ticks);
-      if (close === -1) break;
+      const close = findExactBacktickClose(text, i + ticks, ticks);
+      if (close === -1) {
+        i += ticks;
+        continue;
+      }
       i = close + ticks;
       continue;
     }
@@ -373,14 +398,24 @@ function formatInline(text: string, allowLinks = true): string {
     if (text[i] === '`') {
       let ticks = 0;
       while (text[i + ticks] === '`') ticks++;
-      const fence = '`'.repeat(ticks);
-      const close = text.indexOf(fence, i + ticks);
+      const close = findExactBacktickClose(text, i + ticks, ticks);
       if (close !== -1) {
-        const inner = text.slice(i + ticks, close).replaceAll('`', 'ʼ');
+        let rawInner = text.slice(i + ticks, close);
+        if (
+          rawInner.length >= 2 &&
+          rawInner.startsWith(' ') &&
+          rawInner.endsWith(' ') &&
+          rawInner.trim().length > 0
+        )
+          rawInner = rawInner.slice(1, -1);
+        const inner = rawInner.replaceAll('`', 'ʼ');
         out += `\`${escapeMrkdwn(inner || ' ')}\``;
         i = close + ticks;
         continue;
       }
+      out += '`'.repeat(ticks);
+      i += ticks;
+      continue;
     }
     if (allowLinks && (text[i] === '[' || text.startsWith('![', i))) {
       const bang = text[i] === '!';
@@ -530,9 +565,10 @@ export function markdownToMrkdwn(markdown: string): string {
       }
       if (close + 3 === trimmed.length) continue;
     }
-    const open = /^\s*(`{3,}|~{3,})/u.exec(line);
+    const open = /^[ \t]*(`{3,}|~{3,})/u.exec(line);
     const marker = open?.[1];
-    if (marker) {
+    const info = open ? line.slice(open[0].length) : '';
+    if (marker && !(marker[0] === '`' && info.includes('`'))) {
       fence = { char: marker[0] ?? '`', length: marker.length, lines: [] };
       continue;
     }
