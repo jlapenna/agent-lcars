@@ -1064,6 +1064,9 @@ describe('claim', () => {
     ['claude', 'work.reader', 'first run', 'canceled'],
     ['claude', 'work.operator', 'retry', 'pending'],
     ['codex', 'work.operator', 'retry', 'canceled'],
+    // The item asks for claude; its fallback runs on codex.
+    ['codex', 'work.operator', 'fallback', 'pending'],
+    ['claude', 'work.operator', 'fallback', 'canceled'],
   ])(
     "rechecks a scheduled item's creator, now granted %s with %s, on its %s",
     async (granted, scope, attempt, state) => {
@@ -1073,10 +1076,15 @@ describe('claim', () => {
         taskId: { workId },
         requestId: workId,
         // An automatic retry carries no start time of its own.
-        ...(attempt === 'retry'
-          ? { requestSource: 'auto-retry' as const }
-          : { startAt: NOW }),
-        pipeline: 'claude',
+        ...(attempt === 'first run'
+          ? { startAt: NOW }
+          : {
+              requestSource:
+                attempt === 'retry'
+                  ? ('auto-retry' as const)
+                  : ('provider-fallback' as const),
+            }),
+        pipeline: attempt === 'fallback' ? 'codex' : 'claude',
         params: { mode: 'implement' },
         work: {
           origin: { principal: 'user:scheduler', channel: 'api' },
@@ -1109,7 +1117,7 @@ describe('claim', () => {
             orchestrator,
             now,
             ...context,
-            principal: executorPrincipal(['claude']),
+            principal: executorPrincipal(['claude', 'codex']),
           },
           'POST',
           '/runs/claim',

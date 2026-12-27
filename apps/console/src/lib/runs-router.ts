@@ -1369,7 +1369,8 @@ export const runsRouter = os.router({
               ? grant.pipelines
               : [],
           },
-          spec,
+          // A fallback runs on another agent than the spec names.
+          { ...spec, pipeline: claimed.pipeline },
         );
         if (forbidden !== undefined) {
           const canceled = await context.orchestrator.cancel(
