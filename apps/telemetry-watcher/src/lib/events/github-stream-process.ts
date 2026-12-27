@@ -50,7 +50,8 @@ function runGh(args: readonly string[]): Promise<string> {
         if (error)
           reject(
             new GithubSourceError(
-              error.killed
+              // null: killed by the timeout, not for too much output
+              error.killed && error.code === null
                 ? 'timed-out'
                 : classifyGhFailure(error.code, stderr),
             ),
