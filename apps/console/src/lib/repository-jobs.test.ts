@@ -778,6 +778,9 @@ it('bounds recipe and harness timeouts and maxAttempts within Pod deadlines', ()
   expect(gooseJobExecutionSchema.shape.timeout.safeParse('46m').success).toBe(
     false,
   );
+  expect(
+    gooseJobExecutionSchema.shape.priority.safeParse('urgent').success,
+  ).toBe(false);
   expect(gooseJobExecutionSchema.shape.maxAttempts.safeParse(1).success).toBe(
     true,
   );
@@ -1231,6 +1234,29 @@ describe('provider-limit fallback', () => {
 });
 
 describe('operational extensions: maxAttempts, manual-only, native harness and apphosting', () => {
+  it.each([
+    [undefined, 'background'],
+    ['normal', 'normal'],
+  ] as const)(
+    'runs a job that asks for %s priority as %s work',
+    async (requested, expected) => {
+      const f = fixture();
+      f.definition.job.execution.priority = requested;
+      const occurrence = await f.jobs.admit(
+        f.id,
+        'priority',
+        'user:joe',
+        'manual',
+        f.definition.digest,
+      );
+      const taskId = { workId: occurrence.workId };
+      const [run] = await f.native.listRuns(taskId);
+      expect(run?.priority).toBe(expected);
+      const task = (await f.native.readTask(taskId))!.task;
+      expect(task.work['spec']).toMatchObject({ priority: expected });
+    },
+  );
+
   it('retries a maxAttempts=2 job once on worker loss and reconciles the highest generation after all claims retire', async () => {
     const f = fixture();
     f.definition.job.execution.maxAttempts = 2;
@@ -1379,6 +1405,7 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
             profile: 'repository',
             timeout: '60m',
             maxAttempts: 2,
+            ...(name === 'onduty-daily' ? { priority: 'normal' } : {}),
             resources: {
               requests: { ...allocation },
               limits: { ...allocation },
@@ -1442,6 +1469,9 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
       expect(spec.pipeline).toBe('opencode');
       expect(spec.deliverable).toBe('report');
       expect(spec.fallbackPipelines).toEqual(['claude']);
+      expect(spec.priority).toBe(
+        name === 'onduty-daily' ? 'normal' : 'background',
+      );
       expect(spec.description).toContain('Inspect fleet over 24h.');
       expect(spec.description).toContain('Prior report:\nnone');
 
