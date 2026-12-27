@@ -195,6 +195,14 @@ export const repositoryJobSchema = z
   })
   .superRefine((job, ctx) => {
     if (isHarnessJobExecution(job.execution)) {
+      if (job.execution.workflow && job.result.contract === 'deliverable-v1') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['result', 'contract'],
+          // Correcting a pull request would start the whole script again.
+          message: 'Workflow jobs require the report-v1 result contract',
+        });
+      }
       if (job.execution.workflow && job.state.previousSuccessfulResult) {
         ctx.addIssue({
           code: 'custom',
@@ -671,9 +679,9 @@ ${args}
 \`\`\`
 
 3. The tool returns before the workflow finishes. End your turn; the runner keeps this session alive and the result starts your next turn. Do not poll, sleep or do the work meanwhile.
-4. The workflow returns the report as a string. Deliver that string unchanged as this run's report, followed only by artifact links this brief asks for. When the job delivers a pull request, check that the workflow opened it and settle the run on it.
+4. The workflow returns the report as a string. Deliver that string unchanged as this run's report, followed only by artifact links this brief asks for.
 
-If the script cannot be read, the Workflow tool is unavailable, or the workflow fails or returns anything but a non-empty string, state the exact error and finish without a report or outcome record. Never edit the script, write a replacement report or do its work yourself.${artifactSuffix}`;
+If the script cannot be read, the Workflow tool is unavailable, or the workflow fails or returns anything but a non-empty string, state the exact error and finish without a report or outcome record. Never edit the script, write a replacement report or do its work yourself. If you are later asked to finish this run and the workflow had returned its report, deliver that report. If it had failed, you may only start the same workflow once more; if it fails again, finish the same way.${artifactSuffix}`;
 }
 
 /** Renders a native harness job's committed `prompt.md` with fixed inputs,

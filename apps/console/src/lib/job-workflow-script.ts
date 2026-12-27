@@ -52,7 +52,6 @@ export function parseWorkflowScript(
   const [first] = parse(text, {
     ecmaVersion: 'latest',
     sourceType: 'module',
-    // Claude Code runs the script as the body of an async function.
     allowReturnOutsideFunction: true,
   }).body;
   const declaration =
@@ -65,6 +64,12 @@ export function parseWorkflowScript(
       : undefined;
   if (meta?.id.type !== 'Identifier' || meta.id.name !== 'meta' || !meta.init)
     throw new Error('Workflow must start with `export const meta = { … }`');
+  // Claude Code runs the rest as the body of an async function, where module
+  // syntax such as a second export is an error.
+  parse(`(async () => {${text.slice(first!.end)}\n})`, {
+    ecmaVersion: 'latest',
+    sourceType: 'script',
+  });
   return jobWorkflowSchema
     .extend({ name: z.string().min(1) })
     .transform(({ description, phases }) => ({ description, phases }))

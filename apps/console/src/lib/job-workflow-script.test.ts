@@ -20,7 +20,12 @@ return found.join()
 const size = { cpu: 2, memory: '6Gi', storage: '24Gi' };
 
 function define(
-  overrides: { execution?: object; state?: object; inputs?: object } = {},
+  overrides: {
+    execution?: object;
+    state?: object;
+    inputs?: object;
+    contract?: string;
+  } = {},
   text = script,
 ) {
   return parseJobDefinition(
@@ -52,7 +57,10 @@ function define(
       ],
       concurrency: { maxRuns: 1, overlap: 'skip' },
       state: overrides.state ?? { previousSuccessfulResult: false },
-      result: { contract: 'report-v1', requiredArtifacts: ['report.md'] },
+      result: {
+        contract: overrides.contract ?? 'report-v1',
+        requiredArtifacts: ['report.md'],
+      },
     }),
     text,
   );
@@ -71,6 +79,8 @@ describe('workflow scripts', () => {
 
   it.each([
     ['a syntax error', `${script}\nconst = 1`, /Unexpected token/],
+    ['a later export', `${script}\nexport const y = 1`, /import.*export/],
+    ['a later import', `${script}\nimport fs from 'fs'`, /import/],
     ['no meta', `const x = 1\n${script}`, /must start with/],
     [
       'a computed meta',
@@ -116,6 +126,7 @@ describe('workflow jobs', () => {
     ['another harness', { execution: { harness: 'codex' } }],
     ['a fallback', { execution: { fallbackHarnesses: ['codex'] } }],
     ['a baseline', { state: { previousSuccessfulResult: true } }],
+    ['a pull request result', { contract: 'deliverable-v1' }],
     ['a reserved input', { inputs: { repository: 'x' } }],
   ])('refuses %s', (_, overrides) => {
     expect(() => define(overrides)).toThrow();

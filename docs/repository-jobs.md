@@ -216,19 +216,27 @@ must survive.
   `state.previousSuccessfulResult` must be `false`.
 - The script returns the job's report as a non-empty string. Any other return
   value, a script error or an unavailable Workflow tool ends the run without a
-  report; the agent never does the work itself instead. `agent()` returns
+  report; the agent never does the work itself instead, and the run's one
+  correction round may only restart a script that failed. `agent()` returns
   `null` when a subagent fails, so a script must check for it.
-- The catalog parses the script without running it. A syntax error, a missing
+- The catalog parses the script without running it. A syntax error, an
+  `import` or second `export`, a missing
   `meta` first statement, or a `meta` that is not a plain literal with `name`,
   `description` and optional `phases` makes the definition invalid. Jobs ›
   Overview lists the phases.
-- The run reads the script from the pinned definition commit. The result
-  contract, admission, schedule, veto, resources and profile are those of any
+- The run reads the script from the pinned definition commit. The
+  admission, schedule, veto, resources and profile are those of any
   native harness job.
 - Every subagent runs in the job's one container and spends the same Claude
   subscription, but the job takes one run slot. Keep the fan-out small, and
   leave wide or long work to an LCARS workflow, whose steps are queued and
   admitted separately.
+- The result contract must be `report-v1`. Correcting a pull request would
+  start the whole script again, so work that opens one belongs in a prompt job
+  or an LCARS workflow.
+- A Console release from before this feature cannot read a catalog that holds a
+  workflow job, and all jobs stop there. Before rolling back that far, remove
+  the job and let the current release refresh, which drops its definition.
 - A retry after a lost worker starts the script from the beginning.
 
 Print mode abandons background work after ten idle minutes. The run brief marks

@@ -18,7 +18,7 @@ subagents.
 | Several pull requests, a merge gate, or more than 80 minutes | LCARS workflow                                                        |
 | Different harnesses or repositories, or provider fallback    | LCARS workflow                                                        |
 | A step a person may answer, or that must survive a lost pod  | LCARS workflow                                                        |
-| Many quick checks combined into one report or pull request   | Claude Code workflow job                                              |
+| Many quick checks combined into one report                   | Claude Code workflow job                                              |
 | One line of work                                             | An ordinary [prompt job](repository-jobs.md) or native Work, no graph |
 
 In this document and the Console, "workflow" alone means the LCARS kind.
