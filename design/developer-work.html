@@ -566,7 +566,7 @@ function resultLink(t){
   return `<a data-od-id="output-${t.id}" class="pull output" href="${escapeText(url(active,repo,t.id,true))}">${icon(t.pr?'pull':'file')}${t.pr?'PR #'+t.pr:'Report'}${icon('arrow')}</a>`;
 }
 // A queued or restarting run has no agent to read a message yet.
-const takesReplies = t => t.kind==='running'&&!['Queued','Retrying','Resuming'].includes(t.stage);
+const takesReplies = t => t.kind==='running'&&!['Queued','Scheduled','Retrying','Resuming'].includes(t.stage);
 function actionButton(t,detail=false){
   if(t.kind==='done')return detail?`<button class="btn btn-primary" data-action="follow-up" data-id="${t.id}" aria-haspopup="dialog">${icon('reply')}Follow up</button>`:'';
   if(t.kind==='cancelled')return '';
@@ -684,6 +684,7 @@ function changed(t){
   if(info?.failedCheck)return info.failedCheck.name+' failed on PR #'+t.pr+'. '+info.failedCheck.reason;
   if(info?.merge==='Merged')return 'PR #'+t.pr+' merged. The watcher now skips temporary files. '+(t.verified?'Production matches the merged revision.':'Deployment is still unknown.');
   if(t.kind==='cancelled')return 'You cancelled this work. The conversation is still available.';
+  if(t.stage==='Scheduled')return 'Starts '+new Date(t.startAt).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})+'. Work hasn’t started yet.';
   if(t.stage==='Queued')return 'Your request is queued. Work hasn’t started yet.';
   if(t.stage==='Retrying')return 'Retry accepted. The original request is running again.';
   if(t.stage==='Resuming')return 'Your response was accepted. Work has resumed.';
@@ -825,14 +826,15 @@ function newWork(from){
     ${option?`<div class="field"><label for="origin">Source reference</label><textarea name="origin" class="input" rows="2" id="origin" data-od-id="source-reference" required maxlength="180">${escapeText(draft.origin)}</textarea></div>`:''}
     ${t?.kind==='running'?'<div class="meta">This starts a separate task. The current run continues unchanged.</div>':''}
     ${messageField('Instruction',draft.text)}
-    <details ${draft.branch?'open':''}><summary data-od-id="optional-settings">Optional settings</summary>
+    <details ${draft.branch||draft.startAt?'open':''}><summary data-od-id="optional-settings">Optional settings</summary>
       <div class="field"><label for="branch">Base branch</label><input name="branch" class="input" data-od-id="branch" id="branch" maxlength="120" placeholder="Repository default" value="${escapeText(draft.branch)}"></div>
+      <div class="field"><label for="start-at">Start at</label><input type="datetime-local" name="startAt" class="input" data-od-id="start-at" id="start-at" value="${escapeText(draft.startAt)}"><div class="meta">Leave empty to start now. Your local time.</div></div>
     </details>`;
   showDialog('New work',body,draft.type==='Report'?'Start report':'Start work',data=>{
-    const text=data.text.trim(), first=text.split('\n')[0];
-    const t={id:Math.max(...state.items.map(item=>item.id))+1,repo:+data.repo,kind:'running',stage:'Queued',type:data.type,branch:data.branch.trim(),origin:data.origin?.trim(),title:first.length>86?first.slice(0,85)+'…':first,request:text,updated:Date.now()};
+    const text=data.text.trim(), first=text.split('\n')[0], later=data.startAt&&new Date(data.startAt)>new Date();
+    const t={id:Math.max(...state.items.map(item=>item.id))+1,repo:+data.repo,kind:'running',stage:later?'Scheduled':'Queued',startAt:later?data.startAt:'',type:data.type,branch:data.branch.trim(),origin:data.origin?.trim(),title:first.length>86?first.slice(0,85)+'…':first,request:text,updated:Date.now()};
     state.items.unshift(t);save();collapsed.delete('progress');
-    go(url('overview',repo===-1?-1:t.repo,option?t.id:'',false,''));notify(data.type+' queued in '+repos[t.repo]);
+    go(url('overview',repo===-1?-1:t.repo,option?t.id:'',false,''));notify(data.type+(later?' scheduled in ':' queued in ')+repos[t.repo]);
   },key);
   modal.querySelector('form').addEventListener('change',()=>{
     modal.querySelector('[type=submit]').textContent=modal.querySelector('[name=type]:checked')?.value==='Report'?'Start report':'Start work';
@@ -841,12 +843,12 @@ function newWork(from){
 function cancelWork(t){
   if(t.kind!=='running')return;
   const body=`<p>${escapeText(t.title)}</p><div class="meta wrap">${repos[t.repo]} · ${source(t)}</div>
-    <p>This stops the ${t.stage==='Queued'?'queued request':'current run'}. You can still read the conversation in Results.</p>`;
+    <p>This stops the ${['Queued','Scheduled'].includes(t.stage)?t.stage.toLowerCase()+' request':'current run'}. You can still read the conversation in Results.</p>`;
   showDialog('Cancel work?',body,'Confirm cancellation',()=>{
     t.kind='cancelled';t.stage='Cancelled';t.updated=Date.now();
     (t.thread ||= []).push({who:'You',text:'Cancelled this work.',at:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})});
     collapsed.delete('results');save();render();notify('Work cancelled · '+source(t));
-  },'',t.stage==='Queued'?'Keep queued':'Keep running');
+  },'',['Queued','Scheduled'].includes(t.stage)?'Keep '+t.stage.toLowerCase():'Keep running');
 }
 function resume(t,text,status){
   const queue=queuePosition(t);
