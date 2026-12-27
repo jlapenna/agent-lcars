@@ -6,7 +6,7 @@ import {
   MemoryStore,
   Orchestrator,
 } from '@agent-lcars/orchestrator';
-import { workSpecSchema } from '@agent-lcars/work';
+import { storedWorkPayloadSchema, workSpecSchema } from '@agent-lcars/work';
 import { deriveItemState } from '@agent-lcars/work/derive';
 import { describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml, stringify } from 'yaml';
@@ -1253,7 +1253,10 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
       const [run] = await f.native.listRuns(taskId);
       expect(run?.priority).toBe(expected);
       const task = (await f.native.readTask(taskId))!.task;
-      expect(task.work['spec']).toMatchObject({ priority: expected });
+      // The runner's brief is refused unless the stored payload parses.
+      expect(storedWorkPayloadSchema.parse(task.work).spec.priority).toBe(
+        expected,
+      );
     },
   );
 
