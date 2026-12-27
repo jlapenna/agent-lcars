@@ -126,10 +126,12 @@ async function seedQueuedRun(
     /** Mirrors the explicit dispatch behavior persisted by native admission
      *  and redispatch; used by the brief resume tests below. */
     params?: Record<string, string>;
+    priority?: 'urgent' | 'normal' | 'background';
   },
 ): Promise<string> {
   const pipeline = opts.pipeline ?? 'claude';
   const outcome = await orchestrator.request({
+    ...(opts.priority === undefined ? {} : { priority: opts.priority }),
     taskId: { workId: opts.workId },
     requestId: opts.workId,
     pipeline,
@@ -599,6 +601,31 @@ describe('claim mode', () => {
     expect(claimed.status).toBe(200);
     expect(claimed.json).toMatchObject({ mode: 'review' });
   });
+});
+
+describe('claim priority', () => {
+  it.each([
+    { priority: 'background' as const, expected: 'background' },
+    { priority: undefined, expected: 'normal' },
+  ])(
+    'returns $expected so the executor can label its Pod',
+    async ({ priority, expected }) => {
+      const f = fixture();
+      await seedQueuedRun(f.store, f.orchestrator, {
+        workId: wid('claim-priority'),
+        now: NOW,
+        ...(priority === undefined ? {} : { priority }),
+      });
+      const claimed = await call(
+        { ...f, ...context, principal: executorPrincipal() },
+        'POST',
+        '/runs/claim',
+        { runner: 'executor', placementAware: true },
+      );
+      expect(claimed.status).toBe(200);
+      expect(claimed.json).toMatchObject({ priority: expected });
+    },
+  );
 });
 
 describe('placement observations', () => {

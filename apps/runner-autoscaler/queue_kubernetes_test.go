@@ -379,6 +379,29 @@ func TestMemoryStateIsolatesGooseWithoutReadingSecret(t *testing.T) {
 	}
 }
 
+// Homelab's admission policy orders Queue Pods by this label, so the Pod must
+// carry it, and a value it does not know must not make the Job invalid.
+func TestQueueJobLabelsItsPodWithTheRunPriority(t *testing.T) {
+	q, _ := kubeQueueFixture(queueReadyNode())
+	for priority, want := range map[string]string{
+		"urgent": "urgent", "normal": "normal", "background": "background",
+		"": "", "not a label value!": "",
+	} {
+		job, err := q.job(directRunnerLaunch{runID: "work:priority/r1", pipeline: "codex", priority: priority})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, got := range map[string]map[string]string{"Job": job.Labels, "Pod": job.Spec.Template.Labels} {
+			if value, present := got["agent-lcars.priority"]; value != want || present != (want != "") {
+				t.Errorf("priority %q: %s label = %q (present %v), want %q", priority, name, value, present, want)
+			}
+			if got[queueJobLabel] != "true" {
+				t.Errorf("priority %q: %s lost the queue-job label", priority, name)
+			}
+		}
+	}
+}
+
 func TestQueueJobProjectsProviderTokenOnlyForItsRecipeHarness(t *testing.T) {
 	q, _ := kubeQueueFixture(queueReadyNode())
 	allocation := map[string]string{"cpu": "2", "memory": "6Gi", "ephemeral-storage": "24Gi"}

@@ -1449,6 +1449,7 @@ export const runsRouter = os.router({
         ...(typeof claimed.params?.['mode'] === 'string'
           ? { mode: claimed.params['mode'] }
           : {}),
+        priority: claimed.priority ?? 'normal',
         ...(claimed.pipeline === 'goose' &&
         (claimed.params?.['providerAuth'] === 'claude' ||
           claimed.params?.['providerAuth'] === 'agy')

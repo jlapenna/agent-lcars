@@ -28,6 +28,9 @@ type directRunnerLaunch struct {
 	// mode is the claimed run's Work mode ("review", "implement", ...), used
 	// to pick the Job's resource shape and identify its mode in inventory.
 	mode string
+	// priority is the claimed run's priority, used only to label its Job and
+	// Pod for the cluster's scheduling order.
+	priority string
 	// providerAuth is a goose recipe's admitted tool harness ("claude", "agy"
 	// or empty). It selects the one extra provider credential the worker gets.
 	providerAuth string
@@ -79,6 +82,7 @@ type claimResponse struct {
 	WorkID         string `json:"workId"`
 	Pipeline       string `json:"pipeline"`
 	Mode           string `json:"mode"`
+	Priority       string `json:"priority"`
 	ProviderAuth   string `json:"providerAuth"`
 	Token          string `json:"token"`
 	ExpiresAt      string `json:"expiresAt"`
@@ -201,6 +205,7 @@ func pollOnceWithOutcome(cfg queueExecutorConfig) (queuePollOutcome, error) {
 		runToken:     claimed.Token,
 		pipeline:     claimed.Pipeline,
 		mode:         claimed.Mode,
+		priority:     claimed.Priority,
 		providerAuth: claimed.ProviderAuth,
 		consoleURL:   cfg.consoleURL,
 		runner:       cfg.runnerName,

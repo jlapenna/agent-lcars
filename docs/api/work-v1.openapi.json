@@ -24448,6 +24448,11 @@
                       "minLength": 1,
                       "maxLength": 64
                     },
+                    "priority": {
+                      "default": "normal",
+                      "type": "string",
+                      "enum": ["urgent", "normal", "background"]
+                    },
                     "providerAuth": {
                       "type": "string",
                       "enum": ["claude", "agy"]
@@ -24459,7 +24464,13 @@
                       "type": "string"
                     }
                   },
-                  "required": ["runId", "pipeline", "token", "expiresAt"],
+                  "required": [
+                    "runId",
+                    "pipeline",
+                    "priority",
+                    "token",
+                    "expiresAt"
+                  ],
                   "additionalProperties": false
                 }
               }

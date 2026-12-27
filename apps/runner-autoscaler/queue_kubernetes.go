@@ -43,6 +43,21 @@ const queueRunnerAnnotation = "agent-lcars.claimed-by"
 // It never takes part in claim identity or recovery matching.
 const queuePipelineAnnotation = "agent-lcars.pipeline"
 
+// queuePriorityLabel carries the run's priority to Homelab's admission policy,
+// which owns the scheduling order (homelab#5053).
+const queuePriorityLabel = "agent-lcars.priority"
+
+// queueJobLabels labels a queue Job and its Pod. An unknown priority is left
+// off, so a new Console value cannot make the Job invalid.
+func queueJobLabels(priority string) map[string]string {
+	jobLabels := map[string]string{queueJobLabel: "true"}
+	switch priority {
+	case "urgent", "normal", "background":
+		jobLabels[queuePriorityLabel] = priority
+	}
+	return jobLabels
+}
+
 // jobExitMeta is the metrics metadata of a terminal queue Job: its pipeline
 // annotation and its wall time from start to the terminal condition.
 func jobExitMeta(j batch.Job) exitMeta {
@@ -759,7 +774,7 @@ func (q *kubernetesQueue) job(l directRunnerLaunch) (*batch.Job, error) {
 	job := &batch.Job{
 		ObjectMeta: meta.ObjectMeta{
 			Name: name, Namespace: q.config.Namespace,
-			Labels:      map[string]string{queueJobLabel: "true"},
+			Labels:      queueJobLabels(l.priority),
 			Annotations: annotations,
 		},
 		Spec: batch.JobSpec{
@@ -771,7 +786,7 @@ func (q *kubernetesQueue) job(l directRunnerLaunch) (*batch.Job, error) {
 				OnPodConditions: []batch.PodFailurePolicyOnPodConditionsPattern{{Type: core.DisruptionTarget, Status: core.ConditionTrue}},
 			}}},
 			Template: core.PodTemplateSpec{
-				ObjectMeta: meta.ObjectMeta{Labels: map[string]string{queueJobLabel: "true"}, Annotations: podAnnotations},
+				ObjectMeta: meta.ObjectMeta{Labels: queueJobLabels(l.priority), Annotations: podAnnotations},
 				Spec: core.PodSpec{
 					// The execution limit is on the Pod, whose kubelet clock starts
 					// after assignment: every claim is placement-aware, so the server

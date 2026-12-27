@@ -46,6 +46,7 @@ func TestPollOnceClaimsAndLaunches(t *testing.T) {
 			"runId":          "work:01QUEUEEXECUTORTESTFIX01/r1",
 			"workId":         "01QUEUEEXECUTORTESTFIX01",
 			"pipeline":       "claude",
+			"priority":       "background",
 			"token":          "test-token",
 			"placementAware": true,
 			"expiresAt":      "2026-08-27T01:00:00.000Z",
@@ -74,6 +75,9 @@ func TestPollOnceClaimsAndLaunches(t *testing.T) {
 	}
 	if launched[0].pipeline != "claude" {
 		t.Fatalf("expected pipeline %q, got %+v", "claude", launched[0])
+	}
+	if launched[0].priority != "background" {
+		t.Fatalf("expected the claimed priority on the launch, got %+v", launched[0])
 	}
 	if launched[0].consoleURL != server.URL {
 		t.Fatalf("expected consoleURL %q to be threaded through to the launch, got %+v", server.URL, launched[0])
