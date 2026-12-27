@@ -685,6 +685,31 @@ it('acknowledges one start across retries and resumes without losing progress or
   expect(questionEdits()).toMatchObject([{ text: 'LCARS · Question closed' }]);
 });
 
+it('does not announce an open pull request as delivered alongside a final update', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  const time = '2026-01-01T00:00:00Z';
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    state: 'done',
+    update: 'Review complete',
+    activity: {
+      started: time,
+      updated: time,
+      queued: false,
+      pullRequest: { repo: 'example/project', number: 42, state: 'open' },
+    },
+  });
+
+  await processSlack(address, 'test');
+
+  const [, completion] = sent('chat.postMessage');
+  expect(completion).toMatchObject({ text: 'LCARS · done' });
+  expect(JSON.stringify(completion)).toContain('Review complete');
+  expect(JSON.stringify(completion)).not.toMatch(/Delivered|Merged/);
+});
+
 it('delivers a first update at completion with its status exactly once', async () => {
   vi.mocked(fetch).mockImplementation(async () =>
     respond({ channel, ts: '124.000000' }),
