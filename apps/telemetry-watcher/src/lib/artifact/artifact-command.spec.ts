@@ -994,5 +994,68 @@ describe('lcars artifact CLI commands', () => {
     expect(uploadedNames).toEqual([]);
     expect(currentTitle).toBe('Updated RFC Title');
     expect(currentText.match(/Full inline RFC prose\./gu)).toHaveLength(1);
+
+    // Append (--doc without --title) and --force-replace also strip a leading
+    // H1 matching the current remote title.
+    const appendFile = path.join(dir, 'appendix.md');
+    fs.writeFileSync(
+      appendFile,
+      '# Updated RFC Title\n\n## 2. Appendix\n\nExtra details.\n',
+    );
+    expect(
+      await executeArtifactCommand(
+        [
+          'publish',
+          'outline',
+          '--doc',
+          docId,
+          '--no-watch',
+          '--no-open',
+          appendFile,
+        ],
+        deps,
+      ),
+    ).toBe(0);
+    expect(currentText).not.toContain('# Updated RFC Title');
+    expect(currentText).toContain('## 2. Appendix\n\nExtra details.');
+
+    // P1 regression: human edits body -> title-only rename (--doc --title with
+    // no summary/files) must NOT re-baseline remoteRevision/contentSha256, so a
+    // subsequent --replace still detects and refuses the human edit.
+    currentRev += 1;
+    currentText = 'Human edited prose that agent has not reconciled';
+    expect(
+      await executeArtifactCommand(
+        [
+          'publish',
+          'outline',
+          '--doc',
+          docId,
+          '--title',
+          'Title-Only Rename',
+          '--no-watch',
+          '--no-open',
+        ],
+        deps,
+      ),
+    ).toBe(0);
+    expect(currentTitle).toBe('Title-Only Rename');
+
+    const conflictAfterRename = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--doc',
+        docId,
+        '--replace',
+        '--summary',
+        'Would clobber human edit',
+        '--no-watch',
+        '--no-open',
+      ],
+      deps,
+    );
+    expect(conflictAfterRename).toBe(1);
+    expect(err.join('\n')).toContain('Human edit conflict');
   });
 });

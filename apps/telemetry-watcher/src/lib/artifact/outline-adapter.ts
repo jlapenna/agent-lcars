@@ -441,6 +441,20 @@ export async function publishOutline(
     }
 
     const trimmedTitle = options.title?.trim();
+    if (
+      !trimmedTitle &&
+      currentTitle === undefined &&
+      (markdownPaths.length > 0 || Boolean(summary.trim()))
+    ) {
+      const current = await outlineApi<OutlineDocInfo>(
+        origin,
+        key,
+        'documents.info',
+        { id: docId },
+        fetchImpl,
+      );
+      currentTitle = current.title;
+    }
     const proseBody = buildProseBody(
       summary,
       markdownPaths,
@@ -468,6 +482,7 @@ export async function publishOutline(
         (priorRecord?.totalFiles ?? existingFiles.length) + uploaded.length;
     }
     const parts = [proseBody, built.markdown.trim()].filter(Boolean);
+    didWrite = parts.length > 0;
     if (parts.length > 0 || trimmedTitle) {
       doc = await outlineApi<OutlineDocInfo>(
         origin,

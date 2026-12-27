@@ -351,7 +351,9 @@ LCARS schema changes.
 ### 5.2 Built-in adapters (`outline` and `garage`)
 
 - **`outline`:**
-  - Flags: `--title "<text>"` (create, or rename when combined with `--doc`) or
+  - Flags: `--title "<text>"` (create, or rename when combined with `--doc`
+    without resetting the stored body `remoteRevision` / `contentSha256`
+    baseline on a title-only rename) or
     `--doc <uuid-slug-or-url>` (update),
     `--replace` vs `--append` (default `--append` on explicit CLI `--doc` calls
     for backwards compatibility with `outline-share`; `--replace` replaces the
