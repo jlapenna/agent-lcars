@@ -351,13 +351,24 @@ LCARS schema changes.
 ### 5.2 Built-in adapters (`outline` and `garage`)
 
 - **`outline`:**
-  - Flags: `--title "<text>"` (create) or `--doc <uuid-slug-or-url>` (update),
+  - Flags: `--title "<text>"` (create, or rename when combined with `--doc`
+    without resetting the stored body `remoteRevision` / `contentSha256`
+    baseline on a title-only rename) or
+    `--doc <uuid-slug-or-url>` (update),
     `--replace` vs `--append` (default `--append` on explicit CLI `--doc` calls
     for backwards compatibility with `outline-share`; `--replace` replaces the
     body only after passing the human-edit conflict check), `--force-replace`
     (explicit override after reconciling human edits), `--summary` /
     `--summary-file`, `--collection <name>` (default `Shares`), `--viewer <slug>`,
     `--watch` / `--no-watch`, `--no-open` (§5.4), `[FILE...]`.
+  - **Markdown files inline as native prose (never raw file attachments):** every
+    `.md` or `.markdown` file in `[FILE...]` is read as UTF-8 and rendered inline
+    in the Outline document body—placed below `--summary` / `--summary-file` when
+    both are given (deduplicated when identical to the summary) and stripping a
+    leading top-level `# <heading>` line when it duplicates the document title—so
+    Markdown reports, plans, and RFCs never become downloadable
+    `attachments.redirect` file links. Only non-Markdown files upload through
+    `attachments.create`.
   - **Human-edit conflict protection (per-owner, works across ephemeral runners):**
     `ArtifactRecord` is the single source of truth for the Outline
     `remoteRevision` and `contentSha256` from the agent's last write for that
@@ -707,10 +718,13 @@ views.
 - **`contentSha256` & Outline body format:** for `outline`, `contentSha256` is
   the SHA-256 of the UTF-8 document Markdown text submitted to Outline (matching
   `documents.info`'s `data.text` for conflict comparison). When `[FILE...]`
-  includes a single `.md` file without `--summary`, its contents become the
-  document body; non-Markdown files upload via Outline `attachments.create` and
+  includes one or more `.md` / `.markdown` files (whether alone, alongside
+  `--summary` / `--summary-file`, or mixed with images/other files), their
+  contents are inlined directly into the document body (stripping a leading
+  `# <heading>` that duplicates the title) rather than uploaded as file
+  attachments; non-Markdown files upload via Outline `attachments.create` and
   append/embed links (`share.lan.jlapenna.net/share-viewer/?doc=<doc>&att=<att>&name=<encoded>[&viewer=<slug>]`)
-  below the summary.
+  below the prose body.
 - **`--since <cursor>` semantics:** `cursor` is `"<updatedAt>|<id>"` (or `""`
   when `threads` is empty). A thread is included when its latest message
   `updatedAt` or resolution timestamp sorts lexicographically after `cursor`, and
