@@ -24,6 +24,12 @@ read-only domain checks, one docs-only PR or no-op, verification and a report.
 Manual runs only refresh the inventory. See Jobs for the inventory and
 Workflows for the audit outcome.
 
+`skill-drift` checks each agent skill in `.agents/skills` against the code it
+describes and reports what is wrong. It changes nothing and runs only when
+started by hand; `only` limits it to named skills. It is a
+[Claude Code workflow job](../../docs/repository-jobs.md#claude-code-workflow-jobs):
+one subagent per skill, then one that confirms every finding.
+
 ## Built-in jobs
 
 These files only enable a [built-in job](../../docs/repository-jobs.md#built-in-jobs);
