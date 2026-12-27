@@ -91,6 +91,7 @@ self.addEventListener('push', (event) => {
           body: JSON.stringify({
             endpoint: subscription.endpoint,
             attemptAt: payload.attemptAt,
+            canRefresh: true,
           }),
           signal: AbortSignal.timeout(5000),
         });
@@ -98,7 +99,7 @@ self.addEventListener('push', (event) => {
         const snapshot = await response.json();
         if (!snapshot.available || snapshot.principalId !== payload.principalId)
           return;
-        const current = snapshot.decisions;
+        let current = snapshot.decisions;
         // A refresh updates what is on display. It never announces, and never
         // brings back a notification the user already dismissed.
         const refresh = snapshot.refresh === true;
@@ -106,7 +107,24 @@ self.addEventListener('push', (event) => {
           const displayed = await self.registration.getNotifications({
             tag: PUSH_TAG,
           });
-          if (!displayed.length) return;
+          const shown = displayed[0]?.data;
+          // An open page or a later push may have updated it since this
+          // check-in was read: only ever remove from what it lists now.
+          if (
+            !shown?.decisions ||
+            shown.principalId !== snapshot.principalId ||
+            shown.attemptAt > payload.attemptAt ||
+            ['queue', 'activity', 'native'].some(
+              (key) => snapshot.sourceTimes[key] < shown.sourceTimes[key],
+            )
+          )
+            return;
+          current = current.filter((decision) =>
+            shown.decisions.some(
+              ({ id, generation }) =>
+                id === decision.id && generation === decision.generation,
+            ),
+          );
           if (!current.length)
             for (const notification of displayed) notification.close();
         }

@@ -91,6 +91,22 @@ describe('worker check-in origin gate', () => {
   });
 });
 
+describe('worker refresh support', () => {
+  it.each([
+    [{ attemptAt: 1 }, false],
+    [{ attemptAt: 1, canRefresh: true }, true],
+  ])('passes on what the worker declares: %o', async (body, canRefresh) => {
+    await checkIn('https://lcars.jlapenna.net', body);
+    expect(mocks.receive).toHaveBeenCalledExactlyOnceWith(
+      'viewer',
+      'https://push.example/e',
+      1,
+      expect.objectContaining({ principalId: 'viewer' }),
+      canRefresh,
+    );
+  });
+});
+
 describe('worker dismissal report', () => {
   it('records the dismissal without consuming an attempt or reading decisions', async () => {
     const response = await checkIn('https://lcars.jlapenna.net', {

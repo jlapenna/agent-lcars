@@ -64,6 +64,9 @@ interface Browser {
   revision: string;
   receivedAt?: number;
   sentDecisions?: NotificationDecision[];
+  /** The latest attempt was a refresh, so it announced nothing and
+   * `sentDecisions` still waits for the next announcement. */
+  refreshing?: boolean;
   /** What the browser's notification lists, by the attempt that displayed it. */
   shown?: { attemptAt: number; decisions: NotificationDecision[] };
   expiresAt: number;
@@ -248,12 +251,15 @@ export class InboxPushStore {
   /** Consumes the browser's latest attempt once. Age does not matter: a
    * device can wake its worker long after the send, and only decisions that
    * still wait are returned. `refresh` means there is nothing new to announce:
-   * the decisions are what remains of the notification already on display. */
+   * the decisions are what remains of the notification already on display.
+   * A worker from before refreshes shows every reply as new and reports no
+   * dismissal, so its display is not tracked. */
   async receive(
     userId: string,
     endpoint: string,
     attemptAt: number,
     snapshot: InboxNotificationSnapshot,
+    canRefresh: boolean,
   ): Promise<
     { decisions: NotificationDecisionSnapshot[]; refresh: boolean } | undefined
   > {
@@ -271,11 +277,13 @@ export class InboxPushStore {
       )
         return undefined;
       const { shown, ...rest } = browser;
-      const announced = decisionsStillWaiting(
-        browser.sentDecisions ?? [],
-        snapshot,
-      );
-      const refresh = announced.length === 0 && shown !== undefined;
+      const announced = browser.refreshing
+        ? []
+        : decisionsStillWaiting(browser.sentDecisions ?? [], snapshot);
+      const refresh =
+        canRefresh &&
+        (browser.refreshing === true ||
+          (announced.length === 0 && shown !== undefined));
       if (
         refresh &&
         notificationSourcesRegressed(
@@ -285,12 +293,12 @@ export class InboxPushStore {
       )
         return undefined;
       const decisions = refresh
-        ? decisionsStillWaiting(shown.decisions, snapshot)
+        ? decisionsStillWaiting(shown?.decisions ?? [], snapshot)
         : announced;
       data.browsers[id] = {
         ...rest,
         receivedAt: attemptAt,
-        ...(decisions.length > 0
+        ...(canRefresh && decisions.length > 0
           ? {
               shown: {
                 attemptAt,
@@ -349,7 +357,7 @@ export class InboxPushStore {
       // This send supersedes the last attempt, so it carries what that one
       // never delivered. Only a new decision causes a send.
       const missed =
-        browser.receivedAt === state.lastSentAt
+        browser.receivedAt === state.lastSentAt && !browser.refreshing
           ? []
           : (browser.sentDecisions ?? []);
       const stillWaiting = (decisions: NotificationDecision[]) =>
@@ -374,7 +382,7 @@ export class InboxPushStore {
       data.browsers[id] = {
         ...browser,
         state: send ? { ...state, pending: [], lastSentAt: now } : state,
-        ...(send ? { sentDecisions: candidates } : {}),
+        ...(send ? { sentDecisions: candidates, refreshing: refresh } : {}),
         ...(refresh ? { shown: { ...shown, decisions: remaining } } : {}),
       };
       tx.set(ref, boundedSubscriber(data));

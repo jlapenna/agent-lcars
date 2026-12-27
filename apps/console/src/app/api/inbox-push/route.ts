@@ -37,7 +37,10 @@ export async function POST(request: Request) {
           throw new CheckInRefused('unauthorized');
         const raw = await request.text();
         if (raw.length > 4096) throw new CheckInRefused('invalid input');
-        const { endpoint, attemptAt, dismissedAt } = JSON.parse(raw) as {
+        const { endpoint, attemptAt, dismissedAt, canRefresh } = JSON.parse(
+          raw,
+        ) as {
+          canRefresh?: unknown;
           endpoint?: unknown;
           dismissedAt?: unknown;
           attemptAt?: unknown;
@@ -75,6 +78,7 @@ export async function POST(request: Request) {
           endpoint,
           attemptAt,
           snapshot,
+          canRefresh === true,
         );
         if (!received)
           throw new CheckInRefused('attempt superseded or already received');

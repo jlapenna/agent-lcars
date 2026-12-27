@@ -152,7 +152,7 @@ describe('durable Inbox push delivery', () => {
     );
     vi.spyOn(Date, 'now').mockReturnValue(now + 3);
     const receive = () =>
-      store.receive('user', subscription.endpoint, now + 2, fresh);
+      store.receive('user', subscription.endpoint, now + 2, fresh, true);
     expect(await receive()).toMatchObject({
       decisions: [{ id: 'new', generation: 'park' }],
       refresh: false,
@@ -191,6 +191,7 @@ describe('durable Inbox push delivery', () => {
           subscription.endpoint,
           minutes(n),
           snapshot(minutes(n), ['old', 'a', 'c', 'd']),
+          true,
         )
       )?.decisions.map(({ id }) => id);
 
@@ -211,7 +212,11 @@ describe('durable Inbox push delivery', () => {
   describe('after a displayed decision resolves', () => {
     const start = Date.now();
     const minutes = (n: number) => start + n * 60_000;
-    async function displayed(ids: string[], endpoint = subscription.endpoint) {
+    async function displayed(
+      ids: string[],
+      endpoint = subscription.endpoint,
+      canRefresh = true,
+    ) {
       const { store, revision } = fixture();
       const rev = await store.begin('user', 'login', {
         ...subscription,
@@ -233,6 +238,7 @@ describe('durable Inbox push delivery', () => {
           endpoint,
           minutes(n),
           snapshot(minutes(at), now),
+          canRefresh,
         );
         return (
           result && {
@@ -257,6 +263,34 @@ describe('durable Inbox push delivery', () => {
       expect(await tick(30, [])).toBeUndefined();
       expect(await receive(25, [], 31)).toEqual({ ids: [], refresh: true });
       expect(await tick(35, [])).toBeUndefined();
+    });
+    it('holds a missed announcement for the next one instead of a refresh', async () => {
+      const { tick, receive } = await displayed(['a', 'c']);
+      // The device never checks in for "b".
+      expect(await tick(10, ['a', 'b', 'c'])).toMatchObject({ refresh: false });
+      expect(await tick(15, ['b', 'c'])).toMatchObject({ refresh: true });
+      expect(await receive(15, ['b', 'c'])).toEqual({
+        ids: ['c'],
+        refresh: true,
+      });
+      expect(await tick(20, ['b', 'c', 'd'])).toMatchObject({ refresh: false });
+      expect(await receive(20, ['b', 'c', 'd'])).toEqual({
+        ids: ['b', 'd'],
+        refresh: false,
+      });
+      expect(await tick(25, ['b', 'c', 'd', 'e'])).toBeDefined();
+      expect(await receive(25, ['b', 'c', 'd', 'e'])).toMatchObject({
+        ids: ['e'],
+      });
+    });
+    it('never refreshes a worker that does not support it', async () => {
+      const { tick } = await displayed(
+        ['a', 'b'],
+        subscription.endpoint,
+        false,
+      );
+      expect(await tick(10, ['b'])).toBeUndefined();
+      expect(await tick(15, [])).toBeUndefined();
     });
     it('sends nothing for a notification the user dismissed', async () => {
       const { store, tick, endpoint } = await displayed(['a']);

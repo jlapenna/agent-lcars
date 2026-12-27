@@ -234,6 +234,7 @@ describe('closed-tab push receiver', () => {
       expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
         endpoint: 'https://fcm.googleapis.com/test',
         attemptAt,
+        canRefresh: true,
       });
       expect(showNotification).toHaveBeenCalledOnce();
     },
@@ -242,7 +243,10 @@ describe('closed-tab push receiver', () => {
 
 describe('clearing resolved decisions', () => {
   const sourceTimes = { queue: 1, activity: 1, native: 1 };
-  function worker(displayed: { close: () => void }[], response: object) {
+  function worker(
+    displayed: { close: () => void; data: object }[],
+    response: object,
+  ) {
     const handlers: Record<string, (event: unknown) => unknown> = {};
     const showNotification = vi.fn().mockResolvedValue(undefined);
     const fetch = vi.fn().mockResolvedValue({
@@ -286,21 +290,33 @@ describe('clearing resolved decisions', () => {
     return { push, dispatch, showNotification, fetch };
   }
   const waiting = { id: 'owner/repo#1', generation: 'g', title: 'Still open' };
+  const resolved = { id: 'owner/repo#2', generation: 'g' };
+  const notice = (data = {}) => ({
+    close: vi.fn(),
+    data: {
+      principalId: 'viewer',
+      sourceTimes,
+      attemptAt: 5,
+      decisions: [{ id: waiting.id, generation: 'g' }, resolved],
+      ...data,
+    },
+  });
 
   it('closes the notification when nothing it listed still waits', async () => {
-    const close = vi.fn();
-    const { push, showNotification } = worker([{ close }], {
+    const displayed = notice();
+    const { push, showNotification } = worker([displayed], {
       refresh: true,
       decisions: [],
     });
     await push();
-    expect(close).toHaveBeenCalledOnce();
+    expect(displayed.close).toHaveBeenCalledOnce();
     expect(showNotification).not.toHaveBeenCalled();
   });
   it('silently lists what remains, with what a page needs to clear it', async () => {
-    const { push, showNotification } = worker([{ close: vi.fn() }], {
+    const { push, showNotification } = worker([notice()], {
       refresh: true,
-      decisions: [waiting],
+      // A page already removed the second one from the notification.
+      decisions: [waiting, { id: 'owner/repo#3', generation: 'g' }],
     });
     await push();
     expect(showNotification).toHaveBeenCalledExactlyOnceWith(
@@ -317,6 +333,23 @@ describe('clearing resolved decisions', () => {
         },
       }),
     );
+  });
+  it.each([
+    [
+      'read before a page updated it',
+      { sourceTimes: { ...sourceTimes, queue: 2 } },
+    ],
+    ['for another account', { principalId: 'other' }],
+    ['older than a later push', { attemptAt: 10 }],
+  ])('leaves the notification alone for a reply %s', async (_, data) => {
+    const displayed = notice(data);
+    const { push, showNotification } = worker([displayed], {
+      refresh: true,
+      decisions: [],
+    });
+    await push();
+    expect(displayed.close).not.toHaveBeenCalled();
+    expect(showNotification).not.toHaveBeenCalled();
   });
   it('never brings back a dismissed notification', async () => {
     const { push, showNotification } = worker([], {

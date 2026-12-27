@@ -133,7 +133,12 @@ open-tab and background notifications alike unless noted:
   notification.
 
 The worker reports a notification the user opened or dismissed, so the server
-sends no refresh for it, and a refresh never brings back a dismissed one.
+sends no refresh for it, and a refresh never brings back a dismissed one. A
+refresh only removes: the worker keeps just the decisions the notification
+still lists, and ignores a reply for another account or older than what is
+displayed. A missed announcement is never delivered by a refresh; it waits for
+the next announcement. Workers installed before refreshes existed do not
+declare support for them at check-in, and get none.
 
 A push that only closes a notification is a silent push, which browsers limit.
 Chrome budgets at most about six a day for a fully engaged site, then shows its
