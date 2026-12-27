@@ -510,6 +510,9 @@ addresses are permanent: documents already contain them.
   itself.
 - `viewer` names an embedded surface. A value the viewer does not know is
   ignored and the extension decides, so an old link never breaks on it.
+- `doc` and `att` must be exactly UUIDs; anything else is refused before any
+  request. `name` is reduced to one line of plain text. A crafted link can
+  therefore add nothing to a comment the reader posts.
 - A reader who is signed out goes to Outline's sign-in page.
 
 ### 6.2 Surfaces and who owns comments
