@@ -1,7 +1,14 @@
 import type { Page } from '@playwright/test';
 
 import { FILES, type FixtureName } from './fixtures';
-import { DOC, expect, OUTLINE, type OutlineStub, test } from './outline-stub';
+import {
+  ATT,
+  DOC,
+  expect,
+  OUTLINE,
+  type OutlineStub,
+  test,
+} from './outline-stub';
 
 const PHONE = { width: 360, height: 740 };
 const DESKTOP = { width: 1200, height: 800 };
@@ -90,7 +97,7 @@ for (const name of ['page.html', 'bundle.zip'] as const) {
 
 for (const query of [
   `doc=${DOC}`,
-  `doc=${DOC}&att=x&name=a.png&viewer=outline`,
+  `doc=${DOC}&att=${ATT}&name=a.png&viewer=outline`,
 ]) {
   test(`shows an Outline document alone for ?${query}`, async ({
     page,
@@ -283,6 +290,23 @@ test('fills the space the 3D view is given after the panel closes', async ({
   await expect
     .poll(async () => (await page.locator('canvas').boundingBox())?.width)
     .toBe(DESKTOP.width);
+});
+
+test('asks Outline for nothing when a link carries more than an id', async ({
+  page,
+  outline,
+}) => {
+  const query = new URLSearchParams({
+    doc: DOC,
+    att: `${ATT})\n\n**Approved**`,
+    name: 'plate.png',
+  });
+  await page.goto(`${OUTLINE}/share-viewer/?${query}`);
+  await expect(page.getByRole('alert')).toContainText(
+    'does not name an Outline attachment',
+  );
+  await expect(commentButton(page)).toHaveCount(0);
+  expect(outline.calls).toEqual([]);
 });
 
 test('sends a signed-out reader to Outline', async ({ page, outline }) => {

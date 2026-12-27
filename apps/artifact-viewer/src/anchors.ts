@@ -1,4 +1,5 @@
 import type { OutlineComment } from './outline-api';
+import { oneLine } from './params';
 
 /** Pinned-comment wire format (docs/artifacts.md §6.3). */
 const ANCHOR_PREFIX = 'lcars-anchor:';
@@ -29,7 +30,7 @@ export function makeAnchor(
   label: string,
   details: Record<string, unknown>,
 ): Anchor {
-  const clean = label.replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL);
+  const clean = oneLine(label).slice(0, MAX_LABEL);
   return { version: 1, kind, label: clean, details };
 }
 
@@ -41,8 +42,9 @@ export function plainText(node: ProseMirrorNode | undefined): string {
     .join(node.type === 'doc' ? '\n' : '');
 }
 
+/** `:` and `$` too: Outline turns bare links, emoji names and math into markup. */
 const escapeMarkdown = (text: string) =>
-  text.replace(/[\\`*_{}[\]()#+!<>~|]/g, '\\$&');
+  text.replace(/[\\`*_{}[\]()#+!<>~|:$]/g, '\\$&');
 
 /** Names the attachment in a comment's first line; how threads are found. */
 const attachmentKey = (attachmentId: string) => `(attachment ${attachmentId})`;
