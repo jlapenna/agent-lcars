@@ -15,7 +15,7 @@ phase('List');
 let skills = args.only.split(' ').filter(Boolean);
 if (skills.length === 0) {
   const listed = await agent(
-    `Run \`git ls-files '.agents/skills/*/SKILL.md'\` at the repository root and return the skill directory names. ${readOnly}`,
+    `Run \`printf '%s\\n' .agents/skills/*/SKILL.md\` at the repository root and return the name of every skill directory it lists. Some are symlinks; include them. ${readOnly}`,
     {
       label: 'list',
       schema: {
@@ -27,6 +27,7 @@ if (skills.length === 0) {
   );
   skills = listed?.skills ?? [];
 }
+skills = [...new Set(skills)];
 if (skills.length === 0) throw new Error('No skills found');
 
 phase('Check');
