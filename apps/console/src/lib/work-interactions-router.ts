@@ -20,6 +20,7 @@ import {
   runInteractionId,
   workPayloadSchema,
 } from '@agent-lcars/work';
+import type { DocumentSnapshot } from '@google-cloud/firestore';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement, ORPCError } from '@orpc/server';
 
@@ -434,31 +435,45 @@ async function takenOffQueue(
 
 // A live answer may commit just before the runner parks. Reconcile only
 // unconsumed answers and let requestReply fence admission to that exact park.
+async function settleAnswer(
+  context: WorkContext,
+  doc: DocumentSnapshot,
+): Promise<void> {
+  const id = decodeURIComponent(doc.id);
+  const task = interactionTask(id);
+  try {
+    const record: ConversationState = doc.get('record');
+    const owner = await context.runtime.store.readTask(task);
+    const run = await context.runtime.store.readRun(record.runId);
+    if (!owner || !run || isLive(run.state)) return;
+    if (
+      deriveItemState(owner.task, [run]) === 'parked' &&
+      record.runId === taskKey(task) + '/r' + owner.task.runCount &&
+      !(await takenOffQueue(context, task, run.updatedAt))
+    )
+      await resumeAnswer(context, id, record);
+    await doc.ref.update(
+      { pending: false },
+      { lastUpdateTime: doc.updateTime },
+    );
+  } catch {
+    logger.warn('Work answer reconciliation deferred for %s', doc.id);
+  }
+}
+
+/** Resumes a run that just parked on a question already answered. */
+export async function resumeEarlyAnswer(context: WorkContext, runId: string) {
+  const doc = await records()
+    .doc(encodeURIComponent(runInteractionId(runId)))
+    .get();
+  if (doc.get('pending') === true) await settleAnswer(context, doc);
+}
+
+/** Retries answers whose run's completion could not resume it. */
 export async function reconcileInteractions(context: WorkContext) {
   const db = interactionDb();
   const due = await records().where('pending', '==', true).limit(32).get();
-  for (const doc of due.docs) {
-    const id = decodeURIComponent(doc.id);
-    const task = interactionTask(id);
-    try {
-      const record: ConversationState = doc.get('record');
-      const owner = await context.runtime.store.readTask(task);
-      const run = await context.runtime.store.readRun(record.runId);
-      if (!owner || !run || isLive(run.state)) continue;
-      if (
-        deriveItemState(owner.task, [run]) === 'parked' &&
-        record.runId === taskKey(task) + '/r' + owner.task.runCount &&
-        !(await takenOffQueue(context, task, run.updatedAt))
-      )
-        await resumeAnswer(context, id, record);
-      await doc.ref.update(
-        { pending: false },
-        { lastUpdateTime: doc.updateTime },
-      );
-    } catch {
-      logger.warn('Work answer reconciliation deferred for %s', doc.id);
-    }
-  }
+  for (const doc of due.docs) await settleAnswer(context, doc);
   const notices = await db
     .collection('work-interactions')
     .where('notify', '>', '')

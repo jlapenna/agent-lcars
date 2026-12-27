@@ -212,8 +212,10 @@ cross-item or unauthorized submissions. Concurrent submissions serialize with
 the owning task and run. Explicit submission sends typed values to the agent.
 A plain note cannot supply a form answer. A live answer stays available to
 the active worker at its next inbox checkpoint. Reading is non-destructive.
-Only `inbox --ack <questionId>` marks an answer consumed. A parked answer uses a stable
-reply key and expected parked run ID. Never start a concurrent round. Canceled
+Only `inbox --ack <questionId>` marks an answer consumed. If the run parks
+without consuming a live answer, its completion report resumes the work with
+that answer at once; the maintenance pass only retries what that missed. A
+parked answer uses a stable reply key and expected parked run ID. Never start a concurrent round. Canceled
 or superseded work rejects new answers. Keep pending inputs and delivery
 receipts separate from conversational text and never log their contents.
 
