@@ -369,6 +369,16 @@ LCARS schema changes.
     Markdown reports, plans, and RFCs never become downloadable
     `attachments.redirect` file links. Only non-Markdown files upload through
     `attachments.create`.
+  - **Bold emphasis splits cleanly around inline code spans:** Outline's
+    ProseMirror Markdown serializer re-emits `strong` marks on `code_inline`
+    nodes as literal `**` characters inside backticks (turning
+    ``**Independent `{ workId }` Runs:**`` into
+    ``**Independent** `**{ workId }**` **Runs:**``). Before submitting prose
+    Markdown (`--summary`, `--summary-file`, and inlined `.md` / `.markdown`
+    files) to Outline, `publish outline` splits `**...**` bold spans around any
+    inline code spans they wrap while leaving fenced code blocks and code-span
+    interiors untouched, preserving bold prose and clean inline code with no
+    stray `**` markers.
   - **Human-edit conflict protection (per-owner, works across ephemeral runners):**
     `ArtifactRecord` is the single source of truth for the Outline
     `remoteRevision` and `contentSha256` from the agent's last write for that
@@ -721,8 +731,9 @@ views.
   includes one or more `.md` / `.markdown` files (whether alone, alongside
   `--summary` / `--summary-file`, or mixed with images/other files), their
   contents are inlined directly into the document body (stripping a leading
-  `# <heading>` that duplicates the title) rather than uploaded as file
-  attachments; non-Markdown files upload via Outline `attachments.create` and
+  `# <heading>` that duplicates the title and splitting `**...**` bold spans
+  around inline code spans outside fenced code blocks) rather than uploaded as
+  file attachments; non-Markdown files upload via Outline `attachments.create` and
   append/embed links (`share.lan.jlapenna.net/share-viewer/?doc=<doc>&att=<att>&name=<encoded>[&viewer=<slug>]`)
   below the prose body.
 - **`--since <cursor>` semantics:** `cursor` is `"<updatedAt>|<id>"` (or `""`
