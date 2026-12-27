@@ -117,23 +117,24 @@ so an agent writes a published format and LCARS adds no UI language of its own.
 LCARS renders one catalog, `lcars.jlapenna.net:question/v1`, and refuses a
 screen that names another or uses a component outside it.
 
-| Component       | Use                                                                 |
-| --------------- | ------------------------------------------------------------------- |
-| `Column`, `Row` | Layout. A row wraps when it is narrow                               |
-| `Text`          | Plain text, shown literally                                         |
-| `Code`          | A copyable block. It never runs anything                            |
-| `Comparison`    | Two to eight labeled rows                                           |
-| `Link`          | An HTTPS link without credentials, showing its host                 |
-| `TextField`     | Text (`shortText`, `longText`) or a `number`. `obscured` is refused |
-| `DateTimeInput` | A date, with `enableDate` and without `enableTime`                  |
-| `ChoicePicker`  | One (`mutuallyExclusive`) or several (`multipleSelection`) options  |
-| `CheckBox`      | Yes or no                                                           |
-| `Button`        | Submits the screen with its event name                              |
+| Component       | Use                                                                           |
+| --------------- | ----------------------------------------------------------------------------- |
+| `Column`, `Row` | Layout. A row wraps when it is narrow                                         |
+| `Text`          | Markdown text without raw HTML or images, with safe HTTPS links formatted     |
+| `Code`          | A copyable block in Console and a code block in Slack. It never runs anything |
+| `Comparison`    | Two to eight labeled rows                                                     |
+| `Checklist`     | One to eight items, each checked or unchecked                                 |
+| `Link`          | An HTTPS link without credentials, showing its host                           |
+| `TextField`     | Text (`shortText`, `longText`) or a `number`. `obscured` is refused           |
+| `DateTimeInput` | A date, with `enableDate` and without `enableTime`                            |
+| `ChoicePicker`  | One (`mutuallyExclusive`) or several (`multipleSelection`) options            |
+| `CheckBox`      | Yes or no                                                                     |
+| `Button`        | Submits the screen with its event name                                        |
 
-`Code`, `Comparison` and `Link` are LCARS components; the rest keep the names
+`Code`, `Comparison`, `Checklist` and `Link` are LCARS components; the rest keep the names
 and properties of the A2UI basic catalog. An option's `value` equals its
 `label`, so the agent receives the words the person chose. The only function
-is `required`, in an input's `@checks`. There are no remote catalogs, images, markup, or styles beyond `variant`, and a
+is `required`, in an input's `@checks`. There are no remote catalogs, images, raw HTML, or styles beyond `variant`, and a
 label cannot be bound to data. Each input binds one distinct top-level path,
 which is its answer key. A screen has one to eight inputs or at least two
 buttons, one to four buttons, at most 40 components and 16 KiB. Every
@@ -164,8 +165,8 @@ credential is refused in review as a form is.
   dialog. In the Inbox detail the open question comes before the handoff. When it is answered, the controls give way to who answered and which
   button they pressed.
 - **Slack:** the thread shows the prompt, the screen's `Text`, `Comparison`,
-  `Code` and `Link` content in order, its inputs, its own buttons and a link to
-  the item. A form shows its inputs and one Send answer button. Pressing a
+  `Checklist`, `Code` and `Link` content in order, its inputs, its own buttons
+  and a link to the item. A form shows its inputs and one Send answer button. Pressing a
   button sends the answer, as in Console; there is no second step. Only when a
   required input is empty or a value does not fit does the press open a dialog
   instead. It keeps what was entered, lists the inputs that button uses, and
@@ -257,7 +258,14 @@ put the controls first and keep them off that content.
 
 Below it, show progress as the agent's text without a running label. A change
 in state alone must not repost that text. If the update has already appeared, send
-only the final status. Keep agent text in plain text blocks. Each open question
+only the final status. Render agent Markdown — updates, prompts, screen `Text`,
+pause explanations and status dialog details — as `verbatim` Slack `mrkdwn`
+after escaping `&`, `<` and `>`, so raw HTML and Slack broadcast or user tokens
+stay literal text. Format safe HTTPS Markdown links (`[label](https://...)`)
+and bare HTTPS URLs as clickable links, append the target host when link text
+names another origin, and leave non-HTTPS or credentialed targets unlinked.
+Split long text across 3,000-character sections without cutting inside a link
+or code fence. Each open question
 has one thread message, with its inputs and buttons below its content.
 Parking the run, retrying delivery or sending progress must not repeat the
 question. Once answered, superseded or closed, edit that message in place to
@@ -313,11 +321,63 @@ admission and audit paths. Keep operational controls off later messages.
 
 ## Public update content
 
-A native agent may add an ordered, bounded list of structured blocks to
-the text and request ID in `lcars work say`. Use summaries, checklists,
-comparisons, screenshots and linked deliverables. The Work page and Slack
-render the same validated data, with plain text as the fallback. No arbitrary
-HTML, Block Kit, actions or scripts. Require HTTPS links without credentials.
+An agent presents progress and results with `lcars work say --file` by
+returning standard Markdown or an [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/)
+`createSurface` message — never Slack-specific markup:
+
+- **Markdown:** `{ "requestId": "...", "text": "..." }`, up to 4,000
+  characters, using `[label](https://...)` for links alongside lists, emphasis
+  and code.
+- **A2UI presentation surface:** `{ "requestId": "...", "surface": { ... } }`
+  (with optional Markdown `text`), naming catalog
+  `lcars.jlapenna.net:present/v1` and using the display components (`Column`,
+  `Row`, `Text`, `Code`, `Comparison`, `Checklist` and `Link`), up to 40
+  components and 16 KiB, with every component reachable from `root` once and no
+  inputs, buttons or `dataModel`. Keep decisions in `lcars work ask`.
+
+```json
+{
+  "requestId": "result",
+  "text": "Formatted Slack links and added A2UI presentation.",
+  "surface": {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "result",
+      "catalogId": "lcars.jlapenna.net:present/v1",
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": ["checks", "pr"]
+        },
+        {
+          "id": "checks",
+          "component": "Checklist",
+          "items": [
+            { "text": "Slack link formatting tests", "done": true },
+            { "text": "Console A2UI presentation tests", "done": true }
+          ]
+        },
+        {
+          "id": "pr",
+          "component": "Link",
+          "text": "Pull request #4476",
+          "url": "https://github.com/jlapenna/agent-lcars/pull/4476"
+        }
+      ]
+    }
+  }
+}
+```
+
+Console renders Markdown updates and `Text` components with `ConsoleMarkdown`
+(images hidden and raw HTML escaped) and shows A2UI presentation surfaces in
+place on the Work item. Slack renders the same Markdown and A2UI components as
+`verbatim` `mrkdwn` sections, code blocks and formatted HTTPS links within the
+9,000-character content budget. Legacy `blocks` payloads from older runner
+images and stored items compile into the same presentation view for backwards
+compatibility. No arbitrary HTML, raw Block Kit, actions or scripts. Require
+HTTPS links without credentials.
 LCARS never copies a run's final response into a thread, so an agent that
 finishes native Work a person asked for or answered publishes the result this
 way first. Without it the thread ends with only the final status.
