@@ -142,18 +142,20 @@ The answer carries `action`, the name of the button the person pressed, with
   final `PARK` line. If the toolkit is unavailable, use the standard §4
   decision block with options. On continuation, use the submitted values in
   the reply without asking again or acknowledging the previous run's form.
-- For a public milestone, use `lcars work say --file update.json` with
-  `requestId` and `text`. Optionally add up to six `blocks` for Slack and
-  Console. Each has a `title` and `kind`. Use `summary` with `text`,
-  `checklist` with `items` of `{text,done}`, or `comparison` with two or more
-  `rows` of `{label,detail}`. For shared artifacts use `screenshot` with
-  `url` and `alt` or `deliverable` with `url` and `description`. Use stable
-  HTTPS viewer links without secrets. Keep decisions in `work ask`.
+- For a public milestone or result, use `lcars work say --file update.json` and
+  return either Markdown (`requestId` and `text`, up to 4,000 characters) or an
+  A2UI 1.0 presentation surface (`requestId`, `surface` naming catalog
+  `lcars.jlapenna.net:present/v1` with `Column`, `Row`, `Text`, `Code`,
+  `Comparison`, `Checklist` and `Link`, and optional `text`; see
+  [Public update content](https://github.com/jlapenna/agent-lcars/blob/main/docs/work-interactions.md#public-update-content)).
+  Format every link in Markdown as `[label](https://...)` or as an A2UI `Link`
+  component using stable HTTPS viewer links without secrets — never emit
+  Slack-specific `<url|label>` markup or raw HTML. Keep decisions in `work ask`.
 - Before you finish native Work that a person asked for or answered, use
   `lcars work say` once for the result: what was done, what was not, and a
-  `deliverable` link to it. Your final response never reaches their thread,
-  which otherwise ends with only "done". Skip it for a scheduled job or when
-  your last update already says this.
+  formatted Markdown `[label](https://...)` or A2UI `Link` to it. Your final
+  response never reaches their thread, which otherwise ends with only "done".
+  Skip it for a scheduled job or when your last update already says this.
 
 ### Parking evidence
 

@@ -1,14 +1,17 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import {
+  compilePresentation,
   compileScreen,
   type FormValues,
   type Interaction,
   type InteractionView,
   invalidField,
   offersAction,
+  summarizePresentation,
   type UpdateBlock,
   type WorkForm,
+  type WorkPresentation,
 } from '@agent-lcars/work';
 import { ORPCError } from '@orpc/server';
 
@@ -35,8 +38,25 @@ export interface ConversationState {
   answer?: Answer;
   seen?: boolean;
   retired?: string[];
-  update?: { requestId: string; text: string; blocks?: UpdateBlock[] };
+  update?: {
+    requestId: string;
+    text?: string;
+    presentation?: WorkPresentation;
+    blocks?: UpdateBlock[];
+  };
   notes?: { requestId: string; actor: string; text: string }[];
+}
+
+export function updateSummaryText(
+  update: ConversationState['update'],
+): string | undefined {
+  if (!update) return undefined;
+  return (
+    update.text ??
+    (update.presentation
+      ? summarizePresentation(update.presentation)
+      : undefined)
+  );
 }
 
 export function conflict(
@@ -76,11 +96,15 @@ export function transition(
         ...(current.update ? { update: current.update } : {}),
       };
     }
-    case 'say':
+    case 'say': {
       if (!running) conflict();
+      const presentation = input.surface
+        ? compilePresentation(input.surface)
+        : undefined;
       if (current.update?.requestId === input.requestId) {
         if (
           current.update.text !== input.text ||
+          !isDeepStrictEqual(current.update.presentation, presentation) ||
           !isDeepStrictEqual(current.update.blocks, input.blocks)
         )
           conflict();
@@ -90,10 +114,12 @@ export function transition(
         ...current,
         update: {
           requestId: input.requestId,
-          text: input.text,
+          ...(input.text ? { text: input.text } : {}),
+          ...(presentation ? { presentation } : {}),
           ...(input.blocks ? { blocks: input.blocks } : {}),
         },
       };
+    }
     case 'inbox':
       if (!input.ack) return current;
       if (!current.answer || current.form?.requestId !== input.ack) conflict();
@@ -201,7 +227,8 @@ export function project(
               }),
         }
       : {}),
-    ...(update ? { update: update.text } : {}),
+    ...(update?.text ? { update: update.text } : {}),
+    ...(update?.presentation ? { presentation: update.presentation } : {}),
     ...(update?.blocks ? { blocks: update.blocks } : {}),
     ...(paused ? { pause: slackPause(handoff) } : {}),
     ...(op === 'inbox' && notes

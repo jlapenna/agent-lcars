@@ -17281,6 +17281,48 @@
                                                 },
                                                 "component": {
                                                   "type": "string",
+                                                  "const": "Checklist"
+                                                },
+                                                "items": {
+                                                  "minItems": 1,
+                                                  "maxItems": 8,
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "text": {
+                                                        "type": "string",
+                                                        "minLength": 1,
+                                                        "maxLength": 200
+                                                      },
+                                                      "done": {
+                                                        "type": "boolean"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "text",
+                                                      "done"
+                                                    ],
+                                                    "additionalProperties": false
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "component",
+                                                "items"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                                },
+                                                "component": {
+                                                  "type": "string",
                                                   "const": "Link"
                                                 },
                                                 "text": {
@@ -17809,7 +17851,243 @@
                       "text": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 1500
+                        "maxLength": 4000
+                      },
+                      "surface": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "string",
+                            "const": "1.0"
+                          },
+                          "createSurface": {
+                            "type": "object",
+                            "properties": {
+                              "surfaceId": {
+                                "type": "string",
+                                "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                              },
+                              "catalogId": {
+                                "type": "string",
+                                "const": "lcars.jlapenna.net:present/v1"
+                              },
+                              "components": {
+                                "minItems": 1,
+                                "maxItems": 40,
+                                "type": "array",
+                                "items": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                        },
+                                        "component": {
+                                          "type": "string",
+                                          "const": "Column"
+                                        },
+                                        "children": {
+                                          "minItems": 1,
+                                          "maxItems": 20,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "component",
+                                        "children"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                        },
+                                        "component": {
+                                          "type": "string",
+                                          "const": "Row"
+                                        },
+                                        "children": {
+                                          "minItems": 1,
+                                          "maxItems": 20,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "component",
+                                        "children"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                        },
+                                        "component": {
+                                          "type": "string",
+                                          "const": "Text"
+                                        },
+                                        "text": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 2000
+                                        }
+                                      },
+                                      "required": ["id", "component", "text"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                        },
+                                        "component": {
+                                          "type": "string",
+                                          "const": "Code"
+                                        },
+                                        "text": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 4000
+                                        }
+                                      },
+                                      "required": ["id", "component", "text"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                        },
+                                        "component": {
+                                          "type": "string",
+                                          "const": "Comparison"
+                                        },
+                                        "rows": {
+                                          "minItems": 2,
+                                          "maxItems": 8,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "label": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 70
+                                              },
+                                              "detail": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 500
+                                              }
+                                            },
+                                            "required": ["label", "detail"],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": ["id", "component", "rows"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                        },
+                                        "component": {
+                                          "type": "string",
+                                          "const": "Checklist"
+                                        },
+                                        "items": {
+                                          "minItems": 1,
+                                          "maxItems": 8,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "text": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200
+                                              },
+                                              "done": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "required": ["text", "done"],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": ["id", "component", "items"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                        },
+                                        "component": {
+                                          "type": "string",
+                                          "const": "Link"
+                                        },
+                                        "text": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 70
+                                        },
+                                        "url": {
+                                          "type": "string",
+                                          "maxLength": 1000
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "component",
+                                        "text",
+                                        "url"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "surfaceId",
+                              "catalogId",
+                              "components"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": ["version", "createSurface"],
+                        "additionalProperties": false
                       },
                       "blocks": {
                         "minItems": 1,
@@ -17973,7 +18251,7 @@
                         }
                       }
                     },
-                    "required": ["op", "runId", "requestId", "text"],
+                    "required": ["op", "runId", "requestId"],
                     "additionalProperties": false
                   },
                   {
@@ -18559,6 +18837,41 @@
                                       },
                                       "component": {
                                         "type": "string",
+                                        "const": "Checklist"
+                                      },
+                                      "items": {
+                                        "minItems": 1,
+                                        "maxItems": 8,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "text": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 200
+                                            },
+                                            "done": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": ["text", "done"],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": ["id", "component", "items"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                      },
+                                      "component": {
+                                        "type": "string",
                                         "const": "Link"
                                       },
                                       "text": {
@@ -19092,6 +19405,206 @@
                     },
                     "update": {
                       "type": "string"
+                    },
+                    "presentation": {
+                      "type": "object",
+                      "properties": {
+                        "components": {
+                          "minItems": 1,
+                          "maxItems": 40,
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                  },
+                                  "component": {
+                                    "type": "string",
+                                    "const": "Column"
+                                  },
+                                  "children": {
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                    }
+                                  }
+                                },
+                                "required": ["id", "component", "children"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                  },
+                                  "component": {
+                                    "type": "string",
+                                    "const": "Row"
+                                  },
+                                  "children": {
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                    }
+                                  }
+                                },
+                                "required": ["id", "component", "children"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                  },
+                                  "component": {
+                                    "type": "string",
+                                    "const": "Text"
+                                  },
+                                  "text": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2000
+                                  }
+                                },
+                                "required": ["id", "component", "text"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                  },
+                                  "component": {
+                                    "type": "string",
+                                    "const": "Code"
+                                  },
+                                  "text": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4000
+                                  }
+                                },
+                                "required": ["id", "component", "text"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                  },
+                                  "component": {
+                                    "type": "string",
+                                    "const": "Comparison"
+                                  },
+                                  "rows": {
+                                    "minItems": 2,
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 70
+                                        },
+                                        "detail": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 500
+                                        }
+                                      },
+                                      "required": ["label", "detail"],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": ["id", "component", "rows"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                  },
+                                  "component": {
+                                    "type": "string",
+                                    "const": "Checklist"
+                                  },
+                                  "items": {
+                                    "minItems": 1,
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200
+                                        },
+                                        "done": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": ["text", "done"],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": ["id", "component", "items"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                                  },
+                                  "component": {
+                                    "type": "string",
+                                    "const": "Link"
+                                  },
+                                  "text": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 70
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": ["id", "component", "text", "url"],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": ["components"],
+                      "additionalProperties": false
                     },
                     "blocks": {
                       "minItems": 1,

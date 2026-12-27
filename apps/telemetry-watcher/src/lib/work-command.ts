@@ -28,6 +28,7 @@ import {
   itemsContract,
   itemStateSchema,
   REPOSITORY_JOB_REQUEST_MAX_BYTES,
+  sayUpdateSchema,
   screenQuestionSchema,
   workflowsContract,
   workIdSchema,
@@ -212,6 +213,15 @@ function checkQuestion(document: unknown) {
     path.length ? `${path.join('.')}: ${message}` : message,
   );
   throw new Error('Invalid question. ' + reasons.slice(0, 5).join(' '));
+}
+
+function checkUpdate(document: unknown) {
+  const checked = sayUpdateSchema.safeParse(document);
+  if (checked.success) return;
+  const reasons = checked.error.issues.map(({ path, message }) =>
+    path.length ? `${path.join('.')}: ${message}` : message,
+  );
+  throw new Error('Invalid update. ' + reasons.slice(0, 5).join(' '));
 }
 
 function readReplyFile(file: string): string {
@@ -458,6 +468,7 @@ export async function executeWorkCommand(
             ? {}
             : JSON.parse(readReplyFile(values.file));
         if (sub === 'ask') checkQuestion(document);
+        if (sub === 'say') checkUpdate(document);
         const response = await deps.fetchImpl(
           deps.origin + '/api/work/v1/interactions',
           {

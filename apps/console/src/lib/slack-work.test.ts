@@ -262,7 +262,7 @@ it.each([true, false])(
     expect(JSON.stringify(posts[2])).not.toContain(update);
     expect(posts[2].blocks).toContainEqual({
       type: 'section',
-      text: { type: 'plain_text', text: pause, emoji: false },
+      text: { type: 'mrkdwn', text: pause, verbatim: true },
     });
   },
 );
@@ -499,14 +499,19 @@ it('keeps thread controls on the first reply and only Answer on the prompt', () 
     },
   ]);
   expect(slackCard({ ...view, update }, url).blocks).toEqual([
-    expect.objectContaining({
-      text: expect.objectContaining({ type: 'plain_text', text: update }),
-    }),
+    {
+      type: 'section',
+      text: {
+        type: 'mrkdwn',
+        text: '&lt;!channel&gt; check this',
+        verbatim: true,
+      },
+    },
   ]);
   expect(slackCard({ ...view, form }, url).blocks).toEqual([
     {
       type: 'section',
-      text: expect.objectContaining({ type: 'plain_text', text: form.prompt }),
+      text: { type: 'mrkdwn', text: form.prompt, verbatim: true },
     },
     expect.objectContaining({ type: 'input', block_id: 'env' }),
     {
@@ -1057,11 +1062,12 @@ it('keeps questions available if reaction scope is missing', async () => {
   expect(sent('reactions.add')).toHaveLength(2);
 });
 
-it('keeps rich content in plain sections with fixed link labels', () => {
+it('formats rich content and Markdown links while escaping broadcasts', () => {
   const card = slackCard(
     {
       ...view,
-      update: 'Build summary',
+      update:
+        'Shipped [PR #4476](https://github.com/jlapenna/agent-lcars/pull/4476) and https://outline.lan.jlapenna.net/doc/notes',
       blocks: [
         {
           kind: 'checklist',
@@ -1086,12 +1092,100 @@ it('keeps rich content in plain sections with fixed link labels', () => {
     },
     'https://lcars.test',
   );
-  expect(card.blocks[1]).toMatchObject({
-    text: { type: 'plain_text', text: 'Tests\n☑ <!channel>' },
+  expect(card.blocks[0]).toMatchObject({
+    text: {
+      type: 'mrkdwn',
+      verbatim: true,
+      text: 'Shipped <https://github.com/jlapenna/agent-lcars/pull/4476|PR #4476> and <https://outline.lan.jlapenna.net/doc/notes|outline.lan.jlapenna.net/doc/notes>',
+    },
   });
-  expect(JSON.stringify(card)).toContain('Before — 4m');
+  expect(card.blocks[1]).toMatchObject({
+    text: {
+      type: 'mrkdwn',
+      verbatim: true,
+      text: '*Tests*\n☑ &lt;!channel&gt;',
+    },
+  });
+  expect(JSON.stringify(card)).toContain('*Before* — 4m');
   expect(JSON.stringify(card)).toContain('a=1&amp;b=2|View screenshot');
   expect(JSON.stringify(card)).not.toMatch(/lcars_status|lcars_answer/);
+});
+
+it('publishes an A2UI presentation surface with formatted links and checklists', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  const presentation = {
+    components: [
+      {
+        id: 'root',
+        component: 'Column' as const,
+        children: ['note', 'checks', 'pr'],
+      },
+      {
+        id: 'note',
+        component: 'Text' as const,
+        text: 'Updated [work-interactions.md](https://github.com/jlapenna/agent-lcars/blob/main/docs/work-interactions.md) <!channel>.',
+      },
+      {
+        id: 'checks',
+        component: 'Checklist' as const,
+        items: [
+          { text: 'Unit tests', done: true },
+          { text: 'Deploy smoke', done: false },
+        ],
+      },
+      {
+        id: 'pr',
+        component: 'Link' as const,
+        text: 'PR #4476',
+        url: 'https://github.com/jlapenna/agent-lcars/pull/4476',
+      },
+    ],
+  };
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    state: 'done',
+    presentation,
+  });
+  await processSlack(address, 'test');
+  const posts = sent('chat.postMessage');
+  expect(posts).toHaveLength(2);
+  const body = JSON.stringify(posts[1]);
+  expect(body).toContain(
+    '<https://github.com/jlapenna/agent-lcars/blob/main/docs/work-interactions.md|work-interactions.md> &lt;!channel&gt;.',
+  );
+  expect(body).toContain('☑ Unit tests\\n☐ Deploy smoke');
+  expect(body).toContain(
+    '<https://github.com/jlapenna/agent-lcars/pull/4476|PR #4476 (github.com)>',
+  );
+  expect(body).toContain('LCARS · done');
+
+  // Even a combined update + 39-component presentation + 36-component question screen stays <= 50 blocks.
+  const manyText = Array.from({ length: 39 }, (_, i) => ({
+    id: 't' + i,
+    component: 'Text' as const,
+    text: 'Line ' + i,
+  }));
+  const combined = slackCard(
+    {
+      ...view,
+      update: 'Progress lead',
+      presentation: {
+        components: [
+          {
+            id: 'root',
+            component: 'Column' as const,
+            children: manyText.map((c) => c.id),
+          },
+          ...manyText,
+        ],
+      },
+      form: screen,
+    },
+    'https://lcars.test',
+  );
+  expect(combined.blocks.length).toBeLessThanOrEqual(50);
 });
 
 const screen: WorkForm = {
@@ -1171,14 +1265,14 @@ it('shows a screen’s content and its own buttons in the thread', () => {
   const card = slackCard({ ...view, form: screen }, 'https://lcars.test');
   const content = [
     'How should it upgrade?',
-    'The data is <!channel> small.',
-    'Step\nKeeps the data\n\nFresh\nStarts empty',
-    'mongodump',
+    'The data is &lt;!channel&gt; small.',
+    '*Step*\nKeeps the data\n\n*Fresh*\nStarts empty',
+    '```\nmongodump\n```',
   ];
   expect(said(card.blocks)).toEqual(content);
   const sections = (card.blocks as Block[]).filter((b) => b.type === 'section');
   expect(new Set(sections.map((b) => b.text?.type))).toEqual(
-    new Set(['plain_text']),
+    new Set(['mrkdwn']),
   );
   const all = JSON.stringify(card.blocks);
   expect(all).toContain(

@@ -14,6 +14,7 @@ import { Anchor, Button, Modal, Stack, Text } from '@mantine/core';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
+import { LazyConsoleMarkdown } from '../lazy-console-markdown';
 import { useResolution } from '../work/triage';
 import { AgentScreen } from './agent-screen';
 import { FieldControl } from './field-control';
@@ -68,14 +69,23 @@ export function openQuestion(view: InteractionView | undefined) {
 }
 
 function PublicUpdate({ view }: { view: InteractionView }) {
-  if (!view.update) return null;
+  if (!view.update && !view.presentation && !view.blocks?.length) return null;
   return (
     <Stack gap="xs" style={{ overflowWrap: 'anywhere' }}>
-      <Text style={{ whiteSpace: 'pre-wrap' }}>{view.update}</Text>
+      {view.update && (
+        <LazyConsoleMarkdown hideImages httpsOnly>
+          {view.update}
+        </LazyConsoleMarkdown>
+      )}
+      {view.presentation && <AgentScreen screen={view.presentation} />}
       {view.blocks?.map((block, index) => (
         <Stack gap={2} key={index}>
           <Text fw={600}>{block.title}</Text>
-          {block.kind === 'summary' && <Text>{block.text}</Text>}
+          {block.kind === 'summary' && (
+            <LazyConsoleMarkdown hideImages httpsOnly>
+              {block.text}
+            </LazyConsoleMarkdown>
+          )}
           {block.kind === 'checklist' &&
             block.items.map((item, i) => (
               <Text key={i}>
@@ -121,7 +131,11 @@ export function AgentForm({
   return (
     <Stack gap="xs">
       <PublicUpdate view={view} />
-      <Text fw={600}>{form.prompt}</Text>
+      <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+        <LazyConsoleMarkdown hideImages httpsOnly>
+          {form.prompt}
+        </LazyConsoleMarkdown>
+      </div>
       {view.answeredBy ? (
         <Text role="status">
           Answered by {view.answeredBy}

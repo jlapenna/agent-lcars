@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { formSchema, valuesSchema } from './question-form';
-import { screenQuestionSchema, storedFormSchema } from './question-screen';
+import {
+  presentSurfaceSchema,
+  screenQuestionSchema,
+  storedFormSchema,
+  storedPresentationSchema,
+} from './question-screen';
 import { PIPELINES } from './spec';
 
 const key = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/u);
@@ -131,19 +136,46 @@ export const updateBlocksSchema = z
   .max(6);
 export type UpdateBlock = z.infer<typeof updateBlocksSchema>[number];
 
+const sayBodyFields = {
+  requestId: key,
+  text: z.string().trim().min(1).max(4000).optional(),
+  surface: presentSurfaceSchema.optional(),
+  blocks: updateBlocksSchema.optional(),
+};
+function validateSayBody(
+  value: { text?: string; surface?: unknown; blocks?: unknown },
+  ctx: z.RefinementCtx,
+) {
+  if (!value.text && !value.surface)
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Provide Markdown text or an A2UI surface.',
+    });
+  if (value.surface && value.blocks)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['blocks'],
+      message: 'Use an A2UI surface without legacy blocks.',
+    });
+}
+export const sayUpdateSchema = z
+  .strictObject(sayBodyFields)
+  .superRefine(validateSayBody);
+export type SayUpdate = z.infer<typeof sayUpdateSchema>;
+
 export const interactionSchema = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('ask'),
     runId,
     form: z.union([formSchema, screenQuestionSchema]),
   }),
-  z.strictObject({
-    op: z.literal('say'),
-    runId,
-    requestId: key,
-    text: z.string().trim().min(1).max(1500),
-    blocks: updateBlocksSchema.optional(),
-  }),
+  z
+    .strictObject({
+      op: z.literal('say'),
+      runId,
+      ...sayBodyFields,
+    })
+    .superRefine(validateSayBody),
   z.strictObject({ op: z.literal('inbox'), runId, ack: key.optional() }),
   z.strictObject({ op: z.literal('read'), id }),
   z.strictObject({ op: z.literal('answer'), id, ...answer }),
@@ -178,6 +210,7 @@ export const interactionViewSchema = z.strictObject({
   values: valuesSchema.optional(),
   action: key.optional(),
   update: z.string().optional(),
+  presentation: storedPresentationSchema.optional(),
   blocks: updateBlocksSchema.optional(),
   notes: z
     .array(z.strictObject({ actor: z.string(), text: z.string() }))

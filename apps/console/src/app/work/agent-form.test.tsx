@@ -1,6 +1,9 @@
 import {
+  compilePresentation,
   compileScreen,
   type InteractionView,
+  PRESENT_CATALOG_ID,
+  presentSurfaceSchema,
   screenQuestionSchema,
 } from '@agent-lcars/work';
 import { MantineProvider } from '@mantine/core';
@@ -8,6 +11,14 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { AgentForm } from './agent-form';
+
+vi.mock('../lazy-console-markdown', async () => ({
+  LazyConsoleMarkdown: (
+    await vi.importActual<typeof import('../console-markdown')>(
+      '../console-markdown',
+    )
+  ).ConsoleMarkdown,
+}));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -111,6 +122,74 @@ it('renders public content on the work item with no open question', () => {
   expect(
     screen.getByRole('link', { name: 'View deliverable' }),
   ).toHaveAttribute('rel', 'noreferrer');
+});
+
+it('renders Markdown links and A2UI presentation surfaces in place without images or raw HTML', () => {
+  const presentation = compilePresentation(
+    presentSurfaceSchema.parse({
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'result',
+        catalogId: PRESENT_CATALOG_ID,
+        components: [
+          {
+            id: 'root',
+            component: 'Column',
+            children: ['summary', 'checks', 'pr'],
+          },
+          {
+            id: 'summary',
+            component: 'Text',
+            text: 'Updated [the spec](https://github.com/jlapenna/agent-lcars/blob/main/docs/work-interactions.md) [insecure](http://example.org) [creds](https://u:p@example.org) ![pixel](https://example.org/p.png)',
+          },
+          {
+            id: 'checks',
+            component: 'Checklist',
+            items: [{ text: 'Passed `vitest`', done: true }],
+          },
+          {
+            id: 'pr',
+            component: 'Link',
+            text: 'Pull request #4476',
+            url: 'https://github.com/jlapenna/agent-lcars/pull/4476',
+          },
+        ],
+      },
+    }),
+  );
+  const { container } = render(
+    <MantineProvider>
+      <AgentForm
+        view={{
+          id: '01J5Z3K9QX8F0N2B4V6C8D1E3G',
+          runId: 'r1',
+          state: 'done',
+          update:
+            'Shipped [PR #4476](https://github.com/jlapenna/agent-lcars/pull/4476).',
+          presentation,
+        }}
+      />
+    </MantineProvider>,
+  );
+  expect(screen.getByRole('link', { name: 'PR #4476' })).toHaveAttribute(
+    'href',
+    'https://github.com/jlapenna/agent-lcars/pull/4476',
+  );
+  expect(screen.getByRole('link', { name: 'the spec' })).toHaveAttribute(
+    'href',
+    'https://github.com/jlapenna/agent-lcars/blob/main/docs/work-interactions.md',
+  );
+  expect(
+    screen.getByRole('link', { name: 'Pull request #4476 (github.com)' }),
+  ).toHaveAttribute(
+    'href',
+    'https://github.com/jlapenna/agent-lcars/pull/4476',
+  );
+  expect(screen.getByText('vitest').tagName).toBe('CODE');
+  expect(container.querySelector('img')).toBeNull();
+  for (const anchor of container.querySelectorAll('a')) {
+    expect(anchor.getAttribute('href') ?? '').toMatch(/^https:\/\/[^@]+$/u);
+  }
 });
 
 const screenView = {

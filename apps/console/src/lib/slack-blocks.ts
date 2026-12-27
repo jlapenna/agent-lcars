@@ -2,10 +2,23 @@ import {
   type FormValues,
   type InteractionView,
   invalidField,
+  type ScreenComponent,
   type UpdateBlock,
   type WorkForm,
 } from '@agent-lcars/work';
 import { z } from 'zod';
+
+import {
+  codeSections,
+  createSlackBudget,
+  escapeMrkdwn,
+  formatSlackHref,
+  markdownSections,
+  markdownToMrkdwn,
+  mrkdwnSectionsFromFormatted,
+  SLACK_MAX_BLOCKS,
+  type SlackBudget,
+} from './slack-markdown';
 
 const ANSWER = 'lcars_answer';
 const plain = (text: string) => ({ type: 'plain_text', text, emoji: false });
@@ -27,77 +40,102 @@ export function closedQuestion(prompt: string, answered: boolean) {
   return {
     text: 'LCARS · ' + label,
     blocks: [
-      section(prompt),
+      ...markdownSections(prompt),
       { type: 'context', elements: [plain(label + next)] },
     ],
   };
 }
 
-function contentBlock(block: UpdateBlock) {
+function contentBlock(block: UpdateBlock, budget: SlackBudget): object[] {
+  const title = `*${escapeMrkdwn(block.title)}*`;
   switch (block.kind) {
     case 'summary':
-      return section(block.title + '\n' + block.text);
+      return mrkdwnSectionsFromFormatted(
+        `${title}\n${markdownToMrkdwn(block.text)}`,
+        budget,
+      );
     case 'checklist':
-      return section(
+      return mrkdwnSectionsFromFormatted(
         [
-          block.title,
-          ...block.items.map((i) => (i.done ? '☑ ' : '☐ ') + i.text),
+          title,
+          ...block.items.map(
+            (i) =>
+              (i.done ? '☑ ' : '☐ ') +
+              markdownToMrkdwn(i.text).replaceAll('\n', '\n  '),
+          ),
         ].join('\n'),
+        budget,
       );
     case 'comparison':
-      return section(
+      return mrkdwnSectionsFromFormatted(
         [
-          block.title,
-          ...block.rows.map((r) => r.label + ' — ' + r.detail),
+          title,
+          ...block.rows.map(
+            (r) => `*${escapeMrkdwn(r.label)}* — ${markdownToMrkdwn(r.detail)}`,
+          ),
         ].join('\n'),
+        budget,
       );
     case 'screenshot':
     case 'deliverable': {
       const screenshot = block.kind === 'screenshot';
-      return {
-        type: 'context',
-        elements: [
-          plain(
-            block.title + ' — ' + (screenshot ? block.alt : block.description),
-          ),
-          {
-            type: 'mrkdwn',
-            verbatim: true,
-            text:
-              '<' +
-              block.url.replaceAll('&', '&amp;') +
-              '|' +
-              (screenshot ? 'View screenshot' : 'View deliverable') +
-              '>',
-          },
-        ],
-      };
+      const detail = markdownToMrkdwn(
+        screenshot ? block.alt : block.description,
+      );
+      const label = screenshot ? 'View screenshot' : 'View deliverable';
+      budget.left -= block.title.length + detail.length + block.url.length;
+      if (budget.left < 0) {
+        budget.truncated = true;
+        return [];
+      }
+      return [
+        {
+          type: 'context',
+          elements: [
+            {
+              type: 'mrkdwn',
+              verbatim: true,
+              text: `${title} — ${detail}`,
+            },
+            {
+              type: 'mrkdwn',
+              verbatim: true,
+              text: `<${block.url.replaceAll('&', '&amp;')}|${label}>`,
+            },
+          ],
+        },
+      ];
     }
   }
 }
 
-// Slack caps a section at 3,000 characters and refuses a message whose blocks
-// are too long in total, which would lose the question.
-const SECTION_LIMIT = 3_000;
-const CONTENT_LIMIT = 9_000;
-
-const escaped = (text: string) =>
-  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-
-/** What an agent's screen says around its inputs and buttons, in order. Each
- * component is one block, plus one for each 3,000 characters it runs over, so
- * a 40-component screen stays under Slack's 50 blocks a message. */
-function screenContent(form: WorkForm): object[] {
-  const byId = new Map(form.screen?.components.map((c) => [c.id, c]));
+/** Renders A2UI display components in reading order within Slack's 9,000-char
+ * and 50-block budgets. Shared by interactive question screens and presentation
+ * surfaces. */
+function displayBlocks(
+  components: readonly ScreenComponent[] | undefined,
+  overflowNotice: string,
+  budget: SlackBudget = createSlackBudget(),
+  maxBlocks = SLACK_MAX_BLOCKS - 2,
+): object[] {
+  if (!components?.length) return [];
+  const byId = new Map(components.map((c) => [c.id, c]));
   const blocks: object[] = [];
-  let left = CONTENT_LIMIT;
-  const say = (text: string) => {
-    const shown = text.slice(0, Math.max(left, 0));
-    left -= text.length;
-    for (let at = 0; at < shown.length; at += SECTION_LIMIT)
-      blocks.push(section(shown.slice(at, at + SECTION_LIMIT)));
+  const pushBounded = (items: object[]) => {
+    for (const item of items) {
+      if (blocks.length >= maxBlocks) {
+        budget.truncated = true;
+        budget.left = -1;
+        return;
+      }
+      blocks.push(item);
+    }
   };
   const draw = (id: string) => {
+    if (blocks.length >= maxBlocks) {
+      budget.truncated = true;
+      return;
+    }
     const component = byId.get(id);
     switch (component?.component) {
       case 'Column':
@@ -105,40 +143,65 @@ function screenContent(form: WorkForm): object[] {
         component.children.forEach(draw);
         break;
       case 'Text':
+        pushBounded(markdownSections(component.text, budget));
+        break;
       case 'Code':
-        say(component.text);
+        pushBounded(codeSections(component.text, budget));
         break;
       case 'Comparison':
-        say(
-          component.rows
-            .map((row) => row.label + '\n' + row.detail)
-            .join('\n\n'),
+        pushBounded(
+          mrkdwnSectionsFromFormatted(
+            component.rows
+              .map(
+                (row) =>
+                  `*${escapeMrkdwn(row.label)}*\n${markdownToMrkdwn(row.detail)}`,
+              )
+              .join('\n\n'),
+            budget,
+          ),
+        );
+        break;
+      case 'Checklist':
+        pushBounded(
+          mrkdwnSectionsFromFormatted(
+            component.items
+              .map(
+                (item) =>
+                  (item.done ? '☑ ' : '☐ ') +
+                  markdownToMrkdwn(item.text).replaceAll('\n', '\n  '),
+              )
+              .join('\n'),
+            budget,
+          ),
         );
         break;
       case 'Link': {
         const url = new URL(component.url);
-        const href = url.href.replaceAll('|', '%7C');
-        const text = component.text + ' (' + url.host + ')';
-        left -= href.length + text.length;
-        if (left < 0) break;
+        const text = `${component.text} (${url.host})`;
+        budget.left -= url.href.length + text.length;
+        if (budget.left < 0 || blocks.length >= maxBlocks) {
+          budget.truncated = true;
+          break;
+        }
         blocks.push({
           type: 'context',
           elements: [
             {
               type: 'mrkdwn',
-              text: '<' + escaped(href) + '|' + escaped(text) + '>',
+              text: `<${formatSlackHref(url)}|${escapeMrkdwn(text)}>`,
               verbatim: true,
             },
           ],
         });
+        break;
       }
     }
   };
   draw('root');
-  if (left < 0)
+  if (budget.truncated || budget.left < 0)
     blocks.push({
       type: 'context',
-      elements: [plain('This question continues in LCARS.')],
+      elements: [plain(overflowNotice)],
     });
   return blocks;
 }
@@ -147,6 +210,7 @@ function questionBlocks(
   { id, runId }: InteractionView,
   form: WorkForm,
   url: string,
+  existingBlocks = 0,
 ): object[] {
   // Slack wants distinct action IDs within a block.
   const buttons = form.actions?.map(({ name, label, primary }) => ({
@@ -162,9 +226,20 @@ function questionBlocks(
       value: [runId, form.requestId],
     },
   ];
+  const promptBlocks = markdownSections(form.prompt);
+  const trailingCount = form.fields.length + 1 + (form.screen ? 1 : 0) + 1;
+  const maxScreenBlocks = Math.max(
+    0,
+    SLACK_MAX_BLOCKS - existingBlocks - promptBlocks.length - trailingCount,
+  );
   return [
-    section(form.prompt),
-    ...screenContent(form),
+    ...promptBlocks,
+    ...displayBlocks(
+      form.screen?.components,
+      'This question continues in LCARS.',
+      createSlackBudget(),
+      maxScreenBlocks,
+    ),
     ...form.fields.map((f) => input(f, form.screen?.initial[f.id], 'message')),
     {
       type: 'actions',
@@ -188,19 +263,52 @@ function questionBlocks(
 }
 
 export function slackCard(view: InteractionView, url: string) {
-  const { form, state, update } = view;
+  const { form, state, update, presentation } = view;
   if (form && view.answeredBy) return closedQuestion(form.prompt, true);
   const blocks: object[] = [];
-  if (update)
-    blocks.push(section(update), ...(view.blocks ?? []).map(contentBlock));
+  const budget = createSlackBudget();
+  const reservedForForm = form
+    ? markdownSections(form.prompt).length +
+      form.fields.length +
+      1 +
+      (form.screen ? 2 : 0)
+    : 1;
+  const maxUpdateBlocks = Math.max(1, SLACK_MAX_BLOCKS - reservedForForm - 1);
+  if (update) blocks.push(...markdownSections(update, budget));
+  if (presentation)
+    blocks.push(
+      ...displayBlocks(
+        presentation.components,
+        'This update continues in LCARS.',
+        budget,
+        Math.max(0, maxUpdateBlocks - blocks.length),
+      ),
+    );
+  if (view.blocks) {
+    for (const block of view.blocks) {
+      for (const rendered of contentBlock(block, budget)) {
+        if (blocks.length >= maxUpdateBlocks) {
+          budget.truncated = true;
+          break;
+        }
+        blocks.push(rendered);
+      }
+    }
+  }
+  if (!presentation && budget.truncated)
+    blocks.push({
+      type: 'context',
+      elements: [plain('This update continues in LCARS.')],
+    });
   if (form) {
-    blocks.push(...questionBlocks(view, form, url));
+    blocks.push(...questionBlocks(view, form, url, blocks.length));
     return { text: 'LCARS · Question', blocks };
   }
   if (state === 'running') return { text: 'LCARS · Update', blocks };
   const text = 'LCARS · ' + state;
+  const hasContent = Boolean(update || presentation || view.blocks?.length);
   blocks.push(
-    update ? { type: 'context', elements: [plain(text)] } : section(text),
+    hasContent ? { type: 'context', elements: [plain(text)] } : section(text),
   );
   return { text, blocks };
 }
@@ -323,8 +431,11 @@ export function slackModal(
     submit: plain(pressed && fits ? pressed.label : 'Send answer'),
     close: plain('Cancel'),
     blocks: [
-      section(form.prompt),
-      ...screenContent(form),
+      ...markdownSections(form.prompt),
+      ...displayBlocks(
+        form.screen?.components,
+        'This question continues in LCARS.',
+      ),
       ...shown.map((f) =>
         input(
           f,

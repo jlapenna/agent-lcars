@@ -10,8 +10,9 @@ import {
   type WorkField,
 } from './question-form';
 
-/** The one A2UI catalog LCARS renders. See docs/work-interactions.md. */
+/** The A2UI catalogs LCARS renders. See docs/work-interactions.md. */
 export const QUESTION_CATALOG_ID = 'lcars.jlapenna.net:question/v1';
+export const PRESENT_CATALOG_ID = 'lcars.jlapenna.net:present/v1';
 export const QUESTION_SCREEN_MAX_BYTES = 16_384;
 
 const componentId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/u);
@@ -41,7 +42,7 @@ const httpsLink = z
     return url?.protocol === 'https:' && !url.username && !url.password;
   }, 'Provide an HTTPS link without credentials.');
 
-export const screenComponentSchema = z.discriminatedUnion('component', [
+export const displayComponentSchema = z.discriminatedUnion('component', [
   z.strictObject({ id: componentId, component: z.literal('Column'), children }),
   z.strictObject({ id: componentId, component: z.literal('Row'), children }),
   z.strictObject({
@@ -66,10 +67,28 @@ export const screenComponentSchema = z.discriminatedUnion('component', [
   }),
   z.strictObject({
     id: componentId,
+    component: z.literal('Checklist'),
+    items: z
+      .array(
+        z.strictObject({
+          text: z.string().trim().min(1).max(200),
+          done: z.boolean(),
+        }),
+      )
+      .min(1)
+      .max(8),
+  }),
+  z.strictObject({
+    id: componentId,
     component: z.literal('Link'),
     text: label,
     url: httpsLink,
   }),
+]);
+export type DisplayComponent = z.infer<typeof displayComponentSchema>;
+
+export const screenComponentSchema = z.discriminatedUnion('component', [
+  ...displayComponentSchema.options,
   z.strictObject({
     ...input,
     component: z.literal('TextField'),
@@ -288,4 +307,92 @@ export function compileScreen(question: ScreenQuestion): WorkForm {
     actions,
     screen: { components: question.surface.createSurface.components, initial },
   };
+}
+
+function validatePresentation(components: DisplayComponent[]) {
+  const byId = new Map(components.map((c) => [c.id, c]));
+  if (byId.size !== components.length)
+    throw new Error('Component IDs must be unique.');
+  const seen = new Set<string>();
+  const visit = (id: string) => {
+    const component = byId.get(id);
+    if (!component) throw new Error(`Component ${id} is not defined.`);
+    if (seen.has(id)) throw new Error(`Component ${id} is used twice.`);
+    seen.add(id);
+    if ('children' in component) component.children.forEach(visit);
+  };
+  visit('root');
+  if (seen.size !== components.length)
+    throw new Error('Every component must be reachable from root.');
+}
+
+export const presentSurfaceSchema = z
+  .strictObject({
+    version: z.literal('1.0'),
+    createSurface: z.strictObject({
+      surfaceId: componentId,
+      catalogId: z.literal(PRESENT_CATALOG_ID),
+      components: z.array(displayComponentSchema).min(1).max(40),
+    }),
+  })
+  .superRefine((surface, ctx) => {
+    if (
+      new TextEncoder().encode(JSON.stringify(surface)).length >
+      QUESTION_SCREEN_MAX_BYTES
+    )
+      ctx.addIssue({ code: 'custom', message: 'The surface exceeds 16 KiB.' });
+    try {
+      validatePresentation(surface.createSurface.components);
+    } catch (error) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['createSurface'],
+        message: error instanceof Error ? error.message : 'Invalid surface.',
+      });
+    }
+  });
+export type PresentSurface = z.infer<typeof presentSurfaceSchema>;
+
+export const storedPresentationSchema = z.strictObject({
+  components: z.array(displayComponentSchema).min(1).max(40),
+});
+export type WorkPresentation = z.infer<typeof storedPresentationSchema>;
+
+export function compilePresentation(surface: PresentSurface): WorkPresentation {
+  validatePresentation(surface.createSurface.components);
+  return { components: surface.createSurface.components };
+}
+
+/** First readable line of a presentation surface, for status previews when
+ * an update carries no separate Markdown summary. */
+export function summarizePresentation({
+  components,
+}: WorkPresentation): string {
+  const byId = new Map(components.map((c) => [c.id, c]));
+  const find = (id: string): string | undefined => {
+    const component = byId.get(id);
+    if (!component) return undefined;
+    switch (component.component) {
+      case 'Column':
+      case 'Row':
+        for (const child of component.children) {
+          const hit = find(child);
+          if (hit) return hit;
+        }
+        return undefined;
+      case 'Text':
+        return component.text;
+      case 'Checklist':
+        return component.items[0]?.text;
+      case 'Comparison':
+        return component.rows[0]
+          ? `${component.rows[0].label} — ${component.rows[0].detail}`
+          : undefined;
+      case 'Link':
+        return `[${component.text}](${component.url})`;
+      case 'Code':
+        return component.text.trim() || undefined;
+    }
+  };
+  return (find('root') ?? 'Posted an update.').slice(0, 500);
 }
