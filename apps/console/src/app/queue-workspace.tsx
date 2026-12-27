@@ -111,6 +111,7 @@ export function QueueWorkspace({
   mobileDataFreshness,
   mobileScopeLabel,
   repoScoped = false,
+  incomplete = false,
   replyToWorkItem,
   toolbarStart,
   toolbarEnd,
@@ -126,6 +127,9 @@ export function QueueWorkspace({
   /** A watched repository scopes the queue: the page's validated `?repo=`,
    * not the raw parameter, which may name no watched repository. */
   repoScoped?: boolean;
+  /** A source could not be read: the list may miss items, so no count or
+   * all-clear stands. */
+  incomplete?: boolean;
   replyToWorkItem?: ReplyAction;
   /** Server-rendered toolbar controls: the repository selector first, the
    * data freshness last (design/fleet-console.html toolbar band). */
@@ -616,8 +620,8 @@ export function QueueWorkspace({
           <div className="decision-queue__list-header">
             <h2 className="ops-panel__title">Decision inbox</h2>
             <span className="ops-panel__count">
-              {decisionCards.length} decision
-              {decisionCards.length === 1 ? '' : 's'}
+              {incomplete ? '—' : decisionCards.length} decision
+              {decisionCards.length === 1 && !incomplete ? '' : 's'}
             </span>
             {(reportCount > 0 || filter === 'report-ready') && (
               <Button
@@ -657,7 +661,9 @@ export function QueueWorkspace({
                     : windowMs(activityWindow) && filter === 'decisions'
                       ? `No decisions with activity in the last ${activityWindow}.`
                       : filter === 'decisions'
-                        ? 'Nothing needs you right now.'
+                        ? incomplete
+                          ? 'Some decisions could not be read.'
+                          : 'Nothing needs you right now.'
                         : `No “${FILTER_OPTIONS.find((option) => option.value === filter)?.label}” items right now.`}
                 </Text>
                 <Text size="sm" c="dimmed">
@@ -959,10 +965,12 @@ export function QueueWorkspace({
           ) : (
             <div className="decision-pane-state">
               <Title order={2} size="h3">
-                Inbox clear
+                {incomplete ? 'Inbox incomplete' : 'Inbox clear'}
               </Title>
               <Text c="dimmed" size="sm">
-                Select an item when new work arrives.
+                {incomplete
+                  ? 'Some decisions could not be read.'
+                  : 'Select an item when new work arrives.'}
               </Text>
             </div>
           )}

@@ -57,16 +57,13 @@ describe('Bridge native Inbox evidence', () => {
         <MantineProvider>
           <DeckInboxSummary
             count={2 + evidence.cards.length}
-            nativeAvailable={evidence.available}
+            available={evidence.available}
             inboxHref="/inbox?repo=agent%2Flcars"
           />
         </MantineProvider>,
       );
       expect(screen.getByTestId('deck-inbox-summary')).toHaveTextContent(
-        '2GitHub decisions waiting',
-      );
-      expect(screen.getByTestId('deck-inbox-summary')).toHaveTextContent(
-        'native unavailable',
+        '—Some decisions could not be read',
       );
       expect(
         screen.getByRole('link', { name: 'Review queue' }),

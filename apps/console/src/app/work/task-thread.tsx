@@ -462,17 +462,20 @@ async function Conversation({
         </section>
       )}
       <div className="desk-context">
-        {origin.kind !== 'PR' &&
-          !(origin.kind === 'task' && item?.state === 'done' && actions) && (
-            <RelatedWork
-              repos={watchedRepos}
-              repository={repository}
-              kind={origin.kind}
-              id={origin.id}
-              title={title}
-              message={item?.runs.at(-1)?.result?.message}
-            />
-          )}
+        {origin.kind !== 'PR' && (
+          <RelatedWork
+            repos={watchedRepos}
+            repository={repository}
+            kind={origin.kind}
+            id={origin.id}
+            title={title}
+            message={item?.runs.at(-1)?.result?.message}
+            // A finished task's own actions offer the follow-up.
+            retired={
+              origin.kind === 'task' && item?.state === 'done' && !!actions
+            }
+          />
+        )}
       </div>
       {!question && conversation}
     </section>

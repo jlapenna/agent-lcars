@@ -290,7 +290,7 @@ export interface BridgeDestinationReadoutsInput {
   shuttlebayHref: string;
   inboxHref: string;
   decisionCount: number;
-  nativeInboxAvailable: boolean;
+  inboxAvailable: boolean;
   spend?: { todayUsd: number; todayEstimated: boolean };
   costsHref: string;
   workHref: string;
@@ -411,10 +411,10 @@ export function bridgeDestinationReadouts(
       id: 'inbox',
       label: 'Inbox',
       href: input.inboxHref,
-      value: input.nativeInboxAvailable ? input.decisionCount : UNAVAILABLE,
-      detail: input.nativeInboxAvailable
+      value: input.inboxAvailable ? input.decisionCount : UNAVAILABLE,
+      detail: input.inboxAvailable
         ? 'Decisions waiting'
-        : 'Native decisions unavailable',
+        : 'Some decisions could not be read',
     },
     {
       id: 'sessions',

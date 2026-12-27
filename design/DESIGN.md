@@ -204,9 +204,10 @@ text on the page ground is a bug, not a simpler case: it reads as an unstyled
 fragment under an otherwise complete LCARS header.
 
 A route that admits ungranted users must not offer Work creation controls.
-`/work` and `/work/schedules` resolve the signed-in principal's
+`/work`, `/work/workflows` and `/work/schedules` resolve the signed-in principal's
 `work.operator` scope before enabling `New work`; admin-only routes inherit
-the production admin grant. The modal submits through the same native Work
+the production admin grant. The page helper withholds the control on every
+other route unless the page says the principal holds the scope. The modal submits through the same native Work
 procedure and grant checks as every other Work client.
 
 ## Token scales (spacing, density, type, focus, motion)

@@ -94,6 +94,15 @@ export function resolvePrincipal(
   return grants.find((g) => g.subjects.some((s) => s.toLowerCase() === needle));
 }
 
+/** Whether a Console login may create native Work. */
+export function loginCanCreateWork(login: string | undefined): boolean {
+  return (
+    login !== undefined &&
+    resolvePrincipal(`github:${login}`)?.scopes.includes('work.operator') ===
+      true
+  );
+}
+
 /** Looks up a grant by its canonical LCARS principal (`user:jlapenna`,
  *  `svc:lcars-admin`) rather than by subject -- what a schedule's
  *  `createdBy` field already stores. Used only by the schedule tick, which

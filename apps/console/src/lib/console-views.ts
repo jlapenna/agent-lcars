@@ -26,6 +26,7 @@ import {
   getAgentRunDay,
   LIVE_RUNS_UNAVAILABLE,
 } from './agent-activity';
+import { readAgentDispatchSetting } from './agent-dispatch';
 import { getCliSessions } from './cli-sessions';
 import { getCachedAgentActivity } from './dashboard-data';
 import { recentFactory } from './factory-store';
@@ -408,12 +409,13 @@ export async function performanceView() {
 }
 
 export async function settingsView() {
-  const [policy, budget] = await Promise.all([
+  const [policy, budget, dispatch] = await Promise.all([
     readEffectiveReviewPolicy(),
     // Undefined when no limit is configured.
     createOrchestratorRuntime()
       .store.readReviewBudget?.(new Date().toISOString())
       .catch(() => null),
+    readAgentDispatchSetting(),
   ]);
   const budgetUnread = budget === null || budget?.remaining === null;
   return answer(
@@ -421,11 +423,13 @@ export async function settingsView() {
     {
       ...(policy.available && { reviewPolicy: policy }),
       ...(budget && !budgetUnread && { reviewBudget: budget }),
+      ...(dispatch && { codingAgents: dispatch }),
     },
     [
       // An unread policy reads as every control off, which it may not be.
       ...(policy.available ? [] : ['Review policy could not be read.']),
       ...(budgetUnread ? ['Review budget could not be read.'] : []),
+      ...(dispatch ? [] : ['Coding agents could not be read.']),
     ],
   );
 }

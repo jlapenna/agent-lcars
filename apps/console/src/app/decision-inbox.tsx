@@ -19,6 +19,7 @@ export function DecisionInbox({
   mobileDataFreshness,
   mobileScopeLabel,
   repoScoped,
+  incomplete,
   replyToWorkItem,
   toolbarStart,
   toolbarEnd,
@@ -33,6 +34,7 @@ export function DecisionInbox({
   mobileDataFreshness?: ReactNode;
   mobileScopeLabel?: string;
   repoScoped?: boolean;
+  incomplete?: boolean;
   replyToWorkItem?: ReplyAction;
   toolbarStart?: ReactNode;
   toolbarEnd?: ReactNode;
@@ -58,6 +60,7 @@ export function DecisionInbox({
       mobileDataFreshness={mobileDataFreshness}
       mobileScopeLabel={mobileScopeLabel}
       repoScoped={repoScoped}
+      incomplete={incomplete}
       replyToWorkItem={replyToWorkItem}
       toolbarStart={toolbarStart}
       toolbarEnd={toolbarEnd}

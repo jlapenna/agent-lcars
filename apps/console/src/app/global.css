@@ -4952,6 +4952,19 @@ a.lcars-readout .lcars-readout__detail {
   white-space: nowrap;
 }
 
+/* Wraps inside a narrow table column instead of over the next one. */
+.session-liveness {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  max-width: 100%;
+}
+
+.session-liveness > .ops-state {
+  flex-shrink: 1;
+  white-space: normal;
+}
+
 .ops-state::before {
   content: '';
   width: 8px;
@@ -5467,6 +5480,8 @@ a.lcars-readout .lcars-readout__detail {
   margin-bottom: 4px;
   color: var(--lcars-ink-dim);
   font-size: 0.75rem;
+  /* A path or link wider than the row wraps instead of being cut off. */
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }

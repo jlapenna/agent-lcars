@@ -82,13 +82,13 @@ describe('bounded authoritative dashboard change feeds', () => {
     const signal = vi.fn();
     const stop = subscribeDashboardChanges(signal);
     await Promise.resolve();
-    expect(mocks.queries).toHaveLength(6);
+    expect(mocks.queries).toHaveLength(7);
     for (const query of mocks.queries)
       expect(query.limit).toBeLessThanOrEqual(200);
     expect(mocks.queries[0].field).toBe('streamChangedAt');
-    for (const query of mocks.queries.slice(0, 5)) query.push();
+    for (const query of mocks.queries.slice(0, 6)) query.push();
     expect(signal).not.toHaveBeenCalled();
-    mocks.queries[5].push();
+    mocks.queries[6].push();
     expect(signal).toHaveBeenLastCalledWith({ state: 'live', changed: true });
     mocks.queries[2].fail(new Error('store unavailable'));
     expect(signal).toHaveBeenLastCalledWith({
@@ -133,6 +133,35 @@ describe('bounded authoritative dashboard change feeds', () => {
     stop();
   });
 
+  it('refreshes when a session starts or stops waiting, not when its host confirms it', async () => {
+    mocks.telemetry.mockResolvedValue(new Firestore());
+    const signal = vi.fn();
+    const stop = subscribeDashboardChanges(signal);
+    await Promise.resolve();
+    for (const query of mocks.queries) query.push();
+    const attention = mocks.queries.find(
+      (query) => query.collection === 'sessionAttention',
+    );
+    if (!attention) throw new Error('Missing session attention subscription');
+    const waiting = (reportedAt: string): Snapshot => ({
+      docs: [
+        {
+          id: 's1',
+          get: (field) =>
+            field === 'since' ? '2026-10-25T00:00:00Z' : reportedAt,
+        },
+      ],
+    });
+    signal.mockClear();
+    attention.push(waiting('2026-10-25T00:00:01Z'));
+    expect(signal).toHaveBeenCalledOnce();
+    attention.push(waiting('2026-10-25T00:15:01Z'));
+    expect(signal).toHaveBeenCalledOnce();
+    attention.push({ docs: [] });
+    expect(signal).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
   it('can dispose immediately while telemetry setup is pending, without late listeners', async () => {
     let resolve = (_firestore: Firestore) => undefined as void;
     mocks.telemetry.mockReturnValue(
@@ -147,7 +176,7 @@ describe('bounded authoritative dashboard change feeds', () => {
       expect(query.stop).toHaveBeenCalledOnce();
     resolve(new Firestore());
     await Promise.resolve();
-    expect(mocks.queries).toHaveLength(4);
+    expect(mocks.queries).toHaveLength(5);
     expect(signal).not.toHaveBeenCalled();
   });
 

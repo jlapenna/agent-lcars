@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getTaskDetail: vi.fn(),
   getSessionArchive: vi.fn(),
   readEffectiveReviewPolicy: vi.fn(),
+  readAgentDispatchSetting: vi.fn(),
 }));
 
 vi.mock('./inbox-view', () => ({ loadInbox: mocks.loadInbox }));
@@ -18,6 +19,9 @@ vi.mock('./backend-actions', () => ({
 }));
 vi.mock('./review-policy', () => ({
   readEffectiveReviewPolicy: mocks.readEffectiveReviewPolicy,
+}));
+vi.mock('./agent-dispatch', () => ({
+  readAgentDispatchSetting: mocks.readAgentDispatchSetting,
 }));
 vi.mock('./cli-sessions', async (original) => ({
   ...(await original<typeof import('./cli-sessions')>()),
@@ -601,6 +605,19 @@ describe('views', () => {
     const { body } = await call('/views/settings');
     expect(body.data.reviewPolicy).toBeUndefined();
     expect(body.warnings).toContain('Review policy could not be read.');
+  });
+
+  it('answers the coding agents Settings shows, or says they are unread', async () => {
+    mocks.readEffectiveReviewPolicy.mockResolvedValue({ available: false });
+    mocks.readAgentDispatchSetting.mockResolvedValueOnce({ off: ['pi'] });
+    const read = await call('/views/settings');
+    expect(read.body.data.codingAgents).toEqual({ off: ['pi'] });
+    expect(read.body.warnings).not.toContain(
+      'Coding agents could not be read.',
+    );
+    const unread = await call('/views/settings');
+    expect(unread.body.data).not.toHaveProperty('codingAgents');
+    expect(unread.body.warnings).toContain('Coding agents could not be read.');
   });
 
   it('never serves stored run records', async () => {

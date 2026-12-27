@@ -94,6 +94,22 @@ describe('readSessionAttentionCards', () => {
     });
   });
 
+  it('keeps what a blocked session needs', async () => {
+    const { result } = await read(
+      [
+        cliSession('s1', {
+          liveness: 'blocked',
+          blocked: { reason: 'permission', since: '2026-11-25T09:00:00.000Z' },
+        }),
+      ],
+      [{ sessionId: 's1' }],
+    );
+    expect(result.cards[0]?.session).toMatchObject({
+      liveness: 'blocked',
+      blocked: { reason: 'permission' },
+    });
+  });
+
   it('never lists a session at its prompt, which an older host agent still reports', async () => {
     const { result } = await read(
       [cliSession('s1')],

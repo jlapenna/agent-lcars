@@ -209,7 +209,7 @@ describe('bridgeDestinationReadouts', () => {
     shuttlebayHref: '/shuttlebay?repo=jlapenna%2Fagent-lcars&agent=claude',
     inboxHref: '/inbox?repo=jlapenna%2Fagent-lcars',
     decisionCount: 2,
-    nativeInboxAvailable: true,
+    inboxAvailable: true,
     costsHref: '/costs?repo=jlapenna%2Fagent-lcars',
     spend: { todayUsd: 24.6, todayEstimated: false },
     workHref: '/work?repo=jlapenna%2Fagent-lcars',
@@ -232,6 +232,19 @@ describe('bridgeDestinationReadouts', () => {
     jobs: { registered: 4, enabled: 3, sourceIssues: 1 },
     issueSources: { githubRepos: 6, linearTeams: 1 },
   };
+
+  it('shows no Inbox figure when a decision source could not be read', () => {
+    expect(
+      bridgeDestinationReadouts({
+        ...healthyDestinations,
+        decisionCount: 0,
+        inboxAvailable: false,
+      }).find((r) => r.id === 'inbox'),
+    ).toMatchObject({
+      value: '—',
+      detail: 'Some decisions could not be read',
+    });
+  });
 
   it('links every other destination with its count', () => {
     const readouts = bridgeDestinationReadouts(healthyDestinations);
