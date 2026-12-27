@@ -1058,6 +1058,68 @@ describe('claim', () => {
     });
   });
 
+  it.each([
+    ['claude', 'pending'],
+    ['codex', 'canceled'],
+  ])(
+    "rechecks a scheduled item's creator, now granted %s, when it starts",
+    async (granted, state) => {
+      const { store, orchestrator, now } = fixture();
+      const workId = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+      await orchestrator.request({
+        taskId: { workId },
+        requestId: workId,
+        pipeline: 'claude',
+        startAt: NOW,
+        params: { mode: 'implement' },
+        work: {
+          origin: { principal: 'user:scheduler', channel: 'api' },
+          spec: {
+            title: 't',
+            description: 'd',
+            pipeline: 'claude',
+            target: { repo: 'jlapenna/agent-lcars' },
+          },
+          startAt: NOW,
+        },
+      });
+      const runId = `work:${workId}/r1`;
+      await store.enqueueRun({ runId, now: NOW });
+      vi.stubEnv(
+        'AGENT_LCARS_WORK_GRANTS',
+        JSON.stringify([
+          {
+            principal: 'user:scheduler',
+            subjects: ['github:scheduler'],
+            pipelines: [granted],
+            scopes: ['work.operator'],
+          },
+        ]),
+      );
+      try {
+        const response = await call(
+          {
+            store,
+            orchestrator,
+            now,
+            ...context,
+            principal: executorPrincipal(['claude']),
+          },
+          'POST',
+          '/runs/claim',
+          { runner: 'runner-1' },
+        );
+        expect(response.status).toBe(200);
+        expect(response.json?.runId).toBe(
+          state === 'canceled' ? undefined : runId,
+        );
+        expect((await store.readRun(runId))?.state).toBe(state);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it('settles at most one closed GitHub backlog item per claim request', async () => {
     const { store, orchestrator, now } = fixture();
     const closedRunId = await seedQueuedGithubRun(store, orchestrator, 70);

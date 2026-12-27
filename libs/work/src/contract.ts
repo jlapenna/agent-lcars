@@ -177,8 +177,15 @@ const deliveryBindingSchema = z.object({
     .optional(),
 });
 
-/** An unambiguous instant: `Z` or an offset is required. */
-export const startAtSchema = z.iso.datetime({ offset: true });
+/** An unambiguous instant: `Z` or an offset is required. The offset must not
+ * move it out of the four-digit years a stored run time can hold: an
+ * unreadable run would fail every read of the live queue. */
+export const startAtSchema = z.iso
+  .datetime({ offset: true })
+  .refine(
+    (value) => /^\d{4}-/u.test(new Date(value).toISOString()),
+    'Start time is out of range',
+  );
 
 export const itemRunViewSchema = z.strictObject({
   issue: trackerIssueSchema.optional(),

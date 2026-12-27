@@ -125,6 +125,8 @@ import { toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
+import { workForbiddenReason } from './work-authorization';
+import { grantForPrincipal } from './work-grants';
 import { sessionsForRuns } from './work-sessions';
 import { refreshSlackWork } from './work-slack';
 
@@ -1347,6 +1349,27 @@ export const runsRouter = os.router({
       const storedTask = isWorkAnchor(claimed.task)
         ? (await context.store.readTask(claimed.task))?.task
         : undefined;
+      if (claimed.startAt !== undefined && storedTask !== undefined) {
+        // The creator chose when this runs, so their grant must still hold
+        // now, as a schedule's must at each occurrence. No run token has left
+        // this handler, so canceling interrupts no worker.
+        const { origin, spec } = storedWorkPayloadSchema.parse(storedTask.work);
+        const forbidden = workForbiddenReason(
+          {
+            principal: origin.principal,
+            pipelines: grantForPrincipal(origin.principal)?.pipelines ?? [],
+          },
+          spec,
+        );
+        if (forbidden !== undefined) {
+          const canceled = await context.orchestrator.cancel(
+            claimed.runId,
+            forbidden,
+          );
+          if (!isRefusal(canceled)) await context.drain();
+          return undefined;
+        }
+      }
       const source = isWorkAnchor(claimed.task)
         ? storedTask === undefined
           ? undefined

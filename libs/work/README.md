@@ -326,8 +326,9 @@ lcars work create --repo jlapenna/agent-lcars --pipeline codex \
   automatic retries and provider-fallback successors never carry it.
 - It is the earliest start, not a promise. At that time the run joins the
   queue as if it had just been created, and priority, capacity, provider
-  cooldowns and an agent that is turned off still apply. The creator's grant
-  is checked once, at creation.
+  cooldowns and an agent that is turned off still apply.
+- The creator's grant is checked at creation and again when a worker claims
+  that run. If it no longer allows the pipeline, the item is canceled.
 - A new item whose `startAt` has already passed is refused with 400. Replaying
   a create with the same id, spec and `startAt` returns the existing item at
   any time; a different or missing `startAt` conflicts with 409.

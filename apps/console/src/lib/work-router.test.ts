@@ -1631,7 +1631,12 @@ describe('items routes', () => {
 
     it('refuses a passed or ambiguous time without creating the item', async () => {
       const ctx = context();
-      for (const bad of ['2020-01-01T00:00:00Z', '2099-12-28T09:47:00'])
+      for (const bad of [
+        '2020-01-01T00:00:00Z',
+        '2099-12-28T09:47:00',
+        // Year 10000 in UTC, which no stored run time can hold.
+        '9999-12-31T23:59:59-08:00',
+      ])
         expect(
           (await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt: bad }))
             .status,
