@@ -9,10 +9,6 @@ import {
 import type { RepositoryJobs } from './repository-jobs';
 import { runTokenMatches } from './run-token';
 
-/** Names the run whose token the bearer is. Only an administrative job sends
- * it; the run routes carry the run ID in their path. */
-export const RUN_ID_HEADER = 'x-lcars-run-id';
-
 export interface JobRunAuthDeps {
   readRun: (runId: string) => Promise<Run | undefined>;
   jobs: () => {

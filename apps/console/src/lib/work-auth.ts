@@ -2,7 +2,7 @@ import 'server-only';
 
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
-import { RUN_ID_HEADER } from './job-run-auth';
+import { RUN_ID_HEADER } from './run-token';
 import { resolvePrincipal, type WorkGrant } from './work-grants';
 
 export type WorkScope =
