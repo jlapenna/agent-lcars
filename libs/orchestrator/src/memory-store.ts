@@ -1116,6 +1116,7 @@ export class MemoryStore implements OrchestratorStore {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    skipBackground?: boolean;
     deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
@@ -1130,7 +1131,11 @@ export class MemoryStore implements OrchestratorStore {
         ),
     );
     const candidate = selectFairQueuedRun(
-      runs.filter((run) => reviewRunAllowed(run, input)),
+      runs.filter(
+        (run) =>
+          reviewRunAllowed(run, input) &&
+          !(input.skipBackground && run.priority === 'background'),
+      ),
       runs,
       eligible,
       input.now,

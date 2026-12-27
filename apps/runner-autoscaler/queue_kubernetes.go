@@ -595,6 +595,9 @@ type placementAdmission struct {
 	blocked bool
 	waiting core.ResourceList
 	jobUID  types.UID
+	// backgroundWaiting is set while a background Pod waits. It keeps back
+	// other background runs only.
+	backgroundWaiting bool
 }
 
 // Inspect the original waiting Pod before allowing a smaller review to use
@@ -647,6 +650,10 @@ func (q *kubernetesQueue) pendingPlacement(ctx context.Context) (placementAdmiss
 		}
 		placement := placementForJob(job, pods.Items, nil, time.Now())
 		if placement.Reason == "scheduled" {
+			continue
+		}
+		if placement.Reason == "unschedulable" && job.Labels[queuePriorityLabel] == "background" && !q.config.RuntimesOnly {
+			admission.backgroundWaiting = true
 			continue
 		}
 		if admission.waiting != nil || placement.Reason != "unschedulable" || len(q.config.ReviewResources) == 0 || q.config.RuntimesOnly {
@@ -708,8 +715,9 @@ func (q *kubernetesQueue) reserve(ctx context.Context) (*directRunnerReservation
 	q.held++
 	var once sync.Once
 	return &directRunnerReservation{
-		reviewOnly: reviewOnly,
-		release:    func() { once.Do(func() { q.mu.Lock(); q.held--; q.mu.Unlock() }) },
+		reviewOnly:     reviewOnly,
+		skipBackground: admission.backgroundWaiting,
+		release:        func() { once.Do(func() { q.mu.Lock(); q.held--; q.mu.Unlock() }) },
 		launch: func(l directRunnerLaunch) error {
 			l.backfillFor = string(admission.jobUID)
 			return q.launch(ctx, l)

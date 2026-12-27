@@ -587,6 +587,29 @@ func TestReviewOnlyReservationNegotiatesAndValidatesClaim(t *testing.T) {
 	}
 }
 
+func TestSkipBackgroundReservationNegotiatesAndValidatesClaim(t *testing.T) {
+	for priority, wantLaunch := range map[string]bool{"urgent": true, "normal": true, "background": false} {
+		t.Run(priority, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["skipBackground"] != true {
+					t.Errorf("expected skipBackground request, got %v, err=%v", body, err)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"runId": "test/r1", "token": "fake", "pipeline": "codex", "placementAware": true, "priority": priority})
+			}))
+			defer server.Close()
+			launched := false
+			cfg := queueExecutorConfig{consoleURL: server.URL, runnerName: "runner-a", idToken: func() (string, error) { return "fake", nil }, reserve: func() (*directRunnerReservation, error) {
+				return &directRunnerReservation{skipBackground: true, release: func() {}, launch: func(directRunnerLaunch) error { launched = true; return nil }}, nil
+			}}
+			err := pollOnce(cfg)
+			if launched != wantLaunch || (err == nil) != wantLaunch {
+				t.Fatalf("launched=%v err=%v, want launch=%v", launched, err, wantLaunch)
+			}
+		})
+	}
+}
+
 // TestPollOnceClaimResponseTooLargeIsError proves pollOnce bounds how much
 // of a claim response it will decode (claimResponseBodyLimit): a response
 // whose JSON object cannot close within that bound must error out rather

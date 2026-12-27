@@ -4659,6 +4659,33 @@ export function runOrchestratorStoreContract(
         return decidedRun(outcome);
       }
 
+      it('leaves background runs queued when a claim skips them', async () => {
+        const clock = new TestClock(T0);
+        const store = await makeStore();
+        const orchestrator = new Orchestrator(store, clock);
+        const background = await queuedRun(
+          orchestrator,
+          'skip-1',
+          'claude',
+          'background',
+        );
+        await store.enqueueRun({ runId: background.runId, now: T0 });
+        const claim = (skipBackground?: true) =>
+          store.claimQueuedRun({
+            pipelines: ['claude'],
+            now: T0,
+            claimedBy: 'executor',
+            claimedBySubject: 'test',
+            tokenHash: 'a'.repeat(64),
+            skipBackground,
+          });
+        expect(await claim(true)).toBeUndefined();
+        const normal = await queuedRun(orchestrator, 'skip-2');
+        await store.enqueueRun({ runId: normal.runId, now: T0 });
+        expect((await claim(true))?.runId).toBe(normal.runId);
+        expect((await claim())?.runId).toBe(background.runId);
+      });
+
       it('claims a rerouted unclaimed review in its original place in line', async () => {
         const clock = new TestClock(T0);
         const store = await makeStore();

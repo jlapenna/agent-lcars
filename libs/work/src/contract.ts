@@ -1882,6 +1882,8 @@ export const runsContract = {
         runner: z.string().min(1).max(256),
         placementAware: z.literal(true).optional(),
         reviewOnly: z.literal(true).optional(),
+        /** Set while a background Pod waits for room; returns other work. */
+        skipBackground: z.literal(true).optional(),
       }),
     )
     .output(runClaimResponseSchema.optional()),

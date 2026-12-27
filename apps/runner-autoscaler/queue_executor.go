@@ -90,8 +90,11 @@ type claimResponse struct {
 
 type directRunnerReservation struct {
 	reviewOnly bool
-	launch     func(directRunnerLaunch) error
-	release    func()
+	// skipBackground is set while a background Pod waits for room, so the
+	// claim returns other work.
+	skipBackground bool
+	launch         func(directRunnerLaunch) error
+	release        func()
 }
 
 // claimResponseBodyLimit bounds how much of a claim response pollOnce will
@@ -144,6 +147,9 @@ func pollOnceWithOutcome(cfg queueExecutorConfig) (queuePollOutcome, error) {
 	claimRequest := map[string]any{"runner": cfg.runnerName, "placementAware": true}
 	if reservation.reviewOnly {
 		claimRequest["reviewOnly"] = true
+	}
+	if reservation.skipBackground {
+		claimRequest["skipBackground"] = true
 	}
 	body, err := json.Marshal(claimRequest)
 	if err != nil {
@@ -198,6 +204,9 @@ func pollOnceWithOutcome(cfg queueExecutorConfig) (queuePollOutcome, error) {
 	}
 	if reservation.reviewOnly && !fitsReviewSlot(claimed.Pipeline, claimed.Mode) {
 		return queuePollOutcomePollError, fmt.Errorf("console returned an incompatible run for a review-only slot")
+	}
+	if reservation.skipBackground && claimed.Priority == "background" {
+		return queuePollOutcomePollError, fmt.Errorf("console returned a background run while one waits for room")
 	}
 	queueExecutorClaimsTotal.WithLabelValues(claimed.Pipeline).Inc()
 	err = reservation.launch(directRunnerLaunch{

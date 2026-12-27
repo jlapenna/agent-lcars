@@ -24411,6 +24411,10 @@
                   "reviewOnly": {
                     "type": "boolean",
                     "const": true
+                  },
+                  "skipBackground": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": ["runner"],

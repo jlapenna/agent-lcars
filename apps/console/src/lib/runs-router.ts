@@ -1335,6 +1335,7 @@ export const runsRouter = os.router({
         claimedBy: input.runner,
         placementAware: input.placementAware,
         reviewOnly: input.reviewOnly,
+        skipBackground: input.skipBackground,
         deferScheduledDreams: context.deferScheduledDreams,
         excludeReviews,
         automaticReviewsEnabledSince: policy.automaticReviewsEnabledSince,

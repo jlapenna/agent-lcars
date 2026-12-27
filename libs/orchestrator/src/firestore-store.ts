@@ -1824,6 +1824,7 @@ export class FirestoreStore implements OrchestratorStore {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    skipBackground?: boolean;
     deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
@@ -1855,6 +1856,8 @@ export class FirestoreStore implements OrchestratorStore {
         snapshot.docs.filter((doc) => {
           const mode = doc.get('params.mode');
           if (input.reviewOnly && !fitsReviewSlot(doc.get('pipeline'), mode))
+            return false;
+          if (input.skipBackground && doc.get('priority') === 'background')
             return false;
           return (
             mode !== 'review' ||
