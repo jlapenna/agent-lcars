@@ -41,6 +41,7 @@ later runs retrieve one answer.
   host readiness, and execution support.
 - `apps/telemetry-watcher`: provider transcript and session telemetry.
 - `apps/github-actions-exporter`: GitHub Actions metrics.
+- `apps/artifact-viewer`: viewer for files agents publish to Outline.
 - `agents/shared/skills`: fleet-consumed worker protocol and session behavior.
 - `.github/actions` and reusable workflows: fleet-consumed CI capabilities.
 - `infra`: repository-owned GitHub and GCP policy declarations.

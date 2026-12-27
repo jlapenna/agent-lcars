@@ -1,0 +1,362 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('../../../design/assets/fonts/IBMPlexSans-400-600.woff2')
+    format('woff2');
+  font-weight: 400 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../../../design/assets/fonts/IBMPlexMono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* The Console's tokens, by the same values: design/lcars-core.css holds each
+   one's ramp step and measured contrast, design/DESIGN.md the rules. The
+   viewer has no scheme switch, so the reader's system setting decides. */
+:root {
+  color-scheme: dark;
+  --lcars-accent: #ff9f45;
+  --lcars-ink-on-accent: #06070a;
+  --lcars-surface: #060709;
+  --lcars-surface-raised: #08090c;
+  --lcars-hairline: #212736;
+  --lcars-control-border: #7582a3;
+  --lcars-ink: #eeeff2;
+  --lcars-ink-dim: #a5adc0;
+  --lcars-focus: #ff9f45;
+  --lcars-accent-ink: color-mix(in srgb, var(--lcars-accent) 80%, white);
+  --lcars-fail: #d9694f;
+  --lcars-fail-ink: #df9786;
+  --lcars-added: color-mix(in srgb, #4fae8c 22%, var(--lcars-surface));
+  --lcars-removed: color-mix(in srgb, #d9694f 24%, var(--lcars-surface));
+  --lcars-hunk: color-mix(in srgb, #6c8fe0 22%, var(--lcars-surface));
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --lcars-surface: #f4f4f6;
+    --lcars-surface-raised: #ffffff;
+    --lcars-hairline: #a1aaba;
+    --lcars-control-border: #66758f;
+    --lcars-ink: #060709;
+    --lcars-ink-dim: #4b576c;
+    --lcars-focus: #bc5b00;
+    --lcars-accent-ink: color-mix(in srgb, var(--lcars-accent) 45%, black);
+    --lcars-fail-ink: color-mix(in srgb, #b13b20 60%, black);
+  }
+}
+
+@theme inline {
+  --color-surface: var(--lcars-surface);
+  --color-raised: var(--lcars-surface-raised);
+  --color-hairline: var(--lcars-hairline);
+  --color-ink: var(--lcars-ink);
+  --color-ink-dim: var(--lcars-ink-dim);
+  --color-accent-ink: var(--lcars-accent-ink);
+  --color-fail: var(--lcars-fail);
+  --color-fail-ink: var(--lcars-fail-ink);
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background: var(--lcars-surface);
+  }
+  body {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+  :focus-visible {
+    outline: 2px solid var(--lcars-focus);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* The page's one elbow: a rail block turning into the arm above the title. */
+  .lcars-header {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3.125rem;
+    padding: 5px max(0.5rem, env(safe-area-inset-right)) 0
+      calc(1.625rem + env(safe-area-inset-left));
+    border-bottom: 1px solid var(--lcars-hairline);
+  }
+  .lcars-header::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: solid var(--lcars-accent);
+    border-width: 5px 0 0 calc(0.875rem + env(safe-area-inset-left));
+    border-top-left-radius: 1.5rem;
+    pointer-events: none;
+  }
+  .button,
+  .button-primary,
+  .link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding-inline: 0.75rem;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .link {
+    color: var(--lcars-accent-ink);
+    white-space: normal;
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+  /* Secondary: the accent block at 52%, scheme-aware type (DESIGN.md rule 4). */
+  .button {
+    color: var(--lcars-ink);
+    background: color-mix(
+      in srgb,
+      var(--lcars-accent) 52%,
+      var(--lcars-surface)
+    );
+  }
+  .button-primary {
+    font-weight: 600;
+    color: var(--lcars-ink-on-accent);
+    background: var(--lcars-accent);
+  }
+  .button:disabled,
+  .button-primary:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .field {
+    width: 100%;
+    min-width: 0;
+    padding: 0.5rem 0.75rem;
+    /* 16px keeps iOS from zooming the page when the field takes focus. */
+    font-size: 1rem;
+    background: var(--lcars-surface);
+    border: 1px solid var(--lcars-control-border);
+  }
+  .field::placeholder {
+    color: var(--lcars-ink-dim);
+    opacity: 1;
+  }
+  .toolbar {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--lcars-hairline);
+  }
+  .toolbar > .field {
+    flex: 1 1 7rem;
+    max-width: 22rem;
+    min-height: 2.25rem;
+    padding-block: 0.25rem;
+  }
+  .pin-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem max(0.5rem, env(safe-area-inset-bottom));
+    background: var(--lcars-surface-raised);
+    border-top: 1px solid var(--lcars-hairline);
+    box-shadow: inset 6px 0 0 var(--lcars-accent);
+  }
+  .comments {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    height: 60%;
+    padding-block: 0.25rem env(safe-area-inset-bottom);
+    border-top: 1px solid var(--lcars-hairline);
+  }
+  .marker {
+    position: absolute;
+    width: 1rem;
+    height: 1rem;
+    margin: -0.5rem 0 0 -0.5rem;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #d9304f;
+    box-shadow: 0 0 0 1px #000;
+    pointer-events: none;
+  }
+  /* The row, key or cell the comment form will name. */
+  .picked {
+    outline: 2px solid var(--lcars-focus);
+    outline-offset: -2px;
+  }
+  [data-pinning='true'] {
+    cursor: crosshair;
+  }
+}
+
+@media (pointer: coarse), (max-width: 47.99rem) {
+  .button,
+  .button-primary,
+  .link,
+  .toolbar > .field {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+}
+@media (min-width: 48rem) {
+  .comments {
+    width: 22.5rem;
+    height: auto;
+    border-top: 0;
+    border-left: 1px solid var(--lcars-hairline);
+  }
+}
+
+@layer components {
+  .code {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+  }
+  .code-line {
+    display: flex;
+    gap: 0.75rem;
+    padding-inline: 0.5rem 1rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    /* Long logs: the browser skips rows that are off screen. */
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 1.25rem;
+  }
+  .code-number {
+    flex: none;
+    min-width: 3ch;
+    color: var(--lcars-ink-dim);
+    text-align: right;
+    user-select: none;
+  }
+  .diff-added {
+    background: var(--lcars-added);
+  }
+  .diff-removed {
+    background: var(--lcars-removed);
+  }
+  .diff-hunk {
+    background: var(--lcars-hunk);
+  }
+  .json-row {
+    display: flex;
+    align-items: stretch;
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 1.75rem;
+  }
+  .json-toggle {
+    flex: none;
+    width: 2rem;
+    display: grid;
+    place-items: center;
+  }
+  button.json-toggle {
+    cursor: pointer;
+  }
+  button.json-toggle::before {
+    content: '';
+    border: 5px solid transparent;
+    border-left: 7px solid var(--lcars-accent-ink);
+    border-right: 0;
+  }
+  button.json-toggle[aria-expanded='true']::before {
+    transform: rotate(90deg);
+  }
+  .json-entry {
+    display: flex;
+    flex: 1;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0.125rem 0.5rem;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .json-entry > :first-child {
+    flex: none;
+    max-width: 50%;
+  }
+  .json-match {
+    color: var(--lcars-ink-on-accent);
+    background: var(--lcars-accent);
+  }
+}
+
+@media (pointer: coarse) {
+  .json-toggle {
+    width: 2.75rem;
+  }
+  .json-row {
+    min-height: 2.75rem;
+  }
+  .json-entry {
+    align-items: center;
+  }
+}
+
+/* Tabulator's "simple" theme on the page's tokens. Unlayered, like the theme
+   itself, so these win over it. */
+.data-table.tabulator {
+  height: 100%;
+  font-size: 0.875rem;
+  color: var(--lcars-ink);
+  background: var(--lcars-surface);
+  border: 0;
+}
+.data-table.tabulator .tabulator-header,
+.data-table.tabulator .tabulator-header .tabulator-col {
+  color: var(--lcars-ink);
+  background: var(--lcars-surface-raised);
+  border-color: var(--lcars-hairline);
+}
+.data-table.tabulator .tabulator-header .tabulator-header-filter input {
+  padding: 0.25rem 0.5rem !important;
+  color: var(--lcars-ink);
+  background: var(--lcars-surface);
+  border: 1px solid var(--lcars-control-border);
+}
+.data-table.tabulator .tabulator-tableholder .tabulator-table,
+.data-table.tabulator .tabulator-row,
+.data-table.tabulator .tabulator-row.tabulator-row-even {
+  color: var(--lcars-ink);
+  background: var(--lcars-surface);
+  border-color: var(--lcars-hairline);
+}
+.data-table.tabulator .tabulator-row .tabulator-cell {
+  padding: 0.5rem;
+  border-color: var(--lcars-hairline);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .data-table.tabulator .tabulator-row.tabulator-selectable:hover {
+    background: var(--lcars-surface-raised);
+  }
+}
+@media (pointer: coarse) {
+  .data-table.tabulator .tabulator-row .tabulator-cell {
+    height: 2.75rem;
+    padding-block: 0.75rem;
+  }
+  .data-table.tabulator .tabulator-header .tabulator-header-filter input {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+}

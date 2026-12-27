@@ -1,0 +1,54 @@
+import Papa from 'papaparse';
+
+export interface TableData {
+  fields: string[];
+  /** Cell text by field position, so a field's name is never used as a key. */
+  rows: string[][];
+}
+
+const cellText = (value: unknown) =>
+  typeof value === 'object' && value !== null
+    ? JSON.stringify(value)
+    : String(value ?? '');
+
+function parseJsonLines(text: string): TableData {
+  const records = text
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .map((line) => {
+      const value = JSON.parse(line) as unknown;
+      return new Map(
+        typeof value === 'object' && value !== null && !Array.isArray(value)
+          ? Object.entries(value)
+          : [['value', value]],
+      );
+    });
+  const fields = [...new Set(records.flatMap((record) => [...record.keys()]))];
+  return {
+    fields,
+    rows: records.map((record) =>
+      fields.map((field) => cellText(record.get(field))),
+    ),
+  };
+}
+
+export function parseTable(text: string, ext: string): TableData {
+  if (ext === 'jsonl' || ext === 'ndjson') return parseJsonLines(text);
+  const { data } = Papa.parse<string[]>(text.trim(), {
+    skipEmptyLines: true,
+    delimiter: ext === 'tsv' ? '\t' : '',
+  });
+  const [header = [], ...rows] = data;
+  // A row longer than the header still shows every cell.
+  const width = rows.reduce(
+    (most, row) => Math.max(most, row.length),
+    header.length,
+  );
+  return {
+    fields: Array.from(
+      { length: width },
+      (_, index) => header[index] || `column ${index + 1}`,
+    ),
+    rows,
+  };
+}
