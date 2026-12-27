@@ -71,6 +71,8 @@ intentional and the assertion itself is worth preserving.
   races with arbitrary sleeps.
 - If E2E is expected to protect merges, its aggregate check must be required by
   branch policy.
+- The artifact viewer's browser suite is a separate job of the same workflow.
+  It runs when the viewer is affected, and `E2E` requires it then.
 - The browser suite runs on pull requests, where `E2E` is required, and on
   manual dispatch. It does not run again on `main` after a merge: nothing
   consumed that result (console delivery waits only for `Verify`, and no alert
