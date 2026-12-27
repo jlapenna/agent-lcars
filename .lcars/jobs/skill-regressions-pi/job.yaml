@@ -1,0 +1,6 @@
+version: 1
+uses: skill-regressions
+triggers:
+  manual: true
+execution:
+  harness: pi
