@@ -312,6 +312,16 @@ describe('clearing resolved decisions', () => {
     expect(displayed.close).toHaveBeenCalledOnce();
     expect(showNotification).not.toHaveBeenCalled();
   });
+  it('closes instead of showing a new generation of the same decision on refresh', async () => {
+    const displayed = notice({ decisions: [waiting] });
+    const { push, showNotification } = worker([displayed], {
+      refresh: true,
+      decisions: [{ ...waiting, generation: 'next' }],
+    });
+    await push();
+    expect(showNotification).not.toHaveBeenCalled();
+    expect(displayed.close).toHaveBeenCalledOnce();
+  });
   it('silently lists what remains, with what a page needs to clear it', async () => {
     const { push, showNotification } = worker([notice()], {
       refresh: true,
