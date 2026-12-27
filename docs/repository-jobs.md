@@ -4,8 +4,9 @@
 
 A repository can enable a [built-in job](#built-in-jobs) or own the whole job.
 Repositories own `.lcars/jobs/<name>/job.yaml` paired with either `recipe.yaml`
-(executed by Goose) or `prompt.md` (executed by a native coding/report harness:
-`claude`, `codex`, `opencode`, `agy` or `pi`). A job is a
+(executed by Goose), `prompt.md` (executed by a native coding/report harness:
+`claude`, `codex`, `opencode`, `agy` or `pi`) or `workflow.js` (a
+[Claude Code workflow](#claude-code-workflow-jobs) on `claude`). A job is a
 bounded, unattended operation with explicit inputs and a verifiable result.
 Interactive skills, continuously running services and arbitrary agent sessions
 remain their existing kinds of capability. Goose executes recipes and native
@@ -55,7 +56,8 @@ an explicit disable still records a sticky veto until re-enabled.
 Goose jobs (`execution.recipe: ./recipe.yaml`) accept a timeout up to `45m`,
 leaving the runner time to report inside the executor's 50-minute Goose Pod
 deadline.
-Native harness jobs (`execution.harness` with `execution.prompt: ./prompt.md`,
+Native harness jobs (`execution.harness` with `execution.prompt: ./prompt.md`
+or `execution.workflow: ./workflow.js`,
 optional `fallbackHarnesses`, timeout up to `80m`, and `result.contract` of
 `report-v1` or `deliverable-v1`) mint standard Work items on the requested
 pipeline with `jobOccurrence` fencing and stage `report.md` from the settled
@@ -166,6 +168,74 @@ retained. Transcripts are private: these jobs never quote them in a PR, issue or
 report. Built-ins run on native harnesses only; Goose recipes stay in their
 repositories. To add one, add its directory here with a row above. A job only one
 repository can use belongs in that repository.
+
+## Claude Code workflow jobs
+
+A job on the `claude` harness can commit a
+[Claude Code workflow](https://code.claude.com/docs/en/workflows) as
+`workflow.js` instead of a prompt. The script fans work out to subagents and
+combines their results inside the job's one run:
+
+```yaml
+execution:
+  harness: claude
+  workflow: ./workflow.js
+  profile: repository
+  timeout: 60m
+  maxAttempts: 1
+```
+
+```js
+export const meta = {
+  name: 'route-audit',
+  description: 'Check every route for missing authentication',
+  phases: [{ title: 'Check' }, { title: 'Report' }],
+};
+phase('Check');
+const areas = args.areas.split(' ');
+const found = await parallel(
+  areas.map(
+    (area) => () => agent(`Audit ${area}. Read-only.`, { label: area }),
+  ),
+);
+if (found.includes(null)) throw new Error('An area was not checked');
+phase('Report');
+return agent(`Write one Markdown report from:\n${found.join('\n')}`);
+```
+
+It is not an LCARS [workflow](workflows.md), and
+[choosing between them](workflows.md#choosing-a-workflow) is by where the work
+must survive.
+
+- `workflow` replaces `prompt`; a manifest names exactly one. The harness must
+  be `claude`, and `fallbackHarnesses` is refused because no other harness can
+  run the script.
+- `args` is an object of strings: `repository`, the fixed inputs and the
+  resolved parameters. `repository` is therefore reserved as an input or
+  parameter name. The previous result is not passed, so
+  `state.previousSuccessfulResult` must be `false`.
+- The script returns the job's report as a non-empty string. Any other return
+  value, a script error or an unavailable Workflow tool ends the run without a
+  report; the agent never does the work itself instead. `agent()` returns
+  `null` when a subagent fails, so a script must check for it.
+- The catalog parses the script without running it. A syntax error, a missing
+  `meta` first statement, or a `meta` that is not a plain literal with `name`,
+  `description` and optional `phases` makes the definition invalid. Jobs ›
+  Overview lists the phases.
+- The run reads the script from the pinned definition commit. The result
+  contract, admission, schedule, veto, resources and profile are those of any
+  native harness job.
+- Every subagent runs in the job's one container and spends the same Claude
+  subscription, but the job takes one run slot. Keep the fan-out small, and
+  leave wide or long work to an LCARS workflow, whose steps are queued and
+  admitted separately.
+- A retry after a lost worker starts the script from the beginning.
+
+Print mode abandons background work after ten idle minutes. The run brief marks
+these runs with `jobWorkflow: true`, and the direct runner then removes that
+limit, leaving the job's timeout as the deadline. A runner image without that
+support still abandons a phase that is silent for ten minutes.
+[Built-in jobs](#built-in-jobs) use prompts only.
 
 ## Admission and lifecycle
 
@@ -359,7 +429,7 @@ Member repositories own their job definitions and caller cutover controls.
 
 ## Configuration and operation
 
-To enable a job LCARS already has, see [built-in jobs](#built-in-jobs). To add a repository job, merge `.lcars/jobs/<name>/job.yaml` and `recipe.yaml`
+To enable a job LCARS already has, see [built-in jobs](#built-in-jobs). To add a repository job, merge `.lcars/jobs/<name>/job.yaml` and its `recipe.yaml`, `prompt.md` or `workflow.js`
 to a control-plane repository's default branch. Set
 `execution.profile: repository` and requests equal to limits at
 2 CPU / 6 GiB / 24 GiB. The next maintenance ticks discover and activate it; the
