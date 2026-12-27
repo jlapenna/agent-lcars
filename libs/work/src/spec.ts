@@ -118,10 +118,15 @@ export type WorkOrigin = z.infer<typeof workOriginSchema>;
 const fitsWorkPayload = (payload: unknown) =>
   serializedJsonBytes(payload) <= WORK_PAYLOAD_MAX_BYTES;
 
+/** The start time the item was created with, kept so a replayed create can be
+ * compared; `Run.startAt` is what holds the first run. */
+const payloadStartAt = z.iso.datetime().optional();
+
 export const workPayloadSchema = z
   .strictObject({
     origin: workOriginSchema,
     spec: workSpecSchema,
+    startAt: payloadStartAt,
   })
   .refine(fitsWorkPayload, {
     message: `Work payload ${WORK_PAYLOAD_TOO_LARGE}`,
@@ -193,6 +198,7 @@ export const storedWorkPayloadSchema = z
   .strictObject({
     origin: workOriginSchema,
     spec: storedWorkSpecSchema,
+    startAt: payloadStartAt,
   })
   .refine(fitsWorkPayload, {
     message: `Work payload ${WORK_PAYLOAD_TOO_LARGE}`,

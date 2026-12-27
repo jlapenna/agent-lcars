@@ -323,6 +323,8 @@ export interface RequestRunInput {
   revisionAttempt?: number;
   /** Server-only: a reroute of a never-claimed run keeps its place in line. */
   queuedSince?: string;
+  /** Earliest start; the run queues from it. */
+  startAt?: string;
 }
 
 /**
@@ -470,6 +472,9 @@ export function requestRun(input: RequestRunInput): Decision | Refusal {
     ...(input.queuedSince === undefined
       ? {}
       : { queuedSince: input.queuedSince }),
+    ...(input.startAt === undefined
+      ? {}
+      : { startAt: input.startAt, queuedSince: input.startAt }),
   });
 }
 
@@ -664,6 +669,7 @@ function mintRun(input: {
    * never-claimed run pass queuedSince; only the requeue passes
    * placementWaits. */
   queuedSince?: string;
+  startAt?: string;
   placementWaits?: number;
 }): Decision {
   const { now, taskId, task, requestId, requestSource, pipeline, params } =
@@ -727,6 +733,7 @@ function mintRun(input: {
     ...(input.queuedSince === undefined
       ? {}
       : { queuedSince: input.queuedSince }),
+    ...(input.startAt === undefined ? {} : { startAt: input.startAt }),
     ...(input.placementWaits === undefined
       ? {}
       : { placementWaits: input.placementWaits }),

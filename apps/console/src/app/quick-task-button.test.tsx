@@ -587,6 +587,27 @@ describe('New work creation', () => {
     });
   });
 
+  it('schedules a start in local time and refuses one that has passed', async () => {
+    renderButton();
+    fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog');
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Compare the nightly runs' },
+    });
+    const start = screen.getByLabelText('Start at');
+    fireEvent.change(start, { target: { value: '2020-01-01T09:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    expect(createItem).not.toHaveBeenCalled();
+    expect(start).toHaveValue('2020-01-01T09:00');
+
+    fireEvent.change(start, { target: { value: '2099-12-28T09:47' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+    expect((createItem as Mock).mock.calls[0][0].startAt).toBe(
+      new Date('2099-12-28T09:47').toISOString(),
+    );
+  });
+
   it('retries the frozen urgent request while the next draft resets to normal', async () => {
     (createItem as Mock)
       .mockResolvedValueOnce([{ message: 'Response lost' }, undefined])

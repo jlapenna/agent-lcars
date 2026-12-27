@@ -72,7 +72,7 @@ class Factory {
         origin: { principal, channel: 'cron', internal: kind },
       },
     );
-    if (outcome.kind === 'conflict' || outcome.kind === 'forbidden') {
+    if (outcome.kind !== 'existing' && outcome.kind !== 'minted') {
       item.state = 'withheld';
       return;
     }

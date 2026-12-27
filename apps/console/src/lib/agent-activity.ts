@@ -1,4 +1,5 @@
 import {
+  awaitsStartTime,
   isWorkAnchor,
   type OrchestratorStore,
   type Run as OrchestratorRun,
@@ -468,7 +469,7 @@ export function agentRunFromOrchestrator(
     0,
     Math.round(
       ((status === 'completed' ? Date.parse(run.updatedAt) : now) -
-        Date.parse(run.createdAt)) /
+        Date.parse(run.startAt ?? run.createdAt)) /
         1000,
     ),
   );
@@ -600,8 +601,13 @@ export async function getAgentActivity(): Promise<AgentActivity> {
     return projected;
   };
 
+  // Work shows a run that waits for its start time. It is not dispatch
+  // activity until then, so no live list, count or stall warning has it.
+  const readAt = Date.now();
   const authoritativeLiveRuns =
-    liveRead.status === 'fulfilled' ? liveRead.value : [];
+    liveRead.status === 'fulfilled'
+      ? liveRead.value.filter((run) => !awaitsStartTime(run, readAt))
+      : [];
   // The live set the console draws, minus runs the orchestrator itself no
   // longer treats as recoverable (see `isRecoverableRun`). Queue occupancy
   // still reads the full authoritative set: past its deadline a run holds its
@@ -635,7 +641,11 @@ export async function getAgentActivity(): Promise<AgentActivity> {
   // and the live read did not ended between them, at an unknown instant:
   // dropping it would undercount the past and keeping its stale state would
   // overcount now, so the history waits for the next, consistent read.
-  const liveRunIds = new Set(authoritativeLiveRuns.map((run) => run.runId));
+  const liveRunIds = new Set(
+    liveRead.status === 'fulfilled'
+      ? liveRead.value.map((run) => run.runId)
+      : [],
+  );
   const readsAgree = !recentWindow.some(
     (run) =>
       (run.state === 'pending' || run.state === 'running') &&

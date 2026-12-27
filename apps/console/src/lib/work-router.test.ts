@@ -1595,6 +1595,81 @@ describe('items routes', () => {
     expect(again.json.runs).toHaveLength(1);
   });
 
+  describe('start time', () => {
+    const startAt = '2099-12-28T09:47:00-08:00';
+    const utc = '2099-12-28T17:47:00.000Z';
+
+    it('creates the item now and holds its first run until then', async () => {
+      const ctx = context();
+      const r = await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt });
+      expect(r.status).toBe(201);
+      expect(r.json).toMatchObject({
+        state: 'running',
+        spec,
+        runs: [{ startAt: utc }],
+      });
+      const runId = `work:${ID}/r1`;
+      await ctx.runtime.store.enqueueRun({ runId, now: utc });
+      expect((await ctx.runtime.store.readRun(runId))?.queue).toEqual({
+        state: 'queued',
+        deferredUntil: utc,
+      });
+    });
+
+    it('replays the same instant and refuses any other', async () => {
+      const ctx = context();
+      await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt });
+      const replay = await call(ctx, 'PUT', `/items/${ID}`, {
+        spec,
+        startAt: utc,
+      });
+      expect(replay.status).toBe(201);
+      expect(replay.json.runs).toHaveLength(1);
+      for (const body of [{ spec }, { spec, startAt: '2099-12-29T00:00:00Z' }])
+        expect((await call(ctx, 'PUT', `/items/${ID}`, body)).status).toBe(409);
+    });
+
+    it('refuses a passed or ambiguous time without creating the item', async () => {
+      const ctx = context();
+      for (const bad of ['2020-01-01T00:00:00Z', '2099-12-28T09:47:00'])
+        expect(
+          (await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt: bad }))
+            .status,
+        ).toBe(400);
+      expect(await ctx.runtime.store.readTask({ workId: ID })).toBeUndefined();
+    });
+
+    it('still answers a replay once the time has passed', async () => {
+      const ctx = context();
+      vi.useFakeTimers({ now: Date.parse(utc) - 1_000, toFake: ['Date'] });
+      try {
+        await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt });
+        vi.setSystemTime(Date.parse(utc) + 1_000);
+        const replay = await call(ctx, 'PUT', `/items/${ID}`, {
+          spec,
+          startAt,
+        });
+        expect(replay.status).toBe(201);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('gives the start time to the first run only', async () => {
+      const ctx = context();
+      await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt });
+      await ctx.runtime.orchestrator.report(`work:${ID}/r1`, {
+        ok: false,
+        summary: 'blocked',
+      });
+      const again = await call(ctx, 'POST', `/items/${ID}/redispatch`);
+      expect(again.status).toBe(200);
+      const run = await ctx.runtime.store.readRun(`work:${ID}/r2`);
+      expect(run).toMatchObject({ state: 'pending' });
+      expect(run).not.toHaveProperty('startAt');
+    });
+  });
+
   describe('origin thread and channel (#1804)', () => {
     it('stores a caller-supplied thread on the created item origin', async () => {
       const ctx = context();
@@ -1677,7 +1752,9 @@ describe('items routes', () => {
     const conflict = outcomes.find((outcome) => outcome.status === 409);
     expect(created).toBeDefined();
     expect(conflict).toMatchObject({
-      json: { message: `item ${ID} already exists with a different spec` },
+      json: {
+        message: `item ${ID} already exists with a different spec or start time`,
+      },
     });
     expect(await ctx.runtime.store.listRuns({ workId: ID })).toHaveLength(1);
   });

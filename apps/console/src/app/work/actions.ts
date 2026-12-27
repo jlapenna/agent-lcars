@@ -3,6 +3,7 @@
 import { logger } from '@agent-lcars/logging';
 import {
   fallbackPipelinesSchema,
+  startAtSchema,
   workIdSchema,
   workSpecSchema,
 } from '@agent-lcars/work';
@@ -41,6 +42,7 @@ const evidenceIntentSchema = z.strictObject({
   priority: workSpecSchema.shape.priority,
   fallbackPipelines: fallbackPipelinesSchema.optional(),
   deliverable: workSpecSchema.shape.deliverable,
+  startAt: startAtSchema.optional(),
   description: z.string().min(1),
   source: z.strictObject({
     route: z.string(),
@@ -234,6 +236,7 @@ async function createItemWithEvidenceUnsafe(form: FormData) {
   const result = await createItemFn({
     id: intent.workId,
     spec,
+    ...(intent.startAt === undefined ? {} : { startAt: intent.startAt }),
   });
   // Once uploaded, an exact-binding concurrent retry can recover this same
   // generation and successfully mint the Work item first. No result from the

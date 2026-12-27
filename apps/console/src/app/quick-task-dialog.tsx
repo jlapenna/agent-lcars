@@ -19,6 +19,7 @@ import {
   Stack,
   Text,
   Textarea,
+  TextInput,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
@@ -46,6 +47,7 @@ import {
   supportedAgentPipelines,
   type WatchedRepo,
 } from '../lib/watched-repo';
+import { formatStartTime } from './format';
 import { LazyConsoleMarkdown } from './lazy-console-markdown';
 import { NewSessionCheckbox } from './new-session-checkbox';
 import {
@@ -79,6 +81,8 @@ interface QuickTaskSubmission {
   priority: QueuePriority;
   fallbackPipelines?: AgentPipeline[];
   deliverable?: 'report';
+  /** Canonical UTC; omitted starts now. */
+  startAt?: string;
   description: string;
   source: QuickTaskSourceContext;
   file?: File;
@@ -153,6 +157,8 @@ export function QuickTaskDialog({
   );
   const [fileGithubIssue, setFileGithubIssue] = useState(false);
   const [readOnlyReport, setReadOnlyReport] = useState(false);
+  /** `datetime-local` value in the browser's time zone; empty starts now. */
+  const [startAt, setStartAt] = useState('');
   const [separateTask, setSeparateTask] = useState(!followUp?.continueTask);
   const [fresh, setFresh] = useState(false);
   const [continuing, setContinuing] = useState(false);
@@ -333,6 +339,9 @@ export function QuickTaskDialog({
       } else {
         [error] = await createItem({
           id: request.workId,
+          ...(request.startAt === undefined
+            ? {}
+            : { startAt: request.startAt }),
           spec: {
             title: deriveQuickTaskTitle(request.description),
             pipeline: request.pipeline,
@@ -384,6 +393,8 @@ export function QuickTaskDialog({
             <Text size="xs">
               {request.repository.owner}/{request.repository.name} ·{' '}
               {request.pipeline}
+              {request.startAt &&
+                ` · Starts ${formatStartTime(request.startAt)}`}
             </Text>
             {issueNote}
           </Stack>
@@ -459,6 +470,7 @@ export function QuickTaskDialog({
     setPriority('normal');
     setFallbackPipelines([]);
     setReadOnlyReport(false);
+    setStartAt('');
     setFresh(false);
     setSeparateTask(!followUp?.continueTask);
     setScreenshot(null);
@@ -474,6 +486,11 @@ export function QuickTaskDialog({
       !selectedRepo ||
       submitInFlightRef.current
     ) {
+      return;
+    }
+    const start = startAt ? new Date(startAt) : undefined;
+    if (start && !(start.getTime() > Date.now())) {
+      showErrorToast('Choose a start time in the future, or clear it.');
       return;
     }
     let requestId: string;
@@ -514,6 +531,7 @@ export function QuickTaskDialog({
             ),
           }),
       ...(readOnlyReport ? { deliverable: 'report' } : {}),
+      ...(start ? { startAt: start.toISOString() } : {}),
       description: requestDescription,
       source,
       ...(screenshot ? { file: screenshot } : {}),
@@ -754,6 +772,7 @@ export function QuickTaskDialog({
             >
               <summary className="lcars-disclosure__summary">
                 Options · {effectivePipeline} · {priority}
+                {startAt && ' · scheduled'}
               </summary>
               <Stack gap="sm">
                 <Select
@@ -783,6 +802,13 @@ export function QuickTaskDialog({
                   onChange={(event) =>
                     setPriority(event.currentTarget.value as QueuePriority)
                   }
+                />
+                <TextInput
+                  type="datetime-local"
+                  label="Start at"
+                  description="Leave empty to start now. Your local time."
+                  value={startAt}
+                  onChange={(event) => setStartAt(event.currentTarget.value)}
                 />
                 {options}
               </Stack>
