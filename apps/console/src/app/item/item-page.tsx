@@ -102,8 +102,10 @@ export interface ItemPageProps {
   handoff?: HandoffView;
   /** The admin gate covers both session links and GitHub deployment evidence. */
   canViewSessions: boolean;
-  /** Whether the viewer holds `work.operator` for this native item's pipeline. */
+  /** Whether the viewer holds `work.operator` (permits edit and cancel). */
   canOperate?: boolean;
+  /** Whether the viewer also holds the item's pipeline (permits retry, reply and answering forms). */
+  canDispatch?: boolean;
   watchedRepos?: WatchedRepo[];
 }
 
@@ -130,6 +132,7 @@ export function nativeItemActions(
   workspace = false,
   watchedRepos: WatchedRepo[] = [],
   canOperate = true,
+  canDispatch = canOperate,
 ) {
   if (!canOperate) {
     return workspace && item.spec.pipeline !== 'goose' ? (
@@ -142,11 +145,12 @@ export function nativeItemActions(
   if (
     isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
     item.state === 'canceled' ||
+    (!canDispatch && item.state === 'done') ||
     (item.spec.pipeline === 'goose' && item.state === 'done')
   ) {
     if (
       workspace &&
-      item.state === 'canceled' &&
+      (item.state === 'canceled' || !canDispatch) &&
       item.spec.pipeline !== 'goose'
     )
       return (
@@ -155,7 +159,8 @@ export function nativeItemActions(
           runId={latestRun(item.runs)?.runId}
         />
       );
-    return item.state === 'done' &&
+    return canDispatch &&
+      item.state === 'done' &&
       watchedRepos.some(
         (repo) => repoKey(repo) === workRepository(item.spec),
       ) ? (
@@ -185,9 +190,11 @@ export function nativeItemActions(
       state={item.state}
       takesReplies={item.takesReplies}
       cancel={cancelItem}
-      redispatch={redispatchItem}
-      reply={replyToWorkItem}
+      {...(canDispatch
+        ? { redispatch: redispatchItem, reply: replyToWorkItem }
+        : {})}
       watchedRepos={
+        canDispatch &&
         watchedRepos.some((repo) => repoKey(repo) === workRepository(item.spec))
           ? watchedRepos
           : []
@@ -201,6 +208,7 @@ function nativeSections(
   item: NativeItemDetail,
   watchedRepos: WatchedRepo[],
   canOperate: boolean,
+  canDispatch: boolean,
 ): Sections {
   const sourceManaged = isSourceManagedWork({
     origin: item.origin,
@@ -227,7 +235,13 @@ function nativeSections(
         update={updateItem}
       />
     ),
-    actions: nativeItemActions(item, false, watchedRepos, canOperate),
+    actions: nativeItemActions(
+      item,
+      false,
+      watchedRepos,
+      canOperate,
+      canDispatch,
+    ),
     timeline: item.timeline ?? [],
     history: item,
   };
@@ -371,6 +385,7 @@ export function ItemPageContent({
   handoff,
   canViewSessions,
   canOperate = true,
+  canDispatch = canOperate,
   watchedRepos = [],
 }: ItemPageProps) {
   if (detail.status === 'error') {
@@ -384,7 +399,7 @@ export function ItemPageContent({
   }
   const sections = detail.task
     ? githubSections(detail.task, canViewSessions)
-    : nativeSections(detail.item, watchedRepos, canOperate);
+    : nativeSections(detail.item, watchedRepos, canOperate, canDispatch);
   const artifactFilter = detail.task
     ? {
         kind: 'github' as const,

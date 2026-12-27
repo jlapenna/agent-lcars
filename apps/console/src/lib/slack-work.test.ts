@@ -19,7 +19,11 @@ import { slackApi, verifyChannel } from './slack-http';
 import { acknowledgement } from './slack-status';
 import { processSlack, slackMessage } from './slack-work';
 import { interact } from './work-interactions-router';
-import { discoverRoute, slackQuestionKey } from './work-slack';
+import {
+  discoverRoute,
+  slackQuestionKey,
+  unboundSlackThread,
+} from './work-slack';
 
 const receipts = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 vi.mock('./work-slack', async (original) => ({
@@ -1834,8 +1838,9 @@ it('reconciles stranded sending reservations past 30s and drops unrooted thread 
     'Completed cleanly.',
   );
 
-  // Unrooted thread reply: 204 no-op for old threads, 503 retry only within the 60s root-arrival race window.
-  vi.mocked(interact).mockRejectedValue(new ORPCError('NOT_FOUND'));
+  // Unrooted thread reply: 204 no-op only for unbound threads past the 25h root retry ceiling;
+  // unbound threads inside the 25h window and bound threads missing their minted task retry with 503.
+  vi.mocked(interact).mockImplementation(async () => unboundSlackThread());
   const taskReq = (body: object) =>
     new Request('https://lcars.test/api/control-plane/slack/process', {
       method: 'POST',
@@ -1845,8 +1850,12 @@ it('reconciles stranded sending reservations past 30s and drops unrooted thread 
       },
       body: JSON.stringify(body),
     });
-  const oldRoot = ((Date.now() - 120_000) / 1000).toFixed(6);
-  const freshRoot = ((Date.now() - 2_000) / 1000).toFixed(6);
+  const expiredUnrooted = ((Date.now() - 26 * 60 * 60 * 1000) / 1000).toFixed(
+    6,
+  );
+  const retryingRootWindow = ((Date.now() - 2 * 60 * 60 * 1000) / 1000).toFixed(
+    6,
+  );
   expect(
     (
       await processTask(
@@ -1856,10 +1865,10 @@ it('reconciles stranded sending reservations past 30s and drops unrooted thread 
           team: 'T',
           channel: 'C',
           repo,
-          root: oldRoot,
+          root: expiredUnrooted,
           user: 'U',
           requestId: 'r_old',
-          text: 'Unrooted thread chatter',
+          text: 'Unrooted historic thread chatter',
         }),
       )
     ).status,
@@ -1873,10 +1882,28 @@ it('reconciles stranded sending reservations past 30s and drops unrooted thread 
           team: 'T',
           channel: 'C',
           repo,
-          root: freshRoot,
+          root: retryingRootWindow,
           user: 'U',
-          requestId: 'r_fresh',
-          text: 'Immediate reply racing root',
+          requestId: 'r_delayed_root',
+          text: 'Reply while root may still retry on queue',
+        }),
+      )
+    ).status,
+  ).toBe(503);
+  vi.mocked(interact).mockRejectedValue(new ORPCError('NOT_FOUND'));
+  expect(
+    (
+      await processTask(
+        taskReq({
+          op: 'slack-reply',
+          app: 'A',
+          team: 'T',
+          channel: 'C',
+          repo,
+          root: expiredUnrooted,
+          user: 'U',
+          requestId: 'r_bound_unminted',
+          text: 'Bound thread whose task mint is still retrying',
         }),
       )
     ).status,

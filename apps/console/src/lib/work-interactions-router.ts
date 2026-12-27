@@ -171,11 +171,7 @@ function canReadInteraction(
   principal: WorkContext['principal'],
   canReadAll?: boolean,
 ): boolean {
-  return Boolean(
-    canReadAll ||
-    principal?.scopes.has('work.operator') ||
-    principal?.scopes.has('work.reader'),
-  );
+  return Boolean(canReadAll || isWorkOperatorPrincipal(principal));
 }
 
 export async function interact(input: Interaction, context: Context) {
@@ -254,9 +250,7 @@ export async function interact(input: Interaction, context: Context) {
       if (
         adminViewer
           ? repositoryForbiddenReason({}, spec.target.repo) !== undefined
-          : !principal ||
-            (!principal.scopes.has('work.operator') &&
-              !principal.scopes.has('work.reader')) ||
+          : !isWorkOperatorPrincipal(principal) ||
             repositoryForbiddenReason(principal, spec.target.repo) !== undefined
       )
         denied();

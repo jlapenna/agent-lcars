@@ -201,9 +201,10 @@ POST JSON to `/api/work/v1/interactions`. Use the Work bearer or same-origin
 session for human reads and answers, and the active native run token for agent
 commands. The generated Work contract defines the wire shapes. A run can ask,
 send a short public update or read input only on its own current coding task.
-Operators, Work readers and Console admins can read interactions by Work ID or
+Operators and Console admins can read interactions by Work ID or
 `owner/repo#number` within their repository scope; only an operator for that
-repository and pipeline can submit an answer. Slack operations are internal to
+repository and pipeline can submit an answer (`work.reader` remains restricted
+to the ownership queries in `OPERATIONS.md`). Slack operations are internal to
 Console. Only verified Slack deliveries can enter the Slack handler. Resolve a
 permitted actor for the enrolled app, team and channel at the server. Recheck
 current Work grants, pipeline and repository on every write.
@@ -252,8 +253,10 @@ and unescape `&amp;`, `&lt;` and `&gt;` while preserving inline and fenced code.
 Reserve a Work ULID once per app,
 team, channel and root. Duplicate root delivery reuses that admission. Replies
 resolve the existing binding and never start a second item; a reply in a thread
-that has no LCARS root binding settles as a no-op once the brief root-arrival
-race window has passed rather than retrying `NOT_FOUND`. Ignore bot echoes
+with no LCARS root binding settles as a no-op once any queued root admission
+window (the 24-hour webhook queue retry budget plus Slack's 1-hour delivery
+window) has passed, while a bound thread whose task mint is still retrying
+continues to defer on `NOT_FOUND`. Ignore bot echoes
 and edits. A running reply becomes input. A parked reply resumes its exact
 round. A completed item requires deliberate follow-up. Use a thread action to
 open the modal and check the actor again at submission. Keep the result in

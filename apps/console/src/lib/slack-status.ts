@@ -155,9 +155,9 @@ export function statusDialog(
   const base = slackNotice(view, url, false);
   const title = stateTitle(view);
   const latest =
-    view.activity?.latest ??
     view.update ??
-    reportSnippet(view.activity?.report);
+    reportSnippet(view.activity?.report) ??
+    view.activity?.latest;
   const reason =
     view.activity?.failure ??
     view.pause ??

@@ -8,8 +8,11 @@ import { slackControlSchema } from '@/lib/slack-control';
 import { slackCredentials } from '@/lib/slack-http';
 import { processControl, processSlack } from '@/lib/slack-work';
 import { googleIdTokenVerifier, rawBearerToken } from '@/lib/work-auth';
+import { isUnboundSlackThreadError } from '@/lib/work-slack';
 
-const ROOT_ARRIVAL_RACE_WINDOW_MS = 60_000;
+// dispatch-webhooks retries queued tasks for up to 24h (infra/terraform/main.tf)
+// after Slack's ~1h webhook delivery window; never drop a reply inside that bound.
+const SLACK_ROOT_MAX_RETRY_AGE_MS = (24 * 60 * 60 + 60 * 60) * 1000;
 
 function mayAwaitRootAdmission(
   op: string | undefined,
@@ -21,7 +24,7 @@ function mayAwaitRootAdmission(
   return (
     Number.isFinite(rootMs) &&
     nowMs >= rootMs - 5_000 &&
-    nowMs - rootMs < ROOT_ARRIVAL_RACE_WINDOW_MS
+    nowMs - rootMs < SLACK_ROOT_MAX_RETRY_AGE_MS
   );
 }
 
@@ -67,12 +70,13 @@ export async function POST(request: Request) {
     await processSlack(parsed.data, credentials.botToken);
     return respond(204);
   } catch (error) {
-    // A reply posted right after a fresh root may arrive ahead of slack-root;
-    // unrooted threads outside that brief window settle cleanly without retries.
+    // Settle NOT_FOUND only when the thread itself has no root binding and no
+    // queued slack-root can still be retrying; a bound thread whose task mint
+    // failed transiently keeps returning 503 until the task exists.
     if (
       error instanceof ORPCError &&
       (['BAD_REQUEST', 'CONFLICT', 'FORBIDDEN'].includes(error.code) ||
-        (error.code === 'NOT_FOUND' &&
+        (isUnboundSlackThreadError(error) &&
           !mayAwaitRootAdmission(taskOp, taskRoot)))
     ) {
       logger.warn('Slack task rejected', { code: error.code });

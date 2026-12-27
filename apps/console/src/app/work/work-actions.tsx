@@ -101,7 +101,7 @@ export function WorkActions({
   context?: { title: string; message?: string };
   latestRunId?: string;
   cancel: WorkAction;
-  redispatch: RedispatchAction;
+  redispatch?: RedispatchAction;
   /** Optional: Work's `ParkedWorkPanel` renders `WorkActions`
    *  without a reply channel (it has no per-item conversation view to
    *  return to) and keeps its existing Cancel/Retry-only behavior. */
@@ -144,6 +144,7 @@ export function WorkActions({
   const canRedispatch =
     (!question?.form || !!question.answeredBy) &&
     !recipe &&
+    redispatch !== undefined &&
     (state === 'parked' || state === 'failed');
   // A reply is new information for a stopped item: parked (the agent asked
   // a question) or done ("one more tweak" on a finished item is a reply,
@@ -177,6 +178,7 @@ export function WorkActions({
   };
 
   const runRedispatch = () => {
+    if (!redispatch) return;
     startTransition(async () => {
       const [err] = await redispatch({
         id,

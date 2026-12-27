@@ -820,7 +820,7 @@ it('persists public say updates across rounds for Console and read-only viewers 
     ).status,
   ).toBe(200);
 
-  // Read-only viewers (work.reader, pipeline-restricted operator, Console admin) can read, not answer.
+  // work.reader remains ownership-only (#2502); pipeline-restricted operators and Console admins can read, not answer.
   const workReader = {
     principal: 'user:viewer',
     subject: 'github:viewer',
@@ -835,13 +835,13 @@ it('persists public say updates across rounds for Console and read-only viewers 
     pipelines: ['claude'],
     scopes: new Set(['work.operator']),
   };
-  const wrongRepoReader = {
-    ...workReader,
+  const wrongRepoOperator = {
+    ...claudeOnlyOperator,
     sourceRepository: 'jlapenna/other-repo',
   };
   expect(
     (await send({ op: 'read', id }, { principal: workReader })).status,
-  ).toBe(200);
+  ).toBe(403);
   expect(
     (await send({ op: 'read', id }, { principal: claudeOnlyOperator })).status,
   ).toBe(200);
@@ -849,7 +849,7 @@ it('persists public say updates across rounds for Console and read-only viewers 
     200,
   );
   expect(
-    (await send({ op: 'read', id }, { principal: wrongRepoReader })).status,
+    (await send({ op: 'read', id }, { principal: wrongRepoOperator })).status,
   ).toBe(403);
   expect(
     (
@@ -862,7 +862,7 @@ it('persists public say updates across rounds for Console and read-only viewers 
           requestId: 'a1',
           values: {},
         },
-        { principal: workReader },
+        { principal: claudeOnlyOperator },
       )
     ).status,
   ).toBe(403);
@@ -886,7 +886,10 @@ it('persists public say updates across rounds for Console and read-only viewers 
     queue: { state: 'claimed', tokenHash: hashRunToken('r2-token') },
   });
 
-  const consoleRead = await send({ op: 'read', id }, { principal: workReader });
+  const consoleRead = await send(
+    { op: 'read', id },
+    { principal: claudeOnlyOperator },
+  );
   expect(consoleRead.status).toBe(200);
   expect(consoleRead.data).toMatchObject({
     id,
@@ -999,7 +1002,7 @@ it('persists public say updates across rounds for Console and read-only viewers 
     update: 'Round 3 replacement',
   });
   expect(
-    (await send({ op: 'read', id }, { principal: workReader })).data
+    (await send({ op: 'read', id }, { principal: claudeOnlyOperator })).data
       .presentation,
   ).toBeUndefined();
 });

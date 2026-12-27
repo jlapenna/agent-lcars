@@ -76,7 +76,7 @@ export default consolePage<PageProps>({
           }
         : { status: 'ok', item };
 
-    const canOperate =
+    const canDispatch =
       detail.status === 'ok' && detail.item !== undefined
         ? canCreateWork &&
           grant?.pipelines.includes(detail.item.spec.pipeline) === true
@@ -99,7 +99,8 @@ export default consolePage<PageProps>({
           detail={detail}
           handoff={handoff}
           canViewSessions={admin}
-          canOperate={canOperate}
+          canOperate={canCreateWork}
+          canDispatch={canDispatch}
           watchedRepos={canCreateWork ? getWatchedRepos() : []}
         />
       ),
