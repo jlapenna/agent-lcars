@@ -40,8 +40,9 @@ does not weaken them.
   this tool to dispatch work, cancel/retrigger runs, submit Quick Tasks, change
   labels, or otherwise mutate live state. Production mutations belong in
   reviewed application or maintenance paths.
-- The Secret Manager backend only adds/reads secret versions. It intentionally
-  cannot create a secret container or change IAM. LCARS infrastructure owns
+- Saving to the Secret Manager backend adds a version, then permanently
+  destroys every older one, so the previous session cannot be restored. The
+  tool cannot create a secret container or change IAM. LCARS infrastructure owns
   those resources; if a container or grant is missing, stop for the maintainer
   rather than touching `infra/terraform` or running direct IAM commands.
 
@@ -51,14 +52,15 @@ does not weaken them.
 `user.isAdmin: true`. `--role user` means any authenticated user session; an
 admin also satisfies it. It does not claim the identity is a non-admin.
 
-The production console is currently single-admin and rejects other GitHub
-logins during sign-in, so `user` is chiefly useful when a test only needs to
-assert authentication rather than admin status. Use `admin` when verifying an
+The production console admits its configured admins and Work operators and
+rejects other GitHub logins. Use `user` when a test only needs to assert
+authentication. Use `admin` when verifying an
 admin-only path.
 
 ## Verify a production page
 
-Run every command from the repository root.
+Run every command from the repository root. Each needs `--origin` unless
+`AGENT_LCARS_CONSOLE_URL` is set.
 
 1. **Pick the role and backend.** The default `local` backend is a private
    file on this workstation; `--storage secret` reads the shared
@@ -110,7 +112,7 @@ Run every command from the repository root.
 
    ```bash
    ./tools/nx run @agent-lcars/console:verify-session -- \
-     --role admin \
+     --role admin --origin https://lcars.jlapenna.net \
      --path /sessions \
      --wait-for 'text=Sessions' \
      --assert-text 'Session archive' \

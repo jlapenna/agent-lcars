@@ -25,7 +25,8 @@ tree.
 ## Secret Manager (`--storage secret`)
 
 The optional `secret` backend stores base64-encoded storage state as a new
-version of an existing secret in project `agent-lcars`:
+version of an existing secret in project `agent-lcars`, then destroys the older
+versions:
 
 | Role    | Default secret                    |
 | ------- | --------------------------------- |
@@ -33,6 +34,7 @@ version of an existing secret in project `agent-lcars`:
 | `user`  | `AGENT_LCARS_USER_STORAGE_STATE`  |
 
 Use `--project` or `--secret-name` only for an intentionally provisioned
-alternative. Capture needs permission to add a version; reuse needs
+alternative. Capture and minting need permission to add, list
+and destroy versions, and fail if pruning fails; reuse needs
 secret-version access. The scripts never create the container or its grants;
 if either is missing, stop for the maintainer.

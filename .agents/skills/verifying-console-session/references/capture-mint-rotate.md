@@ -17,14 +17,17 @@ storage state, and never prints either credential:
 
 ```bash
 # Inspect locally first (private file backend)
-./tools/nx run @agent-lcars/console:mint-session
+./tools/nx run @agent-lcars/console:mint-session -- \
+  --origin https://lcars.jlapenna.net
 
 # Publish a version for read-only headless agents
-./tools/nx run @agent-lcars/console:mint-session -- --storage secret
+./tools/nx run @agent-lcars/console:mint-session -- \
+  --storage secret --origin https://lcars.jlapenna.net
 ```
 
 Minting is an operator bootstrap/rotation action. It requires access to both
-`AUTH_SECRET` and the destination's `secretVersionAdder` permission. Reuse
+`AUTH_SECRET` and permission to add, list and destroy versions of the
+destination secret. Reuse
 requires only `secretAccessor` on `AGENT_LCARS_ADMIN_STORAGE_STATE`; do not
 grant the agent identity access to `AUTH_SECRET`. The minted subject is
 `agent-lcars-production-verifier`, distinct from the maintainer's GitHub
@@ -39,18 +42,17 @@ Apply the
 
 ```bash
 # Private state on this workstation (default)
-./tools/nx run @agent-lcars/console:capture-session -- --role admin
+./tools/nx run @agent-lcars/console:capture-session -- \
+  --role admin --origin https://lcars.jlapenna.net
 
 # Shared/headless reuse, after the secret container and grants exist
 ./tools/nx run @agent-lcars/console:capture-session -- \
-  --role admin --storage secret
+  --role admin --storage secret --origin https://lcars.jlapenna.net
 ```
 
-The command opens `https://lcars.jlapenna.net/login`, waits
+The command opens `/login` at that origin, waits
 for the human to finish GitHub sign-in, validates `/api/auth/session`, checks
-the requested role, and only then saves the browser storage state. Override
-the deployment with `--origin <http(s)-origin>` for an explicitly intended
-test environment.
+the requested role, and only then saves the browser storage state.
 
 ## Rotate on an expiry warning
 
