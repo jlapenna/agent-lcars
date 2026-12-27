@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { createHmac } from 'node:crypto';
 
-import { type ScreenComponent, type WorkForm } from '@agent-lcars/work';
+import {
+  type FormValues,
+  type ScreenComponent,
+  type WorkForm,
+} from '@agent-lcars/work';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { POST as processTask } from '@/app/api/control-plane/slack/process/route';
@@ -406,7 +410,7 @@ it('round trips all six field types without echoing values on the card', () => {
       ...state,
       env: { value: { selected_option: { value: '8' } } },
     }),
-  ).toEqual({ error: 'env' });
+  ).toMatchObject({ error: 'env' });
   expect(
     JSON.stringify(
       slackCard(
@@ -503,11 +507,17 @@ it('keeps thread controls on the first reply and only Answer on the prompt', () 
     {
       type: 'section',
       text: expect.objectContaining({ type: 'plain_text', text: form.prompt }),
-      accessory: expect.objectContaining({
-        type: 'button',
-        action_id: 'lcars_answer',
-        value: JSON.stringify([view.runId, form.requestId]),
-      }),
+    },
+    expect.objectContaining({ type: 'input', block_id: 'env' }),
+    {
+      type: 'actions',
+      elements: [
+        expect.objectContaining({
+          type: 'button',
+          action_id: 'lcars_answer',
+          value: JSON.stringify([view.runId, form.requestId]),
+        }),
+      ],
     },
   ]);
 });
@@ -697,7 +707,7 @@ it('opens the first reply’s Status privately with fresh state, even when a que
   const [first, prompt] = sent('chat.postMessage');
   expect(first.thread_ts).toBe(event.ts);
   expect(first.blocks[0].accessory.action_id).toBe('lcars_status');
-  expect(prompt.blocks[0].accessory.action_id).toBe('lcars_answer');
+  expect(prompt.blocks.at(-1).elements[0].action_id).toBe('lcars_answer');
   vi.mocked(interact).mockResolvedValue({ ...view, state: 'parked', form });
   for (const trigger_id of ['one', 'two', 'three']) {
     const click = {
@@ -740,7 +750,10 @@ it('does not let a concurrent question overtake the first reply', async () => {
   }
   await processSlack(address, 'test');
   expect(
-    sent('chat.postMessage').map((post) => post.blocks[0].accessory.action_id),
+    sent('chat.postMessage').map(
+      ({ blocks }) =>
+        (blocks[0].accessory ?? blocks.at(-1).elements[0]).action_id,
+    ),
   ).toEqual(['lcars_status', 'lcars_answer']);
 });
 
@@ -1181,10 +1194,7 @@ it('shows a screen’s content and its own buttons in the thread', () => {
     },
     { action_id: 'lcars_answer:stay', text: { text: 'Stay on 7.0' } },
   ]);
-  expect(said(slackModal(screen, 'key', 'go').blocks)).toEqual([
-    ...content,
-    'Your answer: Use this path',
-  ]);
+  expect(said(slackModal(screen, 'key', 'go').blocks)).toEqual(content);
 });
 
 it('keeps any valid screen within Slack’s limits and says where it continues', () => {
@@ -1249,23 +1259,75 @@ it('keeps any valid screen within Slack’s limits and says where it continues',
   expect(JSON.stringify(linked)).toContain('continues in LCARS');
 });
 
-it('asks only for the inputs the pressed button uses', () => {
-  const inputs = (action: string) =>
-    (slackModal(screen, 'key', action).blocks as Block[])
+it('puts every input in the thread and only what a button uses in the dialog', () => {
+  const inputs = (blocks: object[]) =>
+    (blocks as Block[])
       .filter((b) => b.type === 'input')
       .map((b) => [b.label?.text, b.optional]);
-  expect(inputs('go')).toEqual([
+  const both = [
     ['Upgrade path', false],
     ['Notes', true],
+  ];
+  const card = slackCard({ ...view, form: screen }, 'https://lcars.test');
+  expect(inputs(card.blocks)).toEqual(both);
+  const go = slackModal(screen, 'key', 'go', {
+    notes: { value: { value: 'after lunch' } },
+  });
+  expect(inputs(go.blocks)).toEqual(both);
+  expect(go.submit.text).toBe('Use this path');
+  expect(JSON.stringify(go.blocks)).toContain('"initial_value":"after lunch"');
+  expect(inputs(slackModal(screen, 'key', 'stay').blocks)).toEqual([
+    ['Notes', true],
   ]);
-  expect(inputs('stay')).toEqual([['Notes', true]]);
   const path = { value: { selected_option: { value: '0' } } };
   expect(slackValues(screen, { path }, 'go')).toEqual({
     values: { path: 'Step' },
   });
-  expect(slackValues(screen, {}, 'go')).toEqual({ error: 'path' });
-  expect(slackValues(screen, {}, 'stay')).toEqual({ values: {} });
-  expect(slackValues(screen, { path }, 'stay')).toHaveProperty('error');
+  expect(slackValues(screen, {}, 'go')).toEqual({ values: {}, error: 'path' });
+  expect(slackValues(screen, { path }, 'stay')).toEqual({
+    values: { path: 'Step' },
+  });
+});
+
+it('shows the agent’s suggested values and never a number input in a message', () => {
+  const kinds: [WorkForm['fields'][number]['kind'], FormValues[string]][] = [
+    ['choice', 'B'],
+    ['multiple', ['A', 'B']],
+    ['boolean', false],
+    ['date', '2026-12-26'],
+    ['number', 3],
+    ['text', 'hello'],
+  ];
+  const preset: WorkForm = {
+    ...screen,
+    fields: kinds.map(([kind]) => ({
+      id: kind,
+      label: kind,
+      kind,
+      required: false,
+      ...(kind === 'choice' || kind === 'multiple'
+        ? { options: ['A', 'B'] }
+        : {}),
+    })),
+    screen: { components: [], initial: Object.fromEntries(kinds) },
+  };
+  const { blocks } = slackCard({ ...view, form: preset }, 'https://lcars.test');
+  const elements = blocks.flatMap((b) => ('element' in b ? [b.element] : []));
+  const option = (text: string, value: string) => ({
+    text: { type: 'plain_text', text, emoji: false },
+    value,
+  });
+  expect(elements).toMatchObject([
+    { type: 'static_select', initial_option: option('B', '1') },
+    {
+      type: 'checkboxes',
+      initial_options: [option('A', '0'), option('B', '1')],
+    },
+    { type: 'static_select', initial_option: option('No', '1') },
+    { type: 'datepicker', initial_date: '2026-12-26' },
+    { type: 'plain_text_input', initial_value: '3' },
+    { type: 'plain_text_input', initial_value: 'hello' },
+  ]);
 });
 
 it('answers with the button pressed in the thread and no other', async () => {
@@ -1316,4 +1378,102 @@ it('answers with the button pressed in the thread and no other', async () => {
     expect.objectContaining({ op: 'slack-answer', action: 'stay', values: {} }),
     expect.anything(),
   );
+});
+
+it('keeps a cleared suggestion cleared and always names the answer', () => {
+  const label = 'Proceed with the staged rollout';
+  const form: WorkForm = {
+    ...screen,
+    fields: [
+      ...screen.fields,
+      {
+        id: 'hosts',
+        label: 'Hosts',
+        kind: 'multiple',
+        options: ['A', 'B'],
+        required: false,
+      },
+    ],
+    actions: [{ name: 'go', label, primary: true }],
+    screen: { components: [], initial: { hosts: ['A'], notes: 'Suggested' } },
+  };
+  const cleared = slackModal(form, 'key', 'go', {
+    path: { value: { selected_option: null } },
+    notes: { value: { value: null } },
+    hosts: { value: { selected_options: [] } },
+  });
+  expect(JSON.stringify(cleared.blocks)).not.toContain('initial_');
+  expect(cleared.submit.text).toBe('Send answer');
+  expect(said(cleared.blocks)).toContain('Your answer: ' + label);
+  // A message without inputs never offered the suggestions.
+  const older = JSON.stringify(slackModal(form, 'key', 'go').blocks);
+  expect(older).toContain('"initial_value":"Suggested"');
+  expect(older).toContain('initial_options');
+});
+
+it('answers on one press, and opens the dialog only when it cannot', async () => {
+  vi.mocked(fetch).mockImplementation(async () => respond({ channel }));
+  const press = (name: string, values?: object) =>
+    receive(
+      request(
+        {
+          api_app_id: 'A',
+          team: { id: 'T' },
+          user: { id: 'U' },
+          type: 'block_actions',
+          channel: { id: 'C' },
+          message: { ts: '124.000000', thread_ts: event.ts },
+          trigger_id: 'trigger',
+          ...(values ? { state: { values } } : {}),
+          actions: [
+            {
+              action_id: 'lcars_answer:' + name,
+              value: JSON.stringify([view.runId, 'mongo', name]),
+            },
+          ],
+        },
+        0,
+        false,
+        true,
+      ),
+    );
+  const answers = () =>
+    vi
+      .mocked(interact)
+      .mock.calls.flatMap(([input]) =>
+        input.op === 'slack-answer' ? [input] : [],
+      );
+  const chosen = { value: { selected_option: { value: '0' } } };
+  const unchosen = { value: { selected_option: null } };
+  const typed = { value: { value: 'after lunch' } };
+
+  vi.mocked(interact).mockResolvedValue({ ...view, form: screen });
+  // A required choice is missing: ask for it and keep the note.
+  await press('go', { path: unchosen, notes: typed });
+  expect(JSON.stringify(sent('views.open')[0])).toContain('after lunch');
+  // A message posted before inputs were in the thread sends none.
+  await press('stay');
+  expect(sent('views.open')).toHaveLength(2);
+  expect(answers()).toEqual([]);
+
+  await press('go', { path: chosen, notes: typed });
+  await press('go', { path: chosen, notes: typed });
+  const [first, repeat] = answers();
+  expect(first).toMatchObject({
+    user: 'U',
+    runId: view.runId,
+    questionId: 'mongo',
+    action: 'go',
+    values: { path: 'Step', notes: 'after lunch' },
+  });
+  expect(repeat).toEqual(first);
+
+  // With no inputs at all, the press is the whole answer.
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    form: { ...screen, fields: [] },
+  });
+  await press('stay');
+  expect(answers().at(-1)).toMatchObject({ action: 'stay', values: {} });
+  expect(sent('views.open')).toHaveLength(2);
 });

@@ -148,37 +148,42 @@ function questionBlocks(
   form: WorkForm,
   url: string,
 ): object[] {
-  if (!form.actions)
-    return [
-      {
-        ...section(form.prompt),
-        accessory: {
-          type: 'button',
-          text: plain('Answer'),
-          action_id: ANSWER,
-          style: 'primary',
-          value: JSON.stringify([runId, form.requestId]),
-        },
-      },
-    ];
+  // Slack wants distinct action IDs within a block.
+  const buttons = form.actions?.map(({ name, label, primary }) => ({
+    label,
+    primary,
+    action_id: ANSWER + ':' + name,
+    value: [runId, form.requestId, name],
+  })) ?? [
+    {
+      label: 'Send answer',
+      primary: true,
+      action_id: ANSWER,
+      value: [runId, form.requestId],
+    },
+  ];
   return [
     section(form.prompt),
     ...screenContent(form),
+    ...form.fields.map((f) => input(f, form.screen?.initial[f.id], 'message')),
     {
       type: 'actions',
-      elements: form.actions.map(({ name, label, primary }) => ({
+      elements: buttons.map(({ label, primary, action_id, value }) => ({
         type: 'button',
         text: plain(label),
-        // Slack wants distinct action IDs within a block.
-        action_id: ANSWER + ':' + name,
+        action_id,
         ...(primary ? { style: 'primary' } : {}),
-        value: JSON.stringify([runId, form.requestId, name]),
+        value: JSON.stringify(value),
       })),
     },
-    {
-      type: 'context',
-      elements: [workLink(id, url, 'See the full question in LCARS')],
-    },
+    ...(form.screen
+      ? [
+          {
+            type: 'context',
+            elements: [workLink(id, url, 'See the full question in LCARS')],
+          },
+        ]
+      : []),
   ];
 }
 
@@ -225,55 +230,109 @@ export function slackNotice(
   };
 }
 
-function control(f: WorkForm['fields'][number]) {
+type Field = WorkForm['fields'][number];
+
+function control(
+  f: Field,
+  value: FormValues[string] | undefined,
+  surface: 'message' | 'modal',
+) {
   const options = (f.options ?? ['Yes', 'No']).map((label, i) => ({
     text: plain(label),
     value: String(i),
   }));
+  const chosen = (f.options ?? [true, false]).flatMap((option, i) =>
+    (Array.isArray(value) ? value.includes(String(option)) : option === value)
+      ? options.slice(i, i + 1)
+      : [],
+  );
+  const typed = value === undefined ? {} : { initial_value: String(value) };
   switch (f.kind) {
     case 'choice':
     case 'boolean':
-      return { type: 'static_select', options };
+      return {
+        type: 'static_select',
+        options,
+        ...(chosen.length ? { initial_option: chosen[0] } : {}),
+      };
     case 'multiple':
-      return { type: 'checkboxes', options };
+      return {
+        type: 'checkboxes',
+        options,
+        ...(chosen.length ? { initial_options: chosen } : {}),
+      };
     case 'date':
-      return { type: 'datepicker' };
+      return {
+        type: 'datepicker',
+        ...(value === undefined ? {} : { initial_date: value }),
+      };
     case 'number':
-      return { type: 'number_input', is_decimal_allowed: true };
+      // Slack allows number inputs only in modals.
+      return surface === 'modal'
+        ? { type: 'number_input', is_decimal_allowed: true, ...typed }
+        : { type: 'plain_text_input', ...typed };
     case 'text':
-      return { type: 'plain_text_input', multiline: true, max_length: 500 };
+      return {
+        type: 'plain_text_input',
+        multiline: true,
+        max_length: 500,
+        ...typed,
+      };
   }
 }
 
-/** The inputs a button uses. A required input belongs to the primary button,
- * so any other button leaves it out rather than calling it optional. */
-function fieldsFor(form: WorkForm, action?: string) {
-  const pressed = form.actions?.find(({ name }) => name === action);
-  return pressed && !pressed.primary
-    ? form.fields.filter((f) => !f.required)
-    : form.fields;
+function input(
+  f: Field,
+  value: FormValues[string] | undefined,
+  surface: 'message' | 'modal',
+) {
+  return {
+    type: 'input',
+    block_id: f.id,
+    label: plain(f.label),
+    optional: !f.required,
+    element: { action_id: 'value', ...control(f, value, surface) },
+  };
 }
 
-export function slackModal(form: WorkForm, metadata: string, action?: string) {
+/** The dialog for a press that could not be sent as it was. */
+export function slackModal(
+  form: WorkForm,
+  metadata: string,
+  action?: string,
+  raw: unknown = {},
+) {
+  // Suggest a value only for an input the message did not have, so one the
+  // person cleared stays cleared.
+  const sent = fields.safeParse(raw).data ?? {};
+  const { values } = slackValues(form, raw, action);
   const pressed = form.actions?.find(({ name }) => name === action);
+  // A required input belongs to the primary button, so any other button leaves
+  // it out rather than calling it optional.
+  const shown =
+    pressed && !pressed.primary
+      ? form.fields.filter((f) => !f.required)
+      : form.fields;
+  // Slack's limit for a submit label.
+  const fits = !pressed || pressed.label.length <= 24;
   return {
     type: 'modal',
     callback_id: ANSWER,
     private_metadata: metadata,
-    title: plain('Answer LCARS'),
-    submit: plain('Submit answer'),
+    title: plain('Not sent yet'),
+    submit: plain(pressed && fits ? pressed.label : 'Send answer'),
     close: plain('Cancel'),
     blocks: [
       section(form.prompt),
       ...screenContent(form),
-      ...(pressed ? [section('Your answer: ' + pressed.label)] : []),
-      ...fieldsFor(form, action).map((f) => ({
-        type: 'input',
-        block_id: f.id,
-        label: plain(f.label),
-        optional: !f.required,
-        element: { action_id: 'value', ...control(f) },
-      })),
+      ...shown.map((f) =>
+        input(
+          f,
+          f.id in sent ? values[f.id] : form.screen?.initial[f.id],
+          'modal',
+        ),
+      ),
+      ...(fits ? [] : [section('Your answer: ' + pressed.label)]),
     ],
   };
 }
@@ -291,16 +350,28 @@ const fields = z.record(
   }),
 );
 
-export function slackValues(form: WorkForm, raw: unknown, action?: string) {
+/** Whether Slack sent every input, empty ones included. A message posted
+ * without inputs has none, and its press must still ask for them. */
+export function hasInputs(form: WorkForm, raw: unknown) {
+  const data = fields.safeParse(raw);
+  return form.fields.every((f) => data.success && f.id in data.data);
+}
+
+/** The answer so far, with the first input that stops it from being sent. */
+export function slackValues(
+  form: WorkForm,
+  raw: unknown,
+  action?: string,
+): { values: FormValues; error?: string } {
   const data = fields.safeParse(raw);
   const values: FormValues = {};
-  const shown = fieldsFor(form, action);
+  let error: string | undefined;
   if (
     !data.success ||
-    Object.keys(data.data).some((k) => !shown.some((f) => f.id === k))
+    Object.keys(data.data).some((k) => !form.fields.some((f) => f.id === k))
   )
-    return { error: shown[0]?.id ?? '' };
-  for (const f of shown) {
+    return { values, error: form.fields[0]?.id ?? '' };
+  for (const f of form.fields) {
     const field = data.data[f.id]?.value;
     if (!field) continue;
     if (f.kind === 'multiple') {
@@ -310,19 +381,20 @@ export function slackValues(form: WorkForm, raw: unknown, action?: string) {
     } else if (f.kind === 'choice' || f.kind === 'boolean') {
       const index = field.selected_option?.value;
       if (index === undefined) continue;
-      if (f.kind === 'boolean' && index !== '0' && index !== '1')
-        return { error: f.id };
-      values[f.id] =
+      const value =
         f.kind === 'boolean'
-          ? index === '0'
-          : (f.options?.[Number(index)] ?? '');
+          ? { 0: true, 1: false }[index]
+          : f.options?.[Number(index)];
+      if (value === undefined) error ??= f.id;
+      else values[f.id] = value;
     } else {
       const v = f.kind === 'date' ? field.selected_date : field.value;
       if (!v) continue;
-      if (!v.trim() || v.length > 500) return { error: f.id };
-      values[f.id] = f.kind === 'number' ? Number(v) : v;
+      const value = f.kind === 'number' ? Number(v) : v;
+      if (!v.trim() || v.length > 500 || Number.isNaN(value)) error ??= f.id;
+      else values[f.id] = value;
     }
   }
-  const error = invalidField(form, values, action);
-  return error ? { error } : { values };
+  error ??= invalidField(form, values, action);
+  return { values, ...(error === undefined ? {} : { error }) };
 }

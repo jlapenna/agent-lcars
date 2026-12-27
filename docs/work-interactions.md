@@ -164,14 +164,17 @@ credential is refused in review as a form is.
   dialog. In the Inbox detail the open question comes before the handoff. When it is answered, the controls give way to who answered and which
   button they pressed.
 - **Slack:** the thread shows the prompt, the screen's `Text`, `Comparison`,
-  `Code` and `Link` content in order, then the screen's own buttons and a link
-  to the item. Pressing a button opens a dialog that repeats the content, names
-  the button pressed and lists the inputs that button uses; submitting sends
-  that button's reply. The primary button lists every input and marks only the
-  ones without a `required` check as optional. Any other button lists only
-  those optional inputs, because a required input belongs to the primary
-  button. Nothing is sent by the first press. Content past 9,000 characters is
-  cut with a note that it continues in LCARS.
+  `Code` and `Link` content in order, its inputs, its own buttons and a link to
+  the item. A form shows its inputs and one Send answer button. Pressing a
+  button sends the answer, as in Console; there is no second step. Only when a
+  required input is empty or a value does not fit does the press open a dialog
+  instead. It keeps what was entered, lists the inputs that button uses, and
+  its submit button carries the pressed button's label. Slack limits that to 24
+  characters, so a longer label is shown in full above a Send answer button. An
+  input the person cleared stays cleared. Nothing is sent before
+  that. A message posted before inputs were shown in the thread uses the same
+  dialog. An input is marked optional only when it has no `required` check.
+  Content past 9,000 characters is cut with a note that it continues in LCARS.
 - **Inbox API and older clients:** the prompt and compiled fields.
 
 ### Runs that work on a GitHub issue or pull request
@@ -253,8 +256,7 @@ put the controls first and keep them off that content.
 Below it, show progress as the agent's text without a running label. A change
 in state alone must not repost that text. If the update has already appeared, send
 only the final status. Keep agent text in plain text blocks. Each open question
-has one thread message. A form has a single Answer button attached to the
-prompt; a screen has its own buttons below its content.
+has one thread message, with its inputs and buttons below its content.
 Parking the run, retrying delivery or sending progress must not repeat the
 question. Once answered, superseded or closed, edit that message in place to
 retire its buttons. An answered question says that the agent has the reply and
