@@ -554,6 +554,12 @@ answers with `lcars comment`.
   to the first line's label text (`kind: "legacy"`) when it is absent or
   malformed.
 
+- **Attachment key.** `(attachment <uuid>)` after the file name says which file
+  a comment is about. The first key in the line counts, for the viewer and
+  `lcars artifact feedback` alike. The name comes from the link, so the viewer
+  writes a key found inside it with square brackets, and escapes the name and
+  label so that they render as exactly their own text.
+
 - **Anchor kinds.** `image` `{ x, y }` in image pixels, `viewport`
   `{ x, y, page }` as fractions of a PDF page, `table` `{ row, col }`, `json`
   `{ pointer }`, `line` `{ line }`, `model3d` `{ position: [x, y, z] }`.

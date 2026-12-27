@@ -42,19 +42,36 @@ export function plainText(node: ProseMirrorNode | undefined): string {
     .join(node.type === 'doc' ? '\n' : '');
 }
 
-/** `:` and `$` too: Outline turns bare links, emoji names and math into markup. */
+/**
+ * Also `&` (entities), `:` (bare links, emoji names), `$` (math) and `=`
+ * (highlights), which Outline turns into something other than the text.
+ */
 const escapeMarkdown = (text: string) =>
-  text.replace(/[\\`*_{}[\]()#+!<>~|:$]/g, '\\$&');
+  text.replace(/[\\`*_{}[\]()#+!<>~|&:$=]/g, '\\$&');
 
-/** Names the attachment in a comment's first line; how threads are found. */
-const attachmentKey = (attachmentId: string) => `(attachment ${attachmentId})`;
+/**
+ * A comment's first line: the file, its attachment key, then the label. The
+ * first key counts. `lcars artifact feedback` reads it with this same pattern
+ * (apps/telemetry-watcher/src/lib/artifact/feedback.ts).
+ */
+const HEADER =
+  /^📎\s*(\S+(?:\s+\S+)*?)\s+\(attachment\s+([0-9a-f-]{36})\)(.*)$/u;
+
+function readHeader(data: ProseMirrorNode) {
+  const match = HEADER.exec(plainText(data).split('\n')[0].trim());
+  return match && { attachmentId: match[2], rest: match[3] };
+}
+
+/** The link supplies the name, so it must not carry a key of its own. */
+const withoutKeys = (name: string) =>
+  name.replace(/\((attachment\s+[0-9a-f-]{36})\)/gu, '[$1]');
 
 export function commentMarkdown(
   file: { id: string; name: string },
   anchor: Anchor | null,
   body: string,
 ): string {
-  const head = `📎 ${escapeMarkdown(file.name)} ${attachmentKey(file.id)}`;
+  const head = `📎 ${escapeMarkdown(withoutKeys(file.name))} (attachment ${file.id})`;
   if (!anchor) return `${head}\n\n${body}`;
   // A backtick would end the inline-code token early; JSON can spell it out.
   const token = JSON.stringify(anchor).replaceAll('`', '\\u0060');
@@ -81,19 +98,13 @@ function parseAnchorToken(node: ProseMirrorNode): Anchor | null {
   }
 }
 
-function extractAnchor(
-  data: ProseMirrorNode,
-  attachmentId: string,
-): Anchor | null {
+function extractAnchor(data: ProseMirrorNode): Anchor | null {
   for (const child of data.content?.[0]?.content ?? []) {
     const anchor = parseAnchorToken(child);
     if (anchor) return anchor;
   }
-  const key = attachmentKey(attachmentId);
-  const [head = ''] = plainText(data).split('\n');
-  const label = head
-    .slice(head.indexOf(key) + key.length)
-    .replace(/^ · /, '')
+  const label = (readHeader(data)?.rest ?? '')
+    .replace(/^\s*·\s*/u, '')
     .replace(/lcars-anchor:.*$/, '')
     .trim();
   return label ? { version: 1, kind: 'legacy', label } : null;
@@ -107,7 +118,6 @@ export function threadsFor(
   attachmentId: string,
   comments: OutlineComment[],
 ): Thread[] {
-  const key = attachmentKey(attachmentId);
   const replies = Map.groupBy(
     comments.filter((comment) => comment.parentCommentId),
     (comment) => comment.parentCommentId,
@@ -116,12 +126,12 @@ export function threadsFor(
     .filter(
       (comment) =>
         !comment.parentCommentId &&
-        plainText(comment.data).split('\n')[0].includes(key),
+        readHeader(comment.data)?.attachmentId === attachmentId,
     )
     .sort(byCreation)
     .map((root) => ({
       root,
-      anchor: extractAnchor(root.data, attachmentId),
+      anchor: extractAnchor(root.data),
       replies: (replies.get(root.id) ?? []).sort(byCreation),
     }));
 }
