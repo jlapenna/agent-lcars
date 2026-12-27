@@ -7,8 +7,10 @@ import {
   deriveItemState,
   isLive,
   isWorkAnchor,
+  type Run,
   runRecoveryDeadline,
   runSchema,
+  type Task,
   taskDocumentSchema,
   type TaskId,
   taskKey,
@@ -25,6 +27,7 @@ import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement, ORPCError } from '@orpc/server';
 
 import { runTokenMatches } from './run-token';
+import type { SlackPullRequest } from './slack-control';
 import { grantForPrincipal } from './work-grants';
 import {
   claimedAt,
@@ -92,6 +95,51 @@ function failureAdvice(state: string, summary?: string) {
   )
     return 'The provider reached its usage limit. Retry from Status when capacity returns.';
   return 'The agent could not finish this task. Check the run in LCARS before retrying from Status.';
+}
+
+function slackPullRequest(
+  owner: Task,
+  run: Run,
+  state: string,
+): SlackPullRequest | undefined {
+  if (
+    owner.delivery &&
+    (owner.delivery.runId === run.runId ||
+      owner.delivery.correctionRunId === run.runId)
+  ) {
+    const merged =
+      owner.delivery.state === 'complete' ||
+      Boolean(owner.delivery.mergeCommit);
+    const waiting =
+      !merged &&
+      owner.delivery.state === 'waiting' &&
+      state === 'running' &&
+      !isLive(run.state);
+    return {
+      repo: owner.delivery.repo,
+      number: owner.delivery.number,
+      state: merged ? 'merged' : waiting ? 'waiting' : 'open',
+      ...(owner.delivery.mergeCommit
+        ? { mergeCommit: owner.delivery.mergeCommit }
+        : {}),
+    };
+  }
+  if (
+    !run.result?.ok ||
+    run.result.summary !== 'merged-deliverable' ||
+    !run.result.ref
+  )
+    return undefined;
+  const match =
+    /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)$/u.exec(
+      run.result.ref.trim(),
+    );
+  if (!match?.[1] || !match[2]) return undefined;
+  return {
+    repo: match[1],
+    number: Number(match[2]),
+    state: 'merged',
+  };
 }
 
 export async function interact(input: Interaction, context: Context) {
@@ -304,19 +352,24 @@ export async function interact(input: Interaction, context: Context) {
       parkedNote,
       activity:
         input.op === 'slack-view'
-          ? {
-              started: run.createdAt,
-              claimed: claimedAt(run),
-              updated: run.updatedAt,
-              queued: run.state === 'pending' || run.queue?.state === 'queued',
-              failure:
-                state === 'failed'
-                  ? failureAdvice(run.state, run.result?.summary)
-                  : undefined,
-              latest:
-                updateSummaryText(baseline.update) ??
-                (saved.get('publicProgress') as string | undefined),
-            }
+          ? (() => {
+              const pullRequest = slackPullRequest(owner, run, state);
+              return {
+                started: run.createdAt,
+                claimed: claimedAt(run),
+                updated: run.updatedAt,
+                queued:
+                  run.state === 'pending' || run.queue?.state === 'queued',
+                failure:
+                  state === 'failed'
+                    ? failureAdvice(run.state, run.result?.summary)
+                    : undefined,
+                latest:
+                  updateSummaryText(baseline.update) ??
+                  (saved.get('publicProgress') as string | undefined),
+                ...(pullRequest ? { pullRequest } : {}),
+              };
+            })()
           : undefined,
       handoff:
         input.op === 'slack-view' && state === 'parked'

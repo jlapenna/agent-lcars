@@ -1188,6 +1188,119 @@ it('publishes an A2UI presentation surface with formatted links and checklists',
   expect(combined.blocks.length).toBeLessThanOrEqual(50);
 });
 
+it('normalizes inbound Slack wire links and entities on roots and replies', () => {
+  vi.stubEnv(
+    'AGENT_LCARS_SLACK_POLICY',
+    JSON.stringify({
+      app: 'A',
+      team: 'T',
+      routes: [
+        { channel: 'C', repo, pipeline: 'codex', users: { U: 'user:j' } },
+      ],
+    }),
+  );
+  const parsed = slackMessage({
+    ...envelope,
+    event: {
+      ...event,
+      text: 'Check <https://github.com/jlapenna/agent-lcars/pull/4480|PR #4480> &amp; <http://slack-work.ts|slack-work.ts>',
+    },
+  });
+  expect(parsed).toMatchObject({
+    op: 'slack-root',
+    text: 'Check [PR #4480](https://github.com/jlapenna/agent-lcars/pull/4480) & slack-work.ts',
+  });
+});
+
+it('links a bound pull request through ready-delivery wait, status dialog and merge completion', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  const pr = { repo, number: 4480 };
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    state: 'running',
+    activity: {
+      started: '2026-12-27T01:00:00Z',
+      claimed: '2026-12-27T01:00:05Z',
+      updated: '2026-12-27T01:05:00Z',
+      queued: false,
+      pullRequest: { ...pr, state: 'waiting' },
+    },
+  });
+  await processSlack(address, 'test');
+  // A remediation round re-entering waiting on the same PR does not duplicate the handoff card.
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    runId: view.runId + '2',
+    state: 'running',
+    activity: {
+      started: '2026-12-27T01:00:00Z',
+      claimed: '2026-12-27T01:06:00Z',
+      updated: '2026-12-27T01:08:00Z',
+      queued: false,
+      pullRequest: { ...pr, state: 'waiting' },
+    },
+  });
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage')).toHaveLength(2);
+  const [firstReply, handoffPost] = sent('chat.postMessage');
+  expect(JSON.stringify(firstReply)).toContain(
+    '⚙️ *Waiting on checks and review* · <https://github.com/jlapenna/agent-lcars/pull/4480|jlapenna/agent-lcars#4480> · <https://lcars.test/work/' +
+      view.id +
+      '|Open in LCARS>',
+  );
+  expect(JSON.stringify(handoffPost)).toContain(
+    'Opened <https://github.com/jlapenna/agent-lcars/pull/4480|jlapenna/agent-lcars#4480> — waiting on checks and review.',
+  );
+
+  // Merge completion updates the first reply and posts the formatted merge link + short SHA once.
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    state: 'done',
+    activity: {
+      started: '2026-12-27T01:00:00Z',
+      claimed: '2026-12-27T01:00:05Z',
+      updated: '2026-12-27T01:10:00Z',
+      queued: false,
+      pullRequest: {
+        ...pr,
+        state: 'merged',
+        mergeCommit: 'cd7aaf643d7933f9d77c259ab2ed990250f51d37',
+      },
+    },
+  });
+  await processSlack(address, 'test');
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage')).toHaveLength(3);
+  expect(JSON.stringify(sent('chat.postMessage')[2])).toContain(
+    'Merged <https://github.com/jlapenna/agent-lcars/pull/4480|jlapenna/agent-lcars#4480> (`cd7aaf6`).',
+  );
+  const latestAck = sent('chat.update').filter(isFirstReply).at(-1);
+  expect(JSON.stringify(latestAck)).toContain(
+    '✅ *Completed* · <https://github.com/jlapenna/agent-lcars/pull/4480|jlapenna/agent-lcars#4480> · <https://lcars.test/work/' +
+      view.id +
+      '|Open in LCARS>',
+  );
+
+  // A subsequent Continue round that finishes done without its own PR still posts its completion once.
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    runId: view.runId + '3',
+    state: 'done',
+    activity: {
+      started: '2026-12-27T01:12:00Z',
+      claimed: '2026-12-27T01:12:05Z',
+      updated: '2026-12-27T01:14:00Z',
+      queued: false,
+    },
+  });
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage')).toHaveLength(4);
+  expect(JSON.stringify(sent('chat.postMessage')[3])).not.toContain('Merged');
+  expect(JSON.stringify(sent('chat.postMessage')[3])).toContain('LCARS · done');
+});
+
 const screen: WorkForm = {
   requestId: 'mongo',
   prompt: 'How should it upgrade?',

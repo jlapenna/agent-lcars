@@ -36,7 +36,14 @@ import {
   type SlackView,
 } from './slack-control';
 import { privateChannel, slackApi, verifyChannel } from './slack-http';
-import { acknowledgement, lifecycle, statusDialog } from './slack-status';
+import { slackToMarkdown } from './slack-markdown';
+import {
+  acknowledgement,
+  lifecycle,
+  pullRequestMarkdownLink,
+  pullRequestUrl,
+  statusDialog,
+} from './slack-status';
 import { awaitingForm } from './work-form';
 import { grantForPrincipal, workGrants } from './work-grants';
 import { interact } from './work-interactions-router';
@@ -150,7 +157,8 @@ export function slackMessage(
   const result = message.safeParse(raw);
   if (!result.success) return;
   const { api_app_id: app, team_id: team, event: e } = result.data;
-  const { channel, user, text, ts } = e;
+  const { channel, user, ts } = e;
+  const text = slackToMarkdown(e.text).trim();
   const policy = route ?? slackPolicy(channel);
   if (
     !policy ||
@@ -470,6 +478,11 @@ async function publishUpdates(
     await publish(token, address, progress, digest(progress));
   }
   const failure = current.activity?.failure;
+  const pr = current.activity?.pullRequest;
+  const prCompletion =
+    state === 'done' && pr?.state === 'merged'
+      ? `Merged ${pullRequestMarkdownLink(pr)}${pr.mergeCommit ? ` (\`${pr.mergeCommit.slice(0, 7)}\`).` : '.'}`
+      : undefined;
   const text = pause ?? update;
   if (text || (!pause && hasRich)) {
     const progress = {
@@ -479,26 +492,52 @@ async function publishUpdates(
       ...(text ? { update: text } : {}),
       ...(!pause ? rich : {}),
     };
+    const alreadyNamesPr =
+      !pr || JSON.stringify([text, rich]).includes(pullRequestUrl(pr));
+    const combinedUpdate =
+      failure && text
+        ? `${text}\n\n${failure}`
+        : failure
+          ? failure
+          : prCompletion && !alreadyNamesPr
+            ? text
+              ? `${text}\n\n${prCompletion}`
+              : prCompletion
+            : text;
     const shown = await publish(
       token,
       address,
       {
         ...progress,
         state,
-        ...(failure
-          ? { update: text ? text + '\n\n' + failure : failure }
-          : {}),
+        ...(combinedUpdate ? { update: combinedUpdate } : {}),
       },
       digest(progress),
     );
     if (shown === state) return;
+  } else if (state === 'running' && pr?.state === 'waiting') {
+    const handoff = {
+      id,
+      state: 'running',
+      runId: `pr:${pr.repo}#${pr.number}:waiting`,
+      update: `Opened ${pullRequestMarkdownLink(pr)} — waiting on checks and review.`,
+    };
+    await publish(token, address, handoff, digest(handoff));
+    return;
   }
   if (state === 'running' || (state === 'parked' && form && !pause)) return;
   const status = { id, state, runId };
   await publish(
     token,
     address,
-    { ...status, ...(failure ? { update: failure } : {}) },
+    {
+      ...status,
+      ...(failure
+        ? { update: failure }
+        : prCompletion
+          ? { update: prCompletion }
+          : {}),
+    },
     digest(status),
   );
 }

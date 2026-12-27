@@ -793,3 +793,135 @@ export function codeSections(code: string, budget?: SlackBudget): object[] {
   }
   return sections;
 }
+
+function unescapeSlackEntities(text: string): string {
+  return text
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+}
+
+function isAutolinkedFilename(url: string, label: string): boolean {
+  if (!url.startsWith('http://')) return false;
+  const parsed = URL.parse(url);
+  if (
+    !parsed ||
+    parsed.protocol !== 'http:' ||
+    parsed.pathname !== '/' ||
+    parsed.search ||
+    parsed.hash ||
+    parsed.host.toLowerCase() !== label.toLowerCase()
+  )
+    return false;
+  const parts = label.split('.');
+  return (
+    parts.length === 2 &&
+    Boolean(parts[0]) &&
+    FILE_EXTENSIONS.has((parts[1] ?? '').toLowerCase())
+  );
+}
+
+function repeatsAddress(url: string, label: string): boolean {
+  const cleanUrl = url.replace(/\/+$/u, '').toLowerCase();
+  const cleanLabel = label.replace(/\/+$/u, '').toLowerCase();
+  return (
+    cleanLabel === cleanUrl ||
+    `https://${cleanLabel}` === cleanUrl ||
+    `http://${cleanLabel}` === cleanUrl
+  );
+}
+
+function escapeMarkdownLinkLabel(label: string): string {
+  return label
+    .replaceAll('\\', '\\\\')
+    .replaceAll('[', '\\[')
+    .replaceAll(']', '\\]');
+}
+
+function convertSlackToken(token: string): string {
+  const pipe = token.indexOf('|');
+  const target = unescapeSlackEntities(
+    pipe === -1 ? token : token.slice(0, pipe),
+  ).trim();
+  const label =
+    pipe === -1
+      ? undefined
+      : unescapeSlackEntities(token.slice(pipe + 1)).trim();
+
+  if (token.startsWith('#C'))
+    return label ? `#${label}` : `<${unescapeSlackEntities(token)}>`;
+  if (token.startsWith('!subteam^')) return label || `@${target.slice(1)}`;
+  if (token === '!here' || token === '!channel' || token === '!everyone')
+    return `@${token.slice(1)}`;
+  if (target.startsWith('mailto:')) {
+    const email = target.slice('mailto:'.length);
+    if (!label || label.toLowerCase() === email.toLowerCase()) return email;
+    return `[${escapeMarkdownLinkLabel(label)}](mailto:${email})`;
+  }
+  if (target.startsWith('https://') || target.startsWith('http://')) {
+    if (!label) return target;
+    if (isAutolinkedFilename(target, label)) return label;
+    if (repeatsAddress(target, label)) return target;
+    const safeDestination = target
+      .replaceAll('(', '%28')
+      .replaceAll(')', '%29')
+      .replaceAll(' ', '%20');
+    return `[${escapeMarkdownLinkLabel(label)}](${safeDestination})`;
+  }
+  return `<${unescapeSlackEntities(token)}>`;
+}
+
+/** Normalizes Slack Events API wire text (`<url|label>`, `<url>`, auto-linked
+ * filenames and `&amp;`/`&lt;`/`&gt;` entities) into standard Markdown while
+ * keeping inline and fenced code intact. */
+export function slackToMarkdown(slackText: string): string {
+  let out = '';
+  let i = 0;
+  while (i < slackText.length) {
+    if (slackText[i] === '`') {
+      let ticks = 0;
+      while (slackText[i + ticks] === '`') ticks++;
+      const lineEnd = ticks >= 3 ? -1 : slackText.indexOf('\n', i + ticks);
+      const searchWithin =
+        lineEnd === -1 ? slackText : slackText.slice(0, lineEnd);
+      const close = findExactBacktickClose(searchWithin, i + ticks, ticks);
+      if (close !== -1) {
+        out += unescapeSlackEntities(slackText.slice(i, close + ticks));
+        i = close + ticks;
+        continue;
+      }
+      out += '`'.repeat(ticks);
+      i += ticks;
+      continue;
+    }
+    if (slackText[i] === '<') {
+      const close = slackText.indexOf('>', i + 1);
+      if (close !== -1) {
+        const inner = slackText.slice(i + 1, close);
+        if (inner && !/[\n<>]/u.test(inner)) {
+          out += convertSlackToken(inner);
+          i = close + 1;
+          continue;
+        }
+      }
+    }
+    if (slackText.startsWith('&lt;', i)) {
+      out += '<';
+      i += 4;
+      continue;
+    }
+    if (slackText.startsWith('&gt;', i)) {
+      out += '>';
+      i += 4;
+      continue;
+    }
+    if (slackText.startsWith('&amp;', i)) {
+      out += '&';
+      i += 5;
+      continue;
+    }
+    out += slackText[i] ?? '';
+    i++;
+  }
+  return out;
+}

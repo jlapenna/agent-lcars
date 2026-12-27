@@ -1,8 +1,11 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
+
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { hashRunToken } from './run-token';
 import {
+  interact,
   interactionsHandler,
   reconcileInteractions,
   resumeEarlyAnswer,
@@ -11,16 +14,15 @@ import type { WorkContext } from './work-mint';
 import { requestReply } from './work-reply';
 
 vi.mock('./work-reply', () => ({ requestReply: vi.fn() }));
-const docs = vi.hoisted(() => new Map<string, Record<string, unknown>>());
-vi.mock('./work-slack', async (original) => {
-  const actual = await original<typeof import('./work-slack')>();
+const { docs, fakeDb } = vi.hoisted(() => {
+  const store = new Map<string, Record<string, unknown>>();
   function snapshot(path: string) {
     return {
       id: path.slice(path.lastIndexOf('/') + 1),
-      get: (key: string) => docs.get(path)?.[key],
+      get: (key: string) => store.get(path)?.[key],
       ref: {
         update: async (change: object) =>
-          docs.set(path, { ...docs.get(path), ...change }),
+          store.set(path, { ...store.get(path), ...change }),
       },
     };
   }
@@ -35,7 +37,7 @@ vi.mock('./work-slack', async (original) => {
       where: (field: string, op: string) => ({
         limit: () => ({
           get: async () => ({
-            docs: [...docs]
+            docs: [...store]
               .filter(
                 ([path, data]) =>
                   op === '==' &&
@@ -52,24 +54,35 @@ vi.mock('./work-slack', async (original) => {
   type Ref = { path: string };
   const tx = {
     get: async ({ path }: Ref) => ({
-      exists: docs.has(path),
-      data: () => docs.get(path),
-      get: (field: string) => docs.get(path)?.[field],
+      exists: store.has(path),
+      data: () => store.get(path),
+      get: (field: string) => store.get(path)?.[field],
     }),
-    set: ({ path }: Ref, data: Record<string, unknown>) => docs.set(path, data),
+    set: ({ path }: Ref, data: Record<string, unknown>) =>
+      store.set(path, data),
     create: ({ path }: Ref, data: Record<string, unknown>) => {
-      expect(docs.has(path)).toBe(false);
-      docs.set(path, data);
+      if (store.has(path)) throw new Error('already exists: ' + path);
+      store.set(path, data);
     },
   };
   return {
-    ...actual,
-    interactionDb: () => ({
+    docs: store,
+    fakeDb: {
       collection,
-      runTransaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
-    }),
+      runTransaction: <T>(fn: (transaction: typeof tx) => T) => fn(tx),
+    },
   };
 });
+vi.mock('@google-cloud/firestore', () => ({
+  Firestore: class {
+    collection = fakeDb.collection;
+    runTransaction = fakeDb.runTransaction;
+  },
+}));
+vi.mock('./work-slack', async (original) => ({
+  ...(await original<typeof import('./work-slack')>()),
+  interactionDb: () => fakeDb,
+}));
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.mocked(requestReply).mockReset();
@@ -466,4 +479,198 @@ it('resumes a parked run at once when it was answered while still running', asyn
     expectedParkedRunId: runId,
     validatedAnswer: true,
   });
+});
+
+it('scopes slack-view pullRequest projection to the current run and merged deliverables', async () => {
+  vi.stubEnv('PROJECT_ID', 'test-project');
+  vi.stubEnv('DISPATCH_FIRESTORE_DATABASE_ID', 'test-db');
+  vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', repo);
+  vi.stubEnv(
+    'AGENT_LCARS_SLACK_POLICY',
+    JSON.stringify({
+      app: 'A',
+      team: 'T',
+      routes: [
+        {
+          channel: 'C',
+          repo,
+          pipeline: 'codex',
+          users: { U: 'user:jlapenna' },
+        },
+      ],
+    }),
+  );
+  const thread = 'T/C/1.000010';
+  const threadKey = createHash('sha256')
+    .update('A/' + thread)
+    .digest('hex');
+  docs.set('slack-threads/' + threadKey, {
+    id,
+    actor: operator.principal,
+    thread,
+    app: 'A',
+    repo,
+  });
+  const task = { workId: id };
+  const taskPath = 'orchestrator-tasks/' + encodeURIComponent('work:' + id);
+  const run1Path = 'orchestrator-runs/' + encodeURIComponent(runId);
+  const run2 = 'work:' + id + '/r2';
+  const run2Path = 'orchestrator-runs/' + encodeURIComponent(run2);
+  const work = {
+    origin: {
+      principal: 'svc:lcars-slack-jlapenna',
+      channel: 'slack',
+      thread,
+    },
+    spec: {
+      target: { repo },
+      title: 'Task',
+      description: 'Request',
+      pipeline: 'codex',
+    },
+  };
+  const baseRun = {
+    task,
+    runId,
+    requestId: id,
+    requestSource: 'caller',
+    events: [],
+    state: 'finished',
+    pipeline: 'codex',
+    createdAt: now,
+    updatedAt: now,
+    leaseExpiresAt: '2026-12-01T01:00:00Z',
+    result: {
+      ok: true,
+      summary: 'pull-request',
+      ref: 'https://github.com/jlapenna/agent-lcars/pull/4480',
+    },
+  };
+  const auth = {
+    principal: {
+      principal: 'svc:lcars-slack-jlapenna',
+      subject: 'svc:lcars-slack-jlapenna',
+      via: 'slack',
+      channel: 'slack',
+      pipelines: ['codex'],
+      scopes: new Set(['slack.interact']),
+    },
+  };
+  const query = {
+    op: 'slack-view' as const,
+    app: 'A',
+    team: 'T',
+    channel: 'C',
+    root: '1.000010',
+    repo,
+  };
+  const view = () =>
+    interact(query, {
+      ...auth,
+      now: () => new Date(now),
+    } as unknown as WorkContext);
+
+  // Bound delivery waiting on checks and review for the current run.
+  const delivery = {
+    runId,
+    repo,
+    number: 4480,
+    head: 'bc6c3367ed1e79521e08d444b49f330f9c55e36b',
+    baseRef: 'main',
+    state: 'waiting',
+    observedAt: now,
+  };
+  docs.set(taskPath, {
+    revision: 1,
+    task: {
+      task,
+      runCount: 1,
+      consecutiveLost: 0,
+      updatedAt: now,
+      work,
+      delivery,
+    },
+  });
+  docs.set(run1Path, baseRun);
+  expect((await view()).activity?.pullRequest).toEqual({
+    repo,
+    number: 4480,
+    state: 'waiting',
+  });
+
+  // Closed-unmerged / withdrawn delivery clears owner.delivery while run.result.ref remains.
+  docs.set(taskPath, {
+    revision: 2,
+    task: {
+      task,
+      runCount: 1,
+      consecutiveLost: 0,
+      updatedAt: now,
+      work,
+    },
+  });
+  expect((await view()).activity?.pullRequest).toBeUndefined();
+
+  // Direct merged-deliverable result without owner.delivery still surfaces as merged.
+  docs.set(run1Path, {
+    ...baseRun,
+    result: {
+      ok: true,
+      summary: 'merged-deliverable',
+      ref: 'https://github.com/jlapenna/agent-lcars/pull/4480',
+    },
+  });
+  expect((await view()).activity?.pullRequest).toEqual({
+    repo,
+    number: 4480,
+    state: 'merged',
+  });
+
+  // Automated correction round on the same delivery keeps the bound PR visible.
+  docs.set(taskPath, {
+    revision: 3,
+    task: {
+      task,
+      activeRunId: run2,
+      runCount: 2,
+      consecutiveLost: 0,
+      updatedAt: now,
+      work,
+      delivery: { ...delivery, correctionRunId: run2 },
+    },
+  });
+  docs.set(run2Path, {
+    ...baseRun,
+    runId: run2,
+    state: 'running',
+    result: undefined,
+  });
+  expect((await view()).activity?.pullRequest).toEqual({
+    repo,
+    number: 4480,
+    state: 'open',
+  });
+
+  // A subsequent human Continue round after merge does not inherit round 1's merged PR.
+  docs.set(taskPath, {
+    revision: 4,
+    task: {
+      task,
+      runCount: 2,
+      consecutiveLost: 0,
+      updatedAt: now,
+      work,
+      delivery: {
+        ...delivery,
+        state: 'complete',
+        mergeCommit: 'cd7aaf643d7933f9d77c259ab2ed990250f51d37',
+      },
+    },
+  });
+  docs.set(run2Path, {
+    ...baseRun,
+    runId: run2,
+    result: { ok: true, summary: 'completed' },
+  });
+  expect((await view()).activity?.pullRequest).toBeUndefined();
 });

@@ -14,6 +14,13 @@ import { requestReply } from './work-reply';
 import { workRouter } from './work-router';
 import { denied, resolveRoute, slackActor } from './work-slack';
 
+export interface SlackPullRequest {
+  repo: string;
+  number: number;
+  state: 'waiting' | 'merged' | 'open';
+  mergeCommit?: string;
+}
+
 export type SlackView = InteractionView & {
   pause?: string;
   activity?: {
@@ -24,6 +31,7 @@ export type SlackView = InteractionView & {
     queued: boolean;
     failure?: string;
     latest?: string;
+    pullRequest?: SlackPullRequest;
   };
 };
 

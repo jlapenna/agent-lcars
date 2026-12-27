@@ -1,8 +1,22 @@
 import { slackNotice, workLink } from './slack-blocks';
-import { actionsFor, type SlackControl, type SlackView } from './slack-control';
+import {
+  actionsFor,
+  type SlackControl,
+  type SlackPullRequest,
+  type SlackView,
+} from './slack-control';
 import { createSlackBudget, markdownSections } from './slack-markdown';
 
 const plain = (text: string) => ({ type: 'plain_text', text, emoji: false });
+
+export const pullRequestUrl = ({ repo, number }: SlackPullRequest) =>
+  `https://github.com/${repo}/pull/${number}`;
+
+export const pullRequestSlackLink = (pr: SlackPullRequest) =>
+  `<${pullRequestUrl(pr)}|${pr.repo}#${pr.number}>`;
+
+export const pullRequestMarkdownLink = (pr: SlackPullRequest) =>
+  `[${pr.repo}#${pr.number}](${pullRequestUrl(pr)})`;
 const labels = {
   cancel: 'Cancel this work item',
   retry: 'Retry the failed run',
@@ -32,7 +46,10 @@ function stateTitle(view: SlackView) {
   const state = lifecycle(view);
   const titles = {
     eyes: 'Queued',
-    gear: 'Working on it',
+    gear:
+      view.activity?.pullRequest?.state === 'waiting'
+        ? 'Waiting on checks and review'
+        : 'Working on it',
     white_check_mark: 'Completed',
     x: 'Failed',
     question:
@@ -57,16 +74,20 @@ const icons = {
 export function acknowledgement(view: SlackView, url: string) {
   const state = lifecycle(view);
   const title = stateTitle(view);
+  const pr = view.activity?.pullRequest;
   const started = Date.parse(view.activity?.claimed ?? '') / 1000;
-  const status =
+  const statusHead =
     (state ? icons[state] + ' ' : '') +
     '*' +
     title +
     '*' +
     // Slack shows this in the reader's own time zone.
-    (state === 'gear' && Number.isFinite(started)
+    (state === 'gear' && pr?.state !== 'waiting' && Number.isFinite(started)
       ? ' since <!date^' + Math.floor(started) + '^{time}|earlier>'
       : '');
+  const status = pr
+    ? `${statusHead} · ${pullRequestSlackLink(pr)}`
+    : statusHead;
   return {
     status,
     message: {
@@ -126,9 +147,18 @@ export function statusDialog(
     (view.form && !view.answeredBy
       ? view.form.prompt + '\nUse Answer in the thread.'
       : undefined);
+  const pr = view.activity?.pullRequest;
+  const prSummary = pr
+    ? pr.state === 'merged'
+      ? `Merged ${pullRequestMarkdownLink(pr)}${pr.mergeCommit ? ` (\`${pr.mergeCommit.slice(0, 7)}\`)` : ''}`
+      : pr.state === 'waiting'
+        ? `Pull request ${pullRequestMarkdownLink(pr)} — waiting on checks and review`
+        : `Pull request ${pullRequestMarkdownLink(pr)}`
+    : undefined;
   const budget = createSlackBudget();
   const blocks: object[] = [
     { type: 'header', text: plain(title + elapsed(view)) },
+    ...(prSummary ? markdownSections(prSummary, budget) : []),
     ...(reason ? markdownSections(reason, budget) : []),
     ...(latest && latest !== reason
       ? markdownSections('**Latest update**\n' + latest, budget)
