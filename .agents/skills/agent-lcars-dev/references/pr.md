@@ -94,13 +94,14 @@
    review and arm squash auto-merge after opening a ready PR.
 
    `jlapenna` is this repo's maintainer for every purpose a PR review, a
-   parking assignee (see the [lcars](../../lcars/SKILL.md) skill for the
-   headless-dispatch parking recipe), or a fleet-claim escalation might
+   parking assignee (agent-protocol §4), or a fleet-claim escalation might
    need — the same login across interactive and headless sessions.
 
 6. `.github/workflows/agent-automerge.yml` arms squash auto-merge as the
-   Agent LCARS App on every same-repository PR when it opens non-draft, is
-   reopened or is marked ready, whoever opened it — agent bot identities
+   Agent LCARS App on every same-repository PR into the default branch when it
+   opens non-draft, is reopened or is marked ready, unless it carries
+   `status:needs-human` or `status:blocked` or is a dependency bot's. It arms
+   whoever opened it — agent bot identities
    (`gh variable get AGENT_BOT_LOGINS`) and the maintainer's own login alike.
    The ruleset's approval, review-thread resolution and required checks gate
    the merge. See the [lcars](../../lcars/SKILL.md) skill for the mechanism
@@ -166,7 +167,7 @@
    has not passed or why its publisher has not run; never merge around it.
    While a required context is still pending, arm with the shared protocol's
    recipe in
-   [`agent-protocol.md`](../../../../agents/shared/skills/agent-protocol/reference/agent-protocol.md),
+   [`implement.md` §6](../../../../agents/shared/skills/agent-protocol/reference/implement.md#6-push-early--never-hold-finished-work-locally),
    chained to the same guard: its `enablePullRequestAutoMerge` call can only
    queue. GitHub refuses that call for a PR that could merge now; when every
    required context is already successful on the head, the guarded CLI
