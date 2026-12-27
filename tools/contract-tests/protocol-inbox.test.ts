@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import {
+  compilePresentation,
   compileScreen,
   interactionSchema,
   invalidField,
+  sayUpdateSchema,
   screenQuestionSchema,
 } from '@agent-lcars/work';
 import { assert, expect, it, vi } from 'vitest';
@@ -111,6 +113,60 @@ it('tells the agent what is wrong with a screen before sending it', async () => 
     const result = await executeWorkCommand(['ask', '--file', file], deps);
     expect(result.ok).toBe(false);
     expect(errors.join()).toContain('Use one to four buttons.');
+    expect(deps.fetchImpl).not.toHaveBeenCalled();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('submits the documented A2UI presentation surface and rejects invalid updates locally', async () => {
+  const spec = readFileSync(
+    path.resolve(import.meta.dirname, '../../docs/work-interactions.md'),
+    'utf8',
+  );
+  const example = spec
+    .split('## Public update content')[1]
+    ?.split('```json')[1]
+    ?.split('```')[0];
+  assert(example, 'Missing A2UI presentation example');
+  const parsed = sayUpdateSchema.parse(JSON.parse(example));
+  assert(parsed.surface, 'Expected a presentation surface');
+  expect(compilePresentation(parsed.surface).components.length).toBeGreaterThan(
+    1,
+  );
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'lcars-say-'));
+  try {
+    const file = path.join(dir, 'update.json');
+    writeFileSync(file, example);
+    const runId = 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1';
+    const deps = defaultWorkCommandDeps({
+      LCARS_RUN_ID: runId,
+      LCARS_RUN_TOKEN: 'test-run',
+    });
+    let body: unknown;
+    deps.stdout = vi.fn();
+    deps.fetchImpl = async (_, init) => {
+      body = JSON.parse(String(init?.body));
+      return Response.json({});
+    };
+    expect(await executeWorkCommand(['say', '--file', file], deps)).toEqual({
+      ok: true,
+    });
+    const input = interactionSchema.parse(body);
+    expect(input).toMatchObject({ op: 'say', runId, requestId: 'result' });
+
+    const badFile = path.join(dir, 'bad-update.json');
+    writeFileSync(badFile, JSON.stringify({ requestId: 'empty' }));
+    const errors: string[] = [];
+    deps.stderr = (line) => errors.push(line);
+    deps.fetchImpl = vi.fn();
+    await expect(
+      executeWorkCommand(['say', '--file', badFile], deps),
+    ).resolves.toMatchObject({ ok: false });
+    expect(errors.join()).toContain(
+      'Provide Markdown text or an A2UI surface.',
+    );
     expect(deps.fetchImpl).not.toHaveBeenCalled();
   } finally {
     rmSync(dir, { recursive: true, force: true });

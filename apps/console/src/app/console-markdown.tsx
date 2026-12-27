@@ -1,4 +1,4 @@
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 interface MdastNode {
@@ -50,18 +50,49 @@ function remarkDropHtmlComments() {
  *    4.5:1 AA bar, and neither is a colour this palette contains (#1843).
  *    HTML comments are dropped rather than escaped, matching GitHub.
  */
+function safeHttpsUrlTransform(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  const parsed = URL.parse(trimmed);
+  if (
+    !parsed ||
+    parsed.protocol !== 'https:' ||
+    parsed.username ||
+    parsed.password
+  )
+    return '';
+  return defaultUrlTransform(parsed.href);
+}
+
 export function ConsoleMarkdown({
   children,
   hideImages,
+  httpsOnly,
 }: {
   children: string;
   hideImages?: boolean;
+  httpsOnly?: boolean;
 }) {
   return (
     <div className="lcars-markdown">
       <ReactMarkdown
+        components={
+          httpsOnly
+            ? {
+                a: ({ href, children: label, ...props }) =>
+                  href ? (
+                    <a href={href} {...props}>
+                      {label}
+                    </a>
+                  ) : (
+                    <>{label}</>
+                  ),
+              }
+            : undefined
+        }
         disallowedElements={hideImages ? ['img'] : undefined}
         remarkPlugins={[remarkGfm, remarkDropHtmlComments]}
+        urlTransform={httpsOnly ? safeHttpsUrlTransform : undefined}
       >
         {children}
       </ReactMarkdown>

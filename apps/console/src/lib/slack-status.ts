@@ -1,8 +1,8 @@
 import { slackNotice, workLink } from './slack-blocks';
 import { actionsFor, type SlackControl, type SlackView } from './slack-control';
+import { createSlackBudget, markdownSections } from './slack-markdown';
 
 const plain = (text: string) => ({ type: 'plain_text', text, emoji: false });
-const section = (text: string) => ({ type: 'section', text: plain(text) });
 const labels = {
   cancel: 'Cancel this work item',
   retry: 'Retry the failed run',
@@ -126,11 +126,12 @@ export function statusDialog(
     (view.form && !view.answeredBy
       ? view.form.prompt + '\nUse Answer in the thread.'
       : undefined);
+  const budget = createSlackBudget();
   const blocks: object[] = [
     { type: 'header', text: plain(title + elapsed(view)) },
-    ...(reason ? [section(reason)] : []),
+    ...(reason ? markdownSections(reason, budget) : []),
     ...(latest && latest !== reason
-      ? [section('Latest update\n' + latest)]
+      ? markdownSections('**Latest update**\n' + latest, budget)
       : []),
     ...base.blocks,
   ];

@@ -32,6 +32,7 @@ import {
   type ConversationState,
   project,
   transition,
+  updateSummaryText,
 } from './work-interaction';
 import {
   forbiddenReason,
@@ -239,7 +240,13 @@ export async function interact(input: Interaction, context: Context) {
         .doc(slackQuestionKey(runId, input.requestId));
       const receipt = await tx.get(refUpdate);
       const digest = createHash('sha256')
-        .update(JSON.stringify([input.text, input.blocks]))
+        .update(
+          JSON.stringify(
+            input.surface
+              ? [input.text ?? null, input.surface]
+              : [input.text, input.blocks],
+          ),
+        )
         .digest('hex');
       if (receipt.exists) {
         if (receipt.get('digest') !== digest)
@@ -282,7 +289,8 @@ export async function interact(input: Interaction, context: Context) {
             { answered: true },
           );
       }
-      const progress = next.update?.text ?? saved.get('publicProgress');
+      const progress =
+        updateSummaryText(next.update) ?? saved.get('publicProgress');
       tx.set(ref, {
         ...changes,
         ...(thread && progress ? { publicProgress: progress } : {}),
@@ -306,7 +314,7 @@ export async function interact(input: Interaction, context: Context) {
                   ? failureAdvice(run.state, run.result?.summary)
                   : undefined,
               latest:
-                baseline.update?.text ??
+                updateSummaryText(baseline.update) ??
                 (saved.get('publicProgress') as string | undefined),
             }
           : undefined,

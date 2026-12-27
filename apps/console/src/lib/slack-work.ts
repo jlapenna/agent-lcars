@@ -454,19 +454,29 @@ async function publishUpdates(
   }
   // A single refresh may see both the last progress update and a newer
   // request for help. Reuse the progress receipt before posting the request.
-  const rich = current.blocks ? { blocks: current.blocks } : {};
-  if (pause && update && (update !== pause || current.blocks)) {
-    const progress = { id, state: 'running', runId, update, ...rich };
-    await publish(token, address, progress, digest(progress));
-  }
-  const failure = current.activity?.failure;
-  const text = pause ?? update;
-  if (text) {
+  const rich = {
+    ...(current.presentation ? { presentation: current.presentation } : {}),
+    ...(current.blocks ? { blocks: current.blocks } : {}),
+  };
+  const hasRich = Boolean(current.presentation || current.blocks);
+  if (pause && (update || hasRich) && (update !== pause || hasRich)) {
     const progress = {
       id,
       state: 'running',
       runId,
-      update: text,
+      ...(update ? { update } : {}),
+      ...rich,
+    };
+    await publish(token, address, progress, digest(progress));
+  }
+  const failure = current.activity?.failure;
+  const text = pause ?? update;
+  if (text || (!pause && hasRich)) {
+    const progress = {
+      id,
+      state: 'running',
+      runId,
+      ...(text ? { update: text } : {}),
       ...(!pause ? rich : {}),
     };
     const shown = await publish(
@@ -475,7 +485,9 @@ async function publishUpdates(
       {
         ...progress,
         state,
-        ...(failure ? { update: text + '\n\n' + failure } : {}),
+        ...(failure
+          ? { update: text ? text + '\n\n' + failure : failure }
+          : {}),
       },
       digest(progress),
     );

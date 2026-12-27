@@ -178,8 +178,9 @@ actions within reach.
 **Work forms belong in dialogs.** Open creation, reply, follow-up and edit
 fields only on request. Keep the action that opens each dialog visible,
 focus its first field and return focus to the action on dismissal. An agent's
-[interactive screen](../docs/work-interactions.md#interactive-screens) is the
-exception: it is the current decision, so it shows in place.
+[interactive screen](../docs/work-interactions.md#interactive-screens) or
+[presentation surface](../docs/work-interactions.md#public-update-content) is
+the exception: it is the current exchange, so it shows in place.
 
 Every primary destination puts its content in `ConsoleWorkspace`. The frame
 owns the ground, the edge, the warning band and the toolbar band; a route

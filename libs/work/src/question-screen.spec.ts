@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { invalidField, offersAction } from './question-form';
 import {
+  compilePresentation,
   compileScreen,
+  PRESENT_CATALOG_ID,
+  presentSurfaceSchema,
   QUESTION_CATALOG_ID,
   screenQuestionSchema,
   storedFormSchema,
+  summarizePresentation,
 } from './question-screen';
 
 const at = (path: string) => ({ '@path': path });
@@ -191,6 +195,71 @@ describe('agent question screens', () => {
     ],
   ])('refuses %s', (_, question, reason) => {
     const result = screenQuestionSchema.safeParse(question);
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error?.issues)).toContain(reason);
+  });
+});
+
+describe('agent presentation surfaces', () => {
+  const present = (components: object[], surface: object = {}) => ({
+    version: '1.0',
+    createSurface: {
+      surfaceId: 'result',
+      catalogId: PRESENT_CATALOG_ID,
+      components,
+      ...surface,
+    },
+  });
+
+  it('compiles display components and summarizes the first visible content', () => {
+    const surface = presentSurfaceSchema.parse(
+      present([
+        root('summary', 'checks', 'pr'),
+        text('summary', 'Formatted [PR #4476](https://github.com/a/b/pull/1).'),
+        {
+          id: 'checks',
+          component: 'Checklist',
+          items: [{ text: 'Unit tests', done: true }],
+        },
+        {
+          id: 'pr',
+          component: 'Link',
+          text: 'PR #4476',
+          url: 'https://github.com/a/b/pull/1',
+        },
+      ]),
+    );
+    const compiled = compilePresentation(surface);
+    expect(compiled.components).toHaveLength(4);
+    expect(summarizePresentation(compiled)).toContain('PR #4476');
+  });
+
+  it.each([
+    [
+      'the question catalog',
+      present([root('note'), text('note', 'Hi')], {
+        catalogId: QUESTION_CATALOG_ID,
+      }),
+      '',
+    ],
+    [
+      'interactive buttons in a presentation',
+      present([root('go'), ...buttons.slice(0, 2)]),
+      '',
+    ],
+    ['inputs in a presentation', present([root('path'), path]), ''],
+    [
+      'dataModel in a presentation',
+      present([root('note'), text('note', 'Hi')], { dataModel: {} }),
+      '',
+    ],
+    [
+      'an unreachable component',
+      present([root('note'), text('note', 'Hi'), text('extra', 'Hidden')]),
+      'reachable from root',
+    ],
+  ])('refuses %s', (_, candidate, reason) => {
+    const result = presentSurfaceSchema.safeParse(candidate);
     expect(result.success).toBe(false);
     expect(JSON.stringify(result.error?.issues)).toContain(reason);
   });
