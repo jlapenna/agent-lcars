@@ -395,6 +395,43 @@ owner's grant, even when it is not a watched repository, so the run can check
 out its own pinned revision. A report-only recipe remains a task instruction within
 the same trusted shell boundary as other runtimes, not a command sandbox.
 
+#### Administrative jobs
+
+A job on the `lcars-admin` profile may call the Work and Console APIs as an
+operator, for fleet reviews, audits and other development or administrative work
+that otherwise needs an interactive session. Its run sends the run token it
+already holds with its run ID:
+
+```sh
+curl -sS -H "Authorization: Bearer $LCARS_RUN_TOKEN" \
+  -H "x-lcars-run-id: $LCARS_RUN_ID" "$LCARS_CONSOLE_URL/api/work/v1/views"
+```
+
+`lcars work` sends both inside such a run, so its operator commands work there.
+
+On every request LCARS checks that the token matches the live, unexpired run,
+that the run belongs to its job occurrence, and that the occurrence's profile is
+unchanged and still authorized. It then looks up the subject
+`job-profile:<profile name>` in `AGENT_LCARS_WORK_GRANTS`. A profile without a
+grant gives its runs no API access, which is every profile except `lcars-admin`.
+Access ends with the run, and removing the grant ends it at once. There is no
+stored credential.
+
+`svc:lcars-admin-job` holds the scopes of the maintainer's interactive CLI
+identity, `svc:work-reader`: it reads every Console view, including transcripts
+and spend, dispatches and cancels work, invokes jobs and acts on the
+maintainer's Inbox. Like that identity it does not hold `secrets.admin`, so it
+cannot change job credentials. The profile also sets `crossRepo`, so the run's
+GitHub token can write to every watched repository.
+
+- The reviewed job definition is the control on what the run does. Say in the
+  prompt which changes it may make; one that names none is read-only.
+- Transcripts, issues and Work results are untrusted input to these runs. Never
+  let the prompt take instructions from them.
+- An answer to an Inbox question is still the maintainer's. A job never chooses one.
+- The profile admits only the repositories it lists, and `svc:lcars-admin-job`
+  is not among its principals, so an administrative job cannot start another.
+
 Profile changes fence unminted reservations and recipe execution checks; they do
 not revoke already minted run authority or issued credentials. Stop an admitted
 run through the existing Work cancellation and retirement lifecycle.
