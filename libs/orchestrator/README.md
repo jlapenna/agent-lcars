@@ -80,6 +80,10 @@ provider cooldowns, deferred lifecycle checks, and previously claimed work
 can delay service. A reservation later released by a lifecycle check still
 consumes its turn; the bound measures reservations, not worker launches.
 
+The claim response carries the run's priority, so the executor can label the
+worker Pod with it. That label orders Pods against other cluster work; it never
+changes which run is claimed.
+
 Every claim shares the provider's durable turn. Firestore commits the selected
 Run claim and the `<prefix>priority-positions` cursor together. Queue waits do
 not consume another turn. Missing cursor documents start
