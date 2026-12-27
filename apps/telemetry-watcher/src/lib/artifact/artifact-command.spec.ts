@@ -826,4 +826,173 @@ describe('lcars artifact CLI commands', () => {
     expect(replaced).toBe(1);
     expect(err.join('\n')).toContain('Human edit conflict');
   });
+
+  it('inlines .md files into the Outline document body instead of uploading them as attachments even with --summary-file and mixed files', async () => {
+    const dir = makeTempDir();
+    const summaryPath = path.join(dir, 'summary.md');
+    const rfcPath = path.join(dir, 'rfc.md');
+    const plotPath = path.join(dir, 'diagram.png');
+    fs.writeFileSync(summaryPath, 'Please review Section 2.');
+    fs.writeFileSync(
+      rfcPath,
+      '# RFC: Reviewer Personas (`.lcars/reviewers/`)\n\n## 1. Overview\n\nFull inline RFC prose.\n',
+    );
+    fs.writeFileSync(plotPath, 'PNGDATA');
+
+    const docId = 'abababab-cdcd-4efe-8123-456789abcdef';
+    const attId = '99999999-8888-4777-8666-555555555555';
+    const { transport, records } = memoryTransport();
+    const uploadedNames: string[] = [];
+    let currentTitle = '';
+    let currentText = '';
+    let currentRev = 1;
+
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/upload')) {
+        return new Response(null, { status: 204 });
+      }
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (url.endsWith('/api/collections.list')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'col-1', name: 'Shares' }] }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/attachments.create')) {
+        uploadedNames.push(String(body.name));
+        return new Response(
+          JSON.stringify({
+            data: {
+              uploadUrl: 'https://outline.lan.jlapenna.net/upload',
+              form: {},
+              attachment: {
+                id: attId,
+                url: `/api/attachments.redirect?id=${attId}`,
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/documents.create')) {
+        currentTitle = String(body.title ?? '');
+        currentText = String(body.text ?? '');
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              url: `/doc/rfc-${docId}`,
+              title: currentTitle,
+              revision: currentRev,
+              text: currentText,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/documents.info')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              url: `/doc/rfc-${docId}`,
+              title: currentTitle,
+              revision: currentRev,
+              text: currentText,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/documents.update')) {
+        currentRev += 1;
+        if (body.title) currentTitle = String(body.title);
+        if (body.text !== undefined) {
+          currentText = body.append
+            ? `${currentText}\n\n${String(body.text)}`
+            : String(body.text);
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              url: `/doc/rfc-${docId}`,
+              title: currentTitle,
+              revision: currentRev,
+              text: currentText,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const out: string[] = [];
+    const err: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: { OUTLINE_AGENT_API_KEY: 'test-key' },
+      stdout: (l) => out.push(l),
+      stderr: (l) => err.push(l),
+      fetchImpl,
+      transport,
+    };
+
+    const createCode = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--title',
+        'RFC: Reviewer Personas (.lcars/reviewers/)',
+        '--summary-file',
+        summaryPath,
+        '--no-watch',
+        '--no-open',
+        rfcPath,
+        plotPath,
+      ],
+      deps,
+    );
+    expect(createCode).toBe(0);
+    expect(err).toEqual([]);
+    // Only the PNG image was uploaded as an attachment; rfc.md was inlined!
+    expect(uploadedNames).toEqual(['diagram.png']);
+    expect(currentText).toContain('Please review Section 2.');
+    expect(currentText).toContain('## 1. Overview\n\nFull inline RFC prose.');
+    expect(currentText).not.toContain('# RFC: Reviewer Personas');
+    expect(currentText).not.toContain('rfc.md');
+    expect(currentText).toContain(
+      `![diagram.png](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId})`,
+    );
+
+    const stored = [...records.values()][0]!;
+    expect(stored.totalFiles).toBe(1);
+    expect(stored.files.map((f) => f.name)).toEqual(['diagram.png']);
+
+    // --doc --replace with --title and duplicate --summary-file + positional .md
+    // updates the title, deduplicates the body, and uploads zero attachments.
+    uploadedNames.length = 0;
+    const replaceCode = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--doc',
+        docId,
+        '--replace',
+        '--title',
+        'Updated RFC Title',
+        '--summary-file',
+        rfcPath,
+        '--no-watch',
+        '--no-open',
+        rfcPath,
+      ],
+      deps,
+    );
+    expect(replaceCode).toBe(0);
+    expect(uploadedNames).toEqual([]);
+    expect(currentTitle).toBe('Updated RFC Title');
+    expect(currentText.match(/Full inline RFC prose\./gu)).toHaveLength(1);
+  });
 });

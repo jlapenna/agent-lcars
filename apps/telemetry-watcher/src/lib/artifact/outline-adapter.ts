@@ -56,6 +56,49 @@ const VIEWABLE_EXTS = new Set([
 ]);
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
+const MARKDOWN_EXTS = new Set(['.md', '.markdown']);
+
+function normalizeTitleForComparison(value: string): string {
+  return value.replace(/`/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
+}
+
+function stripDuplicateTitleHeading(
+  markdown: string,
+  title: string | undefined,
+): string {
+  const trimmed = markdown.trim();
+  if (!title?.trim()) return trimmed;
+  const match = /^#\s+([^\r\n]+)(?:\r?\n)*/u.exec(trimmed);
+  if (!match?.[1]) return trimmed;
+  if (
+    normalizeTitleForComparison(match[1]) !== normalizeTitleForComparison(title)
+  ) {
+    return trimmed;
+  }
+  return trimmed.slice(match[0].length).trim();
+}
+
+function buildProseBody(
+  summary: string,
+  markdownPaths: readonly string[],
+  title: string | undefined,
+): string {
+  const blocks: string[] = [];
+  const trimmedSummary = stripDuplicateTitleHeading(summary, title);
+  if (trimmedSummary) {
+    blocks.push(trimmedSummary);
+  }
+  for (const mdPath of markdownPaths) {
+    const cleaned = stripDuplicateTitleHeading(
+      fs.readFileSync(mdPath, 'utf8'),
+      title,
+    );
+    if (cleaned && !blocks.includes(cleaned)) {
+      blocks.push(cleaned);
+    }
+  }
+  return blocks.join('\n\n');
+}
 
 const UUID_PATTERN =
   /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/iu;
@@ -327,20 +370,22 @@ export async function publishOutline(
     summary = fs.readFileSync(options.summaryFile, 'utf8');
   }
 
-  // If a single .md file is passed without --summary, use it as the document body.
-  let attachPaths = [...options.files];
-  if (
-    !summary.trim() &&
-    attachPaths.length === 1 &&
-    path.extname(attachPaths[0]).toLowerCase() === '.md'
-  ) {
-    summary = fs.readFileSync(attachPaths[0], 'utf8');
-    attachPaths = [];
-  }
-
-  for (const filePath of attachPaths) {
+  for (const filePath of options.files) {
     if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
       throw new Error(`File not found: ${filePath}`);
+    }
+  }
+
+  // Markdown files always render inline as native Outline prose, never as raw
+  // downloadable file attachments (even when --summary/--summary-file or other
+  // attachments accompany them).
+  const markdownPaths: string[] = [];
+  const attachPaths: string[] = [];
+  for (const filePath of options.files) {
+    if (MARKDOWN_EXTS.has(path.extname(filePath).toLowerCase())) {
+      markdownPaths.push(filePath);
+    } else {
+      attachPaths.push(filePath);
     }
   }
 
@@ -367,6 +412,7 @@ export async function publishOutline(
     const uri = `lcars://artifact/outline/${docId}`;
     priorRecord = await findExistingArtifactByUri(deps.transport, uri);
 
+    let currentTitle: string | undefined;
     if (options.replace && !options.forceReplace) {
       const current = await outlineApi<OutlineDocInfo>(
         origin,
@@ -375,6 +421,7 @@ export async function publishOutline(
         { id: docId },
         fetchImpl,
       );
+      currentTitle = current.title;
       if (priorRecord?.remoteRevision === undefined) {
         throw new Error(
           `Refusing --replace on ${docId}: no prior remoteRevision recorded for this owner. Run \`lcars artifact feedback ${uri}\` to inspect human edits, then retry with --force-replace.`,
@@ -392,6 +439,13 @@ export async function publishOutline(
         );
       }
     }
+
+    const trimmedTitle = options.title?.trim();
+    const proseBody = buildProseBody(
+      summary,
+      markdownPaths,
+      trimmedTitle || currentTitle,
+    );
 
     uploaded = [];
     for (const filePath of attachPaths) {
@@ -413,16 +467,18 @@ export async function publishOutline(
       totalFiles =
         (priorRecord?.totalFiles ?? existingFiles.length) + uploaded.length;
     }
-    const parts = [summary.trim(), built.markdown.trim()].filter(Boolean);
-    if (parts.length > 0) {
+    const parts = [proseBody, built.markdown.trim()].filter(Boolean);
+    if (parts.length > 0 || trimmedTitle) {
       doc = await outlineApi<OutlineDocInfo>(
         origin,
         key,
         'documents.update',
         {
           id: docId,
-          text: parts.join('\n\n'),
-          append: !options.replace,
+          ...(trimmedTitle ? { title: trimmedTitle } : {}),
+          ...(parts.length > 0
+            ? { text: parts.join('\n\n'), append: !options.replace }
+            : {}),
         },
         fetchImpl,
       );
@@ -454,6 +510,8 @@ export async function publishOutline(
     if (!col) {
       throw new Error(`Outline collection "${collectionName}" not found`);
     }
+    const trimmedTitle = options.title.trim();
+    const proseBody = buildProseBody(summary, markdownPaths, trimmedTitle);
     for (const filePath of attachPaths) {
       uploaded.push(await uploadAttachment(origin, key, filePath, fetchImpl));
     }
@@ -462,8 +520,8 @@ export async function publishOutline(
       key,
       'documents.create',
       {
-        title: options.title.trim(),
-        text: summary.trim() || options.title.trim(),
+        title: trimmedTitle,
+        text: proseBody || trimmedTitle,
         collectionId: col.id,
         publish: true,
       },
@@ -479,7 +537,7 @@ export async function publishOutline(
     fileEntries = built.entries;
     totalFiles = uploaded.length;
     if (built.markdown.trim()) {
-      const parts = [summary.trim(), built.markdown.trim()].filter(Boolean);
+      const parts = [proseBody, built.markdown.trim()].filter(Boolean);
       doc = await outlineApi<OutlineDocInfo>(
         origin,
         key,
