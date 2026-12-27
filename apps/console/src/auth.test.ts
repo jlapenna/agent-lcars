@@ -152,6 +152,7 @@ describe('console OAuth admission and authority', () => {
       verifyGoogleIdToken: vi.fn(),
       verifySessionExpiryOidcToken: vi.fn(),
       verifyGithubActionsWorkOidcToken: vi.fn(),
+      jobRunSubject: vi.fn(),
     };
     const request = new Request('https://console.test/api/work/v1/items');
     expect(

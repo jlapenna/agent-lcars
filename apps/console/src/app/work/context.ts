@@ -27,8 +27,8 @@ import {
  * console user, the same way `queue-workspace.tsx`'s server actions do, so
  * `authenticateWorkRequest` is handed a header-less request and only its
  * session fallback path (`work-auth.ts`) ever runs. The Google ID token and
- * session-expiry and GitHub Actions OIDC verifiers are still required by
- * `WorkAuthDeps`'s shape but neither is invoked on this path.
+ * session-expiry, GitHub Actions OIDC and job-run verifiers are required by
+ * `WorkAuthDeps`'s shape but none is invoked on this path.
  *
  * Deliberately not a `'use server'` module: this is a plain helper shared
  * by `work/actions.ts` and `work/schedules/actions.ts`, not itself a
@@ -51,6 +51,7 @@ async function buildContext(): Promise<WorkContext> {
       verifyGithubActionsWorkOidcToken: async () => {
         throw new Error('console work context has no GitHub Actions bearer');
       },
+      jobRunSubject: async () => undefined,
       session: () => auth(),
       grants: workGrants,
     },

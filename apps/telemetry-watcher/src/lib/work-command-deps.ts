@@ -16,3 +16,18 @@ export interface WorkCommandDeps {
   /** Runs git in the working directory and returns its trimmed output. */
   git?: (args: string[]) => Promise<string>;
 }
+
+/** Operator request headers. Inside a dispatched run the bearer is the run's
+ * own token, which the Work API accepts from an administrative job and only
+ * together with the run it belongs to (docs/repository-jobs.md). */
+export async function operatorHeaders(
+  deps: Pick<WorkCommandDeps, 'token' | 'runId' | 'runToken'>,
+): Promise<Record<string, string>> {
+  const token = await deps.token();
+  return {
+    authorization: `Bearer ${token}`,
+    ...(deps.runId && token === deps.runToken
+      ? { 'x-lcars-run-id': deps.runId }
+      : {}),
+  };
+}

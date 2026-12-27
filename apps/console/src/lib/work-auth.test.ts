@@ -25,6 +25,7 @@ function deps(over: Partial<WorkAuthDeps> = {}): WorkAuthDeps {
     verifyGithubActionsWorkOidcToken: async () => {
       throw new Error('not a GitHub Actions Work API token');
     },
+    jobRunSubject: async () => undefined,
     session: async () => null,
     grants: () => grants,
     ...over,
@@ -34,6 +35,40 @@ const req = (headers: Record<string, string> = {}) =>
   new Request('https://lcars.test/api/work/v1/items', { headers });
 
 describe('authenticateWorkRequest', () => {
+  it('judges a request that names its run only on the run token', async () => {
+    const headers = {
+      authorization: 'Bearer t',
+      'x-lcars-run-id': 'work:W/r1',
+    };
+    // The Google verifier would accept this bearer; it must not be asked.
+    expect(await authenticateWorkRequest(req(headers), deps())).toBeUndefined();
+    const adminGrants = parseWorkGrants(
+      JSON.stringify([
+        {
+          principal: 'svc:lcars-admin-job',
+          subjects: ['job-profile:lcars-admin'],
+          pipelines: ['claude'],
+          scopes: ['console.admin'],
+        },
+      ]),
+    );
+    const as = (profile: string) =>
+      authenticateWorkRequest(
+        req(headers),
+        deps({
+          jobRunSubject: async (token, runId) =>
+            token === 't' && runId === 'work:W/r1'
+              ? `job-profile:${profile}`
+              : undefined,
+          grants: () => adminGrants,
+        }),
+      );
+    expect(await as('lcars-admin')).toMatchObject({
+      principal: 'svc:lcars-admin-job',
+      via: 'job',
+    });
+    expect(await as('repository')).toBeUndefined();
+  });
   it('maps a verified Google service-account token to its principal', async () => {
     const p = await authenticateWorkRequest(
       req({ authorization: 'Bearer t' }),

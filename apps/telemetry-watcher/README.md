@@ -82,7 +82,9 @@ printed only for `--help`.
 
 A dispatched run holds its run token, plus whatever job secrets its recipe
 grants. It has no events agent and no operator credential, so some commands
-work only when their condition holds:
+work only when their condition holds. Operator `work` commands send the run
+token, which the Work API accepts only from an
+[administrative job](../../docs/repository-jobs.md#administrative-jobs):
 
 | Command                                             | Works in a run when                                           |
 | --------------------------------------------------- | ------------------------------------------------------------- |
