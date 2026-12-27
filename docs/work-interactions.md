@@ -236,7 +236,14 @@ and sharing status before using the bot. Use the Work outbox and pending
 interaction notices to request refreshes. No separate worker is required.
 
 Treat the
-verified root timestamp as an opaque string. Reserve a Work ULID once per app,
+verified root timestamp as an opaque string. Normalize inbound Slack wire
+formatting in root and reply text into Markdown before admission: convert
+`<https?://...|label>` to `[label](url)` (or bare `url` when the label merely
+repeats the address, and restore the plain filename when Slack auto-linked a
+single-dot source file such as `<http://slack-blocks.ts|slack-blocks.ts>`),
+`<https?://...>` to `url`, `<mailto:...>` and `<#C...|name>` to readable text,
+and unescape `&amp;`, `&lt;` and `&gt;` while preserving inline and fenced code.
+Reserve a Work ULID once per app,
 team, channel and root. Duplicate root delivery reuses that admission. Replies
 resolve the existing binding and never start a second item. Ignore bot echoes
 and edits. A running reply becomes input. A parked reply resumes its exact
@@ -247,9 +254,11 @@ the thread. Send only public questions, updates and bounded status metadata.
 ### Thread controls
 
 Keep thread controls on the first LCARS reply. Leave the human root intact.
-This acknowledgement has one compact section with the current state, an Open
+This acknowledgement has one compact section with the current state, any bound
+or delivered GitHub pull-request link (`owner/repo#number`), an Open
 in LCARS link and a Status button. The state says whether the work is queued,
-working and since when, waiting for an answer, paused, completed, failed or
+working and since when, waiting on checks and review after a ready pull-request
+handoff, waiting for an answer, paused, completed, failed or
 canceled. Edit it in place as the state changes, under the same lease as the
 root reaction so an older refresh never replaces a newer state. Status opens a
 private view of the current Work state without posting a reply. Retries, refreshes and resumes keep the same
@@ -257,8 +266,13 @@ acknowledgement. Even if the first delivery already has a question or result,
 put the controls first and keep them off that content.
 
 Below it, show progress as the agent's text without a running label. A change
-in state alone must not repost that text. If the update has already appeared, send
-only the final status. Render agent Markdown — updates, prompts, screen `Text`,
+in state alone must not repost that text. When a run hands off a ready pull
+request without having posted a public update, announce the formatted pull
+request once as waiting on review and checks; when the item finishes `done` with
+a merged or delivered pull request, include its formatted link (and short merge
+commit when merged) on the completion update rather than posting a bare status
+line. If the update has already appeared and there is no pull-request merge to
+announce, send only the final status. Render agent Markdown — updates, prompts, screen `Text`,
 pause explanations and status dialog details — as `verbatim` Slack `mrkdwn`
 after escaping `&`, `<` and `>`, so raw HTML and Slack broadcast or user tokens
 stay literal text. Format safe HTTPS Markdown links (`[label](https://...)`)
@@ -302,7 +316,8 @@ for done and a cross for failure. Cancellation clears the reaction. Change
 only reactions owned by the bot. Reaction failures must leave message and
 question delivery available. Require reactions:write on the installation.
 
-The private Status dialog shows current activity, elapsed round time, latest
+The private Status dialog shows current activity, elapsed round time, any bound
+or delivered pull-request link, latest
 public update, pending question or public wait reason and the Work link.
 A failed outcome includes a safe category and next step in the thread and
 dialog. Never copy raw run output or diagnostics. Persist an answer receipt
