@@ -1957,6 +1957,69 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     const runs = await native.listRuns({ workId: occ.workId });
     expect(runs[0]?.params?.['jobSecrets']).toBe('true');
   });
+
+  it('marks a workflow job so the runner waits for its background work', async () => {
+    const allocation = { cpu: 2, memory: '6Gi', storage: '24Gi' };
+    const store = new TestStore();
+    const native = new MemoryStore();
+    const now = '2026-12-22T06:00:00.000Z';
+    const jobs = new RepositoryJobs({
+      store,
+      runtime: {
+        store: native,
+        orchestrator: new Orchestrator(native, { now: () => now }),
+        drain: async () => undefined,
+      },
+      profiles: () => [],
+      granted: () => true,
+      now: () => new Date(now),
+    });
+    const repository = 'jlapenna/agent-lcars';
+    const id = jobKey(repository, 'fan-out');
+    store.jobs.set(id, {
+      id,
+      repository,
+      name: 'fan-out',
+      refreshedAt: now,
+      definition: parseJobDefinition(
+        repository,
+        'a'.repeat(40),
+        'fan-out',
+        stringify({
+          version: 1,
+          description: 'Fan out',
+          triggers: { manual: true },
+          execution: {
+            harness: 'claude',
+            workflow: './workflow.js',
+            profile: 'repository',
+            timeout: '30m',
+            maxAttempts: 1,
+            resources: {
+              requests: { ...allocation },
+              limits: { ...allocation },
+            },
+          },
+          inputs: {},
+          concurrency: { maxRuns: 1, overlap: 'skip' },
+          state: { previousSuccessfulResult: false },
+          result: { contract: 'report-v1', requiredArtifacts: ['report.md'] },
+        }),
+        "export const meta = { name: 'fan-out', description: 'Fan out' }\nreturn agent('Go')",
+      ),
+    });
+    const occurrence = await jobs.invoke(
+      repository,
+      'fan-out',
+      'req-workflow-1',
+      'user:jlapenna',
+    );
+    const [run] = await native.listRuns({ workId: occurrence.workId });
+    expect(run).toMatchObject({
+      pipeline: 'claude',
+      params: { jobWorkflow: 'true', timeoutMinutes: '30' },
+    });
+  });
 });
 
 it('reserves a final-profile recovery once and rejects a stale, vetoed or superseded source', async () => {

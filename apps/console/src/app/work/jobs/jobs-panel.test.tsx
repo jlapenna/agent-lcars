@@ -367,3 +367,37 @@ it('previews the configured audit and distinguishes a repair example without sta
   expect(screen.queryByText('Scheduled workflow')).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('lists the phases of a Claude Code workflow job', async () => {
+  const base = scheduledJob('route-audit', {});
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json([
+        {
+          ...base,
+          definition: {
+            ...base.definition,
+            workflow: {
+              description: 'Check every route',
+              phases: [
+                { title: 'Check', detail: 'one agent per area' },
+                { title: 'Report' },
+              ],
+            },
+          },
+        },
+      ]),
+    ),
+  );
+  render(
+    <MantineProvider>
+      <JobsPanel repositories={[base.repository]} />
+    </MantineProvider>,
+  );
+  fireEvent.click(await screen.findByText('Steps inside the run'));
+  expect(
+    screen.getAllByRole('listitem').map((item) => item.textContent),
+  ).toEqual(expect.arrayContaining(['Check · one agent per area', 'Report']));
+  expect(screen.queryByText('Scheduled workflow')).toBeNull();
+});

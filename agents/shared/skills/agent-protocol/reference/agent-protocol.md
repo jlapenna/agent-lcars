@@ -325,6 +325,10 @@ process that is still running, make one wait call with the longest wait the
 tool allows, and repeat it only when that wait expires. Never issue repeated
 short status checks, and finish background work before your final message.
 
+A repository job whose brief tells you to run its Claude Code workflow is the
+one exception: start it, end the turn, and the runner keeps the session alive
+until the result starts your next turn.
+
 Review dispatches may delegate the independent passes required by the trusted
 Anthropic procedure, provided the coordinator waits for every child and
 collects its results before publishing a review or ending the turn. Child

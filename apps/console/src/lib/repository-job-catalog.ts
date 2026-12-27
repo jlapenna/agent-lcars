@@ -107,13 +107,15 @@ export async function refreshJobCatalog(
           manifestDoc.errors.length === 0
             ? (manifestDoc.toJS({ maxAliasCount: 0 }) as {
                 uses?: unknown;
-                execution?: { prompt?: unknown };
+                execution?: { prompt?: unknown; workflow?: unknown };
               } | null)
             : undefined;
         const companionPath =
           parsed?.execution?.prompt === './prompt.md'
             ? `${jobName}/prompt.md`
-            : `${jobName}/recipe.yaml`;
+            : parsed?.execution?.workflow === './workflow.js'
+              ? `${jobName}/workflow.js`
+              : `${jobName}/recipe.yaml`;
         const companion = entries.find((entry) => entry.path === companionPath);
         row.definition = parseJobDefinition(
           repository,

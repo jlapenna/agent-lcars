@@ -98,7 +98,15 @@ class MemoryJobStore implements JobStore {
 function github(
   sources: Record<
     string,
-    | Record<string, { manifest: string; recipe?: string; prompt?: string }>
+    | Record<
+        string,
+        {
+          manifest: string;
+          recipe?: string;
+          prompt?: string;
+          workflow?: string;
+        }
+      >
     | undefined
   >,
   requested: string[] = [],
@@ -132,27 +140,31 @@ function github(
     if (path === 'git/trees/jobs?recursive=1')
       return tree(
         Object.entries(jobs ?? {}).flatMap(([name, files]) =>
-          (['manifest', 'recipe', 'prompt'] as const).flatMap((kind) => {
-            const content = files[kind];
-            if (content === undefined) return [];
-            const sha = `${repository}:${name}:${kind}:${blobs.size}`;
-            blobs.set(sha, content);
-            const filename =
-              kind === 'manifest'
-                ? 'job.yaml'
-                : kind === 'recipe'
-                  ? 'recipe.yaml'
-                  : 'prompt.md';
-            return [
-              {
-                path: `${name}/${filename}`,
-                mode: '100644',
-                type: 'blob',
-                sha: encodeURIComponent(sha),
-                size: Buffer.byteLength(content),
-              },
-            ];
-          }),
+          (['manifest', 'recipe', 'prompt', 'workflow'] as const).flatMap(
+            (kind) => {
+              const content = files[kind];
+              if (content === undefined) return [];
+              const sha = `${repository}:${name}:${kind}:${blobs.size}`;
+              blobs.set(sha, content);
+              const filename =
+                kind === 'manifest'
+                  ? 'job.yaml'
+                  : kind === 'recipe'
+                    ? 'recipe.yaml'
+                    : kind === 'workflow'
+                      ? 'workflow.js'
+                      : 'prompt.md';
+              return [
+                {
+                  path: `${name}/${filename}`,
+                  mode: '100644',
+                  type: 'blob',
+                  sha: encodeURIComponent(sha),
+                  size: Buffer.byteLength(content),
+                },
+              ];
+            },
+          ),
         ),
       );
     if (path.startsWith('git/blobs/'))
@@ -301,6 +313,61 @@ it('discovers and activates a native harness job with prompt.md', async () => {
     error: undefined,
   });
   expect(job?.definition?.recipeText).toContain('# Daily Duty');
+});
+
+it('discovers and activates a native harness job with workflow.js', async () => {
+  const store = new MemoryJobStore();
+  vi.stubGlobal(
+    'fetch',
+    github({
+      'owner/jobs': {
+        duty: {
+          manifest: stringify({
+            version: 1,
+            description: 'Daily duty report',
+            triggers: {
+              manual: true,
+              schedule: { cron: '0 15 * * *', timezone: 'UTC' },
+            },
+            execution: {
+              harness: 'claude',
+              workflow: './workflow.js',
+              profile: 'repository',
+              timeout: '60m',
+              maxAttempts: 2,
+              resources: {
+                requests: { ...allocation },
+                limits: { ...allocation },
+              },
+            },
+            inputs: {},
+            concurrency: { maxRuns: 1, overlap: 'skip' },
+            state: { previousSuccessfulResult: false },
+            result: {
+              contract: 'report-v1',
+              requiredArtifacts: ['report.md'],
+            },
+          }),
+          workflow:
+            "export const meta = { name: 'duty', description: 'Duty', phases: [{ title: 'Audit' }] }\nreturn agent('Audit')\n",
+        },
+      },
+    }),
+  );
+  await refreshJobCatalog(
+    store,
+    'owner/jobs',
+    tokens(),
+    new Date('2026-10-27T12:00:00.000Z'),
+    automation(store),
+  );
+  const job = store.rows.get(jobKey('owner/jobs', 'duty'));
+  expect(job).toMatchObject({
+    enabled: true,
+    enabledBy: 'svc:scheduler',
+    error: undefined,
+  });
+  expect(job?.definition?.workflow?.phases).toEqual([{ title: 'Audit' }]);
 });
 
 it('re-activates a changed definition at a new floor but honors a sticky operator veto', async () => {

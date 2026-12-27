@@ -479,6 +479,7 @@ export class RepositoryJobs {
           timeoutMinutes: String(parseInt(execution.timeout, 10)),
           ...(profile.crossRepo === true ? { crossRepo: 'true' } : {}),
           ...(profile.credentialSet ? { jobSecrets: 'true' } : {}),
+          ...(execution.workflow ? { jobWorkflow: 'true' } : {}),
         },
         work: {
           origin: {

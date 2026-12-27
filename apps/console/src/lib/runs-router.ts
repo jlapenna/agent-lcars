@@ -1645,6 +1645,9 @@ export const runsRouter = os.router({
       ...(run.params?.['jobSecrets'] === 'true'
         ? { jobSecrets: true as const }
         : {}),
+      ...(run.params?.['jobWorkflow'] === 'true'
+        ? { jobWorkflow: true as const }
+        : {}),
     };
 
     if (!isWorkAnchor(run.task)) {

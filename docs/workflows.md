@@ -6,6 +6,23 @@ conditions without a coordinator process or model call. Each admitted child
 uses ordinary Work, provider capacity, leases, protected delivery and evidence.
 A workflow neither grants access nor overrides branch protection.
 
+## Choosing a workflow
+
+Claude Code has its own feature called workflows. The two nest: a step here can
+be one agent run, and a [Claude Code workflow
+job](repository-jobs.md#claude-code-workflow-jobs) splits one run into
+subagents.
+
+| Need                                                         | Use                                                                   |
+| ------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Several pull requests, a merge gate, or more than 80 minutes | LCARS workflow                                                        |
+| Different harnesses or repositories, or provider fallback    | LCARS workflow                                                        |
+| A step a person may answer, or that must survive a lost pod  | LCARS workflow                                                        |
+| Many quick checks combined into one report                   | Claude Code workflow job                                              |
+| One line of work                                             | An ordinary [prompt job](repository-jobs.md) or native Work, no graph |
+
+In this document and the Console, "workflow" alone means the LCARS kind.
+
 ## Authoring
 
 Use the signed-in Work › Workflows page or

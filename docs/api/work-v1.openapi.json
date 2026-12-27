@@ -25377,6 +25377,10 @@
                         "jobSecrets": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "jobWorkflow": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -25765,6 +25769,10 @@
                         "jobSecrets": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "jobWorkflow": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -26122,6 +26130,10 @@
                           "maximum": 80
                         },
                         "jobSecrets": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "jobWorkflow": {
                           "type": "boolean",
                           "const": true
                         },
