@@ -32,9 +32,22 @@ function parseJsonLines(text: string): TableData {
   };
 }
 
+/**
+ * The column a pin names, or -1. Names can repeat, so the position decides;
+ * pins from before positions were written have only the name.
+ */
+export function pinnedColumn(
+  fields: string[],
+  { col, index }: { col?: unknown; index?: unknown },
+): number {
+  return typeof index === 'number' && fields[index] === col
+    ? index
+    : fields.indexOf(String(col));
+}
+
 export function parseTable(text: string, ext: string): TableData {
   if (ext === 'jsonl' || ext === 'ndjson') return parseJsonLines(text);
-  const { data } = Papa.parse<string[]>(text.trim(), {
+  const { data } = Papa.parse<string[]>(text, {
     skipEmptyLines: true,
     delimiter: ext === 'tsv' ? '\t' : '',
   });

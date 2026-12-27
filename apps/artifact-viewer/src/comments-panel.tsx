@@ -14,6 +14,7 @@ const messageOf = (cause: unknown) =>
   cause instanceof Error ? cause.message : String(cause);
 
 export function CommentsPanel({
+  hidden,
   file,
   documentId,
   userName,
@@ -25,6 +26,8 @@ export function CommentsPanel({
   onRecall,
   onClose,
 }: {
+  /** Hidden rather than removed, so a draft outlives pinning and closing. */
+  hidden: boolean;
   file: AttachmentFile;
   documentId: string;
   userName: string;
@@ -38,7 +41,12 @@ export function CommentsPanel({
 }) {
   const heading = useId();
   return (
-    <aside id="comments" className="comments" aria-labelledby={heading}>
+    <aside
+      id="comments"
+      className="comments"
+      aria-labelledby={heading}
+      hidden={hidden}
+    >
       <div className="flex items-center gap-2 pl-4">
         <h2 id={heading} className="flex-1 font-semibold">
           Comments on this file

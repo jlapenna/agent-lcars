@@ -6,6 +6,7 @@ import {
   ancestorsOf,
   flattenJson,
   matchingRows,
+  rowAt,
   visibleRows,
 } from './json-rows';
 
@@ -35,7 +36,7 @@ export default function JsonRenderer({ file, mark, onPin }: RendererProps) {
   const pointer =
     mark?.anchor.kind === 'json' ? mark.anchor.details?.pointer : undefined;
   const picked = useMemo(
-    () => (pointer ? rows.find((row) => row.path === pointer) : undefined),
+    () => (pointer ? rowAt(rows, pointer) : undefined),
     [rows, pointer],
   );
   const [revealed, setRevealed] = useState<typeof mark>(null);

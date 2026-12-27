@@ -9,7 +9,7 @@ import {
 
 import { makeAnchor } from '../anchors';
 import type { RendererProps } from '../surfaces';
-import { parseTable } from './table-data';
+import { parseTable, pinnedColumn } from './table-data';
 
 type RowData = Record<string, string | number>;
 
@@ -36,13 +36,19 @@ export default function TableRenderer({ file, mark, onPin }: RendererProps) {
       const data = cell.getRow().getData() as RowData;
       const row = Number(data[ROW]);
       const index = fields.findIndex((_, i) => fieldKey(i) === cell.getField());
-      const col = index < 0 ? '#' : fields[index];
       const first = data[fieldKey(0)];
+      const place = `row ${row}${first ? ` (${fields[0]}=${first})` : ''}`;
+      if (index < 0) {
+        onPin(makeAnchor('table', place, { row, col: '#' }));
+        return;
+      }
+      const col = fields[index];
+      const repeats = fields.indexOf(col) !== fields.lastIndexOf(col);
       onPin(
         makeAnchor(
           'table',
-          `row ${row}${first ? ` (${fields[0]}=${first})` : ''}, column "${col}"`,
-          { row, col },
+          `${place}, column ${repeats ? `${index + 1} ` : ''}"${col}"`,
+          { row, col, index },
         ),
       );
     };
@@ -102,7 +108,7 @@ export default function TableRenderer({ file, mark, onPin }: RendererProps) {
     // `false` when the row is not in this file any more.
     const row = table.getRow(details.row) as RowComponent | false;
     if (!row) return;
-    const column = fields.indexOf(String(details.col));
+    const column = pinnedColumn(fields, details);
     const key = column < 0 ? ROW : fieldKey(column);
     let element: HTMLElement | undefined;
     let current = true;

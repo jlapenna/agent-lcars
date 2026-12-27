@@ -174,6 +174,7 @@ test('pins, sends, finds and settles a comment on a phone', async ({
   await open(page, outline, 'plate.png');
   await SHOWN['plate.png'](page);
   await commentButton(page).click();
+  await page.getByRole('textbox', { name: 'Comment as Joe' }).fill('Move this');
   await page.getByRole('button', { name: 'Pin a spot' }).click();
   // The panel steps aside so the whole file can be pressed.
   await expect(panel(page)).toHaveCount(0);
@@ -183,7 +184,10 @@ test('pins, sends, finds and settles a comment on a phone', async ({
   if (!image) throw new Error('no image');
   await page.mouse.click(image.x + image.width / 2, image.y + image.height / 4);
   await expect(panel(page)).toContainText('On pixel 400, 150');
-  await page.getByRole('textbox', { name: 'Comment as Joe' }).fill('Move this');
+  // What was typed before pinning is still there.
+  await expect(
+    page.getByRole('textbox', { name: 'Comment as Joe' }),
+  ).toHaveValue('Move this');
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
 
   await expect(panel(page).getByRole('listitem')).toContainText('Move this');
@@ -238,7 +242,7 @@ const PINS: [FixtureName, (page: Page) => Promise<void>, RegExp][] = [
   [
     'parts.csv',
     (page) => page.getByText('part-3.stl', { exact: true }).click(),
-    /row 3 \(part=P3\), column "file\.name" .*"details":\{"row":3,"col":"file\.name"\}/,
+    /row 3 \(part=P3\), column "file\.name" .*"details":\{"row":3,"col":"file\.name","index":1\}/,
   ],
   [
     'report.json',
@@ -277,6 +281,53 @@ test('shows the place of a comment far down a table', async ({
   await SHOWN['parts.csv'](page);
   await panel(page).getByRole('button', { name: 'row 250' }).click();
   await expect(page.locator('.picked')).toBeInViewport();
+});
+
+test('scrolls to the place of a comment on a zoomed PDF page, every time', async ({
+  page,
+  outline,
+}) => {
+  outline.addComment(
+    `📎 manual.pdf (attachment ${ATT}) · low on page 2 \`lcars-anchor:{"version":1,"kind":"viewport","label":"low on page 2","details":{"x":0.9,"y":0.95,"page":2}}\`\n\nHere`,
+  );
+  await page.setViewportSize(DESKTOP);
+  await open(page, outline, 'manual.pdf');
+  await SHOWN['manual.pdf'](page);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  const recall = panel(page).getByRole('button', { name: 'low on page 2' });
+  await recall.click();
+  await expect(page.locator('canvas[data-page="2"]')).toBeVisible();
+  await expect(page.locator('.marker')).toBeInViewport();
+  await page.locator('canvas').evaluate((canvas) => canvas.scrollIntoView());
+  await expect(page.locator('.marker')).not.toBeInViewport();
+  await recall.click();
+  await expect(page.locator('.marker')).toBeInViewport();
+});
+
+test('takes no pin while the next PDF page is still being drawn', async ({
+  page,
+  outline,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  await open(page, outline, 'manual.pdf');
+  await SHOWN['manual.pdf'](page);
+  await page.getByRole('button', { name: 'Pin a spot' }).click();
+  const target = page.getByRole('button', { name: /^Pin here/ });
+  await expect(target).toBeVisible();
+  // Both looks happen before the page can be drawn, so the old one is on show.
+  const during = await page
+    .getByRole('button', { name: 'Next' })
+    .evaluate(async (next: HTMLButtonElement) => {
+      next.click();
+      await Promise.resolve();
+      return {
+        page: document.querySelector('canvas')?.dataset.page,
+        pinnable: document.querySelector('[aria-label^="Pin here"]') !== null,
+      };
+    });
+  expect(during).toEqual({ page: '1', pinnable: false });
+  await expect(page.locator('canvas[data-page="2"]')).toBeVisible();
+  await expect(target).toBeVisible();
 });
 
 test('fills the space the 3D view is given after the panel closes', async ({

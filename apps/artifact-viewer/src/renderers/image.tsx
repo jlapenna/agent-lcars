@@ -36,6 +36,7 @@ export default function ImageRenderer({
           <SpotLayer
             pinning={pinning}
             spot={spot}
+            mark={mark}
             onSpot={(pressed) => {
               const px = Math.round(pressed.x * size.width);
               const py = Math.round(pressed.y * size.height);

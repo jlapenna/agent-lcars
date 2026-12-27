@@ -1,3 +1,7 @@
+import { useEffect, useRef } from 'react';
+
+import type { Mark } from '../surfaces';
+
 /** A position as fractions of the pinned area's width and height. */
 export interface Spot {
   x: number;
@@ -11,20 +15,18 @@ export interface Spot {
 export function SpotLayer({
   pinning,
   spot,
+  mark,
   onSpot,
 }: {
   pinning: boolean;
   spot?: Spot | null;
+  /** Whose spot this is; a mark to reveal is scrolled to. */
+  mark?: Mark | null;
   onSpot: (spot: Spot) => void;
 }) {
   return (
     <>
-      {spot && (
-        <span
-          className="marker"
-          style={{ left: `${spot.x * 100}%`, top: `${spot.y * 100}%` }}
-        />
-      )}
+      {spot && <Marker spot={spot} mark={mark} />}
       {pinning && (
         <button
           type="button"
@@ -41,5 +43,21 @@ export function SpotLayer({
         />
       )}
     </>
+  );
+}
+
+function Marker({ spot, mark }: { spot: Spot; mark?: Mark | null }) {
+  const element = useRef<HTMLSpanElement>(null);
+  // Each recall is a new mark, so choosing the same comment scrolls again.
+  useEffect(() => {
+    if (!mark?.reveal) return;
+    element.current?.scrollIntoView({ block: 'center', inline: 'center' });
+  }, [mark]);
+  return (
+    <span
+      ref={element}
+      className="marker"
+      style={{ left: `${spot.x * 100}%`, top: `${spot.y * 100}%` }}
+    />
   );
 }

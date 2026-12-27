@@ -299,20 +299,19 @@ function PinnedFileView({
             </div>
           )}
         </main>
-        {open && (
-          <CommentsPanel
-            file={file}
-            documentId={documentId}
-            userName={userName}
-            threads={threads}
-            pin={pin}
-            pins={surface.pins ?? 'item'}
-            onStartPinning={startPinning}
-            onClearPin={clearPin}
-            onRecall={(anchor) => setMark({ anchor, reveal: true })}
-            onClose={close}
-          />
-        )}
+        <CommentsPanel
+          hidden={!open}
+          file={file}
+          documentId={documentId}
+          userName={userName}
+          threads={threads}
+          pin={pin}
+          pins={surface.pins ?? 'item'}
+          onStartPinning={startPinning}
+          onClearPin={clearPin}
+          onRecall={(anchor) => setMark({ anchor, reveal: true })}
+          onClose={close}
+        />
       </div>
     </Frame>
   );

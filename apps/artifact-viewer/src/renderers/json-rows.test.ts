@@ -4,6 +4,7 @@ import {
   ancestorsOf,
   flattenJson,
   matchingRows,
+  rowAt,
   visibleRows,
 } from './json-rows';
 
@@ -19,6 +20,17 @@ describe('JSON rows', () => {
       '$.jobs[1] null',
       '$.ok true',
     ]);
+  });
+
+  it('tells a dotted key from a nested one, and still reads older pins', () => {
+    const dotted = flattenJson({ 'a.b': 1, a: { b: 2 }, 'c[0]': 3, 'd e': 4 });
+    expect(
+      dotted.filter((row) => !row.container).map((row) => row.path),
+    ).toEqual(['$["a.b"]', '$.a.b', '$["c[0]"]', '$.d e']);
+    expect(rowAt(dotted, '$["a.b"]')?.text).toBe('1');
+    expect(rowAt(dotted, '$.a.b')?.text).toBe('2');
+    expect(rowAt(dotted, '$.c[0]')?.text).toBe('3');
+    expect(rowAt(dotted, '$.gone')).toBeUndefined();
   });
 
   it('hides everything inside a closed container', () => {

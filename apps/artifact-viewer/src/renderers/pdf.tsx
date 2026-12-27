@@ -47,6 +47,8 @@ export default function PdfRenderer({
 }: RendererProps) {
   const pdf = use(openPdf(file));
   const [pageNumber, setPageNumber] = useState(1);
+  // The page on the canvas, which trails the chosen one while it is drawn.
+  const [painted, setPainted] = useState<number | null>(null);
   const [zoom, setZoom] = useState(0);
   const [size, stage] = useSize<HTMLDivElement>();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -90,7 +92,7 @@ export default function PdfRenderer({
       element.height = sheet.height;
       element.style.width = `${width}px`;
       element.getContext('2d')?.drawImage(sheet, 0, 0);
-      element.dataset.page = String(pageNumber);
+      setPainted(pageNumber);
     };
     draw().catch((cause: unknown) => {
       if (!cancelled) {
@@ -104,7 +106,7 @@ export default function PdfRenderer({
   }, [pdf, pageNumber, width]);
 
   const spot =
-    markPage === pageNumber &&
+    markPage === painted &&
     typeof details?.x === 'number' &&
     typeof details.y === 'number'
       ? { x: details.x, y: details.y }
@@ -161,12 +163,14 @@ export default function PdfRenderer({
           <canvas
             ref={canvas}
             role="img"
-            aria-label={`${file.name}, page ${pageNumber}`}
+            data-page={painted ?? undefined}
+            aria-label={`${file.name}, page ${painted ?? pageNumber}`}
             className="block bg-white"
           />
           <SpotLayer
-            pinning={pinning}
+            pinning={pinning && painted === pageNumber}
             spot={spot}
+            mark={mark}
             onSpot={(at) => {
               const x = Number(at.x.toFixed(4));
               const y = Number(at.y.toFixed(4));
