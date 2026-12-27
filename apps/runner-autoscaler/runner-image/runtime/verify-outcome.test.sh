@@ -9,14 +9,6 @@ mkdir "$fixture_dir/bin"
 cat > "$fixture_dir/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == "api repos/octo/example/pulls/42 --jq .user.login" ]]; then
-  printf '%s\n' author >> "$FIXTURE_DIR/calls"
-  [ "${FAIL_LOOKUP:-}" != author ] || { echo 'transient API error' >&2; exit 1; }
-  # A warning on stderr must not become part of the login.
-  echo 'warning: a newer gh is available' >&2
-  cat "$FIXTURE_DIR/author"
-  exit 0
-fi
 [[ "$*" == *"--paginate --slurp"* ]] || exit 12
 case "$*" in
   *'pulls?state=all'*) name=prs ;;
@@ -36,7 +28,6 @@ export VERIFIED_OUTCOME_FILE="$fixture_dir/verified.json" RUNTIME_ENV="$fixture_
 marker="<!-- attempt-claim:${ATTEMPT_ID} -->"
 reset_fixture() {
   for name in prs comments reviews; do echo '[[]]' > "$fixture_dir/$name.json"; done
-  echo octocat > "$fixture_dir/author"
   : > "$fixture_dir/calls"
   : > "$RUNTIME_ENV"
   unset FAIL_LOOKUP
@@ -131,6 +122,8 @@ grep -Fq 'LCARS_REVIEWER_LOGIN is required in review mode' "$fixture_dir/output"
 reset_fixture
 MODE=review
 review_fixture COMMENTED
+sed -i 's/attempt-claim:[^>]*>/&\\n<!-- lcars-review:pass -->/' "$fixture_dir/reviews.json"
+grep -Fq 'lcars-review:pass' "$fixture_dir/reviews.json"
 if verify; then echo 'accepted a COMMENT review as a verdict' >&2; exit 1; fi
 [ ! -e "$VERIFIED_OUTCOME_FILE" ]
 grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
@@ -167,21 +160,6 @@ if verify; then echo 'accepted a no-op comment as a review' >&2; exit 1; fi
 [ ! -e "$VERIFIED_OUTCOME_FILE" ]
 grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
 grep -Fq 'instead of submitting a review' "$fixture_dir/output"
-# GitHub refuses both on the reviewer's own pull request, so a COMMENT stands there.
-reset_fixture
-MODE=review
-review_fixture COMMENTED
-echo 'agent-lcars-reviewer[bot]' > "$fixture_dir/author"
-verify
-assert_json '.outcome == "review"'
-# A failed author lookup is a failed lookup, never a verdict or a missing one.
-reset_fixture
-MODE=review
-review_fixture APPROVED
-export FAIL_LOOKUP=author
-if verify; then echo 'accepted a review without reading the author' >&2; exit 1; fi
-grep -Fq 'FAILED lookup' "$fixture_dir/output"
-[ ! -s "$RUNTIME_ENV" ]
 # Verification failures neither invent evidence nor collapse into no-deliverable.
 reset_fixture
 export FAIL_LOOKUP=comments

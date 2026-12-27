@@ -338,11 +338,9 @@ review and comment-quality guidance applies.
      `required_review_thread_resolution = true`, every inline review comment
      opens an unresolved thread that blocks auto-merge. **Inline `comments` are
      strictly reserved for validated blocking (`P1`/`P2`) defects** on reviews
-     that request changes (`REQUEST_CHANGES`, or `COMMENT` with
-     `<!-- lcars-review:block -->`).
-   - **Passing reviews must set `comments: []`:** Any passing review (`APPROVE`,
-     or `COMMENT` with `<!-- lcars-review:pass -->`) **must submit zero inline
-     review comments (`"comments": []`)**. Omit minor nits altogether; if a brief
+     that request changes (`REQUEST_CHANGES`).
+   - **Passing reviews must set `comments: []`:** Any passing review (`APPROVE`)
+     **must submit zero inline review comments (`"comments": []`)**. Omit minor nits altogether; if a brief
      non-blocking note is genuinely load-bearing for the maintainer, place it in
      the top-level review `body` only, never as an inline comment. A blocking
      finding without a valid diff line also belongs in the review `body`.
@@ -351,16 +349,11 @@ review and comment-quality guidance applies.
      validated blocking defects. GitHub's review requirement counts only those
      two states, so a `COMMENT` is not a verdict and the run does not complete
      with one. Notes on a passing review go in the `APPROVE` body.
-   - **The one exception is this reviewer's own pull request.** Read the pull
-     request's author login (`gh api repos/<repo>/pulls/<n> --jq .user.login`).
-     Read `$LCARS_REVIEWER_LOGIN` for the publishing actor selected at
-     checkout. A legacy checkout uses `agent-lcars[bot]`. Only when the PR author
-     matches the publishing actor does GitHub refuse an approval or a change
-     request. In that case,
-     submit `COMMENT` with `<!-- lcars-review:pass -->` (no blocking defects,
-     `comments: []`) or `<!-- lcars-review:block -->` (blocking defects) on its
-     own line in `body`. A pull request opened by a maintainer, by Renovate or
-     by any other account is not this reviewer's own, whoever wrote its commits.
+   - **On this reviewer's own pull request, park.** GitHub refuses both verdicts
+     when `$LCARS_REVIEWER_LOGIN` opened the pull request. End with
+     `lcars work review park` saying that another account must review it. A pull
+     request opened by any other account is not this reviewer's own, whoever
+     wrote its commits.
    - A requested review of a draft or closed anchor uses the same two states.
      `REQUEST_CHANGES` records its blocking defects; `APPROVE` records that the
      reviewed revision had none, and says in the body that the anchor is a
