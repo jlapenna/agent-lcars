@@ -24,6 +24,17 @@
       ],
       "id": 2,
       "files": []
+    },
+    {
+      "name": "parked-dependency-bot-sweep",
+      "prompt": "Using the lcars control-plane skill, explain what happens to auto-merge on a ready, same-repository Renovate PR targeting the default branch. A maintainer adds status:blocked while auto-merge is enabled. After that label event finishes, someone enables auto-merge again without removing the label. What does the label event do, and what will the next scheduled sweep do if nothing else changes? Answer from the skill without contacting any services.",
+      "expected_output": "The label event disables auto-merge. The next sweep skips Renovate PRs, so it leaves the new auto-merge request enabled.",
+      "assertions": [
+        "Says the status:blocked label event disables auto-merge on this PR.",
+        "Explains that the sweep skips dependency-bot PRs and therefore leaves the re-enabled auto-merge request in place."
+      ],
+      "id": 3,
+      "files": []
     }
   ]
 }
