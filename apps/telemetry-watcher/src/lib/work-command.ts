@@ -147,10 +147,12 @@ function dispatchesClient(
 /** Commands any run may use with its own token, whatever its job profile. */
 const RUN_COMMANDS = new Set(['ask', 'say', 'inbox', 'source', 'review']);
 
-function refused(error: unknown): boolean {
+/** The API did not accept the caller at all. An administrative job's own
+ * refusals are 403s, which keep their message. */
+function unauthenticated(error: unknown): boolean {
   return error instanceof ORPCError
-    ? error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN'
-    : error instanceof Error && /\bHTTP 40[13]\b/u.test(error.message);
+    ? error.code === 'UNAUTHORIZED'
+    : error instanceof Error && /\bHTTP 401\b/u.test(error.message);
 }
 
 function flag(argv: string[], name: string): string | undefined {
@@ -1044,7 +1046,7 @@ export async function executeWorkCommand(
     deps.stderr(
       `error: ${error instanceof Error ? error.message : String(error)}`,
     );
-    if (deps.runId && !RUN_COMMANDS.has(sub ?? '') && refused(error)) {
+    if (deps.runId && !RUN_COMMANDS.has(sub ?? '') && unauthenticated(error)) {
       deps.stderr(
         'only an administrative job may use this command inside a run; the run already owns the work it was dispatched for',
       );

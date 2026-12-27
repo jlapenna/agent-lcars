@@ -399,8 +399,9 @@ the same trusted shell boundary as other runtimes, not a command sandbox.
 
 A job on the `lcars-admin` profile may call the Work and Console APIs as an
 operator, for fleet reviews, audits and other development or administrative work
-that otherwise needs an interactive session. Its run sends the run token it
-already holds with its run ID:
+that otherwise needs an interactive session. It must be a prompt job with an
+`execution.harness`: a recipe's tools never receive the run token. Its run sends
+that token with its run ID:
 
 ```sh
 curl -sS -H "Authorization: Bearer $LCARS_RUN_TOKEN" \
@@ -414,15 +415,16 @@ that the run belongs to its job occurrence, and that the occurrence's profile is
 unchanged and still authorized. It then looks up the subject
 `job-profile:<profile name>` in `AGENT_LCARS_WORK_GRANTS`. A profile without a
 grant gives its runs no API access, which is every profile except `lcars-admin`.
-Access ends with the run, and removing the grant ends it at once. There is no
-stored credential.
+There is no stored credential. Access ends with the run, so cancel the run to
+stop it at once. Removing the grant or changing the profile stops it only when
+the Console deployment carrying that change is serving.
 
 `svc:lcars-admin-job` holds the scopes of the maintainer's interactive CLI
 identity, `svc:work-reader`: it reads every Console view, including transcripts
 and spend, dispatches and cancels work, invokes jobs and acts on the
 maintainer's Inbox. Like that identity it does not hold `secrets.admin`, so it
 cannot change job credentials. The profile also sets `crossRepo`, so the run's
-GitHub token can write to every watched repository.
+GitHub tokens can write to every watched repository.
 
 - The reviewed job definition is the control on what the run does. Say in the
   prompt which changes it may make; one that names none is read-only.

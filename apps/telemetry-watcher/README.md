@@ -93,7 +93,7 @@ token, which the Work API accepts only from an
 | `watch`, `watches`, `unwatch`                       | The run belongs to native Work, in a mode an event can resume |
 | `artifact publish outline`, `artifact feedback`     | The run was granted `OUTLINE_AGENT_API_KEY`                   |
 | `artifact publish garage`                           | The run was granted the `garage-rclone` file                  |
-| `work owner` and the other operator `work` commands | Never: the run's dispatch already made it the owner           |
+| `work owner` and the other operator `work` commands | The run is an administrative job                              |
 
 The help of `watch`, `artifact` and `work` states these limits, and
 `src/lib/run-commands.spec.ts` runs each command with only a run's credentials.

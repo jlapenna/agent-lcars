@@ -24,13 +24,15 @@ export interface JobRunAuthDeps {
 
 /** The Work-grant subject of a live repository-job run
  * (docs/repository-jobs.md, "Administrative jobs"). The profile is authorized
- * again on every call, so a changed profile or a revoked grant ends access
- * before the run does. Every failure is the same `undefined`. */
+ * again on every call. Every refusal is the same `undefined`; a failed read
+ * throws, so an outage is not reported as a refusal. */
 export async function jobRunSubject(
   token: string,
   runId: string,
   deps: JobRunAuthDeps,
 ): Promise<string | undefined> {
+  // The store cannot read an empty ID, and no run has one.
+  if (runId === '') return undefined;
   const run = await deps.readRun(runId);
   if (
     run?.queue?.tokenHash === undefined ||

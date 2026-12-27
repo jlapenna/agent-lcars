@@ -139,10 +139,28 @@ it.each([
 });
 
 it('says why an ordinary run cannot ask who owns an issue', async () => {
-  stubConsole(ISSUE_RUN);
+  // The Console resolves no principal for it.
+  vi.stubGlobal('fetch', async () =>
+    Response.json(
+      { defined: false, code: 'UNAUTHORIZED', message: 'refused' },
+      { status: 401 },
+    ),
+  );
   expect(
     await failure(['work', 'owner', 'o/r#1'], runEnv(ISSUE_RUN)),
   ).toContain('the run already owns the work it was dispatched for');
+});
+
+it("keeps an administrative job's own refusal", async () => {
+  vi.stubGlobal('fetch', async () =>
+    Response.json(
+      { defined: false, code: 'FORBIDDEN', message: 'not yours' },
+      { status: 403 },
+    ),
+  );
+  expect(await failure(['work', 'owner', 'o/r#1'], runEnv(WORK_RUN))).toBe(
+    'error: not yours',
+  );
 });
 
 it.each([

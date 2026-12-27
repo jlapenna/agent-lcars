@@ -65,3 +65,12 @@ it.each([
 ])('refuses %s', async (_, over) => {
   expect(await subject(over)).toBeUndefined();
 });
+
+it('refuses an empty run ID without reading the store', async () => {
+  const deps = {
+    readRun: async () => {
+      throw new Error('Path must be a non-empty string');
+    },
+  } as unknown as JobRunAuthDeps;
+  expect(await jobRunSubject('fixture-token', '', deps)).toBeUndefined();
+});
