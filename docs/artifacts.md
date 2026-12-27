@@ -80,7 +80,8 @@ owning session or Work item to iterate in place.
 **not** a competing destination beside Outline — `share-viewer` is the
 attachment viewing and spatial-commenting layer on Outline's origin when
 neither Outline's prose editor nor a dedicated domain editor handles the format
-natively.
+natively. It is an LCARS application, `apps/artifact-viewer` (§6); only its
+public path keeps the older name, because documents already link to it.
 
 ### 2.1 Four separated responsibilities
 
@@ -485,50 +486,139 @@ conversation.
   `docs/outline.md`). Until both allow a viewer's origin, this section has no
   visible effect.
 
-## 6. `share-viewer` interface contract (cross-repo boundary)
+## 6. `share-viewer`: the LCARS artifact viewer
 
-`jlapenna/homelab` owns `share-viewer`'s implementation, renderer modules,
-Caddy routes, and browser tests (see `jlapenna/homelab` `docs/outline.md`).
-`agent-lcars` owns only the cross-repo URL, anchor, and security contract that
-`lcars artifact` relies on:
+`agent-lcars` owns the viewer: its source, renderers, comment panel, HTML
+sandbox page, container image and browser tests live in
+[`apps/artifact-viewer`](../apps/artifact-viewer/README.md). `jlapenna/homelab`
+deploys that image and owns the Caddy routes, response headers and probes in
+front of it (`jlapenna/homelab` `docs/outline.md`). Neither repository keeps a
+copy of the other's part.
 
-1. **Canonical URL:**
-   `https://share.lan.jlapenna.net/share-viewer/?doc=<doc-uuid>&att=<att-uuid>&name=<encoded-name>[&viewer=<slug>]`
-   (redirected by Homelab Caddy to Outline's origin under `/share-viewer/`).
-2. **ProseMirror `code_inline` anchor wire format:**
-   To survive Outline 1.14 ProseMirror serialization without Markdown
-   emphasis/bracket escaping bugs (enforced by automated Outline round-trip
-   tests), anchors are encoded as a backticked inline-code token in the first
-   paragraph:
-   ```markdown
-   📎 report.html (attachment 11111111-2222-3333-4444-555555555555) · top-left card `lcars-anchor:{"version":1,"kind":"viewport","label":"top-left card","details":{"x":0.42,"y":0.18}}`
+### 6.1 Address
 
-   Tighten the spacing on the header cards.
-   ```
-   Readers parse the `lcars-anchor:` inline-code token in the first paragraph
-   and fall back to legacy v1 first-line label text (`kind: "legacy"`) when
-   absent or malformed.
-3. **Collaborative review capabilities:**
-   - Paginated `comments.list` thread reconstruction joining child replies by
-     `parentCommentId` so agent `lcars comment` replies render in-thread and
-     humans can reply or resolve/unresolve threads directly in the viewer.
-   - Structured anchor recall for existing built-in renderers (`image`, `table`,
-     `json`, `model3d`, `viewport` for isolated HTML) plus incremental additions
-     (`pdf`, `lines`, `media`).
-4. **CSP and untrusted HTML isolation:**
-   Untrusted HTML attachments must not force `outline.lan.jlapenna.net/share-viewer/`
-   to drop its page-level CSP. Homelab (`jlapenna/homelab` `docs/outline.md`)
-   owns the Caddy routing and sandbox bootstrap mechanics; the cross-repo
-   security and anchor contract is:
-   - The host shell on `outline.lan.jlapenna.net/share-viewer/` enforces a
-     page-level CSP and isolates untrusted HTML inside an opaque-origin sandbox
-     on a cookie-less origin (`share.lan.jlapenna.net`) using one-way,
-     one-shot `postMessage` HTML transfer after origin/parent verification.
-   - Untrusted HTML has no access to Outline cookies, CSRF tokens, or saved
-     comments, and cannot submit pin-proposal RPCs; click-pinning stays in the
-     host shell overlay and records viewport-relative coordinates
-     (`kind: "viewport"`), with the known limitation that scrolling inside the
-     untrusted iframe is not tracked by the host overlay.
+`https://share.lan.jlapenna.net/share-viewer/?doc=<doc-uuid>&att=<att-uuid>&name=<encoded-name>[&viewer=<slug>]`
+
+Homelab's Caddy redirects that address, with its query, to the same path on
+`https://outline.lan.jlapenna.net`. The viewer runs there because it reads files
+and comments with the reader's own Outline session and CSRF token. Both
+addresses are permanent: documents already contain them.
+
+- `doc`, `att` and `name` together open one attachment. The extension of
+  `name` picks the surface (§6.2).
+- `doc` without `att`, or with `viewer=outline`, opens the Outline document
+  itself.
+- `viewer` names an embedded surface. A value the viewer does not know is
+  ignored and the extension decides, so an old link never breaks on it.
+- `doc` and `att` must be exactly UUIDs; anything else is refused before any
+  request. `name` is reduced to one line of plain text. A crafted link can
+  therefore add nothing to a comment the reader posts.
+- Commenting needs proof that the file belongs to `doc`, because a pin can quote
+  the file to everyone who reads that document. Outline does not record an
+  attachment's document, so the proof is the document's own content, read as
+  Outline's structured nodes: a link, image or embed whose target is this
+  viewer's address with exactly this `doc` and `att`, or Outline's
+  `attachments.redirect` with this `id`. Text, code and addresses for another
+  document prove nothing. Otherwise the file is shown alone, no comments are
+  read, and a line says why commenting is off.
+- A reader who is signed out goes to Outline's sign-in page.
+
+### 6.2 Surfaces and who owns comments
+
+Every surface is one entry in the registry `apps/artifact-viewer/src/surfaces.ts`,
+and every entry must declare `comments`. The viewer decides whether to show any
+comment interface from that property alone. It never inspects the shown page or
+guesses from its address.
+
+| `comments` | Meaning                                                                              | Surfaces                                                    |
+| ---------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| `pinned`   | LCARS renders the file and nothing else can comment on it, so LCARS pins comments    | image, PDF, table, JSON, text and diff, 3D model            |
+| `own`      | The embedded page has its own comments; LCARS adds none                              | Outline document; any later domain editor that has comments |
+| `document` | The file is shown alone and its comments belong on the Outline document it came from | HTML page; a file type with no renderer                     |
+
+For `own` and `document` the viewer shows no comment panel, button, pin or form,
+and does not read comments. The header still links to the Outline document.
+Adding an embedded provider means adding its entry, including `comments`, and
+allowing its origin in the page's `frame-src`; an address is never taken from
+the query string.
+
+### 6.3 Pinned comments
+
+Comments are ordinary threaded Outline comments on the parent document, so the
+publishing agent hears about them through the document's watch (§4.3) and
+answers with `lcars comment`.
+
+- **Anchor wire format.** To survive Outline 1.14 ProseMirror serialization
+  without Markdown emphasis or bracket escaping bugs, an anchor is a backticked
+  inline-code token (`code_inline`) in the comment's first paragraph:
+
+  ```markdown
+  📎 plate.png (attachment 11111111-2222-3333-4444-555555555555) · pixel 420, 180 `lcars-anchor:{"version":1,"kind":"image","label":"pixel 420, 180","details":{"x":420,"y":180}}`
+
+  Tighten the spacing on the header cards.
+  ```
+
+  Readers parse the `lcars-anchor:` token in the first paragraph and fall back
+  to the first line's label text (`kind: "legacy"`) when it is absent or
+  malformed.
+
+- **Attachment key.** `(attachment <uuid>)` after the file name says which file
+  a comment is about. The first key in the line counts, for the viewer and
+  `lcars artifact feedback` alike. The name comes from the link, so the viewer
+  writes a key found inside it with square brackets, and escapes the name and
+  label so that they render as exactly their own text.
+
+- **Anchor kinds.** `image` `{ x, y }` in image pixels, `viewport`
+  `{ x, y, page }` as fractions of a PDF page, `table`
+  `{ row, col, index }`, where `index` counts columns from 0 because names can
+  repeat, `json` `{ pointer }`, which writes a key containing `.`, `[` or `]` as
+  `["a.b"]`, `line` `{ line }`, `model3d` `{ position: [x, y, z] }`.
+  `viewport` without `page` is an old HTML pin; nothing writes it any more.
+  Older table pins have no `index` and older pointers no quoted keys; both
+  still resolve by name.
+- **Threads.** The panel pages through `comments.list`, joins replies by
+  `parentCommentId`, and offers reply, resolve and unresolve. Choosing a
+  comment's anchor scrolls to that place in the file, clearing a table filter
+  that hides it.
+
+### 6.4 Layout
+
+The file is what the reader came for. The viewer follows
+[`design/DESIGN.md`](../design/DESIGN.md), in light and dark from the reader's
+system setting.
+
+- The header is one row: file name, a link to the Outline document, and, on
+  `pinned` surfaces, a Comments button with the count of open threads.
+- Below 768px the comment panel starts closed, so the file has the whole
+  screen. Opening it splits the height and keeps the file visible; closing it
+  returns focus to the button. From 768px the panel starts open beside the file.
+- Closing the panel, or placing a pin while writing, keeps what was typed.
+- Pinning works with the panel closed: a bar at the bottom names the pinned
+  place and opens the comment form.
+- Every control is at least 44px on touch, the page never scrolls sideways at
+  360px, and everything except placing a pin works from the keyboard.
+
+### 6.5 Isolation
+
+The viewer runs on Outline's origin with the reader's session, so untrusted
+content must never run there.
+
+- **Own code only.** Every library is bundled at build time from the lockfile.
+  The viewer's own server sends the page's content policy
+  (`apps/artifact-viewer/Caddyfile`): no CDN, no inline script or style, and no
+  `eval`. The STEP converter needs `eval`, so it runs in a worker whose policy
+  allows that and no network access.
+- **HTML attachments** render in `<iframe sandbox="allow-scripts allow-forms">`,
+  never with `allow-same-origin`, loading a bootstrap page from the cookie-less
+  `https://share.lan.jlapenna.net/share-viewer-sandbox/`. That page accepts one
+  `{ type: "render-html", html }` message, only from its parent window and only
+  from Outline's origin, then stops listening. The document it renders has an
+  opaque origin: it cannot read Outline cookies, CSRF tokens or comments, and
+  nothing it sends is acted on.
+- **Data files** are shown as text. Table cells and headers are escaped before
+  the table library sees them.
+- **Who may frame it** is Homelab's to say: its edge adds a second policy header
+  with `frame-ancestors`, and browsers enforce both.
 
 ## 7. Harness integration (`lcars hook`)
 
@@ -757,6 +847,9 @@ and Garage `eval-history` refusal + `> 32`-file no-bucket-mutation.
 
 ### Phase 3 — `share-viewer` v2 collaborative review & CSP isolation (`jlapenna/homelab`)
 
+_Superseded by [Phase 5](#phase-5--the-viewer-becomes-an-lcars-app-jlapennaagent-lcars--jlapennahomelab):
+the static pages below are the ones it replaces. §6 is the current contract._
+
 **File changes (`jlapenna/homelab`):**
 
 | Action          | Path                                        | Purpose                                                                                                                                                                                                                                                                                                                                                                      |
@@ -812,6 +905,23 @@ test, runner `LCARS_RUN_ID` early-exit test, unadmitted-repo privacy rejection
 test, `> 4 MiB` fallback hash test, telemetry flusher isolation check,
 `integration.spec.ts` OpenCode source parity test, and deduplicated nudge /
 Tier B spawn tests.
+
+---
+
+### Phase 5 — The viewer becomes an LCARS app (`jlapenna/agent-lcars` + `jlapenna/homelab`)
+
+Three changes, in this order, so the viewer keeps working between them:
+
+1. `jlapenna/agent-lcars`: `apps/artifact-viewer`, its image and its tests (§6).
+2. `jlapenna/homelab`: publish `agent-lcars/artifact-viewer` with the other
+   Agent LCARS consumer images and run it on the edge host. No route changes.
+3. `jlapenna/homelab`: once that container is healthy, route `/share-viewer/`
+   and `/share-viewer-sandbox/` to it and delete the static pages.
+
+**Verification:** browser tests in `apps/artifact-viewer` cover each renderer,
+both comment-ownership cases, the sandbox's isolation and the 360px layout
+against a stubbed Outline API; Homelab's edge tests cover headers, redirects and
+framing; after each deploy, the live routes answer.
 
 ---
 

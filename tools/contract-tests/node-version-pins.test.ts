@@ -22,6 +22,13 @@ const base = majors(
 
 const copies: [string, RegExp][] = [
   [
+    'apps/artifact-viewer/Dockerfile',
+    new RegExp(
+      String.raw`^FROM --platform=\$BUILDPLATFORM node:${major}-slim@sha256:`,
+      'gm',
+    ),
+  ],
+  [
     'tools/e2e/Dockerfile',
     new RegExp(String.raw`^FROM node:${major}-slim@sha256:`, 'gm'),
   ],

@@ -52,6 +52,7 @@ working on a specific part of the fleet.
 | `apps/runner-autoscaler`            | QueueExecutor: claims, Kubernetes Jobs, and placement                      |
 | `apps/runner-autoscaler/claw-image` | Runner image for repository-owned claw agents                              |
 | `apps/github-actions-exporter`      | GitHub Actions metrics                                                     |
+| `apps/artifact-viewer`              | Viewer for files agents publish to Outline                                 |
 | `infra/terraform`                   | GCP services, IAM, storage, secrets, and budget                            |
 
 ## Console views

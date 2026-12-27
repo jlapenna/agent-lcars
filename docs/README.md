@@ -74,6 +74,7 @@ with the [local console/control-plane SUT](playbooks/local-console-sut.md).
 | Claw runner image                                   | [`apps/runner-autoscaler/claw-image/README.md`](../apps/runner-autoscaler/claw-image/README.md)                         |
 | Telemetry watcher and `lcars` CLI                   | [`apps/telemetry-watcher/README.md`](../apps/telemetry-watcher/README.md)                                               |
 | GitHub Actions metrics exporter                     | [`apps/github-actions-exporter/README.md`](../apps/github-actions-exporter/README.md)                                   |
+| Artifact viewer (`share-viewer`)                    | [`apps/artifact-viewer/README.md`](../apps/artifact-viewer/README.md)                                                   |
 | Work API schemas and client                         | [`libs/work/README.md`](../libs/work/README.md)                                                                         |
 | Orchestrator state machine                          | [`libs/orchestrator/README.md`](../libs/orchestrator/README.md)                                                         |
 | Shared dispatch contracts                           | [`libs/dispatch-contracts/README.md`](../libs/dispatch-contracts/README.md)                                             |

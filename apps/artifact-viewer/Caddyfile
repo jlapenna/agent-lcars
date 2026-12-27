@@ -1,0 +1,62 @@
+# The artifact viewer's own server. Homelab's edge proxies the two public
+# paths here and adds what belongs to the deployment: who may frame the page,
+# and the redirects between hosts (docs/artifacts.md §6).
+{
+	admin off
+	auto_https off
+	persist_config off
+	# Nothing is stored; this keeps the server's housekeeping off the
+	# read-only root.
+	storage file_system /tmp/caddy
+	metrics
+}
+
+:8080 {
+	log
+	encode zstd gzip
+	header -Server
+
+	handle /healthz {
+		header Content-Type application/json
+		header Cache-Control no-store
+		respond `{"ok":true,"commit":"{$SOURCE_REVISION}"}`
+	}
+
+	handle /metrics {
+		metrics
+	}
+
+	handle_path /share-viewer/* {
+		root * /srv/viewer
+		header X-Content-Type-Options nosniff
+
+		# Built files carry a content hash. A missing one must not be cached.
+		@built {
+			path /assets/*
+			file
+		}
+		header @built Cache-Control "public, max-age=31536000, immutable"
+		@named not path /assets/*
+		header @named Cache-Control no-cache
+
+		# The STEP converter needs eval. A worker is governed by its own
+		# response's policy, so only it gets that, with no other access.
+		@step path /assets/step.worker-*
+		header @step Content-Security-Policy "default-src 'none'; script-src 'unsafe-eval' 'wasm-unsafe-eval'"
+		@page not path /assets/step.worker-*
+		header @page Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' https://share.lan.jlapenna.net; object-src 'none'; base-uri 'none'; form-action 'none'"
+
+		file_server
+	}
+
+	handle_path /share-viewer-sandbox/* {
+		root * /srv/sandbox
+		header Cache-Control no-cache
+		header X-Content-Type-Options nosniff
+		file_server
+	}
+
+	handle {
+		respond 404
+	}
+}

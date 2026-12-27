@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Artifact viewer sandbox</title>
+  </head>
+  <body>
+    <script>
+      // Served from a cookie-less origin inside an opaque-origin iframe. Takes
+      // one HTML document, from its parent window on Outline's origin only
+      // (docs/artifacts.md §6.5).
+      (() => {
+        const ALLOWED_ORIGIN = 'https://outline.lan.jlapenna.net';
+        let loaded = false;
+        function onMessage(event) {
+          if (loaded) return;
+          if (
+            event.origin !== ALLOWED_ORIGIN ||
+            event.source !== window.parent
+          ) {
+            return;
+          }
+          const data = event.data;
+          if (
+            !data ||
+            data.type !== 'render-html' ||
+            typeof data.html !== 'string'
+          ) {
+            return;
+          }
+          loaded = true;
+          window.removeEventListener('message', onMessage);
+          document.open();
+          document.write(data.html);
+          document.close();
+        }
+        window.addEventListener('message', onMessage);
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'sandbox-ready' }, ALLOWED_ORIGIN);
+        }
+      })();
+    </script>
+  </body>
+</html>

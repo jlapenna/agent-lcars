@@ -297,20 +297,24 @@ describe('CI E2E operational gate', () => {
   }, 15_000);
 
   it.each([
-    ['success', 'false', 'skipped', true],
-    ['success', 'true', 'success', true],
-    ['failure', 'false', 'skipped', false],
-    ['cancelled', 'true', 'skipped', false],
-    ['skipped', '', 'skipped', false],
-    ['success', 'true', 'failure', false],
-    ['success', 'true', 'cancelled', false],
-    ['success', 'true', 'skipped', false],
-    ['success', 'false', 'success', false],
-    ['success', '', 'skipped', false],
-    ['success', 'invalid', 'success', false],
+    ['success', 'false', 'skipped', 'true', 'success', true],
+    ['success', 'true', 'success', 'true', 'success', true],
+    ['failure', 'false', 'skipped', 'true', 'success', false],
+    ['cancelled', 'true', 'skipped', 'true', 'success', false],
+    ['skipped', '', 'skipped', 'true', 'success', false],
+    ['success', 'true', 'failure', 'true', 'success', false],
+    ['success', 'true', 'cancelled', 'true', 'success', false],
+    ['success', 'true', 'skipped', 'true', 'success', false],
+    ['success', 'false', 'success', 'true', 'success', false],
+    ['success', '', 'skipped', 'true', 'success', false],
+    ['success', 'invalid', 'success', 'true', 'success', false],
+    ['success', 'false', 'skipped', 'false', 'skipped', true],
+    ['success', 'false', 'skipped', 'true', 'failure', false],
+    ['success', 'true', 'success', 'true', 'skipped', false],
+    ['success', 'true', 'success', '', 'skipped', false],
   ])(
-    'aggregates selection=%s run=%s browser=%s into pass=%s',
-    async (selection, run, browser, pass) => {
+    'aggregates selection=%s run=%s browser=%s viewer=%s/%s into pass=%s',
+    async (selection, run, browser, runViewer, viewer, pass) => {
       const workflow = parseYaml(
         await readFile('.github/workflows/console-browser-ci.yml', 'utf8'),
       ) as Workflow;
@@ -324,6 +328,8 @@ describe('CI E2E operational gate', () => {
           SELECTION_RESULT: selection,
           RUN_BROWSER: run,
           BROWSER_RESULT: browser,
+          RUN_VIEWER: runViewer,
+          VIEWER_RESULT: viewer,
         },
       }).then(
         () => true,

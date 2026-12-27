@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       run: ${{ steps.e2e-scope.outputs.run }}
+      viewer: ${{ steps.viewer-scope.outputs.run }}
 
     steps:
       - uses: actions/checkout@v7
@@ -112,6 +113,52 @@ jobs:
           if [[ "$run" == false ]]; then
             echo "::notice::Console and its E2E harness are unaffected; skipping browser setup and tests."
           fi
+
+      # The artifact viewer has its own short suite, so a viewer change does not
+      # start the console's four partitions. As above, any doubt runs it.
+      - name: Determine whether the artifact viewer is affected
+        id: viewer-scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          run=true
+          if [[ "$EVENT_NAME" == pull_request ]] &&
+            affected="$(./tools/nx show projects --affected \
+              --base="$BASE_SHA" --head="$HEAD_SHA" \
+              --projects='@agent-lcars/artifact-viewer' --json)" &&
+            [[ "$affected" == '[]' ]] &&
+            git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- \
+              .github/workflows/console-browser-ci.yml; then
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  viewer-browser:
+    name: Artifact viewer browser suite
+    needs: e2e-scope
+    if: ${{ needs.e2e-scope.outputs.viewer == 'true' }}
+    # Same runner choice as the console suite below.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-e2e' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-pnpm
+      # Does nothing when the runner image already has this browser.
+      - name: Install Playwright browser
+        run: pnpm exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
+      - name: Run artifact viewer browser suite
+        run: ./tools/nx run @agent-lcars/artifact-viewer:e2e-run
+      - name: Upload artifact viewer diagnostics
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifact-viewer-e2e-diagnostics-${{ github.run_attempt }}
+          path: apps/artifact-viewer/test-output/
+          if-no-files-found: ignore
+          retention-days: 14
 
   e2e-browser:
     name: Console E2E browser suite (${{ matrix.partition }})
@@ -290,7 +337,7 @@ jobs:
 
   e2e:
     name: E2E
-    needs: [e2e-scope, e2e-browser]
+    needs: [e2e-scope, e2e-browser, viewer-browser]
     # Missing is enabled; preserve the visible emergency-control exception.
     # always() exposes selection/browser failure rather than skipping a
     # required check because one dependency failed or was cancelled.
@@ -311,12 +358,21 @@ jobs:
           SELECTION_RESULT: ${{ needs.e2e-scope.result }}
           BROWSER_RESULT: ${{ needs.e2e-browser.result }}
           RUN_BROWSER: ${{ needs.e2e-scope.outputs.run }}
+          VIEWER_RESULT: ${{ needs.viewer-browser.result }}
+          RUN_VIEWER: ${{ needs.e2e-scope.outputs.viewer }}
         run: |
           set -euo pipefail
           if [[ "$SELECTION_RESULT" != success ]]; then
             echo "::error::Console E2E selection did not succeed ($SELECTION_RESULT)."
             exit 1
           fi
+          case "$RUN_VIEWER:$VIEWER_RESULT" in
+            true:success | false:skipped) ;;
+            *)
+              echo "::error::Artifact viewer browser result is incomplete (selected=$RUN_VIEWER, browser=$VIEWER_RESULT)."
+              exit 1
+              ;;
+          esac
           case "$RUN_BROWSER:$BROWSER_RESULT" in
             true:success)
               echo "Selected console browser suite passed."
