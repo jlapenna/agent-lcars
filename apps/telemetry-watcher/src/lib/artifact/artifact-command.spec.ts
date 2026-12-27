@@ -298,6 +298,51 @@ describe('lcars artifact CLI commands', () => {
     expect(out[0]).toContain(docId);
   });
 
+  it('refuses --replace when the owner has only renamed an existing Outline document', async () => {
+    const id = '11111111-2222-4333-8444-555555555555';
+    const doc = {
+      id,
+      url: `/doc/${id}`,
+      title: 'Original',
+      text: 'Existing prose',
+      revision: 1,
+    };
+    const { transport, records } = memoryTransport();
+    const errors: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: { OUTLINE_AGENT_API_KEY: 'test-key' },
+      stdout: vi.fn(),
+      stderr: (line) => errors.push(line),
+      transport,
+      fetchImpl: async (input, init) => {
+        if (String(input).endsWith('/documents.update')) {
+          const { title, text } = JSON.parse(String(init?.body));
+          doc.title = title ?? doc.title;
+          doc.text = text ?? doc.text;
+          doc.revision += 1;
+        } else if (!String(input).endsWith('/documents.info')) {
+          throw new Error('Unexpected Outline request');
+        }
+        return Response.json({ data: doc });
+      },
+    };
+    const publish = (...args: string[]) =>
+      executeArtifactCommand(
+        ['publish', 'outline', '--doc', id, '--no-open', '--no-watch', ...args],
+        deps,
+      );
+
+    expect(await publish('--title', 'Renamed')).toBe(0);
+    expect(doc.title).toBe('Renamed');
+    expect(await publish('--replace', '--summary', 'Replacement')).toBe(1);
+    expect(errors.join('\n')).toMatch(/no prior remoteRevision/i);
+    expect(doc.text).toBe('Existing prose');
+    const [record] = records.values();
+    expect(record?.title).toBe('Renamed');
+    expect(record?.contentSha256).toBeUndefined();
+    expect(record?.remoteRevision).toBeUndefined();
+  });
+
   it('routes .pdf attachments through share-viewer with a download fallback link', async () => {
     const dir = makeTempDir();
     const pdfPath = path.join(dir, 'report.pdf');
