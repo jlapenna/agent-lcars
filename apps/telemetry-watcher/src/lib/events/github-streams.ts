@@ -8,6 +8,12 @@ import {
 
 import type { DeliveryLog } from './delivery-agent';
 import {
+  GITHUB_SOURCE_FAILURES,
+  GithubSourceError,
+  type GithubSourceFailure,
+  githubSourceFailure,
+} from './github-stream-failure';
+import {
   type OpenPreviewListener,
   type PreviewListener,
 } from './github-stream-process';
@@ -49,6 +55,28 @@ export interface GithubStreamsDeps {
   readonly now: () => number;
 }
 
+/** `lcars watch` gives up after 120 seconds. The agent must refuse and remove
+ * the registration before that, or a late confirmation would leave a watch its
+ * user saw fail. What is left covers the Console calls around the attachment,
+ * 15 seconds each: up to three before it and one for the removal. */
+const CONFIRM_WITHIN_MS = 90_000;
+const BEGIN_WITHIN_MS = 45_000;
+
+async function within(work: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new GithubSourceError('timed-out')),
+      Math.max(0, ms),
+    );
+  });
+  try {
+    await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Owns only host PR sources; existing Pub/Sub delivery still owns notices.
  * One live stream per key, shared by this host's sessions. No polling; reads
  * happen at attachment, on notifications, or after a failed read/connection.
@@ -67,8 +95,12 @@ export class GithubStreams {
     const base = deps.forwarder;
     this.forwarder = {
       ...base,
-      subscribe: (sessionId, request) =>
-        this.forSession(sessionId, async () => {
+      subscribe: (sessionId, request) => {
+        const asked = Date.now();
+        return this.forSession(sessionId, async () => {
+          // It waited behind the session's other requests; nothing is registered.
+          if (Date.now() - asked > BEGIN_WITHIN_MS)
+            return this.refuse('timed-out');
           const ordinary = await base.subscribe(sessionId, request);
           if (ordinary.ok && !ordinary.value.githubStream) return ordinary;
           if (
@@ -95,10 +127,14 @@ export class GithubStreams {
             .get(registration.key)
             ?.subscriptions.get(registration.id);
           try {
-            await this.add(registration);
+            await within(
+              this.add(registration),
+              asked + CONFIRM_WITHIN_MS - Date.now(),
+            );
             this.cancelCleanup(subscribed.value.id);
             return subscribed;
-          } catch {
+          } catch (error) {
+            const reason = githubSourceFailure(error);
             const stream = this.streams.get(registration.key);
             if (
               previous?.createdAt === registration.createdAt &&
@@ -108,17 +144,12 @@ export class GithubStreams {
             if (!before.value.some((s) => s.id === subscribed.value.id)) {
               await this.cleanup(registration);
               if (stream?.subscriptions.has(subscribed.value.id))
-                this.retry(stream);
+                this.retry(stream, error);
             }
-            return {
-              ok: false,
-              error: 'unavailable',
-              message:
-                'GitHub preview stream or authoritative state read unavailable; subscription not confirmed',
-              retryable: true,
-            } as const;
+            return this.refuse(reason);
           }
-        }),
+        });
+      },
       unsubscribe: async (id, expectedCreatedAt) => {
         const previous = [...this.streams.values()]
           .map((stream) => stream.subscriptions.get(id))
@@ -150,6 +181,21 @@ export class GithubStreams {
         return result;
       },
     };
+  }
+
+  private refuse(reason: GithubSourceFailure) {
+    this.deps.log({
+      level: 'warn',
+      msg: 'GitHub watch refused',
+      component: 'github-stream',
+      reason,
+    });
+    return {
+      ok: false,
+      error: 'unavailable',
+      message: `watch not confirmed (${reason}): ${GITHUB_SOURCE_FAILURES[reason]}`,
+      retryable: true,
+    } as const;
   }
 
   // A repeated watch can reuse the very same registration. Wait for an
@@ -298,17 +344,17 @@ export class GithubStreams {
       return stream.starting;
     }
     if (!stream.listener) return this.start(stream);
-    if (!stream.attached) throw new Error('GitHub stream is reconnecting');
+    if (!stream.attached) throw new GithubSourceError('reconnecting');
     // A new subscriber still needs the post-registration read, even when
     // another session already holds the stream.
     try {
       await this.snapshot(stream);
-    } catch {
-      this.retry(stream);
-      throw new Error('GitHub state read failed');
+    } catch (error) {
+      this.retry(stream, error);
+      throw error;
     }
     if (!stream.stopped && !stream.attached)
-      throw new Error('GitHub stream detached during state read');
+      throw new GithubSourceError('reconnecting');
   }
 
   private start(stream: Stream): Promise<void> {
@@ -318,56 +364,68 @@ export class GithubStreams {
       stream.retry = undefined;
     }
     stream.starting = (async () => {
-      const listener = this.deps.open(
-        `https://github.com/${stream.repository}/pull/${stream.number}`,
-        () => {
-          stream.attached = true;
-          this.updateMetrics();
-          stream.dirty = true;
-          // On first attach start() performs the read; on reconnect retry it.
-          if (stream.listener)
-            void this.snapshot(stream).catch(() => this.retry(stream));
-        },
-        (input) => {
-          if (
-            !validGithubPreviewNotice(input, stream.repository, stream.number)
-          )
-            return;
-          stream.dirty = true;
-          void this.snapshot(stream).catch(() => this.retry(stream));
-        },
-        (reason) => {
-          stream.attached = false;
-          if (reason === 'reconnect') this.deps.metrics.githubReconnects++;
-          else this.deps.metrics.githubErrors++;
-          this.updateMetrics();
-        },
-      );
+      let listener: PreviewListener | undefined;
       try {
-        await listener.ready;
+        const opened = this.deps.open(
+          `https://github.com/${stream.repository}/pull/${stream.number}`,
+          () => {
+            stream.attached = true;
+            this.updateMetrics();
+            stream.dirty = true;
+            // On first attach start() performs the read; on reconnect retry it.
+            if (stream.listener)
+              void this.snapshot(stream).catch((error: unknown) =>
+                this.retry(stream, error),
+              );
+          },
+          (input) => {
+            if (
+              !validGithubPreviewNotice(input, stream.repository, stream.number)
+            )
+              return;
+            stream.dirty = true;
+            void this.snapshot(stream).catch((error: unknown) =>
+              this.retry(stream, error),
+            );
+          },
+          (reason) => {
+            stream.attached = false;
+            if (reason === 'reconnect') this.deps.metrics.githubReconnects++;
+            else this.deps.metrics.githubErrors++;
+            this.updateMetrics();
+          },
+        );
+        listener = opened;
+        await opened.ready;
         if (stream.stopped) {
-          await listener.stop();
+          await opened.stop();
           return;
         }
-        stream.listener = listener;
+        stream.listener = opened;
         this.updateMetrics();
         await this.snapshot(stream);
         if (!stream.stopped && !stream.attached)
-          throw new Error('GitHub stream detached during state read');
+          throw new GithubSourceError('reconnecting');
         stream.failures = 0;
-        void listener.closed.then(() => {
-          if (stream.listener === listener) stream.listener = undefined;
+        void opened.closed.then((reason) => {
+          if (stream.listener === opened) stream.listener = undefined;
           stream.attached = false;
           this.updateMetrics();
-          if (!stream.stopped) this.retry(stream);
+          if (stream.stopped) return;
+          if (reason) this.retry(stream, new GithubSourceError(reason));
+          else {
+            // The planned renewal. A failed one schedules its own retry.
+            this.deps.metrics.githubReconnects++;
+            void this.start(stream).catch(() => undefined);
+          }
         });
-      } catch {
-        await listener.stop();
+      } catch (error) {
+        await listener?.stop();
         stream.listener = undefined;
         stream.attached = false;
         this.updateMetrics();
-        this.retry(stream);
-        throw new Error('GitHub source unavailable');
+        this.retry(stream, error);
+        throw error;
       }
     })().finally(() => {
       stream.starting = undefined;
@@ -404,7 +462,7 @@ export class GithubStreams {
           // The response can arrive after a new registration reused the ID.
           const recipients = [...stream.subscriptions.values()];
           const result = await this.deps.forwarder.reportGithub(event);
-          if (!result.ok) throw new Error('GitHub event publication failed');
+          if (!result.ok) throw new GithubSourceError('report-failed');
           for (const s of recipients) {
             if (
               subscriptionMatches(s, event) &&
@@ -435,7 +493,7 @@ export class GithubStreams {
     return stream.reading;
   }
 
-  private retry(stream: Stream): void {
+  private retry(stream: Stream, error: unknown): void {
     if (stream.stopped || stream.retry) return;
     stream.failed = true;
     this.updateMetrics();
@@ -445,13 +503,14 @@ export class GithubStreams {
       msg: 'GitHub preview source failed; retry scheduled',
       component: 'github-stream',
       stage: stream.listener ? 'snapshot' : 'attach',
+      reason: githubSourceFailure(error),
     });
     const delay = Math.min(60_000, 1000 * 2 ** Math.min(stream.failures++, 6));
     stream.retry = setTimeout(() => {
       stream.retry = undefined;
       if (stream.stopped) return;
       void (stream.listener ? this.snapshot(stream) : this.start(stream)).catch(
-        () => this.retry(stream),
+        (again: unknown) => this.retry(stream, again),
       );
     }, delay);
   }
@@ -472,6 +531,7 @@ export class GithubStreams {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.deps.api.stop?.();
     if (this.restoreRetry) clearTimeout(this.restoreRetry);
     for (const timer of this.cleanupTimers.values()) clearTimeout(timer);
     this.cleanupTimers.clear();

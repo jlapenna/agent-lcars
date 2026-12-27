@@ -1,49 +1,91 @@
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
+import {
+  classifyGhFailure,
+  GithubSourceError,
+  type GithubSourceFailure,
+} from './github-stream-failure';
 import type { GithubPreviewRead } from './github-stream-source';
 import { GITHUB_PREVIEW_EVENTS } from './github-stream-source';
 
+/** Each PR holds one gh process, because GitHub streams one PR per request. gh
+ * mostly waits, so one Go scheduler thread is enough: by default Go sizes
+ * itself to the host's CPUs, and the threads used up the service's task limit. */
+const ghEnv = (): NodeJS.ProcessEnv => ({
+  ...process.env,
+  GH_PROMPT_DISABLED: '1',
+  GH_HOST: 'github.com',
+  GOMAXPROCS: '1',
+});
+
+const failure = (error: unknown, stderr = ''): GithubSourceError =>
+  new GithubSourceError(
+    classifyGhFailure((error as NodeJS.ErrnoException).code, stderr),
+  );
+
+/** A restart restores every watch at once. Unbounded, their state reads
+ * would together pass the service's memory limit. */
+const MAX_READS = 4;
+
 /** Bounded authenticated reads through the host's existing gh identity.
  * No shell, no URLs from event data, and no stderr/API body in diagnostics. */
-export function githubCommand(args: readonly string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'gh',
-      [...args],
-      {
-        timeout: 30_000,
-        maxBuffer: 16 * 1024 * 1024,
-        env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_HOST: 'github.com' },
-      },
-      (error, stdout) => {
-        if (error) reject(new Error('GitHub command failed'));
-        else resolve(stdout);
-      },
-    );
-  });
+export function githubReader({
+  timeout = 30_000,
+  maxBuffer = 16 * 1024 * 1024,
+} = {}): GithubPreviewRead & { stop(): void } {
+  let running = 0;
+  let stopped = false;
+  const waiting: (() => void)[] = [];
+  const gh = async (...args: string[]): Promise<unknown> => {
+    if (running < MAX_READS) running++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      // A place freed by the agent's stop must not start another read.
+      if (stopped) throw new GithubSourceError('read-failed');
+      return JSON.parse(await run(args));
+    } finally {
+      // Hand the place over, or give it back.
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+  const run = (args: string[]): Promise<string> =>
+    new Promise((resolve, reject) => {
+      try {
+        execFile(
+          'gh',
+          ['api', '--hostname', 'github.com', ...args],
+          { timeout, maxBuffer, env: ghEnv() },
+          (error, stdout, stderr) => {
+            if (!error) resolve(stdout);
+            // No code: killed by the timeout, not for too much output.
+            else if (error.killed && error.code === null)
+              reject(new GithubSourceError('timed-out'));
+            else reject(failure(error, stderr));
+          },
+        );
+      } catch (error) {
+        // Node throws some spawn errors, ENOMEM among them.
+        reject(failure(error));
+      }
+    });
+  return {
+    get: (path) => gh(path),
+    pages: async (path) =>
+      (await gh('--paginate', '--slurp', path)) as unknown[],
+    stop: () => {
+      stopped = true;
+    },
+  };
 }
-
-export const githubPreviewApi: GithubPreviewRead = {
-  get: async (path) =>
-    JSON.parse(await githubCommand(['api', '--hostname', 'github.com', path])),
-  pages: async (path) =>
-    JSON.parse(
-      await githubCommand([
-        'api',
-        '--hostname',
-        'github.com',
-        '--paginate',
-        '--slurp',
-        path,
-      ]),
-    ),
-};
 
 export interface PreviewListener {
   /** Resolves only after the first stream attachment. */
   ready: Promise<void>;
-  closed: Promise<void>;
+  /** Why it ended after attaching; undefined for its planned renewal. */
+  closed: Promise<GithubSourceFailure | undefined>;
   stop(): Promise<void>;
 }
 /** `reconnect`: gh's routine stream close, which it reattaches itself;
@@ -83,31 +125,43 @@ export function classifyPreviewStatus(
   return undefined;
 }
 
+const ATTACH_TIMEOUT_MS = 20_000;
+
+function spawnListener(resource: string) {
+  try {
+    return spawn(
+      'gh',
+      [
+        'event',
+        'listen',
+        '--resource',
+        resource,
+        '--event',
+        GITHUB_PREVIEW_EVENTS.join(','),
+        '--follow',
+        '--timeout',
+        '23h',
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'], env: ghEnv() },
+    );
+  } catch (error) {
+    throw failure(error);
+  }
+}
+
+/** `gh event listen` exits with this status when its --timeout is reached. */
+const LISTEN_TIMEOUT_EXIT = 8;
+
 export const openGithubPreviewListener: OpenPreviewListener = (
   resource,
   onAttach,
   onEvent,
   onDetach,
 ) => {
-  const child = spawn(
-    'gh',
-    [
-      'event',
-      'listen',
-      '--resource',
-      resource,
-      '--event',
-      GITHUB_PREVIEW_EVENTS.join(','),
-      '--follow',
-      '--timeout',
-      '23h',
-    ],
-    {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_HOST: 'github.com' },
-    },
-  );
+  const child = spawnListener(resource);
   let attached = false;
+  // Status lines since the last attachment, kept only to name a failure.
+  let said = '';
   let resolveReady: () => void;
   let rejectReady: (error: Error) => void;
   const ready = new Promise<void>((resolve, reject) => {
@@ -115,9 +169,12 @@ export const openGithubPreviewListener: OpenPreviewListener = (
     rejectReady = reject;
   });
   const timeout = setTimeout(() => {
-    rejectReady(new Error('GitHub stream attach timed out'));
+    const reason = classifyGhFailure(undefined, said);
+    rejectReady(
+      new GithubSourceError(reason === 'gh-failed' ? 'timed-out' : reason),
+    );
     child.kill('SIGTERM');
-  }, 30_000);
+  }, ATTACH_TIMEOUT_MS);
   const out = createInterface({ input: child.stdout });
   const err = createInterface({ input: child.stderr });
   out.on('line', (line) => {
@@ -133,6 +190,7 @@ export const openGithubPreviewListener: OpenPreviewListener = (
   });
   err.on('line', (line) => {
     const status = classifyPreviewStatus(line);
+    said = status === 'attached' ? '' : `${said}${line}\n`.slice(-65_536);
     if (status === 'reconnect' || status === 'error') onDetach?.(status);
     if (status !== 'attached') return;
     attached = true;
@@ -140,15 +198,16 @@ export const openGithubPreviewListener: OpenPreviewListener = (
     onAttach();
     resolveReady();
   });
-  const closed = new Promise<void>((resolve) => {
-    const finish = () => {
+  const closed = new Promise<GithubSourceFailure | undefined>((resolve) => {
+    const finish = (code?: string | number | null) => {
       clearTimeout(timeout);
       out.close();
       err.close();
-      if (!attached) rejectReady(new Error('GitHub stream unavailable'));
-      resolve();
+      const reason = classifyGhFailure(code, said);
+      if (!attached) rejectReady(new GithubSourceError(reason));
+      resolve(attached && code === LISTEN_TIMEOUT_EXIT ? undefined : reason);
     };
-    child.once('error', finish);
+    child.once('error', (error: NodeJS.ErrnoException) => finish(error.code));
     child.once('close', finish);
   });
   return {

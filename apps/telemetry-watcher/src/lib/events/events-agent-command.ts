@@ -47,7 +47,7 @@ import {
   type InboundDelivery,
 } from './delivery-agent';
 import {
-  githubPreviewApi,
+  githubReader,
   openGithubPreviewListener,
 } from './github-stream-process';
 import { fileGithubStreamCheckpoints } from './github-stream-state';
@@ -532,7 +532,7 @@ export async function executeEventsAgentCommand(
   const githubStreams = baseForwarder
     ? new GithubStreams({
         forwarder: baseForwarder,
-        api: githubPreviewApi,
+        api: githubReader(),
         checkpoints: fileGithubStreamCheckpoints(
           path.join(config.stateDirectory, EVENTS_STATE_SUBDIRECTORY),
         ),

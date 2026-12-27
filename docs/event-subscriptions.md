@@ -41,6 +41,29 @@ The host retries that cleanup with the original registration timestamp while
 the agent is running. It never retries without the guard or resends a successful
 session-end report to clean up listeners.
 
+## Refused pull request watches
+
+A pull request outside the App's repositories is watched by the host's events agent through its GitHub CLI. The agent confirms a watch only after the event stream is attached and the pull request's current state is read and accepted. It decides within 90 seconds, before the command gives up, so a watch that failed is never confirmed later. Otherwise `lcars watch` fails, removes the new registration and names the cause: `watch not confirmed (<reason>): <what it means>`. The agent's log carries the same `reason`.
+
+| Reason               | Cause                                                            |
+| -------------------- | ---------------------------------------------------------------- |
+| `host-limit`         | The service has no process or memory room for another listener   |
+| `gh-missing`         | The GitHub CLI is not installed for the service                  |
+| `gh-signed-out`      | Its login is missing or expired                                  |
+| `not-enabled`        | The account has no access to GitHub event subscriptions          |
+| `subscription-limit` | The account holds GitHub's maximum number of event subscriptions |
+| `rate-limited`       | The account is over its API rate limit                           |
+| `not-found`          | The account cannot see the pull request                          |
+| `timed-out`          | GitHub did not answer in time                                    |
+| `gh-failed`          | The GitHub CLI failed in another way                             |
+| `read-failed`        | The pull request's state was not readable                        |
+| `report-failed`      | LCARS did not accept that state                                  |
+| `reconnecting`       | The stream dropped while the watch was being confirmed           |
+
+Reasons come from this fixed list. GitHub's and the CLI's own output is neither logged nor shown.
+
+GitHub streams one pull request per request, so each watched pull request holds one `gh event listen` process, shared by the host's sessions. Every `gh` the agent starts runs with `GOMAXPROCS=1`: a listener then holds about 3 tasks and 15 MB, where Go's default took up to 16 tasks. State reads run at most four at a time, so a restart that restores every watch does not exceed the memory limit. The service's task and memory limits still bound how many pull requests a host can follow.
+
 ## Delivery channels
 
 The host submits a notice through the harness's own input API when it can.

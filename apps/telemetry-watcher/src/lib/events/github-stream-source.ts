@@ -61,6 +61,8 @@ export interface GithubPreviewRead {
   /** Relative, generated github.com REST paths only; pages flattens pagination. */
   get(path: string): Promise<unknown>;
   pages(path: string): Promise<unknown[]>;
+  /** Starts no further read. */
+  stop?(): void;
 }
 
 /** Validates the thin notification before any authenticated read. Neither
