@@ -561,12 +561,16 @@ answers with `lcars comment`.
   label so that they render as exactly their own text.
 
 - **Anchor kinds.** `image` `{ x, y }` in image pixels, `viewport`
-  `{ x, y, page }` as fractions of a PDF page, `table` `{ row, col }`, `json`
-  `{ pointer }`, `line` `{ line }`, `model3d` `{ position: [x, y, z] }`.
+  `{ x, y, page }` as fractions of a PDF page, `table`
+  `{ row, col, index }`, where `index` counts columns from 0 because names can
+  repeat, `json` `{ pointer }`, which writes a key containing `.`, `[` or `]` as
+  `["a.b"]`, `line` `{ line }`, `model3d` `{ position: [x, y, z] }`.
   `viewport` without `page` is an old HTML pin; nothing writes it any more.
+  Older table pins have no `index` and older pointers no quoted keys; both
+  still resolve by name.
 - **Threads.** The panel pages through `comments.list`, joins replies by
   `parentCommentId`, and offers reply, resolve and unresolve. Choosing a
-  comment's anchor shows that place in the file.
+  comment's anchor scrolls to that place in the file.
 
 ### 6.4 Layout
 
@@ -579,6 +583,7 @@ system setting.
 - Below 768px the comment panel starts closed, so the file has the whole
   screen. Opening it splits the height and keeps the file visible; closing it
   returns focus to the button. From 768px the panel starts open beside the file.
+- Closing the panel, or placing a pin while writing, keeps what was typed.
 - Pinning works with the panel closed: a bar at the bottom names the pinned
   place and opens the comment form.
 - Every control is at least 44px on touch, the page never scrolls sideways at
