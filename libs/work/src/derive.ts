@@ -6,6 +6,7 @@ import {
 } from '@agent-lcars/dispatch-contracts';
 import {
   type DeliveryBinding,
+  deliveryWaiting,
   type ProviderFallback,
   type Run,
   takesReply,
@@ -95,6 +96,8 @@ export interface ItemView {
   providerRouting?: Task['providerRouting'];
   /** The working agent reads a reply during its current run. */
   takesReplies?: true;
+  /** Why a retry would be refused. */
+  retryBlocked?: RetryBlocked;
   runs: ItemRunView[];
   sessions: ItemSessionView[];
 }
@@ -120,7 +123,23 @@ export interface WorkSummary {
   updatedAt: string;
   closedAt?: string;
   providerRouting?: Task['providerRouting'];
+  retryBlocked?: RetryBlocked;
   runs: ItemRunView[];
+}
+
+/** `job`: a repository job's run, retried only by a new occurrence.
+ *  `delivery`: its pull request is still being delivered, so only a reply
+ *  starts another run. */
+export type RetryBlocked = 'job' | 'delivery';
+
+function retryBlocked(
+  task: Task,
+  spec: StoredWorkSpec,
+  runs: readonly Run[],
+): RetryBlocked | undefined {
+  if ('jobOccurrence' in spec || runs.some((r) => r.params?.['jobOccurrence']))
+    return 'job';
+  return deliveryWaiting(task) ? 'delivery' : undefined;
 }
 
 export function workTitle(work: Pick<WorkSummary, 'spec' | 'issue'>): string {
@@ -210,11 +229,14 @@ function toItemHeader(
   WorkSummary,
   'state' | 'spec' | 'origin' | 'providerRouting' | 'createdAt' | 'updatedAt'
 > &
+  Pick<WorkSummary, 'retryBlocked'> &
   Partial<Pick<WorkSummary, 'closedAt' | 'issue'>> & { ordered: Run[] } {
   const payload = storedWorkPayloadSchema.parse(task.work);
   const ordered = [...runs].sort(compareRunOrder);
+  const blocked = retryBlocked(task, payload.spec, runs);
   return {
     state: deriveItemState(task, runs),
+    ...(blocked === undefined ? {} : { retryBlocked: blocked }),
     spec: payload.spec,
     origin: payload.origin,
     ...(task.issue === undefined ? {} : { issue: task.issue }),

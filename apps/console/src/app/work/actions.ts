@@ -28,6 +28,7 @@ import { forbiddenReason, isWorkOperatorPrincipal } from '@/lib/work-mint';
 import { workRouter } from '@/lib/work-router';
 
 import { context } from './context';
+import { inPlainWords } from './refusal-text';
 import type { ServerFunctionInput } from './server-function-input';
 
 const evidenceIntentSchema = z.strictObject({
@@ -247,22 +248,22 @@ async function createItemWithEvidenceUnsafe(form: FormData) {
 export async function cancelItem(
   input: ServerFunctionInput<typeof cancelItemFn>,
 ) {
-  return cancelItemFn(input);
+  return inPlainWords(await cancelItemFn(input));
 }
 export async function updateItem(
   input: ServerFunctionInput<typeof updateItemFn>,
 ) {
-  return updateItemFn(input);
+  return inPlainWords(await updateItemFn(input));
 }
 export async function redispatchItem(
   input: ServerFunctionInput<typeof redispatchItemFn>,
 ) {
-  return redispatchItemFn(input);
+  return inPlainWords(await redispatchItemFn(input));
 }
 export async function replyToWorkItem(
   input: ServerFunctionInput<typeof replyItemFn>,
 ) {
-  return replyItemFn(input);
+  return inPlainWords(await replyItemFn(input));
 }
 export async function getItem(input: ServerFunctionInput<typeof getItemFn>) {
   return getItemFn(input);

@@ -92,8 +92,10 @@ pull requests, automation failure groups and the link to Items.
   included. A row leads with the agent's question or the name of the check
   that failed and gives the task's title as context. A failed run leads
   with its task, because its last message is rarely a reason. These are
-  the only rows with an action control, named for the action (Answer,
-  Retry, Review). When nothing is waiting, say so in one line.
+  the only rows with an action control. The whole row opens the task, so
+  its control names what opening it is for (Answer, Review) and never an
+  operation it does not perform: a failed run's row says Review, not Retry.
+  When nothing is waiting, say so in one line.
 - **In progress** and **Results** rows are compact: the state first, then
   the title. A pull request names its own state (Agent working, Blocked,
   Checks failed, Draft, Checks running, Open); native work says Queued or
@@ -128,7 +130,13 @@ conversation.
 **Actions.** Open creation, edits, replies and follow-ups in dialogs.
 Use **Retry** for the same native retry action in Work, stopped-work rows and
 Full details, with **Retry requested** as its acceptance feedback. Keep the
-existing admission and session choices. The creation dialog is **New work**;
+existing admission and session choices. Never offer a Retry the server is
+known to refuse. The item read names why in `retryBlocked`: `job` for a
+repository job's run, which also takes no reply, so the page says to start a
+new run from Work → Jobs; `delivery` for an item whose pull request is still
+being delivered, which takes a reply instead, so the page says so. A refused
+request is explained in a sentence, never as the refusal code the API
+returns (`task-busy`). The creation dialog is **New work**;
 its submission says **Start work** for a change or **Start report** for a
 read-only report. Follow-up submission retains **Continue task** and
 **Create task**, which distinguish its two outcomes.

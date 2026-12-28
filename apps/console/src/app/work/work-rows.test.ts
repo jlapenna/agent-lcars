@@ -105,7 +105,7 @@ it('leads a parked row with its question and a failed row with its task', () => 
     action: 'Answer',
   });
   const failed = nativeRow(queueEntry(withResult('failed', 'Let me look.')));
-  expect(failed).toMatchObject({ preview: 'Let me look.', action: 'Retry' });
+  expect(failed).toMatchObject({ preview: 'Let me look.', action: 'Review' });
   expect(failed.lead).toBeUndefined();
 });
 

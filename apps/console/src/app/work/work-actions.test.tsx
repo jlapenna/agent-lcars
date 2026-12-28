@@ -107,6 +107,32 @@ describe('WorkActions', () => {
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
   });
+  it.each([
+    ['job', 'run of a repository job', false],
+    ['delivery', 'still being delivered', true],
+  ] as const)(
+    'replaces a %s retry the server would refuse with the reason',
+    (retryBlocked, reason, canReply) => {
+      const noop = vi.fn(async () => [null, undefined] as const);
+      render(
+        <MantineProvider>
+          <WorkActions
+            id="x"
+            state="failed"
+            retryBlocked={retryBlocked}
+            cancel={noop}
+            redispatch={noop}
+            reply={noop}
+          />
+        </MantineProvider>,
+      );
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reply' }) !== null).toBe(
+        canReply,
+      );
+      expect(screen.getByText(reason, { exact: false })).toBeVisible();
+    },
+  );
   it.each(['parked', 'failed'] as const)(
     'offers retry for %s and cancel unless settled',
     (state) => {

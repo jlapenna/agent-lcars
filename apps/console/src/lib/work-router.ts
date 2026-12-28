@@ -870,7 +870,8 @@ export const workRouter = os.router({
         runs.some((run) => Boolean(run.params?.['jobOccurrence']))
       )
         throw errors.CONFLICT({
-          message: 'Invoke a new occurrence from Jobs after retirement.',
+          message:
+            'This is a run of a repository job, so it cannot be retried. Start a new run from Work → Jobs.',
         });
       if (isSourceManagedWork(task.task.work))
         throw errors.CONFLICT({
