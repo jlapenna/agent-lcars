@@ -260,20 +260,14 @@ describe('priority inside provider-fair selection', () => {
       ...queued(issue, 'normal', pipeline),
       params: { mode: 'review' },
     });
-    for (const pipeline of ['codex', 'opencode', 'pi']) {
-      const active = {
-        ...review(1, pipeline),
-        queue: { state: 'claimed' as const },
-      };
-      expect(
-        selectFairQueuedRun([review(2, pipeline)], [active], [pipeline], NOW),
-      ).toBeUndefined();
-    }
-    // Codex shares its login while renewal is far off, so a second one fits.
     const active = {
       ...review(1, 'codex'),
       queue: { state: 'claimed' as const },
     };
+    expect(
+      selectFairQueuedRun([review(2, 'codex')], [active], ['codex'], NOW),
+    ).toBeUndefined();
+    // Codex shares its login while renewal is far off, so a second one fits.
     expect(
       selectFairQueuedRun(
         [review(2, 'codex')],

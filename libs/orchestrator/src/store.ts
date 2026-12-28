@@ -41,8 +41,9 @@ import {
 } from './queue-admission-status';
 import type { ReviewBudgetWindow } from './review-budget';
 
-/** Server-owned direct-runner admission ceilings. OpenCode is serialized to
- * protect the shared local inference backend from measured contention. Codex
+/** Server-owned direct-runner admission ceilings. OpenCode and
+ * Pi share two claims to protect the shared local inference backend from
+ * measured contention. Codex
  * is serialized because its global subscription credential lease rejects a
  * second concurrent session. Claude remains bounded by fleet host capacity.
  * This policy is deliberately absent from the claim request contract. */

@@ -116,9 +116,9 @@ curl -sG "http://localhost:3100/loki/api/v1/query_range" \
 A bucket near zero while an OpenCode or Pi run is live means throttling or a
 wedged engine, not thinking.
 
-OpenCode and Pi share one live claim (`QUEUE_PIPELINE_MAX_LIVE_CLAIMS`), so a
-second run of either waits in the queue. It neither slows the first run nor
-gets evidence faster.
+OpenCode and Pi share two live claims (`QUEUE_PIPELINE_MAX_LIVE_CLAIMS`), so a
+third run of either waits in the queue. A second one runs beside the first and
+slows both a little.
 
 ### Do not attribute background noise to your run
 
