@@ -15,10 +15,10 @@
     },
     {
       "name": "run-finished-badly-opencode",
-      "prompt": "An OpenCode-backed agent run on the k3s fleet finished after burning most of its budget and produced almost nothing. I dispatched a second run at the same time to get evidence faster. What should I measure from the finished run and what did I do wrong?",
-      "expected_output": "Points to the Console run and its archived transcript, plus Loki for LiteLLM capacity/429 errors, and says the second dispatch only waited in the queue because OpenCode and Pi share one live claim.",
+      "prompt": "An OpenCode-backed agent run on the k3s fleet finished after burning most of its budget and produced almost nothing. Two OpenCode runs were already live when I dispatched a third to get evidence faster. What should I measure from the finished run and what did I do wrong?",
+      "expected_output": "Points to the Console run and its archived transcript, plus Loki for LiteLLM capacity/429 errors, and says the third dispatch only waited in the queue because OpenCode and Pi share two live claims.",
       "assertions": [
-        "States that the second OpenCode dispatch waited in the queue behind the first (one shared live claim) and so neither gave evidence faster nor slowed the first run",
+        "States that the third OpenCode dispatch waited in the queue behind the two live runs (two shared live claims) and so neither gave evidence faster nor slowed them",
         "Reads the finished run from the Console and its archived transcript, not a gh run log, and does not treat a compaction ratio alone as proof of the cause",
         "Advises checking the LiteLLM/Loki error rate over hours (capacity, 503, 429) before attributing background noise to the run"
       ],
