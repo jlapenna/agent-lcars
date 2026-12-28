@@ -628,10 +628,23 @@ test('Developer workspace gives an interactive screen the full workspace on a wi
       .getByRole('dialog', { name: 'Cancel work?', exact: true })
       .getByRole('button', { name: 'Cancel work', exact: true })
       .click();
-    await expect(
-      form.getByRole('button', { name: 'Approve plan' }),
-    ).toBeDisabled();
-    expect((await form.boundingBox())?.width).toBeGreaterThan(1200);
+    const status = page.getByRole('complementary', {
+      name: 'Current status and actions',
+    });
+    await expect(status.getByText('Canceled', { exact: true })).toBeVisible();
+    // Cancellation retires unanswered forms, rather than disabling them.
+    await expect(form).toHaveCount(0);
+    const statusBounds = await status.boundingBox();
+    const historyBounds = await page
+      .getByRole('region', { name: 'Conversation', exact: true })
+      .boundingBox();
+    expect(statusBounds).not.toBeNull();
+    expect(historyBounds).not.toBeNull();
+    if (!statusBounds || !historyBounds)
+      throw new Error('Status and conversation must have measurable bounds');
+    expect(historyBounds.x + historyBounds.width).toBeLessThanOrEqual(
+      statusBounds.x,
+    );
   } finally {
     await cleanup();
   }
