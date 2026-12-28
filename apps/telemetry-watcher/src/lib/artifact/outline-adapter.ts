@@ -42,21 +42,33 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.txt': 'text/plain',
 };
 
-const VIEWABLE_EXTS = new Set([
-  '.pdf',
-  '.stl',
-  '.3mf',
-  '.step',
-  '.stp',
-  '.tsv',
-  '.csv',
-  '.json',
-  '.html',
-  '.htm',
-]);
+/**
+ * What `share-viewer` renders, apart from Markdown, which is inlined below.
+ * tools/contract-tests/artifact-viewer-types.test.ts keeps this equal to the
+ * viewer's own surfaces (docs/artifacts.md §5.2).
+ */
+export const VIEWABLE_EXTS: ReadonlySet<string> = new Set(
+  [
+    ...['html', 'htm', 'pdf', 'stl', '3mf', 'step', 'stp'],
+    ...['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'],
+    ...['csv', 'tsv', 'jsonl', 'ndjson', 'json'],
+    ...['txt', 'log', 'diff', 'patch', 'yaml', 'yml', 'toml', 'ini', 'env'],
+    ...['sql', 'py', 'ts', 'tsx', 'js', 'jsx', 'go', 'rs', 'sh', 'xml', 'css'],
+  ].map((ext) => `.${ext}`),
+);
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
-const MARKDOWN_EXTS = new Set(['.md', '.markdown']);
+export const MARKDOWN_EXTS = new Set(['.md', '.markdown']);
+
+/**
+ * Reads the extension as the viewer's `extensionOf` does. `path.extname` finds
+ * none in a dotfile such as `.env`, which the viewer renders.
+ */
+function fileExtension(filePath: string): string {
+  const name = path.basename(filePath);
+  const dot = name.lastIndexOf('.');
+  return dot === -1 ? '' : name.slice(dot).toLowerCase();
+}
 
 const ASCII_PUNCTUATION = new Set(
   '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~'.split(''),
@@ -842,7 +854,7 @@ async function uploadAttachment(
   sha256: string;
 }> {
   const name = path.basename(filePath);
-  const ext = path.extname(name).toLowerCase();
+  const ext = fileExtension(name);
   const mimeType = MIME_BY_EXT[ext] ?? 'application/octet-stream';
   const { bytes, sha256 } = sha256File(filePath);
 
@@ -925,12 +937,15 @@ function buildFileLines(
   const lines: string[] = [];
   const entries: ArtifactFileEntry[] = [];
   for (const u of uploads) {
-    const ext = path.extname(u.name).toLowerCase();
+    const ext = fileExtension(u.name);
     const downloadUrl = `${origin}/api/attachments.redirect?id=${encodeURIComponent(u.id)}`;
     let itemViewerUrl: string | undefined;
     if (IMAGE_EXTS.has(ext) && !viewerSlug) {
-      lines.push(`![${u.name}](${downloadUrl})`);
-    } else if (VIEWABLE_EXTS.has(ext) || viewerSlug) {
+      // A paragraph of its own, not part of the list item before or after it.
+      if (lines.length > 0) lines.push('');
+      lines.push(`![${u.name}](${downloadUrl})`, '');
+    }
+    if (VIEWABLE_EXTS.has(ext) || viewerSlug) {
       const params = new URLSearchParams({
         doc: docId,
         att: u.id,
@@ -998,7 +1013,7 @@ export async function publishOutline(
   const markdownPaths: string[] = [];
   const attachPaths: string[] = [];
   for (const filePath of options.files) {
-    if (MARKDOWN_EXTS.has(path.extname(filePath).toLowerCase())) {
+    if (MARKDOWN_EXTS.has(fileExtension(filePath))) {
       markdownPaths.push(filePath);
     } else {
       attachPaths.push(filePath);
