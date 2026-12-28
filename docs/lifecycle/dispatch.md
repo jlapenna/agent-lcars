@@ -38,8 +38,9 @@ first group that has one:
    [limits](../code-review-qualification.md#emergency-code-review-stop): two at
    a time on a provider and four in all.
 2. **Work on an open pull request**: remediation, dependency qualification, an
-   agent label or a reply on the pull request. These runs carry
-   `params.pullRequestWork: 'true'`, and their retries and fallbacks keep it.
+   agent label, a reply from GitHub or the Console, or a retry on the pull
+   request. Admission marks these runs `params.pullRequestWork: 'true'`, and
+   their automatic retries, fallbacks and dependency resumes keep the mark.
 3. **Everything else**: new implementation, recipes, summaries and background
    jobs.
 
