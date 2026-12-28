@@ -6,7 +6,7 @@
 <title>Work · LCARS</title>
 <link rel="stylesheet" href="./lcars-core.css">
 <style>
-/* Developer Work — a single reading column. Shared faces and palette live in lcars-core. */
+/* Developer Work. Shared faces and palette live in lcars-core. */
 :root {
   --bg: var(--surface);
   --fg: var(--ink);
@@ -218,6 +218,19 @@ a.pull, button.pull { position: relative }
 .filter-note span { overflow-wrap: anywhere }
 
 /* Focused task and linked output */
+#workspace:has(.detail) .container { max-width: none }
+.task-body { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start }
+.task-status { container-type: inline-size; overflow-wrap: anywhere }
+.task-main { min-width: 0; overflow-wrap: anywhere }
+.task-main :is(pre, table, iframe, figure, img, video) { max-width: 100% }
+.task-main :is(ul, ol, blockquote) { max-width: 72ch }
+@container (min-width: 72rem) {
+  .task-body { grid-template-columns: minmax(0, 1fr) clamp(20rem, 28cqi, 24rem); gap: var(--gap-lg) }
+  .task-status { grid-area: 1 / 2 }
+  .task-status.fits { position: sticky; top: calc(var(--arm-h) + var(--title-h) + var(--gap-md)) }
+  .task-main { grid-area: 1 / 1; border-top: 1px solid var(--border) }
+  .task-main :is(.thread, .result) { padding-top: var(--gap-md) }
+}
 .back { margin-top: 18px; padding-inline: 0; gap: 8px }
 .task-nav { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-top: 12px }
 .task-nav .back { margin: 0; min-height: var(--target-min) }
@@ -240,15 +253,19 @@ a.pull, button.pull { position: relative }
 .back:hover { border-color: transparent; text-decoration: underline }
 .detail { padding-block: 20px }
 .detail h2 { font-size: clamp(1.375rem,3vw,var(--text-2xl)); text-transform: none; letter-spacing: .01em }
-.detail-head, .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px }
 .detail-head { padding-bottom: 16px }
-.detail-head .sub { flex-wrap: wrap }
+.detail-head .sub { margin-top: 10px }
+.detail-head p { max-width: 72ch }
+.detail-head .ask { color: var(--warn-ink) }
+:root[data-mantine-color-scheme='light'] .detail-head .done { color: color-mix(in srgb, var(--teal) 45%, black) }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0 }
 .change { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding-block: 16px; border-block: 1px solid var(--border) }
 .change > div:first-child { flex: 1 1 24rem; min-width: 0 }
 .change h3, .thread h3.thread-title { font: 600 var(--text-lg)/1.4 var(--font-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase }
 .change h3 { margin-bottom: 6px; color: var(--muted) }
 .change p { max-width: 68ch; font-size: var(--text-lg) }
-.detail .actions { min-width: 0 }
+.change ul { padding-inline-start: 1.25rem; margin-block: 8px 16px; max-width: 72ch }
+.change p + p { margin-top: 8px }
 .delivery { padding: 16px 0; border-bottom: 1px solid var(--border) }
 .delivery h3 { font: 600 var(--text-lg)/1.4 var(--font-display); text-transform: uppercase; letter-spacing: var(--tracking-display) }
 .delivery .row-between { flex-wrap: wrap; gap: 4px 12px }
@@ -257,7 +274,7 @@ a.pull, button.pull { position: relative }
 .stages strong { color: var(--fg); font-weight: 500 }
 .stages .unknown { color: var(--muted); border-color: var(--edge) }
 .passed { color: var(--ok) }
-.evidence { margin-top: 12px; display: grid; gap: 4px; overflow-wrap: anywhere }
+.evidence { margin-top: 12px; display: grid; gap: 4px; overflow-wrap: anywhere; max-width: 72ch; scroll-margin-block: var(--gap-md) }
 @container (max-width: 38rem) {
   .stages { grid-template-columns: minmax(0,1fr); gap: 0; margin-top: 6px }
   .stages li { grid-template-columns: minmax(0,1fr) auto; align-items: center; border: 0; border-bottom: 1px solid var(--hairline-subtle); padding: 5px 0 }
@@ -267,23 +284,25 @@ a.pull, button.pull { position: relative }
 .origins { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-block: 8px; border-bottom: 1px solid var(--border) }
 .origins .btn { padding: 6px 8px; font-size: var(--text-md); color: var(--fg); border-color: var(--border) }
 .origins .btn:hover { border-color: var(--edge); text-decoration: underline; text-underline-offset: 3px }
-.origins .meta { margin-right: 4px }
-@container (max-width: 30rem) {
-  .origins .meta { flex-basis: 100% }
-  .origins .btn { flex: 1 1 auto }
-}
+.origins .sources { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px }
 .source-note { margin-top: 6px; overflow-wrap: anywhere }
 .input { min-width: 0 }
 #origin { min-height: 4.5rem; resize: vertical; line-height: 1.45; overflow-wrap: anywhere; field-sizing: content }
 .detail .btn, .detail .output { min-height: var(--target-min) }
-.thread { padding-top: 24px }
-.thread .turn:first-of-type { padding-top: 16px }
+.thread { container: conversation / inline-size; padding-top: 24px }
+.round:first-of-type .turn:first-child { padding-top: 16px }
+@container conversation (min-width: 72rem) {
+  .round.paired {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    column-gap: var(--gap-lg); border-bottom: 1px solid var(--border);
+  }
+  .round.paired .turn { border-bottom: 0 }
+  .round.paired:first-of-type .turn { padding-top: 16px }
+}
 .cancelled { color: var(--muted) }
 .btn.stop { border-color: var(--fail-ink); color: var(--fail-ink) }
 .btn.stop:hover { border-color: var(--fg); color: var(--fg) }
 #notice { overflow-wrap: anywhere }
-.detail-head > div:first-child { flex: 1 1 340px; min-width: 0 }
-.detail-head .sub { margin-top: 10px }
 .turn { display: grid; grid-template-columns: 32px minmax(0,1fr); gap: 14px; padding-block: 26px; border-bottom: 1px solid var(--border) }
 .turn p, .result p, .dialog-body p { font-size: var(--text-lg); line-height: 1.6; white-space: pre-wrap; max-width: 72ch }
 .turn p { margin-top: 8px }
@@ -294,7 +313,6 @@ a.pull, button.pull { position: relative }
 .result h3 { font-weight: 600; margin-bottom: 4px }
 pre { padding: 16px; border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: var(--surface-tint); font: var(--text-md)/1.8 var(--font-mono) }
 .add { color: var(--ok) }
-.detail .actions { justify-content: flex-start; gap: 12px }
 .wrap { overflow-wrap: anywhere }
 dialog { background: var(--float); color: var(--fg); border: 1px solid var(--edge); padding: 0; max-height: 90dvh; width: min(536px, 94vw); max-width: 100%; border-radius: var(--radius) }
 dialog::backdrop { background: color-mix(in srgb,var(--surface) 78%,transparent) }
@@ -361,6 +379,14 @@ summary:hover { color: var(--fg) }
   .section, .section + .section { padding-top: 16px }
   .turn { gap: 10px; padding-block: 18px }
   .detail { padding-top: 12px }
+}
+@media (max-height: 42em) {
+  .task-nav { padding-top: 0 }
+  .detail { padding-top: var(--gap-xs) }
+  .detail-head { padding-bottom: var(--gap-xs) }
+  .detail-head .sub { margin-top: 4px }
+  .change { padding-block: var(--gap-sm); row-gap: var(--gap-xs) }
+  .change ul { margin-block: 4px var(--gap-sm) }
 }
 @media (max-width: 30em) {
   .dialog-top,.dialog-body,.dialog-foot { padding: 12px 16px }
@@ -612,8 +638,21 @@ function list(){
   const note=query?`<div class="row filter-note"><span>Search results for “${escapeText(query)}”</span><button data-action="clear" data-od-id="clear-search" class="btn btn-ghost">${icon('close')}Clear search</button></div>`:'';
   return note+(content||`<section class="section blank" data-od-id="empty"><h2 data-od-id="empty-title">${views[active]}</h2><p>${query?'No matching tasks.':active==='needs'?'Nothing needs you.':'No tasks in this view.'}</p><button class="btn btn-secondary" data-od-id="show-all" data-action="show-all">Show all work</button></section>`);
 }
-function turn(who,text,when=''){
-  return `<article class="turn"><div class="avatar">${who==='You'?icon('user'):signal}</div><div><div class="row"><h3>${who}</h3><span class="meta num">${escapeText(when)}</span></div><p>${escapeText(text)}</p></div></article>`;
+function turn({who,text,at},index){
+  return `<article class="turn" data-od-id="turn-${index}"><div class="avatar">${who==='You'?icon('user'):signal}</div><div><div class="row"><h3>${escapeText(who)}</h3>${at?`<span class="meta num">${escapeText(at)}</span>`:''}</div><p>${escapeText(text)}</p></div></article>`;
+}
+function conversation(t){
+  const turns=[{who:'You',text:t.request}];
+  if(t.message)turns.push({who:'Agent',text:t.message+(t.context?'\n\n'+t.context:''),at:t.age});
+  turns.push(...(t.thread||[]));
+  const rounds=[];
+  for(let i=0;i<turns.length;){
+    const paired=turns[i].who==='You'&&turns[i+1]?.who==='Agent';
+    const reply=paired?turn(turns[i+1],i+1):'';
+    rounds.push(`<div class="round${paired?' paired':''}" data-od-id="round-${i}">${turn(turns[i],i)}${reply}</div>`);
+    i+=paired?2:1;
+  }
+  return rounds.join('');
 }
 function queuePosition(t){
   if(active!=='needs'||!t||output)return;
@@ -651,7 +690,9 @@ function origins(t){
   const follow=t.kind==='done'?'':`<button class="btn" data-action="follow-up" data-id="${t.id}" aria-haspopup="dialog">Follow up</button>`;
   const buttons=Object.entries(sourceOptions(t)).filter(([key])=>key!=='fix'&&key!=='task'&&(key!=='pr'||!deliveries[t.pr]?.failedCheck)).map(([key,item])=>
     `<button class="btn" aria-haspopup="dialog" data-action="derive" data-from="${key}" data-od-id="from-${key}" aria-label="New work from ${item.label}">${icon(key==='pr'?'pull':key==='issue'?'source':'file')}${item.label}</button>`);
-  return `<div class="origins" data-od-id="new-work-from">${follow}<span class="meta">New work from</span>${buttons.join('')}</div>`;
+  if(!follow&&!buttons.length)return '';
+  const sources=buttons.length?'<div class="sources"><span class="meta">New work from</span>'+buttons.join('')+'</div>':'';
+  return `<div class="origins" data-od-id="new-work-from">${follow}${sources}</div>`;
 }
 function deliveryStrip(t){
   if(!t.pr)return '';
@@ -712,24 +753,35 @@ function decision(t){
 function detail(t){
   const artifact=t.pr?'Pull request #'+t.pr:'Report';
   const summary=output?`${artifact} · ${t.title}`:t.title;
-  const messages=turn('You',t.request)+(t.message?turn('Agent',t.message+(t.context?'\n\n'+t.context:''),t.age):'')+
-    (t.thread||[]).map(m=>turn(m.who,m.text,m.at)).join('');
   const result=t.pr?`<div class="stack result"><h3>Changes</h3><code>${t.file}</code><pre><span class="failed">− ${escapeText(t.before)}</span>\n<span class="add">+ ${escapeText(t.after)}</span></pre></div>`:
     `<div class="stack result">${(t.report||[]).map(([heading,text])=>`<div><h3>${heading}</h3><p>${text}</p></div>`).join('')}</div>`;
   return `<nav class="task-nav" aria-label="Task navigation" data-od-id="task-nav"><a class="back btn btn-ghost" data-od-id="back-list" href="${escapeText(url())}">${icon('back')}Back to ${active==='overview'?'work':views[active].toLowerCase()}</a>
       ${queueControls(t)}</nav>
     <section class="section detail" data-od-id="detail-${t.id}">
-      <div class="detail-head"><div><h2 data-od-id="task-title">${escapeText(summary)}</h2>
+      <div class="detail-head"><h2 data-od-id="task-title">${escapeText(summary)}</h2>
         <div class="meta sub">${reference(t)}${dot}<span>${t.type||'Change'}</span>${dot}<span class="${t.kind}">${t.pr?deliveryStatus(t):output?'Example output':t.kind==='failed'?'Manual task failed':t.stage||views[stageOf(t)]}</span></div>
         ${t.origin?`<p class="meta source-note">Source · <span class="num">${escapeText(t.origin)}</span></p>`:''}
         ${t.branch?`<p class="meta">Base branch · ${escapeText(t.branch)}</p>`:''}
-      </div></div>
-      ${t.kind==='ask'&&t.options?decision(t):`<div class="change" data-od-id="latest-change"><div><h3 data-od-id="change-heading">What changed</h3><p>${escapeText(changed(t))}</p></div>${nextActions(t)}</div>`}
-      ${deliveryStrip(t)}
-      ${origins(t)}
-      ${output?result+`<a class="btn btn-ghost back" data-od-id="conversation" href="${escapeText(url(active,repo,t.id))}">${icon('back')}View conversation</a>`:`<div class="thread" data-od-id="conversation-thread"><h3 class="thread-title" data-od-id="thread-title">Conversation</h3>${messages}</div>`}
+      </div>
+      <div class="task-body" data-od-id="task-body">
+        <aside class="task-status" data-od-id="task-status" aria-label="Task status">
+          ${t.kind==='ask'&&t.options?decision(t):`<div class="change" data-od-id="latest-change"><div><h3 data-od-id="change-heading">What changed</h3><p>${escapeText(changed(t))}</p></div>${nextActions(t)}</div>`}
+          ${deliveryStrip(t)}
+          ${origins(t)}
+        </aside>
+        <div class="task-main" data-od-id="task-main">
+          ${output?result+`<a class="btn btn-ghost back" data-od-id="conversation" href="${escapeText(url(active,repo,t.id))}">${icon('back')}View conversation</a>`:`<div class="thread" data-od-id="conversation-thread"><h3 class="thread-title" data-od-id="thread-title">Conversation</h3>${conversation(t)}</div>`}
+        </div>
+      </div>
     </section>`;
 }
+// Keep short panels in reach. Longer ones scroll with the document, including their evidence.
+function fitStatus(){
+  const panel=main.querySelector('.task-status');
+  if(panel)panel.classList.toggle('fits',panel.offsetHeight+$('.topnav').offsetHeight+32<=window.innerHeight);
+}
+const panelSize=new ResizeObserver(fitStatus);
+window.addEventListener('resize',fitStatus);
 function render(){
   closeMenu();
   dismissDrawer();
@@ -742,7 +794,9 @@ function render(){
   output=selected?.kind==='done' && part==='output';
   $('#rail').innerHTML=rail();
   $('#scope').innerHTML=icon('repo')+`<span>${repos[repo]||'All repositories'}</span>`+icon('down');
+  panelSize.disconnect();
   main.innerHTML=selected?detail(selected):list();
+  if(selected)panelSize.observe(main.querySelector('.task-status'));
   document.title=(selected?.title||'Work')+' · LCARS';
   main.querySelectorAll('h3:not([data-od-id])').forEach((el,i)=>el.dataset.odId='detail-heading-'+i);
   const returning=prior&&!selected&&scoped(prior);
