@@ -41,6 +41,32 @@ async function draftReply(value: string) {
 }
 
 describe('WorkActions', () => {
+  it('renders the last response in Reply and keeps the draft literal', async () => {
+    render(
+      <MantineProvider>
+        <WorkActions
+          id="ID1"
+          state="parked"
+          cancel={vi.fn()}
+          redispatch={vi.fn()}
+          reply={vi.fn()}
+          context={{
+            title: 'Review',
+            message:
+              '**Ready**\n\n- See [report](https://example.org/report)\n- ![pixel](https://example.org/p.png)',
+          }}
+        />
+      </MantineProvider>,
+    );
+    await draftReply('Check **this**.');
+    expect(screen.getByRole('link', { name: 'report' })).toHaveAttribute(
+      'href',
+      'https://example.org/report',
+    );
+    expect(screen.getByText('Ready').tagName).toBe('STRONG');
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveValue('Check **this**.');
+  });
   it('keeps a follow-up instruction when another round arrives before submission', async () => {
     const props = {
       id: 'ID1',

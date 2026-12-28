@@ -18,6 +18,13 @@ import {
 } from './inbox-card';
 import { NativeDecisionDetail } from './native-decision';
 
+vi.mock('./lazy-console-markdown', async () => ({
+  LazyConsoleMarkdown: (
+    await vi.importActual<typeof import('./console-markdown')>(
+      './console-markdown',
+    )
+  ).ConsoleMarkdown,
+}));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const card: NativeDecisionCard = {
   kind: 'decision',
@@ -168,7 +175,7 @@ describe('native decision Reply', () => {
               ok: true,
               summary: 'park',
               message:
-                'Human ask: Approve the staged cutover.\n\nValidation passed.',
+                'Human ask: Approve the **staged** cutover.\n\nValidation passed.',
             },
           },
         ],
@@ -190,6 +197,9 @@ describe('native decision Reply', () => {
       screen.getByRole('link', { name: /Approve the staged cutover/ }),
     ).toHaveTextContent(ask);
     expect(screen.getByLabelText('Human ask')).toHaveTextContent(ask);
+    expect(
+      within(screen.getByLabelText('Human ask')).getByText('staged').tagName,
+    ).toBe('STRONG');
     expect(screen.getByText(/Validation passed/)).toBeVisible();
     expect(screen.queryByText('A generic summary.')).toBeNull();
   });

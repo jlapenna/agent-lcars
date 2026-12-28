@@ -210,7 +210,7 @@ describe('TaskDetailHistory', () => {
       result: {
         ok: false,
         summary: 'Recipe coverage incomplete',
-        message: '# Backup capacity\n\nOne host was offline.',
+        message: '# Backup **capacity**\n\nOne host was offline.',
         ref: 'job-result:' + 'a'.repeat(64),
         relatedRefs: ['https://example.org/evidence'],
       },

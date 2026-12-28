@@ -49,7 +49,7 @@ import {
   type WatchedRepo,
 } from '../lib/watched-repo';
 import { formatStartTime } from './format';
-import { LazyConsoleMarkdown } from './lazy-console-markdown';
+import { ReplyContext } from './item/reply-context';
 import { NewSessionCheckbox } from './new-session-checkbox';
 import {
   readQuickTaskPreferences,
@@ -649,18 +649,7 @@ export function QuickTaskDialog({
             <Text component="a" href={followUp.sourceHref} fw={600}>
               {followUp.context.title}
             </Text>
-            {followUp.context.message && (
-              <Text
-                component="div"
-                className="conversation"
-                size="sm"
-                style={{ maxHeight: '25dvh', overflow: 'auto' }}
-              >
-                <LazyConsoleMarkdown hideImages>
-                  {followUp.context.message}
-                </LazyConsoleMarkdown>
-              </Text>
-            )}
+            <ReplyContext message={followUp.context.message} />
             {followUp.continueTask && watchedRepos.length > 0 ? (
               <Radio.Group
                 aria-label="Follow-up outcome"

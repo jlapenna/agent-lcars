@@ -3,10 +3,13 @@
 import { Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
 import type { ReactNode } from 'react';
 
+import { ReplyContext } from './reply-context';
+
 /** The caller owns the draft and admission so closing the dialog never
  * discards a reply or changes which service receives it. */
 export function ReplyDialog({
   context,
+  instruction,
   title,
   submitLabel,
   inputLabel,
@@ -22,7 +25,8 @@ export function ReplyDialog({
   title?: string;
   submitLabel?: string;
   inputLabel?: string;
-  context?: { title: string; message?: string };
+  context?: { title: string; message?: string; options?: string[] };
+  instruction?: string;
   followUp?: boolean;
   opened: boolean;
   pending: boolean;
@@ -46,19 +50,8 @@ export function ReplyDialog({
             {context.title}
           </Text>
         )}
-        {context?.message && (
-          <Text
-            size="sm"
-            style={{
-              maxHeight: '25dvh',
-              overflow: 'auto',
-              whiteSpace: 'pre-wrap',
-              overflowWrap: 'anywhere',
-            }}
-          >
-            {context.message}
-          </Text>
-        )}
+        <ReplyContext message={context?.message} options={context?.options} />
+        {instruction && <Text size="sm">{instruction}</Text>}
         <Textarea
           data-autofocus
           label={inputLabel ?? 'Reply to the agent'}

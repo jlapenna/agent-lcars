@@ -8,6 +8,7 @@ import { actionItemFromGithubAnchorProjection } from '../../lib/action-items';
 import { agentEventSubscriptionStore } from '../../lib/agent-event-store';
 import { getCachedQueueItems } from '../../lib/dashboard-data';
 import { itemHref } from '../../lib/item-href';
+import { markdownText } from '../../lib/markdown-preview';
 import { readNativeEventWait } from '../../lib/native-event-wait';
 import { getTaskDetail } from '../../lib/task-detail';
 import { repoKey, type WatchedRepo } from '../../lib/watched-repo';
@@ -223,8 +224,9 @@ function taskUpdate(
         : 'Reply accepted. Waiting for the agent to start.',
     };
   }
-  const message = latest?.result?.message;
-  if (summary) return { headline: summary, attention: true };
+  const message =
+    latest?.result?.message && markdownText(latest.result.message);
+  if (summary) return { headline: markdownText(summary), attention: true };
   if (kind === 'task' && item?.state === 'parked')
     return {
       headline:

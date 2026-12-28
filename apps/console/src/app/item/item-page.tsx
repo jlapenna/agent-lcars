@@ -14,6 +14,7 @@ import { ArtifactList } from '@/components/artifact-list';
 import type { ItemAnchor } from '../../lib/item-href';
 import { itemTimeline } from '../../lib/item-timeline';
 import type { LogicalWork, LogicalWorkState } from '../../lib/logical-work';
+import { markdownText } from '../../lib/markdown-preview';
 import type { TaskDetailResult } from '../../lib/task-detail';
 import {
   replyOptions,
@@ -21,6 +22,7 @@ import {
   type WatchedRepo,
 } from '../../lib/watched-repo';
 import { PipelineBadge } from '../agent-activity-panel';
+import { ConsoleMarkdown } from '../console-markdown';
 import { ConsoleWorkspace } from '../console-workspace';
 import { IssueSourcePanel } from '../issue-source';
 import { ItemOverflowMenu } from '../item-overflow-menu';
@@ -227,7 +229,9 @@ function nativeSections(
     source: item.issue ? (
       <IssueSourcePanel issue={item.issue} />
     ) : sourceManaged || item.spec.pipeline === 'goose' || !canOperate ? (
-      <Text>{item.spec.description}</Text>
+      <div className="conversation">
+        <ConsoleMarkdown hideImages>{item.spec.description}</ConsoleMarkdown>
+      </div>
     ) : item.state === 'running' ? undefined : (
       <EditWork
         id={item.id}
@@ -335,7 +339,7 @@ function githubSections(task: GithubItemDetail, isAdmin: boolean): Sections {
           {spec.title}
         </Text>
         <Text size="sm" c="dimmed" lineClamp={3}>
-          {spec.description}
+          {markdownText(spec.description)}
         </Text>
       </div>
     ),

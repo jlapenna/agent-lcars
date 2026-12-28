@@ -67,6 +67,9 @@ it('keeps identifiers, code and globs as written', () => {
   expect(preview('Set max_retries in **`*.config.ts`** under /tmp/*.d')).toBe(
     'Set max_retries in *.config.ts under /tmp/*.d',
   );
+  expect(preview('> - [x] _Checked_ [the PR](https://example.org/pr)')).toBe(
+    '☑ Checked the PR',
+  );
   expect(preview('**Done** after 2 * 3 runs, ~~not~~ *really*.')).toBe(
     'Done after 2 * 3 runs, not really.',
   );

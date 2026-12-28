@@ -54,7 +54,9 @@ function Turn({
       <div className="conversation">
         {reply ? (
           <>
-            <p>{reply.question}</p>
+            <LazyConsoleMarkdown hideImages httpsOnly>
+              {reply.question}
+            </LazyConsoleMarkdown>
             <dl>
               {reply.answers.map(([name, value]) => (
                 <div key={name}>

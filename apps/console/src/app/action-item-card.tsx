@@ -51,7 +51,7 @@ import {
   replyToItem,
 } from './actions';
 import { githubIssueUrl } from './format';
-import { HumanDecisionButtons } from './human-decision-buttons';
+import { HumanAsk, HumanDecisionButtons } from './human-decision-buttons';
 import { HumanNeededSummary } from './human-needed-summary';
 import { ActionItemSummary } from './item/item-summary';
 import { ItemOverflowMenu } from './item-overflow-menu';
@@ -758,11 +758,7 @@ export function ActionItemCard({
         )}
 
         {asked && <AgentForm view={asked} disabled={!ready} />}
-        {decision && (
-          <Text size="sm" fw={600} aria-label="Human ask">
-            {decision.ask}
-          </Text>
-        )}
+        {decision && <HumanAsk ask={decision.ask} />}
         {decision && (
           <HumanDecisionButtons
             decision={decision}
