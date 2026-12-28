@@ -5625,6 +5625,12 @@ a.lcars-readout .lcars-readout__detail {
   }
 }
 
+/* A full-view dialog keeps its title, close action and form in one reading
+   column; the sheet itself still fills the viewport. */
+.lcars-full-dialog {
+  padding-inline: max(var(--mantine-spacing-md), (100% - 56rem) / 2);
+}
+
 .dialog-settings,
 .dialog-outcome {
   display: grid;

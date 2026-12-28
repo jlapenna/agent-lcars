@@ -110,11 +110,11 @@ export interface QuickTaskFollowUp {
  * Creates a native Work item from Developer and dispatches it through
  * the canonical Work API.
  *
- * A centered Modal rather than a Popover: an autosizing Popover grows and
- * shifts position as its content grows, so pasting a long description made
- * the whole dropdown jump around under the cursor - see #2773. A centered
- * Modal does not have that jump problem, so it does not need to be
- * full-screen - see #267.
+ * A Modal rather than a Popover: an autosizing Popover grows and shifts
+ * position as its content grows, so pasting a long description made the
+ * whole dropdown jump around under the cursor - see #2773. New work takes
+ * the full view so creation has room to grow; a follow-up stays centered
+ * over the task it continues.
  */
 export function QuickTaskDialog({
   watchedRepos,
@@ -641,6 +641,12 @@ export function QuickTaskDialog({
       onClose={close}
       title={followUp ? 'Follow up' : 'New work'}
       size="lg"
+      fullScreen={!followUp}
+      classNames={
+        followUp
+          ? undefined
+          : { header: 'lcars-full-dialog', body: 'lcars-full-dialog' }
+      }
       closeButtonProps={{ 'aria-label': 'Close' }}
     >
       <Stack gap="sm">
@@ -706,8 +712,8 @@ export function QuickTaskDialog({
               : 'What should change? How will you know it works?'
           }
           autosize
-          minRows={4}
-          maxRows={10}
+          minRows={followUp ? 4 : 10}
+          maxRows={followUp ? 10 : 24}
         />
         {continuingTask && (
           <>

@@ -102,6 +102,11 @@ describe('Task follow-up', () => {
     );
   }
 
+  it('stays centered over the task it continues', async () => {
+    await openFollowUp();
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('data-full-screen');
+  });
+
   it('renders the latest response as Markdown without loading remote images', async () => {
     const options = followUp();
     options.context.message =
@@ -445,6 +450,22 @@ describe('New work creation', () => {
         title: 'Fix the flaky test',
       }),
     );
+  });
+
+  it('gives New work the full view', async () => {
+    render(
+      <MantineProvider>
+        <QuickTaskButton watchedRepos={[REPO]} />
+      </MantineProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'New work' }));
+    expect(
+      await screen.findByRole(
+        'dialog',
+        { name: 'New work' },
+        { timeout: 5_000 },
+      ),
+    ).toHaveAttribute('data-full-screen', 'true');
   });
 
   it('creates one repository-explicit native work item', async () => {
