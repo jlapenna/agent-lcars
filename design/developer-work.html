@@ -289,16 +289,8 @@ a.pull, button.pull { position: relative }
 .input { min-width: 0 }
 #origin { min-height: 4.5rem; resize: vertical; line-height: 1.45; overflow-wrap: anywhere; field-sizing: content }
 .detail .btn, .detail .output { min-height: var(--target-min) }
-.thread { container: conversation / inline-size; padding-top: 24px }
-.round:first-of-type .turn:first-child { padding-top: 16px }
-@container conversation (min-width: 72rem) {
-  .round.paired {
-    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    column-gap: var(--gap-lg); border-bottom: 1px solid var(--border);
-  }
-  .round.paired .turn { border-bottom: 0 }
-  .round.paired:first-of-type .turn { padding-top: 16px }
-}
+.thread { padding-top: 24px }
+.thread > .turn:first-of-type { padding-top: 16px }
 .cancelled { color: var(--muted) }
 .btn.stop { border-color: var(--fail-ink); color: var(--fail-ink) }
 .btn.stop:hover { border-color: var(--fg); color: var(--fg) }
@@ -645,14 +637,7 @@ function conversation(t){
   const turns=[{who:'You',text:t.request}];
   if(t.message)turns.push({who:'Agent',text:t.message+(t.context?'\n\n'+t.context:''),at:t.age});
   turns.push(...(t.thread||[]));
-  const rounds=[];
-  for(let i=0;i<turns.length;){
-    const paired=turns[i].who==='You'&&turns[i+1]?.who==='Agent';
-    const reply=paired?turn(turns[i+1],i+1):'';
-    rounds.push(`<div class="round${paired?' paired':''}" data-od-id="round-${i}">${turn(turns[i],i)}${reply}</div>`);
-    i+=paired?2:1;
-  }
-  return rounds.join('');
+  return turns.map(turn).join('');
 }
 function queuePosition(t){
   if(active!=='needs'||!t||output)return;
