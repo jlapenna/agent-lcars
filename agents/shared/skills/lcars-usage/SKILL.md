@@ -100,13 +100,13 @@ required checks are all met; nothing has to run when the approval arrives or
 a thread is resolved. A successful PR CI run, a push to the base branch and
 the daily schedule rerun the arm for any PR whose event was missed.
 
-To hold your own pull request's merge until something else happens (a
-deployment, a published image, another merge), add `status:blocked` and
-comment what it waits on; remove the label to release it. Add it before the
-pull request can merge: once its approval and checks are in, the merge may
-already be under way and the label holds nothing. Do not use
-`status:needs-human` as a hold: it tells the maintainer to act, and the item
-appears in their Inbox and in Work's Needs you with an Answer button.
+Use `status:blocked` only when an obstacle prevents progress and the agent
+cannot resolve it on its own. Record the concrete obstacle and the external
+action needed to unblock it. Never add it to request or await review, wait
+for CI, address review feedback, or create a general-purpose merge hold.
+Branch protection enforces review and required checks. Interactive sessions
+waiting on those gates use the event subscriptions below. Do not use
+`status:needs-human` as a hold either: it means a maintainer must act.
 
 Diagnose from live state, in this order:
 
