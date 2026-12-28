@@ -5,17 +5,19 @@ description: Situational Agent LCARS control-plane reference for how dispatch, r
 
 # LCARS Control Plane
 
-The control-plane summary lives in [lcars-protocol.md](lcars-protocol.md).
-Read it when this task enters that domain; it is not a mandatory dispatch
-document or a `protocol-note`.
+How the fleet's dispatch, reconciliation, telemetry and auto-merge work today.
+Use it to change that machinery or to explain it. It is not a dispatch document
+or a `protocol-note`, and a dispatched agent acts on none of it.
 
-How dispatch, reconciliation, and the session-resume story actually work
-underneath — none of which a dispatched agent acts on — lives in
-[lcars-protocol-reference.md](lcars-protocol-reference.md). Read it when you
-are changing that machinery, not before starting a task (#1210).
+| Need                                                                      | Read                                                                             |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| A summary: admission, auto-merge, the vocabulary the Console depends on   | [references/lcars-protocol.md](references/lcars-protocol.md)                     |
+| Exact webhook, mode, lease, outbox, telemetry and session-resume behavior | [references/lcars-protocol-reference.md](references/lcars-protocol-reference.md) |
 
-Fleet worker behavior lives completely in
-[agent-protocol](../agent-protocol/SKILL.md). General dev guardrails
-(worktrees, verify commands, hard limits for interactive sessions) live in the
-[agent-lcars-dev](../agent-lcars-dev/SKILL.md) skill; this skill covers
-only the control-plane implementation.
+Related skills:
+
+- [agent-protocol](../agent-protocol/SKILL.md): how a fleet worker behaves.
+- [lcars-usage](../lcars-usage/SKILL.md): operating LCARS, including why one
+  pull request is not merging.
+- [agent-lcars-dev](../agent-lcars-dev/SKILL.md): worktrees, checks and limits
+  for changing this repository.
