@@ -83,13 +83,11 @@ describe('console frame readouts', () => {
       '3.18M',
     );
     expect(screen.getByTestId('rail-readout-merged')).toHaveTextContent('14');
-    expect(screen.getByTestId('console-identity')).toHaveTextContent(
-      'jlapenna',
-    );
-    // Grants are listed on Settings, not beside the header identity.
-    expect(screen.getByTestId('console-identity')).not.toHaveTextContent(
-      'work.operator',
-    );
+    // The header shows the initials alone; Settings lists login and grants.
+    expect(screen.getByTestId('console-identity').textContent).toBe('JL');
+    expect(
+      screen.getByRole('img', { name: 'Signed in as jlapenna' }),
+    ).toHaveAttribute('title', 'Signed in as jlapenna');
     expect(screen.getByRole('link', { name: 'Inbox' })).toHaveTextContent(
       '02 · 5Inbox',
     );
@@ -467,12 +465,10 @@ describe('the frame at first paint', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByTestId('console-identity')).toHaveTextContent(
-      'operator',
-    );
-    expect(screen.getByTestId('console-identity')).not.toHaveTextContent(
-      'jlapenna',
-    );
+    expect(screen.getByTestId('console-identity').textContent).toBe('OP');
+    expect(
+      screen.getByRole('img', { name: 'Signed in as operator' }),
+    ).toBeInTheDocument();
     expect(
       screen
         .getByTestId('console-live-status')

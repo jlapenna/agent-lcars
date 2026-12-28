@@ -583,11 +583,6 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   letter-spacing: 0.05em;
 }
 
-.console-identity__text {
-  display: flex;
-  flex-direction: column;
-}
-
 /* The identity on the Settings page (console-frame-readouts.tsx
    AccountIdentity), shown on every width: narrow headers drop the block. */
 .console-account-identity {
@@ -1126,12 +1121,6 @@ body:has(.console-header:not([data-streaming-fallback]))
 @media (min-width: 80em) {
   .console-page-shell[data-frame='rail'] .console-live-status--compact {
     display: none;
-  }
-}
-
-@media (min-width: 90em) {
-  .console-page-shell[data-frame='rail'] .console-identity__text {
-    display: flex;
   }
 }
 
@@ -3692,11 +3681,7 @@ a.lcars-readout .lcars-readout__detail {
   }
 
   /* The header's title keeps its room at laptop widths: the live status
-     joins from 80em and the identity's login from 90em; below that the
-     identity is its avatar alone. */
-  .console-identity__text {
-    display: none;
-  }
+     joins from 80em. */
 
   .lcars-refresh-button__label {
     display: inline;

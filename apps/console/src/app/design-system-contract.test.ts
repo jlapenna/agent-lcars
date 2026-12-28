@@ -550,7 +550,6 @@ describe('LCARS design system contract', () => {
         'agent-run-meta__actions',
         'blocked-work',
         'cli-session-title-link',
-        'console-identity__login',
         'console-utility-trigger',
         'decision-kind-badge',
         'decision-list-controls',
