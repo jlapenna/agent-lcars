@@ -20,6 +20,7 @@ import {
   Text,
   Textarea,
   TextInput,
+  useMatches,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
@@ -573,11 +574,16 @@ export function QuickTaskDialog({
     launchSubmission(request);
   };
 
+  // There is room for every option from 48em up, so nothing folds there.
+  const wide = useMatches({ base: false, sm: true });
   const options = (
     <>
       {pipelineOptions.length > 1 && (
-        <details className="lcars-disclosure">
-          <summary className="lcars-disclosure__summary">
+        <details
+          className={wide ? undefined : 'lcars-disclosure'}
+          open={wide || undefined}
+        >
+          <summary className="lcars-disclosure__summary" hidden={wide}>
             Fallback agents
           </summary>
           <Checkbox.Group
@@ -618,10 +624,6 @@ export function QuickTaskDialog({
           </Checkbox.Group>
         </details>
       )}
-      <QuickTaskScreenshotField
-        value={screenshot ?? undefined}
-        onChange={(file) => setScreenshot(file ?? null)}
-      />
       <Checkbox
         label="File a GitHub issue to track this work"
         description={
@@ -735,6 +737,10 @@ export function QuickTaskDialog({
                 {lowInformationGuidance} You can still file this task as-is.
               </Text>
             )}
+            <QuickTaskScreenshotField
+              value={screenshot ?? undefined}
+              onChange={(file) => setScreenshot(file ?? null)}
+            />
             <Radio.Group
               aria-label="Outcome"
               value={readOnlyReport ? 'report' : 'change'}
@@ -792,10 +798,10 @@ export function QuickTaskDialog({
               )}
             </div>
             <details
-              className="lcars-disclosure"
-              open={openInWorkspace ? undefined : true}
+              className={wide ? undefined : 'lcars-disclosure'}
+              open={wide || !openInWorkspace || undefined}
             >
-              <summary className="lcars-disclosure__summary">
+              <summary className="lcars-disclosure__summary" hidden={wide}>
                 Options · {effectivePipeline} · {priority}
                 {startAt && ' · scheduled'}
               </summary>
