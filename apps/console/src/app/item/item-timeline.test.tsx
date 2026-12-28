@@ -211,7 +211,7 @@ describe('item timeline', () => {
         },
         {
           runId: r2,
-          result: { ok: true, summary: 'park', message: 'Which region?' },
+          result: { ok: true, summary: 'park', message: 'Which **region**?' },
         },
       ],
       r2,

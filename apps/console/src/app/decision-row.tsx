@@ -7,6 +7,7 @@ import Link from 'next/link';
 import type { MouseEvent } from 'react';
 
 import { humanAskFromHandoff, issueHumanAsk } from '../lib/human-ask';
+import { markdownText } from '../lib/markdown-preview';
 import { repoDisplayName } from '../lib/watched-repo';
 import type { BoardCard } from './board-card';
 import { DecisionWaiting } from './decision-waiting';
@@ -106,7 +107,8 @@ function GithubDecision({
   const reason = queueReasonFor(item);
   const agent = inboxCardAgent(card);
   const hiddenLabels = queueDisclosureLabels(item);
-  const preview = issueHumanAsk(item) ?? card.decisionSummary;
+  const ask = issueHumanAsk(item);
+  const preview = ask ? markdownText(ask) : card.decisionSummary;
   const handleNavigate = (event: MouseEvent<HTMLAnchorElement>) => {
     if (
       event.defaultPrevented ||
@@ -233,7 +235,9 @@ function NativeDecision({
             {workTitle(work)}
           </span>
           <span className="decision-row__question">
-            {ask ?? card.decisionSummary ?? original}
+            {ask
+              ? markdownText(ask)
+              : (card.decisionSummary ?? markdownText(original).slice(0, 240))}
           </span>
           <div className="ops-inbox__meta">
             <span className="ops-ref">

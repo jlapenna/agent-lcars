@@ -21,7 +21,7 @@ The hosted orchestrator is the admission authority. It uses a per-task mutex,
 lease-based loss recovery, and a bounded number of automatic retries before
 parking. There is no ledger comment or shared state a worker should repair.
 The exact webhook, mode, lease, outbox, and provider telemetry behavior is in
-[lcars-protocol-reference.md](lcars-protocol-reference.md).
+[control-plane-reference.md](control-plane-reference.md).
 
 ## Auto-merge
 
@@ -39,7 +39,8 @@ mutation. Repository-scoped Agent LCARS App tokens preserve the normal
 main-branch push chain, linked-issue closure and repository branch deletion.
 The App private key crosses only a `pull_request_target` trusted-base workflow;
 that workflow must never check out or execute PR-head content.
-Adding a park label disarms a PR, whoever armed it. The sweep repeats that only
+Adding a park label (`status:needs-human` or `status:blocked`) disarms a PR,
+whoever armed it. The sweep repeats that only
 for PRs it would otherwise arm, so it skips drafts, other base branches, forks
 and dependency bots' PRs.
 
@@ -47,5 +48,5 @@ and dependency bots' PRs.
 
 Worktree, verification, deployment, Terraform, Firestore, credential, and
 cross-repository source-independence rules live in
-[agent-lcars-dev](../../agent-lcars-dev/SKILL.md). They are development policy,
+[agent-lcars-dev](../SKILL.md). They are development policy,
 not a second headless-agent behavior contract.

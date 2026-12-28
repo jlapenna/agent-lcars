@@ -1,6 +1,8 @@
 import type { TrackerIssue } from '@agent-lcars/dispatch-contracts';
 import { Anchor, Group, Stack, Text } from '@mantine/core';
 
+import { ConsoleMarkdown } from './console-markdown';
+
 export function IssueSourceLink({
   issue,
 }: {
@@ -36,9 +38,11 @@ export function IssueSourcePanel({ issue }: { issue: TrackerIssue }) {
       </Text>
       <details>
         <summary>Current issue description</summary>
-        <Text style={{ whiteSpace: 'pre-wrap' }}>
-          {issue.description || 'No description.'}
-        </Text>
+        <div className="conversation">
+          <ConsoleMarkdown hideImages>
+            {issue.description || 'No description.'}
+          </ConsoleMarkdown>
+        </div>
       </details>
       <Text size="xs" c="dimmed">
         Edit the issue in its tracker. Each execution keeps the source snapshot

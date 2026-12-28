@@ -60,6 +60,7 @@ import {
 import { providerIsCoolingDown } from './provider-cooldown';
 import {
   isStalledGithubReview,
+  mayLeaveFullProvider,
   reportResultWithFallback,
   rerouteQueuedRun,
   rerouteStalledReview,
@@ -68,6 +69,10 @@ import {
   settleProviderFallback,
 } from './provider-fallback';
 import { decideLabelProviderRequest } from './provider-routing';
+import {
+  idleReviewPipelines,
+  reviewLimitReached,
+} from './queue-admission-status';
 import { acceptSteers, type NewWaitingReply, queueReply } from './run-control';
 import {
   availableQueuePipelines,
@@ -909,7 +914,14 @@ export class Orchestrator {
             !(
               budgetWindow !== undefined &&
               reviewWaitIsDeliberate(run, selectionTime, budgetWindow)
-            ))) &&
+            )) ||
+          // Whether its provider is full is known only in the transaction.
+          mayLeaveFullProvider(
+            run,
+            selectionTime,
+            budgetWindow,
+            agentDispatch.onSince[run.pipeline],
+          )) &&
         (run.queue?.deferredUntil === undefined ||
           run.queue.deferredUntil <= selectionTime)
       );
@@ -965,6 +977,9 @@ export class Orchestrator {
             now,
           });
           const cooldown = queueEligibility.cooldowns[run.pipeline];
+          const providerFull =
+            !availablePipelines.includes(run.pipeline) ||
+            reviewLimitReached(queueEligibility.liveRuns)(run.pipeline);
           const routing = {
             now,
             task: task.task,
@@ -975,6 +990,13 @@ export class Orchestrator {
               ...queueEligibility,
               pipelines: targets,
               now,
+            }),
+            ...(providerFull && {
+              idleReviewPipelines: idleReviewPipelines(
+                availablePipelines,
+                queueEligibility.liveRuns,
+                now,
+              ),
             }),
             onSince: agentDispatch?.onSince[run.pipeline],
             ...(queueEligibility.reviewBudgetWindow === undefined

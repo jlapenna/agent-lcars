@@ -39,11 +39,16 @@ function fixture() {
   return { store, orchestrator };
 }
 
-async function requested(orchestrator: Orchestrator, taskId = TASK) {
+async function requested(
+  orchestrator: Orchestrator,
+  taskId = TASK,
+  params?: Record<string, string>,
+) {
   const outcome = await orchestrator.request({
     taskId,
     requestId: 'request-1',
     pipeline: 'codex',
+    ...(params && { params }),
     work: {
       origin: { principal: 'test:orchestrator-dispatch', channel: 'api' },
       spec: {
@@ -2291,7 +2296,10 @@ describe('waiting for an admitted investigator', () => {
 
   async function waitingFixture() {
     const { store, orchestrator } = fixture();
-    const parent = await requested(orchestrator);
+    const parent = await requested(orchestrator, TASK, {
+      mode: 'implement',
+      pullRequestWork: 'true',
+    });
     const child = decidedRun(
       await orchestrator.request({
         taskId: childAnchor,
@@ -2371,6 +2379,7 @@ describe('waiting for an admitted investigator', () => {
         dependencyState: 'failed',
         dependencyChildRunId: f.child.runId,
         dependencyParentRunId: f.parent.runId,
+        pullRequestWork: 'true',
       });
       expect((await f.store.readRun(f.child.runId))?.result?.message).toContain(
         'Disk evidence is partial.',

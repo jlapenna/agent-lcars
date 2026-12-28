@@ -620,6 +620,10 @@ export const runParamsSchema = z
     message: `run parameters exceed ${RUN_PARAMS_MAX_BYTES} bytes`,
   });
 
+/** `params` flag, `'true'` on work that continues an open pull request. Queue
+ * claims take it before new work (docs/lifecycle/dispatch.md#claim-order). */
+export const PULL_REQUEST_WORK_PARAM = 'pullRequestWork';
+
 export const issueSnapshotIdSchema = z.string().regex(/^[a-f0-9]{64}$/u);
 export const runIssueSnapshotSchema = trackerIssueDisplaySchema.extend({
   id: issueSnapshotIdSchema,

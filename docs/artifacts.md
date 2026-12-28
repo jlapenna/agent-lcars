@@ -370,6 +370,13 @@ LCARS schema changes.
     Markdown reports, plans, and RFCs never become downloadable
     `attachments.redirect` file links. Only non-Markdown files upload through
     `attachments.create`.
+  - **Every file the viewer renders links to it:** an attachment whose extension
+    has a surface in `apps/artifact-viewer/src/surfaces.ts` (§6.2) gets a
+    `share-viewer` link and a download link. An image also stays inline, with
+    its links on the line below, because Outline's own image view cannot pin a
+    comment. Other files get only a download link, unless `--viewer` names a
+    viewer. A contract test fails when the publisher's list and the viewer's
+    surfaces differ.
   - **Bold emphasis splits cleanly around inline code spans:** Outline's
     ProseMirror Markdown serializer re-emits `strong` marks on `code_inline`
     nodes as literal `**` characters inside backticks (turning

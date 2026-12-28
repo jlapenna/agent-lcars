@@ -11,7 +11,7 @@ import {
 } from 'react';
 
 import { humanDecisionFromHandoff, humanDecisionReply } from '../lib/human-ask';
-import { HumanDecisionButtons } from './human-decision-buttons';
+import { HumanAsk, HumanDecisionButtons } from './human-decision-buttons';
 import { HumanNeededSummary } from './human-needed-summary';
 import {
   nativeCardText,
@@ -19,6 +19,7 @@ import {
   type NativeDecisionCard,
 } from './inbox-card';
 import { WorkItemSummary } from './item/item-summary';
+import { LazyConsoleMarkdown } from './lazy-console-markdown';
 import { NewSessionCheckbox } from './new-session-checkbox';
 import { RelativeTime } from './relative-time';
 import { replyAdmissionMessage } from './reply-admission-message';
@@ -130,9 +131,7 @@ export function NativeDecisionDetail({
           </Text>
         )}
       {decision && decision.ask !== asked?.form?.prompt && (
-        <Text size="sm" fw={600} aria-label="Human ask">
-          {decision.ask}
-        </Text>
+        <HumanAsk ask={decision.ask} />
       )}
       {asked && <AgentForm view={asked} disabled={!canReply} />}
       {!asked && decision && parkedRunId && (
@@ -167,9 +166,9 @@ export function NativeDecisionDetail({
       {!draftOnly && nativeCardText(card) && (
         <div className="conversation decision-body">
           {card.question ?? (
-            <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            <LazyConsoleMarkdown hideImages>
               {nativeCardText(card)}
-            </Text>
+            </LazyConsoleMarkdown>
           )}
         </div>
       )}

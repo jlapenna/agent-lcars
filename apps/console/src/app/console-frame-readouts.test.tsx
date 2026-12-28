@@ -84,7 +84,11 @@ describe('console frame readouts', () => {
     );
     expect(screen.getByTestId('rail-readout-merged')).toHaveTextContent('14');
     expect(screen.getByTestId('console-identity')).toHaveTextContent(
-      'jlapennaadmin · work.operator',
+      'jlapenna',
+    );
+    // Grants are listed on Settings, not beside the header identity.
+    expect(screen.getByTestId('console-identity')).not.toHaveTextContent(
+      'work.operator',
     );
     expect(screen.getByRole('link', { name: 'Inbox' })).toHaveTextContent(
       '02 · 5Inbox',

@@ -17,7 +17,6 @@ export default consolePage({
       grant.pipelines.includes('goose');
     return {
       subtitle: 'Recipes, schedules and results',
-      utilities: { includeQuickTask: false },
       body: (
         <>
           <WorkSubnav current="jobs" />

@@ -2203,12 +2203,6 @@ a.lcars-readout .lcars-readout__detail {
 .item-path .console-subnav {
   margin-bottom: 0;
 }
-.item-path .mantine-Button-root {
-  min-height: var(--lcars-target-min);
-  background: var(--lcars-accent);
-  color: var(--lcars-ink-on-accent);
-}
-
 /* ---- Sessions archive (#253) ---- */
 
 /* A two-module LCARS segment group: flat blocks that meet, with a hairline
@@ -5656,39 +5650,8 @@ a.lcars-readout .lcars-readout__detail {
   font-weight: 600;
   cursor: pointer;
 }
-
-/* Developer workspace. The account controls still come from the shared shell. */
-.console-page-shell.console-compact {
-  padding: 0;
-}
-.console-compact .console-page-content {
-  padding: 0;
-}
-.console-compact .console-workspace {
-  border: 0;
-}
-
-.workspace-account {
-  position: absolute;
-  top: 50px;
-  right: 24px;
-  z-index: 3;
-}
-.workspace-account .lcars-refresh-button__label {
-  display: none;
-}
-.workspace-account .lcars-refresh-button {
-  width: 44px;
-  padding: 0;
-  background: transparent;
-  color: var(--lcars-ink-dim);
-}
-.workspace-account .lcars-refresh-button .mantine-Button-section {
-  margin: 0;
-}
+/* Work Home's lists and task conversation, inside the shared workspace. */
 .desk {
-  --lcars-rail-arm: 16px;
-  --lcars-rail-gap: 28px;
   --desk-accent: color-mix(
     in srgb,
     var(--lcars-periwinkle) 60%,
@@ -5706,66 +5669,27 @@ a.lcars-readout .lcars-readout__detail {
     var(--desk-panel)
   );
   --desk-edge: color-mix(in srgb, var(--lcars-ink-dim) 21%, var(--desk-ground));
-  display: grid;
-  grid-template-columns: clamp(172px, 15vw, 230px) minmax(0, 1fr);
-  grid-template-rows: 100px 1fr;
-  gap: 5px var(--lcars-rail-gap);
-  padding: 16px;
-  min-height: 100dvh;
   font-size: var(--lcars-text-base);
   overflow-wrap: anywhere;
+}
+/* The queue row shares the toolbar band with the repository select. */
+.console-workspace__toolbar .console-subnav {
+  margin: 0;
+}
+/* On a phone the queues take their own row, two by two. */
+@media (max-width: 40em) {
+  .console-workspace__toolbar .console-subnav {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 1fr 1fr;
+  }
 }
 .desk a {
   color: inherit;
   text-decoration: none;
 }
-.desk-main {
-  display: contents;
-}
-.desk > .lcars-rail-head {
-  position: relative;
-  display: flex;
-  align-items: end;
-  justify-content: end;
-  background: var(--lcars-periwinkle);
-  border-top-left-radius: calc(var(--lcars-rail-gap) + var(--lcars-rail-arm));
-  color: var(--lcars-ink-on-accent);
-  padding: 10px 14px;
-  font:
-    600 var(--lcars-text-2xl)/1 var(--font-display),
-    sans-serif;
-  letter-spacing: 0.06em;
-}
-.desk-bar {
-  grid-column: 2;
-  grid-row: 1;
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--lcars-rail-arm) 120px 0 0;
-  gap: 16px;
-}
-.desk-bar::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--lcars-rail-arm);
-  background: linear-gradient(
-    to right,
-    var(--lcars-periwinkle) 0 69%,
-    transparent 69% calc(69% + 5px),
-    var(--lcars-violet) calc(69% + 5px) 80%,
-    transparent 80% calc(80% + 5px),
-    var(--lcars-gold) calc(80% + 5px) 85%,
-    transparent 85% calc(85% + 5px),
-    var(--lcars-teal) calc(85% + 5px) 100%
-  );
-}
-.desk-bar h1,
 .desk-list h2,
 .desk-linked summary,
-.desk-side h2,
 .desk-task h3 {
   font-family: var(--font-display), sans-serif;
   font-weight: 500;
@@ -5773,48 +5697,10 @@ a.lcars-readout .lcars-readout__detail {
   text-transform: uppercase;
   margin: 0;
 }
-.desk-bar h1 {
-  font-size: 2.5rem;
-  line-height: 1;
-  color: var(--desk-accent);
-}
-.desk-bar select {
-  font: inherit;
-  min-width: 0;
-  max-width: 65%;
-  padding: 6px 10px;
-  background: var(--desk-ground);
-  color: inherit;
-  border: 1px solid var(--lcars-control-border);
-  min-height: 40px;
-  cursor: pointer;
-}
-.desk-side {
-  grid-row: 2;
-  position: sticky;
-  top: 12px;
-  height: calc(100dvh - 136px);
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  gap: 5px;
-}
-.desk-side > .mantine-Button-root {
-  background: var(--lcars-gold);
-  color: var(--lcars-ink-on-accent);
-  flex-shrink: 0;
-  min-height: 48px;
-  font-size: var(--lcars-text-xl);
-}
-.desk-side > .mantine-Button-root:hover {
-  background: var(--lcars-amber);
-}
 .desk-actions .mantine-Button-root[data-variant='filled'] {
   background: var(--lcars-periwinkle);
   color: var(--lcars-ink-on-accent);
 }
-.desk-side nav > a,
-.desk-side summary,
 .desk-line,
 .desk-actions,
 .desk-list h2 {
@@ -5822,94 +5708,7 @@ a.lcars-readout .lcars-readout__detail {
   align-items: center;
   gap: 12px;
 }
-.desk-side nav > a,
-.desk-side summary {
-  padding: 8px 12px;
-  min-height: 40px;
-  cursor: pointer;
-  color: var(--lcars-ink);
-}
-.desk-views {
-  display: grid;
-  gap: 4px;
-}
-.desk-side .desk-views a,
-.desk-side summary {
-  font:
-    500 var(--lcars-text-lg)/1.3 var(--font-display),
-    sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  background: var(--desk-hover);
-  justify-content: space-between;
-}
-.desk-views span {
-  font:
-    500 var(--lcars-text-sm)/1 var(--font-mono),
-    monospace;
-}
-.desk-side nav > a:is(:hover, [aria-current]),
-.desk-side summary:hover {
-  color: var(--lcars-ink-on-accent);
-  background: var(--lcars-periwinkle);
-}
-.desk-side h2 {
-  font-size: var(--lcars-text-lg);
-  padding: 12px 12px 4px;
-}
-.desk-repos {
-  min-height: 100px;
-  overflow: auto;
-  border-inline-start: var(--lcars-spine-width) solid var(--lcars-teal);
-  background: var(--desk-panel);
-}
-.desk-repos span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.desk-more {
-  display: grid;
-  gap: 4px;
-  flex: 1;
-  grid-template-rows: 1fr auto auto;
-}
-.desk-more::before {
-  content: '';
-  background: var(--desk-panel);
-  border-left: var(--lcars-spine-width) solid var(--lcars-periwinkle);
-}
-.desk-more summary::after {
-  content: '+';
-}
-.desk-more details[open] summary::after {
-  content: '−';
-}
-.desk-more .console-subnav {
-  display: block;
-  margin: 0;
-}
-.desk-more details:not([open]) .console-subnav {
-  display: none;
-}
-.desk-more .console-subnav__option {
-  font: inherit;
-  letter-spacing: normal;
-  text-transform: none;
-  background: transparent;
-}
-.desk-more nav[aria-label='Console sections'] {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  font-size: var(--lcars-text-md);
-  background: var(--desk-panel);
-  border-bottom: 8px solid var(--lcars-amber);
-}
-.desk-more nav[aria-label='Console sections'] a {
-  padding: 6px 8px;
-}
 .desk-body {
-  grid-column: 2;
   min-width: 0;
   width: 100%;
   max-width: 78rem;
@@ -6144,9 +5943,6 @@ a.lcars-readout .lcars-readout__detail {
   min-width: 0;
   max-width: none;
   margin: 0;
-}
-.desk-body:has(.desk-task) {
-  max-width: none;
   container: task-workspace / inline-size;
 }
 .desk-task-layout {
@@ -6212,7 +6008,7 @@ a.lcars-readout .lcars-readout__detail {
     gap: 0 var(--lcars-space-3);
   }
 }
-.desk-body:has(.desk-task) .desk-triage {
+.desk:has(.desk-task) .desk-triage {
   max-width: none;
   margin-inline: 0;
 }
@@ -6346,125 +6142,12 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 @media (max-width: 63.99em) {
-  .desk {
-    --lcars-rail-arm: 12px;
-    --lcars-rail-gap: 18px;
-    padding: 12px;
-  }
-  .desk-side nav > a,
-  .desk-side summary,
-  .desk-bar select,
   .desk-actions .mantine-Button-root {
     min-height: var(--lcars-target-min);
   }
-  .workspace-account {
-    top: 46px;
-    right: 16px;
-  }
 }
 @media (max-width: 47.99em) {
-  .desk {
-    --lcars-rail-arm: 10px;
-    --lcars-rail-gap: 14px;
-    padding: 8px;
-    grid-template-columns: 74px minmax(0, 1fr);
-    grid-template-rows: 62px auto auto 1fr;
-    gap: 5px var(--lcars-rail-gap);
-  }
-  .desk > .lcars-rail-head {
-    font-size: var(--lcars-text-lg);
-    padding: 7px;
-  }
-  .desk > .lcars-rail-head::before {
-    content: '';
-    position: absolute;
-    left: calc(100% + var(--lcars-rail-gap));
-    top: 0;
-    width: calc(100vw - 104px);
-    height: var(--lcars-rail-arm);
-    background: linear-gradient(
-      to right,
-      var(--lcars-periwinkle) 65%,
-      var(--lcars-gold) 65% 77%,
-      var(--lcars-teal) 77%
-    );
-  }
-  .workspace-account {
-    top: 22px;
-    right: 8px;
-  }
-  .desk-side {
-    display: contents;
-  }
-  .desk-side > .mantine-Button-root {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: end;
-    justify-self: start;
-    min-height: 44px;
-    font-size: var(--lcars-text-lg);
-    padding-inline: 15px;
-  }
-  .desk-views {
-    grid-column: 1/-1;
-    grid-row: 2;
-    grid-template-columns: 1fr 1fr 1.15fr 0.85fr;
-  }
-  .desk-side .desk-views a {
-    justify-content: center;
-    min-width: 0;
-    padding: 6px 2px;
-    font-size: var(--lcars-text-base);
-    letter-spacing: 0.025em;
-    text-align: center;
-  }
-  .desk-views span,
-  .desk-repos,
-  .desk-more nav[aria-label='Console sections'],
-  .desk:has(.desk-back) .desk-views,
-  .desk-more::before,
-  .desk-bar::before {
-    display: none;
-  }
-  .desk-more {
-    grid-column: 1;
-    grid-row: 3;
-    position: relative;
-    display: block;
-    z-index: 3;
-  }
-  .desk-more summary {
-    font-size: var(--lcars-text-md);
-    gap: 3px;
-    letter-spacing: 0.02em;
-    padding: 4px 5px;
-  }
-  .desk-more .console-subnav {
-    position: absolute;
-    left: 0;
-    top: 44px;
-    min-width: 164px;
-    background: var(--desk-panel);
-    padding: 8px;
-    border: 1px solid var(--lcars-control-border);
-  }
-  .desk-bar {
-    grid-row: 3;
-    grid-column: 2;
-    padding: 0;
-    gap: 6px;
-  }
-  .desk-bar h1 {
-    font-size: var(--lcars-text-xl);
-  }
-  .desk-bar select {
-    font-size: var(--lcars-text-lg);
-    max-width: 76%;
-    padding-inline: 4px;
-  }
   .desk-body {
-    grid-column: 1/-1;
-    grid-row: 4;
     padding: 12px 4px 60px;
   }
   .desk-task h2,
@@ -6531,10 +6214,6 @@ a.lcars-readout .lcars-readout__detail {
   min-width: 0;
   line-height: var(--lcars-leading-body);
 }
-.desk-question strong,
-.desk-comment p {
-  white-space: pre-wrap;
-}
 .desk-question ul {
   margin: 0;
   padding-inline-start: var(--lcars-space-5);
@@ -6546,10 +6225,8 @@ a.lcars-readout .lcars-readout__detail {
   padding-top: var(--lcars-space-2);
   border-top: 1px solid var(--desk-edge);
 }
-.desk-comment p {
+.desk-comment > p {
   margin: var(--lcars-space-1) 0 0;
-}
-.desk-comment p:last-child {
   color: var(--lcars-ink-dim);
 }
 .desk-change span {

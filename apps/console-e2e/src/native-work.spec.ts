@@ -490,6 +490,11 @@ test('Developer workspace uses wide viewports without squeezing the conversation
   await expect(
     task.getByRole('heading', { name: TITLE, exact: true }),
   ).toBeVisible();
+  const wideWorkspace =
+    72 *
+    (await page.evaluate(() =>
+      parseFloat(getComputedStyle(document.documentElement).fontSize),
+    ));
   for (const width of [2870, 1920, 1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     const [taskBounds, conversationBounds, statusBounds, backBounds] =
@@ -507,8 +512,8 @@ test('Developer workspace uses wide viewports without squeezing the conversation
       throw new Error('The resolved task layout must have measurable bounds');
     expect(Math.abs(taskBounds.x - backBounds.x)).toBeLessThanOrEqual(1);
     expect(taskBounds.x + taskBounds.width).toBeGreaterThan(width - 40);
-    if (width >= 1920) {
-      expect(conversationBounds.width).toBeGreaterThan(864);
+    if (taskBounds.width >= wideWorkspace) {
+      expect(conversationBounds.width).toBeGreaterThan(taskBounds.width / 2);
       expect(statusBounds.x).toBeGreaterThanOrEqual(
         conversationBounds.x + conversationBounds.width,
       );

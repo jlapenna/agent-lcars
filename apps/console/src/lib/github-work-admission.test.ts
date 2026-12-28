@@ -1180,3 +1180,31 @@ describe('cancelGithubAttempt (#3710)', () => {
     });
   });
 });
+
+it.each([
+  { source: 'the caller', anchorKind: 'pr' as const, stored: undefined },
+  { source: 'the stored projection', anchorKind: undefined, stored: 'pr' },
+  { source: 'the caller', anchorKind: 'issue' as const, stored: undefined },
+])(
+  'marks only pull request work for the claim order ($source: $anchorKind $stored)',
+  async ({ anchorKind, stored }) => {
+    const runtime = fixture();
+    if (stored)
+      vi.spyOn(runtime.store, 'readGithubAnchorProjection').mockResolvedValue({
+        kind: stored,
+      } as Awaited<ReturnType<MemoryStore['readGithubAnchorProjection']>>);
+    const outcome = await admitGithubWork(runtime, {
+      anchor: ANCHOR,
+      ...(anchorKind && { anchorKind }),
+      requestId: 'console-retry:1',
+      params: { mode: 'implement' },
+      work: work(),
+    });
+    if (outcome.kind !== 'accepted') throw new Error('expected admission');
+    expect((await runtime.store.readRun(outcome.runId))?.params).toEqual(
+      anchorKind === 'issue'
+        ? { mode: 'implement' }
+        : { mode: 'implement', pullRequestWork: 'true' },
+    );
+  },
+);

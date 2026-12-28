@@ -1,6 +1,7 @@
 import { Button, Group, NativeSelect, Stack, Text } from '@mantine/core';
 import { useMemo, useState } from 'react';
 
+import { markdownText } from '../../../lib/markdown-preview';
 import { type TimelineRow } from './timeline-tools';
 
 function landmarks(rows: TimelineRow[]) {
@@ -23,7 +24,7 @@ function landmarks(rows: TimelineRow[]) {
     if (!label && !row.subagentStart) continue;
     const text =
       event.kind === 'text'
-        ? event.text
+        ? markdownText(event.text)
         : event.kind === 'tool_use'
           ? event.name
           : event.kind === 'tool_result'

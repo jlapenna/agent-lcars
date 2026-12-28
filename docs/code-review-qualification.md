@@ -171,10 +171,11 @@ run identity instead of rerouting it, and leaves the pull request anchor open
 ([lifecycle](lifecycle-systems.md), #4070). A pause or cutoff does not
 register as a stale provider backlog. Merged or closed pull requests need no
 separate sweep: their held reviews settle the same way.
-General claims prefer eligible implementation work, and each provider can
+Claims take a waiting review before any other work
+([claim order](lifecycle/dispatch.md#claim-order)). Each provider can
 have two active code reviews at a time, and all providers together four (#4443).
-Four is one fewer than the executor's slots, so reviews alone never keep new
-implementation work out. A provider that runs one task at
+Four is one fewer than the executor's slots, so reviews alone never keep other
+work out. A provider that runs one task at
 a time still has one: OpenCode and Pi always, and Codex while its shared login
 is close to renewal. Explicit label reviews and automatic
 approval while paused are independent options. A live accepted label request
@@ -245,7 +246,9 @@ retains the authorized fallback intent, while the budget blocks fallback claims
 and the queued-cooldown reroute; the stall reroute moves an unclaimed review
 only as described below. Because the allowance refills
 at the top of each UTC hour, a review that aged while it was exhausted is not
-stalled when the new window opens. An unclaimed review is never rerouted in
+stalled when the new window opens. Except for the
+[move off a full provider](lifecycle/provider-fallback.md#explicit-provider-fallback),
+which needs remaining budget, an unclaimed review is never rerouted in
 the first 30 minutes of a window, nor while the budget is exhausted if its
 provider has claimed a review in that window; backlog metrics count both as
 provider waits, except that a review the budget could fund and that waits only

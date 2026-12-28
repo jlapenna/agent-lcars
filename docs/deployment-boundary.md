@@ -452,7 +452,8 @@ _containers_ but never secret _values_ (see `AGENTS.md`).
 The shared `agent-protocol` names `jlapenna` and `agent-lcars-bot` directly
 because they are fleet-wide constants across every onboarded repository.
 Agent LCARS-specific deployment and infrastructure policy stays in
-`agent-lcars-dev`; the `lcars` skill describes control-plane internals only.
+`agent-lcars-dev`, whose `references/control-plane.md` describes control-plane
+internals.
 
 ## If you fork this
 

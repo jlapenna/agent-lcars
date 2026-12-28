@@ -285,8 +285,8 @@ identity. The server derives claimable pipelines from the authenticated
 Admission is provider-aware. The server selects the FIFO head of the granted
 pipeline with the fewest live claimed runs; provider-head age breaks occupancy
 ties. This keeps a busy provider from taking the next released fleet slot while
-another granted provider has fewer live claims. OpenCode is serialized because
-its sessions share the local inference backend, and Codex is serialized because
+another granted provider has fewer live claims. OpenCode and Pi share two live
+claims because their sessions use the same local inference backend, and Codex is serialized because
 its global subscription credential lease admits one session. Claude remains
 bounded by `max_concurrent` and cluster capacity. The claim request cannot select pipelines or
 change these server-owned limits.
