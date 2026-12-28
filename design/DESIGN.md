@@ -211,7 +211,8 @@ fragment under an otherwise complete LCARS header.
 The header offers `New work` by one rule on every page: a Developer page, and a
 signed-in principal holding the `work.operator` scope. Pages do not opt in or
 out, so the header's commands match across them. Diagnostics pages never offer
-it. The modal submits through the same native Work procedure and grant checks
+it. On a page filtered to a repository, `New work` preselects that repository.
+The modal submits through the same native Work procedure and grant checks
 as every other Work client.
 
 ## Token scales (spacing, density, type, focus, motion)

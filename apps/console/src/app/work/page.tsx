@@ -360,9 +360,7 @@ export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
         ? 'Start or continue work'
         : 'Search and filter work items',
       scope: { repoFilter: repo },
-      utilities: home
-        ? { initialRepoKey: repo, quickTaskOpensInWorkspace: true }
-        : undefined,
+      utilities: { initialRepoKey: repo, quickTaskOpensInWorkspace: home },
       body: home ? (
         <WorkHome
           operatorLogin={canCreateWork ? session.user?.login : undefined}
