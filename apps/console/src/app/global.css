@@ -6160,6 +6160,10 @@ a.lcars-readout .lcars-readout__detail {
 .desk-status .desk-actions {
   position: static;
 }
+.desk-status .desk-actions > :is([data-work-screen], :has([data-work-screen])) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
 .desk-conversation > h3 {
   margin-top: 0;
 }

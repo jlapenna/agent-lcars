@@ -577,11 +577,21 @@ test('Developer workspace gives an interactive screen the full workspace on a wi
         surfaceId: 'wide-plan',
         catalogId: 'lcars.jlapenna.net:question/v1',
         components: [
-          { id: 'root', component: 'Column', children: ['note', 'approve'] },
+          {
+            id: 'root',
+            component: 'Column',
+            children: ['note', 'notes', 'approve'],
+          },
           {
             id: 'note',
             component: 'Text',
             text: 'Review the complete migration plan.',
+          },
+          {
+            id: 'notes',
+            component: 'TextField',
+            label: 'Notes',
+            value: { '@path': '/notes' },
           },
           { id: 'approve-label', component: 'Text', text: 'Approve plan' },
           {
@@ -613,6 +623,15 @@ test('Developer workspace gives an interactive screen the full workspace on a wi
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Cancel work?', exact: true })
+      .getByRole('button', { name: 'Cancel work', exact: true })
+      .click();
+    await expect(
+      form.getByRole('button', { name: 'Approve plan' }),
+    ).toBeDisabled();
+    expect((await form.boundingBox())?.width).toBeGreaterThan(1200);
   } finally {
     await cleanup();
   }
