@@ -4,11 +4,11 @@ Part of [Console information architecture](../console-information-architecture.m
 
 ## Developer journeys
 
-Work Home is the developer workspace. The LCARS elbow frames a persistent
-rail with developer destinations and repositories. Keep automation and
-diagnostics separate. At narrow widths keep New work
-and repository choice within reach and fold secondary navigation. Use the
-shared login, role gates and account menu. Keep forms in dialogs.
+Work Home is the developer workspace. It uses the shared header and destination
+rail, then the Work sub-navigation, then a toolbar with the queues (Overview,
+Needs you, In progress, Results) and the repository choice. Keep automation and
+diagnostics separate. Use the shared login, role gates and account menu. Keep
+forms in dialogs; a quick task started on Work Home opens there.
 
 **One task from request to delivery.** Both lists open the same full-page
 conversation at `?focus=<id>`. A GitHub task uses its qualified repository

@@ -27,6 +27,7 @@ export function ConsoleCommandUtilities({
   refreshesAuthoritativeQueue = false,
   includeNavigation = false,
   includeQuickTask = true,
+  quickTaskOpensInWorkspace = false,
   current,
   navigationHrefs,
 }: {
@@ -35,10 +36,9 @@ export function ConsoleCommandUtilities({
   sourceIdentities?: QuickTaskSourceIdentity[];
   refreshesAuthoritativeQueue?: boolean;
   includeNavigation?: boolean;
-  /** Native creation requires a work.operator grant. Admin-gated routes use
-   * the production admin grant by default; `/work` resolves the signed-in
-   * principal explicitly because that route also admits ungranted users. */
+  /** Native creation requires a work.operator grant (console-page.tsx). */
   includeQuickTask?: boolean;
+  quickTaskOpensInWorkspace?: boolean;
   current?: NavKey;
   navigationHrefs?: Partial<Record<NavKey, string>>;
 }) {
@@ -50,6 +50,7 @@ export function ConsoleCommandUtilities({
           initialRepoKey={initialRepoKey}
           sourceIdentities={sourceIdentities}
           size="compact-xs"
+          openInWorkspace={quickTaskOpensInWorkspace}
         />
       )}
       <RefreshButton

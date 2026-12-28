@@ -100,7 +100,6 @@ export default consolePage({
       : [];
     return {
       subtitle: 'This browser and account',
-      utilities: { includeQuickTask: isAdmin },
       body: (
         <SettingsContent
           isAdmin={isAdmin}

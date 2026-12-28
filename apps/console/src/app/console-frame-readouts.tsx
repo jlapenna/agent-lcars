@@ -165,8 +165,9 @@ export function ReadoutStrip({ area }: { area: ConsoleArea }) {
   );
 }
 
-/** The signed-in identity and its grants, on the Settings page: where narrow
- * headers, which drop the identity block, still say who is signed in. */
+/** The signed-in identity and its grants, on the Settings page: the one place
+ * grants are listed, and where narrow headers, which drop the identity block,
+ * still say who is signed in. */
 export function AccountIdentity() {
   const identity = useShellIdentity();
   if (!identity) return null;
@@ -304,7 +305,8 @@ export function ConsoleLiveStatus({
   );
 }
 
-/** Avatar initials, login and grants for the signed-in session. */
+/** Avatar initials and login for the signed-in session. Grants are listed on
+ * Settings (`AccountIdentity`), not in the header. */
 export function ConsoleIdentity() {
   const identity = useShellIdentity();
   if (!identity) return null;
@@ -316,11 +318,6 @@ export function ConsoleIdentity() {
       </span>
       <span className="console-identity__text">
         <span className="console-identity__login">{user.login}</span>
-        {user.grants.length > 0 ? (
-          <span className="console-identity__grants">
-            {user.grants.join(' · ')}
-          </span>
-        ) : null}
       </span>
     </div>
   );

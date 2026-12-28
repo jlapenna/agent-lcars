@@ -152,7 +152,8 @@ the leading edge (`.lcars-rail-head` and `.lcars-rail-body`, rendered by
 arm. It is still one elbow; it encloses the workspace from the side as well as
 from above. The rail's blocks carry the fleet readouts (fleet online, queue
 depth, tokens and merges over the last day, the date) and the header carries
-the live status and identity; all come from `/api/console/shell-readouts`,
+the live status and identity (avatar and login, never the grant list, which
+Settings shows); all come from `/api/console/shell-readouts`,
 and a figure that could not be read shows as `—`, never as zero.
 
 For the same reason the theme sets `defaultRadius: 0`. Buttons, inputs, tags,
@@ -166,14 +167,12 @@ What each destination shows, and where a thing can be opened, is owned by
 [`docs/console-information-architecture.md`](../docs/console-information-architecture.md).
 This rule covers the frame those destinations share.
 
-Work Home uses a dedicated developer frame inside the shared shell.
-Keep the single LCARS elbow, signal bands, square modules and condensed
-display type. The broad rail turns into the top arm above Work and carries
-New work, numbered task groups and repositories in place of fleet figures.
-Keep tools and Diagnostics secondary. A single column holds the action list, repository overview or
-full task thread. Reserve accent color for the next action and status.
-Use a compact elbow and horizontal task navigation on phones. Keep long conversations readable and
-actions within reach.
+Every destination, Work Home included, draws the same header, elbow rail and
+destination rail; no route replaces or restates them. Work Home's queues and
+repository choice sit in its workspace toolbar, under the shared Work
+sub-navigation, and a single column holds the action list, repository overview
+or full task thread. Reserve accent color for the next action and status. Keep
+long conversations readable and actions within reach.
 
 **Work forms belong in dialogs.** Open creation, reply, follow-up and edit
 fields only on request. Keep the action that opens each dialog visible,
@@ -209,12 +208,12 @@ is the `message` variant with a panel spine. Anything rendering its content as b
 text on the page ground is a bug, not a simpler case: it reads as an unstyled
 fragment under an otherwise complete LCARS header.
 
-A route that admits ungranted users must not offer Work creation controls.
-`/work`, `/work/workflows` and `/work/schedules` resolve the signed-in principal's
-`work.operator` scope before enabling `New work`; admin-only routes inherit
-the production admin grant. The page helper withholds the control on every
-other route unless the page says the principal holds the scope. The modal submits through the same native Work
-procedure and grant checks as every other Work client.
+The header offers `New work` by one rule on every page: a Developer page, and a
+signed-in principal holding the `work.operator` scope. Pages do not opt in or
+out, so the header's commands match across them. Diagnostics pages never offer
+it. On a page filtered to a repository, `New work` preselects that repository.
+The modal submits through the same native Work procedure and grant checks
+as every other Work client.
 
 ## Token scales (spacing, density, type, focus, motion)
 

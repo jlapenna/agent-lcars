@@ -88,12 +88,6 @@ export default consolePage<PageProps>({
         detail.status === 'ok'
           ? `Work item · ${id} · updated ${formatRelativeTime(detail.item.updatedAt)}`
           : `Work item · ${id}`,
-      utilities: {
-        // Like `/work` itself, this route admits signed-in users without a
-        // work.operator grant, so creation is only offered when the
-        // principal actually holds it (same resolution as work/page.tsx).
-        includeQuickTask: canCreateWork,
-      },
       body: (
         <ItemPageContent
           detail={detail}

@@ -17,7 +17,6 @@ import { FilterToolbar } from '../filter-toolbar';
 import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
 import { PageLoading } from '../page-loading';
-import { QuickTaskButton } from '../quick-task-button';
 import { listItems } from './actions';
 import { ItemPaths } from './item-paths';
 import { WorkHome } from './work-home';
@@ -198,16 +197,6 @@ function WorkViewContent({
         <ItemPaths
           query={query}
           inbox={isAdmin ? { repo: workRepoScope(query.repo) } : undefined}
-          create={
-            canCreateWork && (
-              <QuickTaskButton
-                watchedRepos={watchedRepos}
-                initialRepoKey={workRepoScope(query.repo)}
-                size="sm"
-                primary
-              />
-            )
-          }
         />
       )}
       <ConsoleWorkspace
@@ -367,12 +356,11 @@ export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
       Object.keys(query).every((key) => key === 'repo') &&
       (!query.repo || repo !== undefined);
     return {
-      compact: home,
       subtitle: home
         ? 'Start or continue work'
         : 'Search and filter work items',
       scope: { repoFilter: repo },
-      utilities: { includeQuickTask: false },
+      utilities: { initialRepoKey: repo, quickTaskOpensInWorkspace: home },
       body: home ? (
         <WorkHome
           operatorLogin={canCreateWork ? session.user?.login : undefined}

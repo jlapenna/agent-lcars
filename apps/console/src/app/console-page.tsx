@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { auth } from '@/auth';
 import { getWatchedRepos } from '@/lib/github-client';
 import type { QuickTaskSourceIdentity } from '@/lib/quick-task-evidence';
+import { loginCanCreateWork } from '@/lib/work-grants';
 
 import { ConsoleAppShell } from './console-app-shell';
 import { ConsoleCommandUtilities } from './console-command-utilities';
@@ -27,10 +28,8 @@ export type ConsoleAccess = 'admin' | 'signed-in' | 'login';
 
 /** The header's utility cluster, as the page configures it. */
 export interface ConsolePageUtilities {
-  /** Native creation needs a work.operator grant. Admin pages offer it by
-   * default; a page that admits other logins offers it only when it says this
-   * one holds the grant. */
-  includeQuickTask?: boolean;
+  /** An admitted quick task opens in Work Home rather than its own page. */
+  quickTaskOpensInWorkspace?: boolean;
   initialRepoKey?: string;
   sourceIdentities?: QuickTaskSourceIdentity[];
   refreshesAuthoritativeQueue?: boolean;
@@ -41,8 +40,6 @@ export interface ConsolePageView {
   /** Replaces the declared title once data names the page (a session or
    * an issue). */
   title?: string;
-  /** Give the split view the full width normally used for readouts. */
-  compact?: boolean;
   subtitle: ReactNode;
   /** When the page shows cached data: its age, in place of the load time. */
   dataAt?: string;
@@ -94,18 +91,20 @@ export function gateConsolePage(
  * the destination menu, whose links are the rail's. */
 function PageUtilities({
   current,
-  access,
+  login,
   utilities = {},
   scope = {},
 }: Pick<ConsolePageView, 'utilities' | 'scope'> &
-  Pick<ConsolePageSpec<unknown>, 'current' | 'access'>) {
+  Pick<ConsolePageSpec<unknown>, 'current'> & { login: string | undefined }) {
   const shared = {
     current,
     navigationHrefs: consoleNavigationHrefs(scope),
     watchedRepos: getWatchedRepos(),
+    // One rule for every page: Developer pages offer creation to a login
+    // that holds the grant, so the header does not differ between them.
     includeQuickTask:
-      consoleArea(current) === 'Developer' &&
-      (utilities.includeQuickTask ?? access === 'admin'),
+      consoleArea(current) === 'Developer' && loginCanCreateWork(login),
+    quickTaskOpensInWorkspace: utilities.quickTaskOpensInWorkspace,
     initialRepoKey: utilities.initialRepoKey,
     sourceIdentities: utilities.sourceIdentities,
     refreshesAuthoritativeQueue: utilities.refreshesAuthoritativeQueue,
@@ -135,7 +134,6 @@ export async function resolveConsolePage<RouteProps>(
   return (
     <ConsoleAppShell
       current={spec.current}
-      compact={view.compact}
       title={view.title ?? spec.title}
       subtitle={view.subtitle}
       dataAt={view.dataAt}
@@ -144,7 +142,7 @@ export async function resolveConsolePage<RouteProps>(
       utilities={
         <PageUtilities
           current={spec.current}
-          access={spec.access}
+          login={session.user?.login}
           utilities={view.utilities}
           scope={view.scope}
         />
