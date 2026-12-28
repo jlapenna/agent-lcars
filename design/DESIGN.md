@@ -181,6 +181,12 @@ focus its first field and return focus to the action on dismissal. An agent's
 [presentation surface](../docs/work-interactions.md#public-update-content) is
 the exception: it is the current exchange, so it shows in place.
 
+**New work takes the full view.** Its dialog fills the viewport at every
+width, so creation can grow without crowding the page it opened from. Title,
+close action and form share one centered reading column, and the description
+gets the height. Reply, follow-up and edit dialogs stay centered over their
+context.
+
 Every primary destination puts its content in `ConsoleWorkspace`. The frame
 owns the ground, the edge, the warning band and the toolbar band; a route
 decides only how information is arranged inside it, by naming one of the

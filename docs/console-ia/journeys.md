@@ -100,8 +100,9 @@ pull requests, automation failure groups and the link to Items.
   the title. A pull request names its own state (Agent working, Blocked,
   Checks failed, Draft, Checks running, Open); native work says Queued or
   Running, then Completed, Report or Canceled. Blocked is a pull request
-  whose merge is held by `status:blocked`: it waits on something other than
-  you, so the hold alone never puts it in Needs you. They have no action control: the row
+  with `status:blocked`: an obstacle the agent cannot resolve on its own
+  prevents progress. Review and CI waits do not qualify, and the label alone
+  never puts it in Needs you. They have no action control: the row
   opens the task. A task with an agent running sorts above idle pull requests.
 - **Previews are the agent's words or nothing.** Preview a question, a
   failure or a completed outcome as plain text on one line. Never preview a
@@ -136,8 +137,9 @@ repository job's run, which also takes no reply, so the page says to start a
 new run from Work → Jobs; `delivery` for an item whose pull request is still
 being delivered, which takes a reply instead, so the page says so. A refused
 request is explained in a sentence, never as the refusal code the API
-returns (`task-busy`). The creation dialog is **New work**;
-its submission says **Start work** for a change or **Start report** for a
+returns (`task-busy`). The creation dialog is **New work** and takes the full
+view at every width, unlike the centered reply, follow-up and edit dialogs.
+Its submission says **Start work** for a change or **Start report** for a
 read-only report. Follow-up submission retains **Continue task** and
 **Create task**, which distinguish its two outcomes.
 For each open pull request with failing checks, offer one **Request a fix**

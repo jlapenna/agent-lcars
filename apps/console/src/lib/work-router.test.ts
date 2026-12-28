@@ -3172,7 +3172,7 @@ describe('GitHub-anchor dispatch route', () => {
               resumeSessionId: 'sess_1',
               resumeTranscriptGcsUri: 'gs://bucket/codex.jsonl',
             }
-          : {}),
+          : { pullRequestWork: 'true' }),
       });
     },
   );

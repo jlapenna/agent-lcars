@@ -2,6 +2,7 @@ import { workRepository } from '@agent-lcars/work';
 import { workTitle } from '@agent-lcars/work/derive';
 
 import type { ActionItem } from '../../lib/action-items';
+import { markdownText } from '../../lib/markdown-preview';
 import { queueReasonFor } from '../queue-reason';
 import type { queueEntry, Tier } from './work-queue';
 
@@ -29,52 +30,10 @@ export interface WorkRow {
   startAt?: string;
 }
 
-/** Stands in for an inline code span while formatting is removed. */
-const CODE = '\uE000';
-
-/** A line without its Markdown formatting. Only a matched pair around
- *  words counts as formatting. Everything else is text and stays: `_id`,
- *  `foo_bar`, `2 * 3`, a glob, `**kwargs`, anything in a code span. */
-function plainLine(line: string) {
-  if (/^\s*(?:```|~~~)/.test(line)) return '';
-  const spans: string[] = [];
-  return (
-    line
-      .replaceAll(CODE, '')
-      // Block markers: headings, quotes, list bullets, numbered items.
-      .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
-      .replace(/`([^`]+)`/g, (_, code: string) => {
-        spans.push(code);
-        return CODE;
-      })
-      .replace(/!?\[([^[\]]{0,300})\]\([^()]{0,2000}\)/g, '$1')
-      .replace(/https?:\/\/\S+/g, '')
-      .replace(
-        /(?<![\p{L}\p{N}*])(\*{1,3}|~~)(?=[\p{L}\p{N}\uE000])(.*?)(?<=[\p{L}\p{N}.!?:)\uE000])\1(?![\p{L}\p{N}*])/gu,
-        '$2',
-      )
-      .replaceAll(CODE, () => spans.shift() ?? '')
-      .trim()
-  );
-}
-
 /** One line of the agent's own words for a list row, or nothing when the
  *  text is a command, a bare link or only markup. */
 export function preview(text?: string): string | undefined {
-  // A row shows 240 characters. Bound the input first: a comment body can
-  // be long and is written by whoever can comment.
-  const plain = text
-    ?.slice(0, 2000)
-    .split('\n')
-    .map(plainLine)
-    // Keep lines with words in them that are not a slash command.
-    .filter(
-      (line) =>
-        /[\p{L}\p{N}]/u.test(line) && !/^\/[a-z][\w-]*(?:\s|$)/.test(line),
-    )
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const plain = text && markdownText(text, 'queue');
   return plain ? plain.slice(0, 240) : undefined;
 }
 

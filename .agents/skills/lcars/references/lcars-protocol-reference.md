@@ -27,7 +27,7 @@ enough.
   `routing-label-conflict` refusal before admission. Missing/inconsistent
   snapshots fail closed. Implement and review namespaces are independent;
   one label in each is not ambiguous. Maintainers resolve intent explicitly
-  under [the label contract](../../../docs/github-label-contract.md#resolving-ambiguous-routing-intent);
+  under [the label contract](../../../../docs/github-label-contract.md#resolving-ambiguous-routing-intent);
   the console never rewrites routing labels or removes bot assignment.
   What actually prevents two runs is `libs/orchestrator`'s per-task mutex:
   a request while a run is already live is refused (`task-busy`); a retried

@@ -15,6 +15,13 @@ import { continueGithubWork } from '../actions';
 import { githubAttention, parkedQuestion } from './parked-handoff';
 import { AnswerAgent, ParkedQuestion } from './parked-question';
 
+vi.mock('../lazy-console-markdown', async () => ({
+  LazyConsoleMarkdown: (
+    await vi.importActual<typeof import('../console-markdown')>(
+      '../console-markdown',
+    )
+  ).ConsoleMarkdown,
+}));
 vi.mock('../actions', () => ({ continueGithubWork: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const item = {
@@ -67,6 +74,31 @@ it('leads with the full question, plain options and a separate posted comment', 
   ).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
 });
+it('formats the paused question and comment but keeps the proposed reply and options literal', async () => {
+  const question = {
+    runId: run.runId,
+    ask: 'Choose a **path**.',
+    options: ['Keep `v1`', 'Use v2'],
+    comment: 'See [plan](https://example.org/plan).',
+  };
+  render(
+    <MantineProvider>
+      <ParkedQuestion id="org/repo#12" label="PR #12" question={question} />
+      <AnswerAgent item={item} question={question} />
+    </MantineProvider>,
+  );
+  expect(screen.getByText('path').tagName).toBe('STRONG');
+  expect(screen.getByRole('link', { name: 'plan' })).toHaveAttribute(
+    'href',
+    'https://example.org/plan',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Answer agent' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.querySelector('strong')).toHaveTextContent('path');
+  expect(dialog.querySelector('li')).toHaveTextContent('Keep `v1`');
+  expect(screen.getByRole('textbox')).toHaveValue(question.comment);
+});
+
 it('never repurposes another author’s comment, old text or an unmarked reply', () => {
   for (const change of [
     { lastCommentAuthor: 'someone' },

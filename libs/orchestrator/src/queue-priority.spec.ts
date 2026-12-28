@@ -196,12 +196,12 @@ describe('priority inside provider-fair selection', () => {
     ).toBeUndefined();
   });
 
-  it('protects implementation capacity and runs two reviews at once on a provider', () => {
+  it('claims reviews first and runs two at once on a provider', () => {
     const review = { ...queued(1, 'urgent'), params: { mode: 'review' } };
     const implementation = { ...queued(2), params: { mode: 'implement' } };
     expect(
-      selectFairQueuedRun([review, implementation], [], ['claude'])?.runId,
-    ).toBe(implementation.runId);
+      selectFairQueuedRun([implementation, review], [], ['claude'])?.runId,
+    ).toBe(review.runId);
     const active = { ...review, queue: { state: 'claimed' as const } };
     const second = {
       ...queued(3),
@@ -221,6 +221,32 @@ describe('priority inside provider-fair selection', () => {
         ['claude'],
       )?.runId,
     ).toBe(implementation.runId);
+  });
+
+  it('finishes open pull requests before new work, whichever provider has it', () => {
+    const run = (
+      issue: number,
+      pipeline: string,
+      params: Record<string, string>,
+      priority: QueuePriority = 'normal',
+    ): Run => ({ ...queued(issue, priority, pipeline), params });
+    const urgent = run(1, 'claude', { mode: 'implement' }, 'urgent');
+    const repair = run(2, 'agy', {
+      mode: 'implement',
+      pullRequestWork: 'true',
+    });
+    const review = run(3, 'codex', { mode: 'review' });
+    const providers = ['claude', 'codex', 'agy'];
+    const pick = (runs: Run[], live: Run[] = []) =>
+      selectFairQueuedRun(runs, live, providers)?.runId;
+    expect(pick([urgent, repair, review])).toBe(review.runId);
+    expect(pick([urgent, repair])).toBe(repair.runId);
+    // A review whose provider is full holds nothing back.
+    const coding = {
+      ...run(4, 'codex', { mode: 'implement' }),
+      queue: { state: 'claimed' as const },
+    };
+    expect(pick([urgent, review], [coding])).toBe(urgent.runId);
   });
 
   it('keeps one slot free of reviews across all providers', () => {
@@ -260,20 +286,14 @@ describe('priority inside provider-fair selection', () => {
       ...queued(issue, 'normal', pipeline),
       params: { mode: 'review' },
     });
-    for (const pipeline of ['codex', 'opencode', 'pi']) {
-      const active = {
-        ...review(1, pipeline),
-        queue: { state: 'claimed' as const },
-      };
-      expect(
-        selectFairQueuedRun([review(2, pipeline)], [active], [pipeline], NOW),
-      ).toBeUndefined();
-    }
-    // Codex shares its login while renewal is far off, so a second one fits.
     const active = {
       ...review(1, 'codex'),
       queue: { state: 'claimed' as const },
     };
+    expect(
+      selectFairQueuedRun([review(2, 'codex')], [active], ['codex'], NOW),
+    ).toBeUndefined();
+    // Codex shares its login while renewal is far off, so a second one fits.
     expect(
       selectFairQueuedRun(
         [review(2, 'codex')],

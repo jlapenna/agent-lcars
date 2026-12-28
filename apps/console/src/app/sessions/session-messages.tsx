@@ -105,10 +105,8 @@ function SessionMessageButton({
         title={label}
         submitLabel="Send"
         inputLabel="Message"
-        context={{
-          title: target.title,
-          message: `${target.host} types this into the session's terminal as its next turn.`,
-        }}
+        context={{ title: target.title }}
+        instruction={`${target.host} types this into the session's terminal as its next turn.`}
         opened={opened}
         pending={pending}
         text={text}

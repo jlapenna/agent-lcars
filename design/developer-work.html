@@ -299,6 +299,9 @@ pre { padding: 16px; border-radius: var(--radius); white-space: pre-wrap; overfl
 dialog { background: var(--float); color: var(--fg); border: 1px solid var(--edge); padding: 0; max-height: 90dvh; width: min(536px, 94vw); max-width: 100%; border-radius: var(--radius) }
 dialog::backdrop { background: color-mix(in srgb,var(--surface) 78%,transparent) }
 html:has(dialog[open]) { overflow: hidden }
+#modal.full { margin: 0; width: 100%; height: 100dvh; max-height: 100dvh; border: 0 }
+#modal.full :is(.dialog-top, .dialog-body, .dialog-foot) { padding-inline: max(16px, (100% - 56rem) / 2) }
+#modal.full .textarea { min-height: 40dvh }
 #drawer { margin: 0; height: 100dvh; max-height: 100dvh; width: min(82vw, 304px); border: 0; border-radius: 0 }
 #drawer .rail-body { padding: 0 12px 12px }
 #drawer .brand { display: flex; justify-content: space-between; min-height: 64px; font: 700 var(--text-xl)/1 var(--font-display); letter-spacing: var(--tracking-display) }
@@ -802,6 +805,7 @@ function showDialog(title,body,submit,handle,draftKey='',safeExit='Cancel'){
     modal.close();
     handle(data);
   };
+  modal.classList.toggle('full',title==='New work');
   modal.showModal();
   if(safeExit!=='Cancel'){
     form.querySelector('[data-od-id="cancel"]').focus();

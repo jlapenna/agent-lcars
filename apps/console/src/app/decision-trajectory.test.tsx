@@ -33,7 +33,7 @@ it('keeps earlier replies in order and shows the latest update as safe Markdown'
     {
       role: 'user',
       anchor: '#turn=snap.2.0123456789abcdef01234567',
-      text: '{"question":"Which format?","values":{"format":"Quick checklist"}}',
+      text: '{"question":"**Which format?**","values":{"format":"Quick checklist"}}',
     },
     {
       role: 'assistant',
@@ -50,7 +50,7 @@ it('keeps earlier replies in order and shows the latest update as safe Markdown'
     'href',
     '/sessions/session#turn=snap.2.0123456789abcdef01234567',
   );
-  expect(screen.getByText('Which format?')).toBeVisible();
+  expect(screen.getByText('Which format?').tagName).toBe('STRONG');
   expect(screen.getByText('Quick checklist')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Open session' })).toHaveAttribute(
     'href',

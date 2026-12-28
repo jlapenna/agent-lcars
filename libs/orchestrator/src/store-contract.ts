@@ -5265,40 +5265,41 @@ export function runOrchestratorStoreContract(
       });
 
       it('atomically enforces exclusive provider ceilings across concurrent claims', async () => {
-        for (const [pipeline, offset] of [
-          ['opencode', 40],
-          ['codex', 50],
+        for (const [pipeline, offset, ceiling] of [
+          ['opencode', 40, 2],
+          ['codex', 50, 1],
         ] as const) {
           const { store, orchestrator, clock } = await fixture();
           const runs = [];
-          for (const value of [offset, offset + 1]) {
-            const run = await queuedRun(orchestrator, `q${value}`, pipeline);
+          for (let index = 0; index <= ceiling; index++) {
+            const run = await queuedRun(
+              orchestrator,
+              `q${offset + index}`,
+              pipeline,
+            );
             await store.enqueueRun({ runId: run.runId, now: clock.now() });
             runs.push(run);
             clock.advanceMinutes(1);
           }
 
-          const claims = await Promise.all([
-            store.claimQueuedRun({
-              pipelines: [pipeline],
-              now: clock.now(),
-              claimedBy: 'runner-1',
-              claimedBySubject: 'executor@example.com',
-              tokenHash: '4'.repeat(64),
-            }),
-            store.claimQueuedRun({
-              pipelines: [pipeline],
-              now: clock.now(),
-              claimedBy: 'runner-2',
-              claimedBySubject: 'executor@example.com',
-              tokenHash: '5'.repeat(64),
-            }),
-          ]);
+          const claims = await Promise.all(
+            runs.map((_, index) =>
+              store.claimQueuedRun({
+                pipelines: [pipeline],
+                now: clock.now(),
+                claimedBy: `runner-${index}`,
+                claimedBySubject: 'executor@example.com',
+                tokenHash: String(index + 4).repeat(64),
+              }),
+            ),
+          );
 
-          expect(claims.filter((run) => run !== undefined)).toHaveLength(1);
+          expect(claims.filter((run) => run !== undefined)).toHaveLength(
+            ceiling,
+          );
           expect(
             (await store.listQueuedRuns()).map((run) => run.runId),
-          ).toEqual([runs[1]?.runId]);
+          ).toEqual([runs[ceiling]?.runId]);
         }
       });
 
@@ -5676,9 +5677,15 @@ export function runOrchestratorStoreContract(
           runId: opencodeSecond.runId,
           now: clock.now(),
         });
+        clock.advanceMinutes(1);
+        const opencodeThird = await queuedRun(orchestrator, 'q14', 'opencode');
+        await store.enqueueRun({
+          runId: opencodeThird.runId,
+          now: clock.now(),
+        });
 
         const claimed: string[] = [];
-        for (let index = 0; index < 2; index++) {
+        for (let index = 0; index < 3; index++) {
           const run = await store.claimQueuedRun({
             pipelines: ['opencode', 'claude'],
             now: clock.now(),
@@ -5689,8 +5696,12 @@ export function runOrchestratorStoreContract(
           if (run !== undefined) claimed.push(run.runId);
         }
 
-        expect(claimed).toEqual([opencodeFirst.runId, claudeFirst.runId]);
-        expect((await store.readRun(opencodeSecond.runId))?.queue?.state).toBe(
+        expect(claimed).toEqual([
+          opencodeFirst.runId,
+          opencodeSecond.runId,
+          claudeFirst.runId,
+        ]);
+        expect((await store.readRun(opencodeThird.runId))?.queue?.state).toBe(
           'queued',
         );
         expect((await store.readRun(claudeSecond.runId))?.queue?.state).toBe(
@@ -5702,7 +5713,7 @@ export function runOrchestratorStoreContract(
         ['pi', 'opencode'],
         ['opencode', 'pi'],
       ])(
-        'holds %s behind a claimed %s even with separate executor grants',
+        'holds %s behind two claimed %s even with separate executor grants',
         async (waiting, active) => {
           const { store, orchestrator, clock } = await fixture();
           const claim = async (pipeline: string, id: string) => {
@@ -5717,11 +5728,12 @@ export function runOrchestratorStoreContract(
             });
           };
           expect((await claim(active, 'q20'))?.pipeline).toBe(active);
-          expect(await claim(waiting, 'q21')).toBeUndefined();
+          expect((await claim(active, 'q21'))?.pipeline).toBe(active);
+          expect(await claim(waiting, 'q22')).toBeUndefined();
         },
       );
 
-      it('serializes OpenCode and admits its FIFO head after capacity releases', async () => {
+      it('admits two OpenCode runs and then its FIFO head after capacity releases', async () => {
         const { store, orchestrator, clock } = await fixture();
         const runs = [];
         for (const requestId of ['q20', 'q21', 'q22']) {
@@ -5740,12 +5752,13 @@ export function runOrchestratorStoreContract(
           });
 
         expect((await claim('runner-1', 'a'))?.runId).toBe(runs[0]?.runId);
-        expect(await claim('runner-2', 'b')).toBeUndefined();
+        expect((await claim('runner-2', 'b'))?.runId).toBe(runs[1]?.runId);
+        expect(await claim('runner-3', 'c')).toBeUndefined();
 
         const first = runs[0];
         if (first === undefined) throw new Error('expected first run');
         await orchestrator.report(first.runId, { ok: true });
-        expect((await claim('runner-2', 'b'))?.runId).toBe(runs[1]?.runId);
+        expect((await claim('runner-3', 'c'))?.runId).toBe(runs[2]?.runId);
       });
 
       it('does not admit a second live Codex claim against its exclusive credential lease', async () => {

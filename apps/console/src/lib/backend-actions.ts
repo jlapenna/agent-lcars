@@ -1273,6 +1273,7 @@ export async function assignPipeline(
   const runtime = createOrchestratorRuntime();
   const outcome = await admitGithubWork(runtime, {
     anchor: taskId,
+    ...(issue.pull_request && { anchorKind: 'pr' }),
     requestId: `console-assign:${randomUUID()}`,
     params: { mode: 'implement', ...crossRepoParam(labels) },
     work: workPayloadFromGithub({

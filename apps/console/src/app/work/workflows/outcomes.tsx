@@ -3,6 +3,7 @@ import type { WorkflowResult, WorkflowView } from '@agent-lcars/work';
 import { Group, SimpleGrid, Stack, Text } from '@mantine/core';
 import Link from 'next/link';
 
+import { ConsoleMarkdown } from '../../console-markdown';
 import { formatCost, formatDuration } from '../../format';
 
 function count(steps: WorkflowResult[], label: 'Findings' | 'Verified') {
@@ -177,11 +178,8 @@ export function Outcomes({
                 <summary>
                   {s.key === 'report' ? 'Final report' : 'View evidence'}
                 </summary>
-                <Text
-                  size="sm"
-                  style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-                >
-                  {s.report}
+                <Text component="div" size="sm" className="conversation">
+                  <ConsoleMarkdown hideImages>{s.report}</ConsoleMarkdown>
                 </Text>
               </details>
             )}

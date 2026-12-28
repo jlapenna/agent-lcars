@@ -303,8 +303,8 @@ item and run. Existing schedules remain normal. Priority is immutable with
 the spec: replaying the same ID with a different priority conflicts, while
 omitted and explicit normal are equivalent. Replies inherit the newest run;
 redispatch reuses the stored spec; automatic retries copy the lost run.
-See the [orchestrator's weighted service policy](../orchestrator/README.md#priority-within-provider-fair-claims)
-for its starvation bound and capacity/cooldown limits. No urgent request
+See the [orchestrator's weighted service policy](../orchestrator/README.md#claim-order)
+for how it combines with the claim groups and capacity/cooldown limits. No urgent request
 bypasses authorization or guarantees a wall-clock launch time.
 
 ## Start time

@@ -708,6 +708,7 @@ describe('postComment (direct Work admission)', () => {
       reply: 'Please address this',
       replyChannel: 'console',
       replyPrincipal: 'github:jlapenna',
+      pullRequestWork: 'true',
     });
     expect(removeLabel).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'status:needs-human' }),
@@ -949,7 +950,7 @@ describe('postComment (direct Work admission)', () => {
     ).toEqual([
       expect.objectContaining({
         pipeline: 'claude',
-        params: { mode: 'implement' },
+        params: { mode: 'implement', pullRequestWork: 'true' },
       }),
     ]);
   });

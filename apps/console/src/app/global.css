@@ -5619,6 +5619,12 @@ a.lcars-readout .lcars-readout__detail {
   }
 }
 
+/* A full-view dialog keeps its title, close action and form in one reading
+   column; the sheet itself still fills the viewport. */
+.lcars-full-dialog {
+  padding-inline: max(var(--mantine-spacing-md), (100% - 56rem) / 2);
+}
+
 .dialog-settings,
 .dialog-outcome {
   display: grid;
@@ -6139,10 +6145,6 @@ a.lcars-readout .lcars-readout__detail {
   min-width: 0;
   line-height: var(--lcars-leading-body);
 }
-.desk-question strong,
-.desk-comment p {
-  white-space: pre-wrap;
-}
 .desk-question ul {
   margin: 0;
   padding-inline-start: var(--lcars-space-5);
@@ -6154,10 +6156,8 @@ a.lcars-readout .lcars-readout__detail {
   padding-top: var(--lcars-space-2);
   border-top: 1px solid var(--desk-edge);
 }
-.desk-comment p {
+.desk-comment > p {
   margin: var(--lcars-space-1) 0 0;
-}
-.desk-comment p:last-child {
   color: var(--lcars-ink-dim);
 }
 .desk-change span {

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 
 import { deploySummaries } from '../../lib/deploy-status';
+import { markdownText } from '../../lib/markdown-preview';
 import type { WatchedRepo } from '../../lib/watched-repo';
 import { repoScopedConsoleHrefs } from '../console-hrefs';
 import { ConsoleWorkspace } from '../console-workspace';
@@ -280,7 +281,7 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
                   <span>
                     {g.day} · {times[0]}–{times.at(-1)} UTC
                   </span>
-                  <span>{g.message.slice(0, 240)}</span>
+                  <span>{markdownText(g.message).slice(0, 240)}</span>
                 </summary>
                 <p>
                   Cause unknown

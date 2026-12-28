@@ -7,7 +7,7 @@ import {
   screenQuestionSchema,
 } from '@agent-lcars/work';
 import { MantineProvider } from '@mantine/core';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { AgentForm } from './agent-form';
@@ -30,7 +30,7 @@ it('submits a typed answer and retires the web controls', async () => {
     state: 'running',
     form: {
       requestId: 'csv',
-      prompt: 'Export?',
+      prompt: 'Export **these** [rows](https://example.org/rows)?',
       fields: [
         {
           id: 'count',
@@ -59,7 +59,12 @@ it('submits a typed answer and retires the web controls', async () => {
   );
   expect(screen.queryByRole('spinbutton')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Answer question' }));
-  expect(await screen.findByRole('dialog')).toHaveAccessibleName('Export?');
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByRole('link', { name: 'rows' })).toHaveAttribute(
+    'href',
+    'https://example.org/rows',
+  );
+  expect(dialog.getByRole('form')).toHaveAccessibleName('Export these rows?');
   fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '42' } });
   fireEvent.click(screen.getByLabelText('Keep filters'));
   fireEvent.click(screen.getByText('Submit answer'));
@@ -85,26 +90,26 @@ it('renders public content on the work item with no open question', () => {
             {
               kind: 'checklist',
               title: 'Checks',
-              items: [{ text: 'Unit tests', done: true }],
+              items: [{ text: '**Unit tests**', done: true }],
             },
             {
               kind: 'comparison',
               title: 'Time',
               rows: [
                 { label: 'Before', detail: '6s' },
-                { label: 'After', detail: '4s' },
+                { label: 'After', detail: '`4s`' },
               ],
             },
             {
               kind: 'screenshot',
               title: 'Result',
-              alt: 'Work thread',
+              alt: '*Work thread*',
               url: 'https://example.org/image',
             },
             {
               kind: 'deliverable',
               title: 'Download',
-              description: 'Release',
+              description: '[Release](https://example.org/release)',
               url: 'https://example.org/file',
             },
           ],
@@ -113,7 +118,14 @@ it('renders public content on the work item with no open question', () => {
     </MantineProvider>,
   );
   expect(screen.getByText('Published')).toBeVisible();
-  expect(screen.getByText(/Complete · Unit tests/)).toBeVisible();
+  expect(screen.getByText(/Complete/)).toBeInTheDocument();
+  expect(screen.getByText('Unit tests').tagName).toBe('STRONG');
+  expect(screen.getByText('4s').tagName).toBe('CODE');
+  expect(screen.getByText('Work thread').tagName).toBe('EM');
+  expect(screen.getByRole('link', { name: 'Release' })).toHaveAttribute(
+    'href',
+    'https://example.org/release',
+  );
   expect(screen.getByText('After')).toBeVisible();
   expect(screen.getByRole('link', { name: 'View screenshot' })).toHaveAttribute(
     'href',

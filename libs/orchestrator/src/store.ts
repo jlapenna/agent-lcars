@@ -26,7 +26,12 @@ import type {
   TaskId,
   WorkRevision,
 } from './model';
-import { isScheduledDream, queueOrderAt, taskKey } from './model';
+import {
+  isScheduledDream,
+  PULL_REQUEST_WORK_PARAM,
+  queueOrderAt,
+  taskKey,
+} from './model';
 import {
   type ProviderCooldown,
   providerIsCoolingDown,
@@ -41,8 +46,9 @@ import {
 } from './queue-admission-status';
 import type { ReviewBudgetWindow } from './review-budget';
 
-/** Server-owned direct-runner admission ceilings. OpenCode is serialized to
- * protect the shared local inference backend from measured contention. Codex
+/** Server-owned direct-runner admission ceilings. OpenCode and
+ * Pi share two claims to protect the shared local inference backend from
+ * measured contention. Codex
  * is serialized because its global subscription credential lease rejects a
  * second concurrent session. Claude remains bounded by fleet host capacity.
  * This policy is deliberately absent from the claim request contract. */
@@ -145,7 +151,16 @@ export function fitsReviewSlot(pipeline: string, mode: unknown): boolean {
   return mode === 'review' && isDispatchPipeline(pipeline);
 }
 
-/** Selects the provider using least live occupancy, then its oldest FIFO age.
+/** Which work finishes open pull requests, lowest first: a review, then other
+ * work on an open pull request, then everything else
+ * (docs/lifecycle/dispatch.md#claim-order). */
+function claimGroup(run: Run): number {
+  if (run.params?.['mode'] === 'review') return 0;
+  return run.params?.[PULL_REQUEST_WORK_PARAM] === 'true' ? 1 : 2;
+}
+
+/** Takes the first claim group with an eligible run, then selects the provider
+ * using least live occupancy, then its oldest FIFO age.
  * Priority influences only the chosen provider's durable 4:2:1 class turn.
  * Callers must pass only server-authorized pipelines. */
 export function selectFairQueuedRun(
@@ -177,10 +192,13 @@ export function selectFairQueuedRun(
 
   const heads = new Map<string, Run>();
   const candidates = new Map<string, Run[]>();
-  const eligible = queuedRuns.filter((run) => {
+  const claimable = queuedRuns.filter((run) => {
     if (deferScheduledDreams && isScheduledDream(run)) return false;
     if (!isQueueAdmissionCandidate(run, now) || !granted.has(run.pipeline))
       return false;
+    const mode = run.params?.['mode'];
+    if (mode === 'review' && atReviewLimit(run.pipeline)) return false;
+    if (reviewOnly && !fitsReviewSlot(run.pipeline, mode)) return false;
     const ceiling = pipelineLiveClaimCeiling(
       run.pipeline,
       now,
@@ -190,16 +208,9 @@ export function selectFairQueuedRun(
       ceiling === undefined || (occupancy.get(run.pipeline) ?? 0) < ceiling
     );
   });
-  const implementationWaiting =
-    !reviewOnly && eligible.some((run) => run.params?.['mode'] === 'implement');
-  for (const run of eligible) {
-    if (
-      run.params?.['mode'] === 'review' &&
-      (implementationWaiting || atReviewLimit(run.pipeline))
-    )
-      continue;
-    if (reviewOnly && !fitsReviewSlot(run.pipeline, run.params?.['mode']))
-      continue;
+  const group = Math.min(...claimable.map(claimGroup));
+  for (const run of claimable) {
+    if (claimGroup(run) !== group) continue;
     const providerRuns = candidates.get(run.pipeline) ?? [];
     providerRuns.push(run);
     candidates.set(run.pipeline, providerRuns);
