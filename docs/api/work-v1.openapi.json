@@ -5422,6 +5422,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
+                    },
                     "runs": {
                       "type": "array",
                       "items": {
@@ -6912,6 +6916,10 @@
                     "takesReplies": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
                     },
                     "runs": {
                       "type": "array",
@@ -8424,6 +8432,10 @@
                     "takesReplies": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
                     },
                     "runs": {
                       "type": "array",
@@ -9950,6 +9962,10 @@
                     "takesReplies": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
                     },
                     "runs": {
                       "type": "array",
@@ -11502,6 +11518,10 @@
                             "type": "boolean",
                             "const": true
                           },
+                          "retryBlocked": {
+                            "type": "string",
+                            "enum": ["job", "delivery"]
+                          },
                           "runs": {
                             "type": "array",
                             "items": {
@@ -12899,6 +12919,10 @@
                     "takesReplies": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
                     },
                     "runs": {
                       "type": "array",
@@ -14425,6 +14449,10 @@
                     "takesReplies": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
                     },
                     "runs": {
                       "type": "array",
@@ -15984,6 +16012,10 @@
                     "takesReplies": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
                     },
                     "runs": {
                       "type": "array",

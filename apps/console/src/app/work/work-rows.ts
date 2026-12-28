@@ -122,7 +122,8 @@ export function nativeRow({
       state: label,
       lead: parked ? message : undefined,
       preview: parked ? undefined : message,
-      action: parked ? 'Answer' : 'Retry',
+      // The row only opens the task, so it never claims to retry it.
+      action: parked ? 'Answer' : 'Review',
       live: false,
     };
   }

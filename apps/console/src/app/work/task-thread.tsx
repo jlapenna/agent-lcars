@@ -235,7 +235,12 @@ function taskUpdate(
   if (kind === 'task' && item?.state === 'failed')
     return {
       headline:
-        message || 'Run failed. Retry the request or reply with a correction.',
+        message ||
+        (item.retryBlocked === 'job'
+          ? 'Run failed. Start a new run from Jobs.'
+          : item.retryBlocked === 'delivery'
+            ? 'Run failed. Reply with a correction.'
+            : 'Run failed. Retry the request or reply with a correction.'),
       attention: true,
     };
 

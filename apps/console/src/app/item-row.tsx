@@ -289,6 +289,7 @@ function StoppedItemCard({
         <WorkActions
           key={item.anchor.workId}
           issueBacked={Boolean(item.issue) || item.origin.channel === 'linear'}
+          retryBlocked={item.retryBlocked}
           id={item.anchor.workId}
           state={item.state}
           label={item.spec.title}

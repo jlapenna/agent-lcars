@@ -146,7 +146,8 @@ export function nativeItemActions(
     isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
     item.state === 'canceled' ||
     (!canDispatch && item.state === 'done') ||
-    (item.spec.pipeline === 'goose' && item.state === 'done')
+    ((item.spec.pipeline === 'goose' || item.retryBlocked === 'job') &&
+      item.state === 'done')
   ) {
     if (
       workspace &&
@@ -185,6 +186,7 @@ export function nativeItemActions(
       }}
       issueBacked={Boolean(item.issue) || item.origin.channel === 'linear'}
       recipe={item.spec.pipeline === 'goose'}
+      retryBlocked={item.retryBlocked}
       id={item.id}
       latestRunId={latestRun(item.runs)?.runId}
       state={item.state}

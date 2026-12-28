@@ -284,6 +284,9 @@ export const itemViewSchema = z.strictObject({
   providerRouting: providerRoutingSchema.optional(),
   /** The working agent reads a reply during its current run. */
   takesReplies: z.literal(true).optional(),
+  /** Why a retry would be refused: a repository job's run (`job`) or a pull
+   *  request still being delivered (`delivery`). */
+  retryBlocked: z.enum(['job', 'delivery']).optional(),
   runs: z.array(itemRunViewSchema),
   sessions: z.array(itemSessionViewSchema),
   /** The item's handoff record, on single-item reads. */

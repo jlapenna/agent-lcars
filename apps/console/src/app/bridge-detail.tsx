@@ -142,6 +142,7 @@ export function BridgeDetail({
                   Boolean(detail.item.issue) ||
                   detail.item.origin.channel === 'linear'
                 }
+                retryBlocked={detail.item.retryBlocked}
                 id={detail.item.anchor.workId}
                 state={detail.item.state}
                 cancel={cancel}
