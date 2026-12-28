@@ -4,20 +4,15 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 
 import { deploySummaries } from '../../lib/deploy-status';
-import {
-  repoDisplayName,
-  repoKey,
-  type WatchedRepo,
-} from '../../lib/watched-repo';
+import type { WatchedRepo } from '../../lib/watched-repo';
 import { repoScopedConsoleHrefs } from '../console-hrefs';
 import { ConsoleWorkspace } from '../console-workspace';
 import { LiveDashboard } from '../live-dashboard';
 import { queueReasonFor } from '../queue-reason';
-import { QuickTaskButton } from '../quick-task-button';
 import { RelativeTime } from '../relative-time';
+import { RepositorySelector } from '../repository-selector';
 import { developerData } from './developer-data';
 import { homeLink } from './home-link';
-import { RepositoryScope } from './queue-controls';
 import { resultRefs } from './result-refs';
 import { TaskThread } from './task-thread';
 import { OutputLinks, uniquePullRequests } from './thread-history';
@@ -43,79 +38,23 @@ interface HomeProps {
   watchedRepos: WatchedRepo[];
 }
 
-function Navigation({
-  repo,
-  queue,
-  watchedRepos,
-  isAdmin,
-  canCreateWork,
-}: HomeProps) {
-  const scope = repoScopedConsoleHrefs(repo);
+/** Work Home's queues, in the toolbar below the shared header. */
+function Queues({ repo, queue }: Pick<HomeProps, 'repo' | 'queue'>) {
   return (
-    <div className="desk-side">
-      {canCreateWork && (
-        <QuickTaskButton
-          primary
-          size="md"
-          watchedRepos={watchedRepos}
-          initialRepoKey={repo}
-          openInWorkspace
-        />
-      )}
-      <nav aria-label="Recent work" className="desk-views">
-        {groups.map(([key, label], index) => (
-          <Link
-            href={homeLink(repo, key)}
-            key={key}
-            prefetch={false}
-            aria-current={queue === key ? 'page' : undefined}
-          >
-            <span aria-hidden="true">0{index + 1}</span>
-            {label}
-          </Link>
-        ))}
-      </nav>
-      {canCreateWork && (
-        <nav className="desk-repos" aria-label="Repositories">
-          <h2>Repositories</h2>
-          {watchedRepos.map((r) => (
-            <Link
-              key={repoKey(r)}
-              href={homeLink(repoKey(r))}
-              prefetch={false}
-              title={repoKey(r)}
-              aria-current={repo === repoKey(r) ? 'page' : undefined}
-            >
-              <span>{r.alias || r.name}</span>
-            </Link>
-          ))}
-        </nav>
-      )}
-      <div className="desk-more">
-        <details>
-          <summary>Work tools</summary>
-          <WorkSubnav current="home" repo={repo} />
-        </details>
-        <nav aria-label="Console sections">
-          <Link href={homeLink(repo)} prefetch={false} aria-current="page">
-            Work
-          </Link>
-          {isAdmin && (
-            <>
-              <Link href={scope?.inbox ?? '/inbox'} prefetch={false}>
-                Inbox
-              </Link>
-              <Link href={scope?.sessions ?? '/sessions'} prefetch={false}>
-                Sessions
-              </Link>
-              <Link href={scope?.deck ?? '/'} prefetch={false}>
-                Diagnostics
-              </Link>
-            </>
-          )}
-        </nav>
-      </div>
-    </div>
+    <nav aria-label="Recent work" className="console-subnav">
+      {groups.map(([key, label]) => (
+        <Link
+          href={homeLink(repo, key)}
+          key={key}
+          prefetch={false}
+          className="console-subnav__option"
+          data-active={queue === key ? '' : undefined}
+          aria-current={queue === key ? 'page' : undefined}
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 
@@ -385,83 +324,76 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
 export function WorkHome(props: HomeProps) {
   const { repo, focus, queue, isAdmin, canCreateWork, watchedRepos } = props;
   return (
-    <ConsoleWorkspace variant="split" ariaLabel="Developer workspace">
-      {isAdmin && <LiveDashboard />}
-      <div className="desk">
-        <Link href="/work" className="lcars-rail-head" prefetch={false}>
-          LCARS
-        </Link>
-        <Navigation {...props} />
-        <div className="desk-main">
-          <header className="desk-bar">
-            <h1>Work</h1>
-            {canCreateWork && (
-              <RepositoryScope
-                repo={repo}
-                options={[
-                  { name: 'All repositories', key: '', href: homeLink() },
-                  ...watchedRepos.map((r) => ({
-                    name: repoDisplayName(r),
-                    key: repoKey(r),
-                    href: homeLink(repoKey(r)),
-                  })),
-                ]}
+    <>
+      <WorkSubnav current="home" repo={repo} />
+      <ConsoleWorkspace
+        ariaLabel="Developer workspace"
+        toolbar={
+          canCreateWork ? (
+            <>
+              <Queues repo={repo} queue={queue} />
+              <RepositorySelector
+                repos={watchedRepos}
+                selected={repo}
+                action="/work"
               />
-            )}
-          </header>
-          <div className="desk-body">
-            {!canCreateWork ? (
-              <p>Your GitHub login has no work grant.</p>
-            ) : (
-              <>
-                {focus ? (
-                  <Link
-                    className="desk-back"
-                    href={homeLink(repo, queue)}
-                    prefetch={false}
-                  >
-                    ← Back to{' '}
-                    {queue === 'all'
-                      ? 'work'
-                      : groups.find(([id]) => id === queue)?.[1]}
-                  </Link>
-                ) : (
-                  repo && (
-                    <div className="desk-line">
-                      <h2 className="desk-project">{repo}</h2>
-                      <Link
-                        className="desk-search"
-                        href={'/work/issues?' + new URLSearchParams({ repo })}
-                        prefetch={false}
-                      >
-                        Start from an issue →
-                      </Link>
-                    </div>
-                  )
-                )}
-                <Suspense
-                  key={
-                    queue === 'review' && focus
-                      ? homeLink(repo, queue) + '/triage'
-                      : homeLink(repo, queue, focus)
-                  }
-                  fallback={
-                    <p role="status">
-                      {focus ? 'Opening task…' : 'Loading work…'}
-                    </p>
-                  }
+            </>
+          ) : undefined
+        }
+      >
+        {isAdmin && <LiveDashboard />}
+        <div className="desk">
+          {!canCreateWork ? (
+            <p>Your GitHub login has no work grant.</p>
+          ) : (
+            <>
+              {focus ? (
+                <Link
+                  className="desk-back"
+                  href={homeLink(repo, queue)}
+                  prefetch={false}
                 >
-                  {focus ? (
-                    <FocusedTask {...props} focus={focus} />
-                  ) : (
-                    <TaskList repo={repo} queue={queue} isAdmin={isAdmin} />
-                  )}
-                </Suspense>
-              </>
-            )}
-          </div>
+                  ← Back to{' '}
+                  {queue === 'all'
+                    ? 'work'
+                    : groups.find(([id]) => id === queue)?.[1]}
+                </Link>
+              ) : (
+                repo && (
+                  <div className="desk-line">
+                    <h2 className="desk-project">{repo}</h2>
+                    <Link
+                      className="desk-search"
+                      href={'/work/issues?' + new URLSearchParams({ repo })}
+                      prefetch={false}
+                    >
+                      Start from an issue →
+                    </Link>
+                  </div>
+                )
+              )}
+              <Suspense
+                key={
+                  queue === 'review' && focus
+                    ? homeLink(repo, queue) + '/triage'
+                    : homeLink(repo, queue, focus)
+                }
+                fallback={
+                  <p role="status">
+                    {focus ? 'Opening task…' : 'Loading work…'}
+                  </p>
+                }
+              >
+                {focus ? (
+                  <FocusedTask {...props} focus={focus} />
+                ) : (
+                  <TaskList repo={repo} queue={queue} isAdmin={isAdmin} />
+                )}
+              </Suspense>
+            </>
+          )}
         </div>
-      </div>
-    </ConsoleWorkspace>
+      </ConsoleWorkspace>
+    </>
   );
 }

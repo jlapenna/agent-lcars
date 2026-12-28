@@ -110,7 +110,6 @@ export default consolePage({
     const canCreateWork = loginCanCreateWork(session.user?.login);
     return {
       subtitle: 'Recurring native work',
-      utilities: { includeQuickTask: canCreateWork },
       body: <SchedulesViewContent canCreateWork={canCreateWork} />,
     };
   },

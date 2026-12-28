@@ -46,7 +46,6 @@ function ConsoleRail({ area }: { area: ConsoleArea }) {
 
 export type ConsoleAppShellProps = ConsoleHeaderProps & {
   className?: string;
-  compact?: boolean;
   children: ReactNode;
   /** Route-specific controls that belong below the main page content. */
   footer?: ReactNode;
@@ -64,16 +63,15 @@ export function ConsoleAppShell({
   className,
   children,
   footer,
-  compact,
   ...header
 }: ConsoleAppShellProps) {
   const area = consoleArea(header.current);
   return (
     <ConsolePageShell
-      className={compact ? 'console-compact' : className}
+      className={className}
       route={header.current}
       accent={accentForNavKey(header.current)}
-      framed={!header.hideHeader && !compact}
+      framed={!header.hideHeader}
       streamingFallback={header.streamingFallback}
     >
       {header.hideHeader ? null : (
@@ -81,13 +79,9 @@ export function ConsoleAppShell({
           Skip to content
         </a>
       )}
-      {header.hideHeader || compact ? null : <ConsoleRail area={area} />}
-      {compact ? (
-        <div className="workspace-account">{header.utilities}</div>
-      ) : (
-        <ConsoleHeader {...header} />
-      )}
-      {header.hideHeader || compact ? null : <ReadoutStrip area={area} />}
+      {header.hideHeader ? null : <ConsoleRail area={area} />}
+      <ConsoleHeader {...header} />
+      {header.hideHeader ? null : <ReadoutStrip area={area} />}
       <main id="main-content" tabIndex={-1} className="console-page-content">
         {children}
       </main>

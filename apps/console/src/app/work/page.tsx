@@ -367,12 +367,13 @@ export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
       Object.keys(query).every((key) => key === 'repo') &&
       (!query.repo || repo !== undefined);
     return {
-      compact: home,
       subtitle: home
         ? 'Start or continue work'
         : 'Search and filter work items',
       scope: { repoFilter: repo },
-      utilities: { includeQuickTask: false },
+      utilities: home
+        ? { initialRepoKey: repo, quickTaskOpensInWorkspace: true }
+        : undefined,
       body: home ? (
         <WorkHome
           operatorLogin={canCreateWork ? session.user?.login : undefined}

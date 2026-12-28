@@ -184,7 +184,6 @@ export default consolePage<{ searchParams: Promise<Query> }>({
     const query = await route.searchParams;
     return {
       subtitle: 'GitHub and Linear',
-      utilities: { includeQuickTask: false },
       body: <IssuesContent query={query} session={session} />,
     };
   },

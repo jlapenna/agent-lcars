@@ -23,11 +23,14 @@ settings. Regenerate it from the SVG after changing the source, preserving alpha
 node -e 'require("sharp")("design/assets/icons/github-avatar.svg").png().toFile("design/assets/icons/github-avatar.png")'
 ```
 
-[`developer-work.html`](developer-work.html) owns Work Home. It supersedes
-the earlier Work Home example in `fleet-console.html`. Its sample tasks and
-simulated actions illustrate the developer flows. In the app a row opens its
-task before any mutation. GitHub controls depend on the viewer's role and
-available evidence. Work tools groups secondary destinations.
+[`developer-work.html`](developer-work.html) owns Work Home's content: the
+list, the focused task and their controls. Its own frame and side rail are
+superseded (maintainer decision, 2026-12-28): Work Home draws the shared header
+and rail from `fleet-console.html`, the Work sub-navigation, and a toolbar with
+the queues and the repository choice, so navigation does not change between
+pages. Its sample tasks and simulated actions illustrate the developer flows.
+In the app a row opens its task before any mutation. GitHub controls depend on
+the viewer's role and available evidence.
 
 The list has two weights. Needs you is the lead: a gold spine, the question
 or failure as the headline, the task title beneath it and the only action
@@ -96,7 +99,7 @@ Decisions the prototype already carries:
   Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
   The prototype starts at `#work`. Use `#work/items`, `#work/workflows` (dependency graph, step plans, proofs and sample outcomes), `#work/schedules`,
   `#work/jobs` or `#work/issues` for the other pages.
-- Work Home has its own developer frame. The cross-repository queue and
+- Work Home shares the console header. The cross-repository queue and
   repository overview open one task conversation through review and delivery.
   Creation and steering forms open in dialogs. Items owns search and filters.
 - Items hides internal work by default: LCARS's built-in maintenance
@@ -167,13 +170,14 @@ Decisions the prototype already carries:
 - Inbox defaults to pending decisions. Completed reports open through their
   separate count button or the reason filter, with a return to decisions.
   Report permalinks remain readable without changing the list filter.
-- The Developer header carries **New work** (omitted on `/work`, `/work/issues`,
-  `/work/jobs`, and `/work/jobs/credentials`, and gated on work-creation permission on
-  `/work/[id]`, `/work/schedules`, and `/settings`), Refresh, the ⋮ console
+- The Developer header carries **New work** on every Developer page for a
+  login with work-creation permission,
+  Refresh, the ⋮ console
   menu (Share, **Settings** linking to `/settings` where users find browser
   preferences and account identity and admins also see **Review policy**, the
   hourly review budget and **Coding agents**, Sign out, the GitHub repository link, plus the
-  destinations on phones, where the pills fold away), desktop account identity,
+  destinations on phones, where the pills fold away), desktop account identity (avatar and login; grants are listed on
+  Settings),
   and the live status, which reads "Snapshot · loaded …" on routes without a
   stream.
 - A client navigation keeps the current page on screen until the next one
