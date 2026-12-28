@@ -798,6 +798,11 @@ export function QuickTaskDialog({
               )}
             </div>
             <details
+              // React skips an unchanged `open`, so reopen one the user closed
+              // before widening: its summary is hidden from here up.
+              ref={(node) => {
+                if (node && wide) node.open = true;
+              }}
               className={wide ? undefined : 'lcars-disclosure'}
               open={wide || !openInWorkspace || undefined}
             >

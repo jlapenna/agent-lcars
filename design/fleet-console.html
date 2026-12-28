@@ -856,10 +856,13 @@ body[data-work-page="home"] .subnav {margin-bottom:0}
       <h2>New work</h2>
       <div><label><input type="radio" name="goal" value="change" checked> Make a change</label> <label><input type="radio" name="goal" value="report"> Read-only report</label></div>
       <label>Description<textarea autofocus class="field" placeholder="What should change, or what do you need to know?"></textarea></label>
+      <label>Attach screenshot <input type="file" class="field" accept="image/png,image/jpeg,image/webp"></label>
       <label>Repo <select class="field"><option>jlapenna/homelab</option><option>jlapenna/agent-lcars</option><option>supersprinklesracing/sprinkles</option><option>jlapenna/messages-control</option></select></label>
-      <label>Agent <select class="field"><option>claude</option><option>codex</option></select></label>
-      <label>Priority <select class="field"><option>normal</option><option>urgent</option></select></label>
-      <details><summary>Fallback agents</summary><label><input type="checkbox"> codex</label></details>
+      <details data-wide-open><summary>Options · claude · normal</summary>
+        <label>Agent <select class="field"><option>claude</option><option>codex</option></select></label>
+        <label>Priority <select class="field"><option>normal</option><option>urgent</option></select></label>
+        <details data-wide-open><summary>Fallback agents</summary><label><input type="checkbox"> codex as fallback</label></details>
+      </details>
       <button class="btn btn-primary" value="create">Start work</button>
       <button class="btn btn-secondary">Close</button>
     </form></dialog>
@@ -1487,6 +1490,16 @@ function developerHome(focus) {
 function resetQueue() {
   if (location.hash==='#work') render('work'); else location.hash='work';
 }
+// From 48em up New work has room for every option, so nothing folds there.
+const wideForm = matchMedia('(min-width: 48em)');
+function unfoldNewWork() {
+  document.querySelectorAll('#brief [data-wide-open]').forEach(details => {
+    if (wideForm.matches) details.open = true;
+    details.querySelector('summary').hidden = wideForm.matches;
+  });
+}
+wideForm.addEventListener('change', unfoldNewWork);
+unfoldNewWork();
 document.addEventListener('change',e=>{
  if(e.target.name==='goal') {
    $('#brief textarea').placeholder=e.target.value==='report'?'What should the agent investigate?':'What should change? How will you know it works?';

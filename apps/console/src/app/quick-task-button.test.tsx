@@ -521,6 +521,40 @@ describe('New work creation', () => {
     vi.mocked(window.matchMedia).mockRestore();
   });
 
+  it('reopens options closed on a phone once the screen widens', async () => {
+    let wide = false;
+    const listeners = new Set<(event: { matches: boolean }) => void>();
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          get matches() {
+            return wide && query.includes('min-width');
+          },
+          media: query,
+          addEventListener: (
+            _: string,
+            listener: (event: { matches: boolean }) => void,
+          ) => query.includes('min-width') && listeners.add(listener),
+          removeEventListener: (
+            _: string,
+            listener: (event: { matches: boolean }) => void,
+          ) => listeners.delete(listener),
+        }) as unknown as MediaQueryList,
+    );
+    renderButton();
+    fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog', {}, { timeout: 5_000 });
+    const options = screen.getByText(/^Options/).closest('details');
+    if (!options) throw new Error('Options disclosure is missing');
+    options.open = false;
+
+    wide = true;
+    act(() => listeners.forEach((listener) => listener({ matches: true })));
+
+    await waitFor(() => expect(options.open).toBe(true));
+    vi.mocked(window.matchMedia).mockRestore();
+  });
+
   it('carries explicitly selected fallback order on this task only', async () => {
     renderButton();
     fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
