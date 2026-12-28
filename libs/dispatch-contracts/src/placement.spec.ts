@@ -7,6 +7,15 @@ const now = Date.parse('2026-10-10T12:00:00Z');
 const observedAt = new Date(now).toISOString();
 
 describe('per-run execution phase', () => {
+  it('is scheduled until the start time, then queued', () => {
+    const run = {
+      state: 'pending',
+      startAt: '2026-10-10T12:00:01Z',
+      queue: { state: 'queued' as const },
+    };
+    expect(executionPhase(run, now)).toBe('scheduled');
+    expect(executionPhase(run, now + 1_000)).toBe('queued');
+  });
   it('keeps claim, placement, bootstrap and provider spawn distinct', () => {
     expect(
       executionPhase({ state: 'running', queue: { state: 'queued' } }, now),

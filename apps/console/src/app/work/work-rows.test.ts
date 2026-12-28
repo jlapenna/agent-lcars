@@ -105,7 +105,7 @@ it('leads a parked row with its question and a failed row with its task', () => 
     action: 'Answer',
   });
   const failed = nativeRow(queueEntry(withResult('failed', 'Let me look.')));
-  expect(failed).toMatchObject({ preview: 'Let me look.', action: 'Retry' });
+  expect(failed).toMatchObject({ preview: 'Let me look.', action: 'Review' });
   expect(failed.lead).toBeUndefined();
 });
 
@@ -181,4 +181,33 @@ it('sorts running work above idle pull requests, then by recency', () => {
     'new',
     'old',
   ]);
+});
+
+it('says when a scheduled task starts until that time comes', () => {
+  const scheduled = (startAt: string) => {
+    const base = withResult('running', '');
+    return nativeRow(
+      queueEntry({
+        ...base,
+        runs: [
+          {
+            ...base.runs[0]!,
+            state: 'running',
+            result: undefined,
+            startAt,
+            queue: { state: 'queued' },
+          },
+        ],
+      }),
+    );
+  };
+  expect(scheduled('2099-12-28T17:47:00.000Z')).toMatchObject({
+    state: 'Scheduled',
+    startAt: '2099-12-28T17:47:00.000Z',
+    live: false,
+  });
+  expect(scheduled('2020-01-01T00:00:00.000Z')).toMatchObject({
+    state: 'Queued',
+    live: true,
+  });
 });

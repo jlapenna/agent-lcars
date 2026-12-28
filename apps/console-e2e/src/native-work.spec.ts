@@ -14,6 +14,8 @@ import {
 } from './util/native-work';
 import { readTaskAdmission } from './util/orchestrator-seed';
 
+const BUSY =
+  'This item already has a run or a pull request in progress. Check its status before trying again.';
 const DETAIL = `/work/${ID}`;
 const API = `/api/work/v1/items/${ID}`;
 
@@ -280,9 +282,7 @@ test.describe('native Work mutation journeys', () => {
     });
     expect(admitted.ok()).toBe(true);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(
-      page.getByText('task-busy', { exact: true }).last(),
-    ).toBeVisible();
+    await expect(page.getByText(BUSY, { exact: true }).last()).toBeVisible();
     await expect(
       page.getByRole('textbox', { name: 'Title', exact: true }),
     ).toHaveValue('Refused title');
@@ -295,9 +295,7 @@ test.describe('native Work mutation journeys', () => {
       'Keep this refused reply.',
     );
     await page.getByRole('button', { name: 'Send reply' }).click();
-    await expect(
-      page.getByText('task-busy', { exact: true }).last(),
-    ).toBeVisible();
+    await expect(page.getByText(BUSY, { exact: true }).last()).toBeVisible();
     await expect(page.getByTestId('work-reply-confirmation')).toHaveCount(0);
     await expect(page.getByPlaceholder('Reply to the agent...')).toHaveValue(
       'Keep this refused reply.',

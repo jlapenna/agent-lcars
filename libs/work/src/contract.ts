@@ -177,6 +177,16 @@ const deliveryBindingSchema = z.object({
     .optional(),
 });
 
+/** An unambiguous instant: `Z` or an offset is required. Year 9999 is out: a
+ * run's own times follow its start, and none may leave the four-digit years a
+ * stored run can hold, or every read of the live queue would fail. */
+export const startAtSchema = z.iso
+  .datetime({ offset: true })
+  .refine(
+    (value) => new Date(value).getUTCFullYear() < 9999,
+    'Start time is out of range',
+  );
+
 export const itemRunViewSchema = z.strictObject({
   issue: trackerIssueSchema.optional(),
   triagePublication: triagePublicationSchema.optional(),
@@ -187,6 +197,8 @@ export const itemRunViewSchema = z.strictObject({
   priority: workSpecSchema.shape.priority,
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** The run's earliest start, when its creator set one. */
+  startAt: z.string().optional(),
   result: runResultSchema.optional(),
   sourceRevision: z
     .strictObject({
@@ -284,6 +296,9 @@ export const itemViewSchema = z.strictObject({
   providerRouting: providerRoutingSchema.optional(),
   /** The working agent reads a reply during its current run. */
   takesReplies: z.literal(true).optional(),
+  /** Why a retry would be refused: a repository job's run (`job`) or a pull
+   *  request still being delivered (`delivery`). */
+  retryBlocked: z.enum(['job', 'delivery']).optional(),
   runs: z.array(itemRunViewSchema),
   sessions: z.array(itemSessionViewSchema),
   /** The item's handoff record, on single-item reads. */
@@ -794,7 +809,7 @@ export const itemsContract = {
         path: '/items/{id}',
         operationId: 'createItem',
         summary: 'Create a work item (idempotent by client ULID)',
-        // One status for one operation. A replay of the same id and spec
+        // One status for one operation. A replay of the same id, spec and startAt
         // also answers 201, carrying the item that already exists rather
         // than starting a second run -- oRPC's OpenAPI codec resolves the
         // success status from this meta alone, so a handler cannot vary it
@@ -803,17 +818,21 @@ export const itemsContract = {
         // on differently anyway.
         successStatus: 201,
         successDescription:
-          'Created. A replay of the same id and spec returns the existing item.',
+          'Created. A replay of the same id, spec and startAt returns the existing item.',
       }),
     )
     .errors({
       FORBIDDEN: { message: 'Principal may not request this pipeline' },
-      CONFLICT: { message: 'Item exists with a different spec' },
+      CONFLICT: { message: 'Item exists with a different spec or start time' },
+      BAD_REQUEST: { message: 'Start time has already passed' },
     })
     .input(
       z.strictObject({
         id: workIdSchema,
         spec: workSpecSchema,
+        /** Earliest start of the first run (README, "Start time"). Omitted
+         *  means now. */
+        startAt: startAtSchema.optional(),
         /** Caller-supplied delivery address, e.g. Slack's root message
          *  `team/channel/ts` -- it is the caller's own address, so naming
          *  it is fine. The *channel* it is delivered through is never

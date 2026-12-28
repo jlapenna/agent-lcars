@@ -462,6 +462,7 @@ export const workRouter = os.router({
     const result = await mintItem(context, {
       id: input.id,
       spec: input.spec,
+      ...(input.startAt === undefined ? {} : { startAt: input.startAt }),
       origin: {
         principal: principal.principal,
         // The grant's declared channel wins when present; otherwise fall
@@ -481,6 +482,9 @@ export const workRouter = os.router({
     }
     if (result.kind === 'conflict') {
       throw errors.CONFLICT({ message: result.message });
+    }
+    if (result.kind === 'start-passed') {
+      throw errors.BAD_REQUEST({ message: result.message });
     }
     return view(context, input.id, result.task);
   }),
@@ -866,7 +870,8 @@ export const workRouter = os.router({
         runs.some((run) => Boolean(run.params?.['jobOccurrence']))
       )
         throw errors.CONFLICT({
-          message: 'Invoke a new occurrence from Jobs after retirement.',
+          message:
+            'This is a run of a repository job, so it cannot be retried. Start a new run from Work → Jobs.',
         });
       if (isSourceManagedWork(task.task.work))
         throw errors.CONFLICT({

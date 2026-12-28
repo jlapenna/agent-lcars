@@ -367,8 +367,9 @@ export type RunDrive = z.infer<typeof runDriveSchema>;
 export const runQueueSchema = z.strictObject({
   state: z.enum(['queued', 'claimed', 'retired']),
   placement: runPlacementSchema.optional(),
-  /** A lifecycle lookup could not verify this run. Claims skip it until this
-   * instant so one broken GitHub anchor cannot block its whole pipeline. */
+  /** Claims skip this run until this instant: its start time, or a retry
+   * after a lifecycle lookup could not verify it, so one broken GitHub anchor
+   * cannot block its whole pipeline. */
   deferredUntil: isoUtc.optional(),
   claimedAt: isoUtc.optional(),
   /** Finite observer/bootstrap budget, independent of worker heartbeats.
@@ -760,9 +761,12 @@ export const runSchema = z.strictObject({
   /** Queue order when it differs from createdAt: a capacity-wait requeue,
    * and a provider-fallback successor of a run no executor claimed (a
    * queue-stall or queued-cooldown reroute), keep the predecessor's place in
-   * line; a deferred claim release queues from its deferredUntil
-   * (queueOrderAt). */
+   * line; a deferred claim release queues from its deferredUntil, and a run
+   * with a start time from that time (queueOrderAt). */
   queuedSince: isoUtc.optional(),
+  /** Earliest start its creator asked for (libs/work/README.md, "Start time").
+   * Only an item's first run has one; no successor copies it. */
+  startAt: isoUtc.optional(),
   /** Consecutive capacity waits this run's lineage has requeued through
    * (lostBeforePlacement); bounded by MAX_PLACEMENT_WAITS. */
   placementWaits: z.number().int().positive().optional(),
@@ -1210,12 +1214,35 @@ export function runRecoveryDeadline(run: Run): string | undefined {
 
 /** A run's place in the queue: a capacity-wait requeue and a reroute of a
  * never-claimed run keep their predecessor's (queuedSince), a deferred claim
- * release queues from its deferredUntil (queuedSince); every other run queues
- * from its creation. */
+ * release queues from its deferredUntil and a run with a start time from
+ * startAt (queuedSince); every other run queues from its creation. */
 export function queueOrderAt(
   run: Pick<Run, 'createdAt' | 'queuedSince'>,
 ): string {
   return run.queuedSince ?? run.createdAt;
+}
+
+/** A live run whose start time has not come. Nothing can claim it yet, so it
+ * is neither queue depth nor a stall. */
+export function awaitsStartTime(
+  run: Pick<Run, 'state' | 'startAt'>,
+  now: number,
+): boolean {
+  return (
+    isLive(run.state) &&
+    run.startAt !== undefined &&
+    Date.parse(run.startAt) > now
+  );
+}
+
+/** The queue entry the outbox drain writes for a run it dispatches. */
+export function initialQueue(
+  run: Pick<Run, 'startAt'>,
+): NonNullable<Run['queue']> {
+  return {
+    state: 'queued',
+    ...(run.startAt === undefined ? {} : { deferredUntil: run.startAt }),
+  };
 }
 
 export function startDeadlineElapsed(run: Run, now: string): boolean {

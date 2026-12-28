@@ -911,7 +911,7 @@ describe('generateWorkOpenApi', () => {
 
       // 201 always, replay included -- see the create meta's
       // successDescription.
-      'PUT /items/{id}': ['201', '403', '409'],
+      'PUT /items/{id}': ['201', '400', '403', '409'],
       'GET /items/{id}': ['200', '404'],
       'GET /items': ['200'],
       'GET /issues': ['200', '400', '403', '404', '409'],

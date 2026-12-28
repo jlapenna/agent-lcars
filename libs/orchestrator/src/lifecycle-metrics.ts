@@ -3,6 +3,7 @@ import { Gauge, Registry } from 'prom-client';
 
 import {
   type AgentDispatchHolds,
+  awaitsStartTime,
   deliveryBindingSchema,
   isLive,
   isPolicyHeldAutomaticReview,
@@ -74,7 +75,8 @@ export function projectQueuedBacklog(
         (PIPELINES.find((known) => known === run.pipeline) ?? 'unknown') !==
           pipeline ||
         (holds.reviewPolicy !== undefined &&
-          isPolicyHeldAutomaticReview(run, holds.reviewPolicy))
+          isPolicyHeldAutomaticReview(run, holds.reviewPolicy)) ||
+        awaitsStartTime(run, now)
       )
         continue;
       // Active reviews hold this one, so it is neither a budget wait nor a
@@ -104,7 +106,7 @@ export function projectQueuedBacklog(
         providerWaitRuns++;
         continue;
       }
-      const queuedAt = Date.parse(run.createdAt);
+      const queuedAt = Date.parse(run.startAt ?? run.createdAt);
       const retryAt =
         run.providerFallback?.providerWait === undefined &&
         !UPSTREAM_DEFERRED_PIPELINES.has(run.pipeline)
@@ -646,12 +648,17 @@ export async function lifecycleMetricSnapshot(
             (event) => event.by === 'dispatch',
           )?.at;
           const start =
-            stage === 'admission_to_queue' ||
-            stage === 'admission_to_completed_pr_delivery'
+            stage === 'admission_to_queue'
               ? run.createdAt
-              : stage === 'queue_to_claim'
-                ? dispatched
-                : run.queue?.claimedAt;
+              : stage === 'admission_to_completed_pr_delivery'
+                ? (run.startAt ?? run.createdAt)
+                : stage === 'queue_to_claim'
+                  ? dispatched !== undefined &&
+                    run.startAt !== undefined &&
+                    Date.parse(run.startAt) > Date.parse(dispatched)
+                    ? run.startAt
+                    : dispatched
+                  : run.queue?.claimedAt;
           const end =
             stage === 'admission_to_queue'
               ? dispatched

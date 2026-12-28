@@ -422,6 +422,27 @@ describe('getAgentActivity', () => {
     expect(activity.warnings).toEqual([]);
   });
 
+  it('leaves a run out of dispatch activity until its start time', async () => {
+    const start = (offset: number) =>
+      new Date(Date.now() + offset).toISOString();
+    const scheduled = (runId: string, startAt: string) =>
+      run({ runId, state: 'pending', startAt, queue: { state: 'queued' } });
+    const due = scheduled('octo/example#42/r2', start(-60_000));
+    store.listLiveRuns.mockResolvedValue([
+      scheduled('octo/example#42/r1', start(3_600_000)),
+      due,
+    ]);
+    store.readTask.mockResolvedValue({ task: githubTask(), revision: 1 });
+
+    const activity = await getAgentActivity();
+
+    expect(activity.liveRuns.map((entry) => entry.id)).toEqual([due.runId]);
+    // Waiting is counted from the start time, so it is not a stall.
+    expect(activity.liveRuns[0]?.elapsedSeconds).toBeLessThan(120);
+    expect(activity.queue?.queued).toBe(1);
+    expect(activity.warnings).toEqual([]);
+  });
+
   it('keeps one genuine authoritative-data warning when the store read fails', async () => {
     store.listLiveRuns.mockRejectedValue(new Error('unavailable'));
     store.listRecentRuns.mockRejectedValue(new Error('unavailable'));

@@ -25,6 +25,8 @@ export interface WorkRow {
   action?: string;
   /** An agent is working on it now. */
   live: boolean;
+  /** When a scheduled task starts; shown in place of its last activity. */
+  startAt?: string;
 }
 
 /** Stands in for an inline code span while formatting is removed. */
@@ -104,6 +106,7 @@ export function nativeRow({
   run,
   label,
   group,
+  scheduled,
 }: ReturnType<typeof queueEntry>): WorkRow {
   const base = {
     id: item.id,
@@ -122,10 +125,13 @@ export function nativeRow({
       state: label,
       lead: parked ? message : undefined,
       preview: parked ? undefined : message,
-      action: parked ? 'Answer' : 'Retry',
+      // The row only opens the task, so it never claims to retry it.
+      action: parked ? 'Answer' : 'Review',
       live: false,
     };
   }
+  if (scheduled)
+    return { ...base, state: label, live: false, startAt: scheduled };
   if (group === 'active')
     return {
       ...base,

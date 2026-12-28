@@ -4921,6 +4921,38 @@ export function runOrchestratorStoreContract(
         expect(queued[0]?.queue).toEqual({ state: 'queued' });
       });
 
+      it('holds a run until its start time, then queues it from that time', async () => {
+        const { store, orchestrator } = await fixture();
+        const startAt = '2026-08-15T14:00:00.000Z';
+        const outcome = await orchestrator.request({
+          taskId: { workId: queueWorkId('q-start') },
+          requestId: 'q-start',
+          pipeline: 'claude',
+          startAt,
+          work: TASK_WORK,
+        });
+        if (isRefusal(outcome)) throw new Error('unexpected refusal');
+        const { runId, leaseExpiresAt } = decidedRun(outcome);
+        // Until the outbox queues it, only the lease keeps it from a retry.
+        expect(leaseExpiresAt > startAt).toBe(true);
+        await store.enqueueRun({ runId, now: T0 });
+        expect(await store.readRun(runId)).toMatchObject({
+          startAt,
+          queuedSince: startAt,
+          queue: { state: 'queued', deferredUntil: startAt },
+        });
+        const claim = (now: string) =>
+          store.claimQueuedRun({
+            pipelines: ['claude'],
+            now,
+            claimedBy: 'runner-1',
+            claimedBySubject: 'executor@example.com',
+            tokenHash: 'a'.repeat(64),
+          });
+        expect(await claim('2026-08-15T13:59:59.999Z')).toBeUndefined();
+        expect((await claim(startAt))?.runId).toBe(runId);
+      });
+
       it('retires an unclaimed queue on cancellation', async () => {
         const { store, orchestrator } = await fixture();
         const run = await queuedRun(orchestrator, 'q30');

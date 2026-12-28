@@ -124,6 +124,8 @@ export interface RequestInput {
   requestSource?: RequestSource;
   pipeline: string;
   priority?: QueuePriority;
+  /** Earliest start of this one run (canonical UTC); never inherited. */
+  startAt?: string;
   params?: Record<string, string>;
   sessionDecision?: Run['sessionDecision'];
   /** Recheck any pre-admission lookup against the committed task. */
@@ -391,6 +393,7 @@ export class Orchestrator {
           priority:
             input.priority ??
             (input.replaceQueuedRunId ? activeRun?.priority : undefined),
+          ...(input.startAt === undefined ? {} : { startAt: input.startAt }),
           ...(input.params === undefined &&
           decisionParams === undefined &&
           !continuation

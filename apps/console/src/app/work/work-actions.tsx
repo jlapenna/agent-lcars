@@ -1,8 +1,9 @@
 'use client';
 
-import type { ItemState } from '@agent-lcars/work/derive';
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import type { ItemState, RetryBlocked } from '@agent-lcars/work/derive';
+import { Anchor, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
@@ -80,6 +81,7 @@ export function WorkActions({
   redispatch,
   reply,
   recipe = false,
+  retryBlocked,
   issueBacked = false,
   workspace = false,
   takesReplies = false,
@@ -107,6 +109,8 @@ export function WorkActions({
    *  return to) and keeps its existing Cancel/Retry-only behavior. */
   reply?: WorkDetailReplyAction;
   recipe?: boolean;
+  /** Why the server would refuse a retry; shown in place of the control. */
+  retryBlocked?: RetryBlocked;
   issueBacked?: boolean;
   workspace?: boolean;
   /** The agent at work reads a reply during its current run. */
@@ -144,6 +148,7 @@ export function WorkActions({
   const canRedispatch =
     (!question?.form || !!question.answeredBy) &&
     !recipe &&
+    !retryBlocked &&
     redispatch !== undefined &&
     (state === 'parked' || state === 'failed');
   // A reply is new information for a stopped item: parked (the agent asked
@@ -154,13 +159,18 @@ export function WorkActions({
   const canReply =
     (!question?.form || !!question.answeredBy) &&
     !recipe &&
+    retryBlocked !== 'job' &&
     (state === 'parked' || state === 'failed' || state === 'done' || live) &&
     reply !== undefined;
   const hasControls = canCancel || canRedispatch || canReply;
 
+  const blockedNote =
+    (state === 'parked' || state === 'failed') && retryBlocked;
+
   // Canceled items have no controls or admission feedback; read-only or
   // canceled items with a persisted update or form still render it.
-  if (!hasControls && !hasInteractionContent(question)) return null;
+  if (!hasControls && !blockedNote && !hasInteractionContent(question))
+    return null;
 
   const named = (action: string) => (label ? `${action} ${label}` : undefined);
 
@@ -232,7 +242,7 @@ export function WorkActions({
     });
   };
 
-  const retryFirst = workspace && state === 'failed';
+  const retryFirst = canRedispatch && workspace && state === 'failed';
   const retryButton = canRedispatch && (
     <Button
       size="compact-sm"
@@ -249,6 +259,22 @@ export function WorkActions({
   return (
     <Stack gap="xs">
       {question && <AgentForm view={question} disabled={reply === undefined} />}
+      {blockedNote === 'job' && (
+        <Text size="sm">
+          This is a run of a repository job, so it can’t be retried or replied
+          to here. Start a new run from{' '}
+          <Anchor component={Link} href="/work/jobs" inherit>
+            Jobs
+          </Anchor>
+          .
+        </Text>
+      )}
+      {blockedNote === 'delivery' && (
+        <Text size="sm">
+          Its pull request is still being delivered, so it can’t be retried.
+          Reply with what to change instead.
+        </Text>
+      )}
       {hasControls &&
         admission?.id === id &&
         admission.runId === latestRunId && (

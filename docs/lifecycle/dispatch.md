@@ -9,6 +9,9 @@ Part of [Agent dispatch](../lifecycle-systems.md). How Work is admitted, starts,
 2. The orchestrator records the decision atomically and enqueues a
    `dispatch-run` outbox entry. The outbox writes the run to QueueExecutor's
    claimable queue state; it does not dispatch a GitHub Actions workflow.
+   A run created with a [start time](../../libs/work/README.md#start-time) is
+   written with `queue.deferredUntil` set to it, so claims, provider reroutes
+   and queue-age alerts leave the run alone until then.
 3. The QueueExecutor claims that identity, runs the direct-runner bootstrap,
    then reports completion through the Work API run-token route.
 4. A successful worker run must satisfy the native deliverable verifier: an artifact

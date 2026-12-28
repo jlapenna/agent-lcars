@@ -235,7 +235,12 @@ function taskUpdate(
   if (kind === 'task' && item?.state === 'failed')
     return {
       headline:
-        message || 'Run failed. Retry the request or reply with a correction.',
+        message ||
+        (item.retryBlocked === 'job'
+          ? 'Run failed. Start a new run from Jobs.'
+          : item.retryBlocked === 'delivery'
+            ? 'Run failed. Reply with a correction.'
+            : 'Run failed. Retry the request or reply with a correction.'),
       attention: true,
     };
 
@@ -274,8 +279,9 @@ function taskUpdate(
     };
   if (item?.state === 'running')
     return {
-      headline:
-        'Work is in progress. Follow this conversation for the next update.',
+      headline: queueEntry(item).scheduled
+        ? 'Work hasn’t started yet. It waits for the start time below.'
+        : 'Work is in progress. Follow this conversation for the next update.',
     };
   if (deliveries.some((p) => p?.pr.mergedAt))
     return { headline: 'Merged changes. Check deployment evidence below.' };

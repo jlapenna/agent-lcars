@@ -386,7 +386,7 @@ test.describe('native and GitHub human decisions', () => {
     await detail.getByRole('button', { name: 'Reply', exact: true }).click();
     await expect(
       detail.getByRole('status', { name: 'Reply status' }),
-    ).toContainText('task-busy');
+    ).toContainText('already has a run or a pull request in progress');
     await expect(draft).toHaveValue('Keep this refused draft.');
     await draft.fill('Revised refused draft.');
     await expect(draft).toHaveValue('Revised refused draft.');
