@@ -49,9 +49,9 @@ width of 72rem or more, the conversation occupies the flexible main column
 and current status, actions, contextual starts and Progress occupy a 20–24rem
 side panel. The title and return navigation align with the workspace. Prose
 stays within 72ch while code, tables and interactive presentations can use
-the main column. A conversation at least 72rem wide places each round's
-human and agent turns side by side beneath the round metadata; narrower
-conversations stack them in human-before-agent order.
+the main column. The conversation stays in one chronological column at every
+width, with each human turn above its agent reply. Additional workspace width
+is for status, actions and evidence, never parallel message columns.
 Keep actions reachable without pinning an entire tall
 summary over the thread. Smaller workspaces stack status and actions before
 the conversation and use document scrolling. Interactive screens always

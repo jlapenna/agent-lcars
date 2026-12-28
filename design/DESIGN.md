@@ -177,9 +177,9 @@ least 72rem wide, show the conversation beside a 20–24rem status panel holding
 the current update, actions, contextual starts and delivery evidence. The
 conversation takes the remaining width; constrain prose to 72ch, not the whole
 workspace, so code, tables and presentation surfaces can use the wider column.
-When the conversation itself is at least 72rem wide, place each round's human
-and agent turns beside one another under their shared round metadata. Stack
-the turns below that width, keeping human-before-agent reading and tab order.
+The conversation is one chronological column at every viewport width. Stack
+each human turn above its agent reply; never turn messages into columns to
+fill spare space.
 Keep the status panel's actions reachable while reading, without trapping a
 tall panel or covering the conversation. Below that width, put status and
 actions before the conversation in one column, with document scrolling and

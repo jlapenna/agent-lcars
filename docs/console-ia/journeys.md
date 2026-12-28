@@ -127,9 +127,10 @@ side beneath the task heading. The panel owns the current update, decision,
 actions, contextual starts and delivery evidence; the main column owns the
 conversation and any interactive screen or presentation. An interactive
 exchange may expand across the workspace before its history. Constrain prose
-line length independently of code and tables. Very wide conversations show
-the human and agent turns of each round side by side under shared metadata,
-preserving their reading order when stacked. In smaller workspaces, status
+line length independently of code and tables. Keep the conversation in one
+chronological column at every width, with human and agent turns stacked.
+Additional workspace width never creates parallel message columns.
+In smaller workspaces, status
 and actions precede the conversation in document order. Every action and
 piece of evidence remains reachable at short heights and browser zoom;
 neither layout pins a tall summary over the thread.
