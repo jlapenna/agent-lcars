@@ -1,5 +1,5 @@
 {
-  "version": "5.9.2",
+  "version": "5.13.1",
   "hooks": "none",
   "agent-automerge": {
     "runner": "agent-lcars-ci-control"
