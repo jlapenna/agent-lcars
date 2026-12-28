@@ -2203,12 +2203,6 @@ a.lcars-readout .lcars-readout__detail {
 .item-path .console-subnav {
   margin-bottom: 0;
 }
-.item-path .mantine-Button-root {
-  min-height: var(--lcars-target-min);
-  background: var(--lcars-accent);
-  color: var(--lcars-ink-on-accent);
-}
-
 /* ---- Sessions archive (#253) ---- */
 
 /* A two-module LCARS segment group: flat blocks that meet, with a hairline
@@ -5675,6 +5669,14 @@ a.lcars-readout .lcars-readout__detail {
 /* The queue row shares the toolbar band with the repository select. */
 .console-workspace__toolbar .console-subnav {
   margin: 0;
+}
+/* On a phone the queues take their own row, two by two. */
+@media (max-width: 40em) {
+  .console-workspace__toolbar .console-subnav {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 1fr 1fr;
+  }
 }
 .desk a {
   color: inherit;

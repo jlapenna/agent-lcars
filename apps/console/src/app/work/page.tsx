@@ -17,7 +17,6 @@ import { FilterToolbar } from '../filter-toolbar';
 import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
 import { PageLoading } from '../page-loading';
-import { QuickTaskButton } from '../quick-task-button';
 import { listItems } from './actions';
 import { ItemPaths } from './item-paths';
 import { WorkHome } from './work-home';
@@ -198,16 +197,6 @@ function WorkViewContent({
         <ItemPaths
           query={query}
           inbox={isAdmin ? { repo: workRepoScope(query.repo) } : undefined}
-          create={
-            canCreateWork && (
-              <QuickTaskButton
-                watchedRepos={watchedRepos}
-                initialRepoKey={workRepoScope(query.repo)}
-                size="sm"
-                primary
-              />
-            )
-          }
         />
       )}
       <ConsoleWorkspace
