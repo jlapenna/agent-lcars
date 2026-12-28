@@ -305,19 +305,22 @@ export function ConsoleLiveStatus({
   );
 }
 
-/** Avatar initials and login for the signed-in session. Grants are listed on
- * Settings (`AccountIdentity`), not in the header. */
+/** The signed-in session's initials avatar. The login is its accessible name
+ * and tooltip; Settings (`AccountIdentity`) lists it with the grants. */
 export function ConsoleIdentity() {
   const identity = useShellIdentity();
   if (!identity) return null;
   const { user } = identity;
+  const name = `Signed in as ${user.login}`;
   return (
     <div className="console-identity" data-testid="console-identity">
-      <span className="console-identity__avatar" aria-hidden="true">
+      <span
+        className="console-identity__avatar"
+        role="img"
+        aria-label={name}
+        title={name}
+      >
         {user.initials}
-      </span>
-      <span className="console-identity__text">
-        <span className="console-identity__login">{user.login}</span>
       </span>
     </div>
   );

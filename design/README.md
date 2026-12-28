@@ -191,8 +191,8 @@ Decisions the prototype already carries:
   menu (Share, **Settings** linking to `/settings` where users find browser
   preferences and account identity and admins also see **Review policy**, the
   hourly review budget and **Coding agents**, Sign out, the GitHub repository link, plus the
-  destinations on phones, where the pills fold away), desktop account identity (avatar and login; grants are listed on
-  Settings),
+  destinations on phones, where the pills fold away), desktop account identity (the initials avatar alone; the login and grants
+  are listed on Settings),
   and the live status, which reads "Snapshot · loaded …" on routes without a
   stream.
 - A client navigation keeps the current page on screen until the next one
