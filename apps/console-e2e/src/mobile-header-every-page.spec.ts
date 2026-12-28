@@ -129,6 +129,18 @@ async function expectOneSharedMobileHeader(page: Page, current: string) {
       ),
     };
   });
+  // The header's commands and the avatar read as one row of equal blocks.
+  const blocks = await header
+    .locator('.lcars-command-utilities')
+    .locator('button, .console-identity__avatar')
+    .evaluateAll((elements) =>
+      elements
+        .map((element) => element.getBoundingClientRect())
+        .filter((box) => box.width > 0 && box.height > 0)
+        .map((box) => `${Math.round(box.height)}@${Math.round(box.top)}`),
+    );
+  expect(new Set(blocks).size, blocks.join(' ')).toBeLessThanOrEqual(1);
+
   expect(geometry.outsideFrame).toBe(false);
   expect(geometry.overlapping).toBe(false);
   await expect(page.locator('.console-page-content')).toHaveCSS(
