@@ -274,8 +274,9 @@ function taskUpdate(
     };
   if (item?.state === 'running')
     return {
-      headline:
-        'Work is in progress. Follow this conversation for the next update.',
+      headline: queueEntry(item).scheduled
+        ? 'Work hasn’t started yet. It waits for the start time below.'
+        : 'Work is in progress. Follow this conversation for the next update.',
     };
   if (deliveries.some((p) => p?.pr.mergedAt))
     return { headline: 'Merged changes. Check deployment evidence below.' };

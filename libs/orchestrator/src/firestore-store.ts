@@ -43,6 +43,7 @@ import {
   type GithubAnchorProjection,
   githubAnchorProjectionSchema,
   githubAnchorSchema,
+  initialQueue,
   isLive,
   issueSnapshotIdSchema,
   isWorkAnchor,
@@ -1798,7 +1799,7 @@ export class FirestoreStore implements OrchestratorStore {
       if (!isLive(run.state) || run.queue !== undefined) return;
       tx.set(ref, {
         ...run,
-        queue: { state: 'queued' },
+        queue: initialQueue(run),
         updatedAt: input.now,
       });
     });

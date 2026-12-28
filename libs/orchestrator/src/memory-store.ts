@@ -30,6 +30,7 @@ import {
   GITHUB_ANCHOR_MERGE_EVIDENCE_FIELDS,
   githubAnchorMergeEvidenceSchema,
   githubAnchorProjectionSchema,
+  initialQueue,
   isLive,
   isWorkAnchor,
   queueOrderAt,
@@ -1081,7 +1082,7 @@ export class MemoryStore implements OrchestratorStore {
       return;
     this.#runs.set(input.runId, {
       ...run,
-      queue: { state: 'queued' },
+      queue: initialQueue(run),
       updatedAt: input.now,
     });
   }

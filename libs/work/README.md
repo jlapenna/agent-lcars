@@ -307,6 +307,41 @@ See the [orchestrator's weighted service policy](../orchestrator/README.md#prior
 for its starvation bound and capacity/cooldown limits. No urgent request
 bypasses authorization or guarantees a wall-clock launch time.
 
+## Start time
+
+`PUT /items/{id}` accepts an optional `startAt`, an ISO 8601 date and time with
+`Z` or an offset. The item exists at once, with its spec, grant check, link
+and Cancel, and no worker can claim its first run before that time. Omitted
+means now. Use it for one job at one time; a [schedule](#schedule-edits-and-occurrence-admission)
+is for work that repeats.
+
+```bash
+lcars work create --repo jlapenna/agent-lcars --pipeline codex \
+  --title 'Compare the nightly runs' --description 'Describe the useful work.' \
+  --start-at 2026-12-28T09:47:00-08:00
+```
+
+- `startAt` holds the first run (`Run.startAt`) and is not in `WorkSpec`: a
+  schedule and a workflow step decide their own time. Replies, redispatches,
+  automatic retries and provider-fallback successors never carry it.
+- It is the earliest start, not a promise. At that time the run joins the
+  queue as if it had just been created, and priority, capacity, provider
+  cooldowns and an agent that is turned off still apply.
+- The creator's grant is checked at creation and again when a worker claims
+  that run, or an automatic retry or fallback of it. If it no longer allows
+  creating this work, the item is canceled. A later reply or redispatch rests
+  on its own requester's grant, and so do that run's retries and fallbacks.
+- A new item whose `startAt` has already passed is refused with 400. Replaying
+  a create with the same id, spec and `startAt` returns the existing item at
+  any time; a different or missing `startAt` conflicts with 409.
+- In New work, a start that passes during submission keeps the request and
+  offers **Start now**. A start later than a screenshot's
+  [30-day access](../../docs/quick-task-evidence.md) is refused.
+- To change the time, or to start now, cancel the item and create another.
+- Item views carry `startAt` on that run. Until it passes, the item's state is
+  `running`, as for any waiting run, and the Console and CLI show it as
+  scheduled.
+
 ## Creating items from GitHub Actions
 
 `.github/workflows/work-create.yml` is a `workflow_dispatch` surface for

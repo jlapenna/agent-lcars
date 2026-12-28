@@ -19,6 +19,7 @@ import {
   Stack,
   Text,
   Textarea,
+  TextInput,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
@@ -39,6 +40,7 @@ import {
   type QuickTaskSourceContext,
   type QuickTaskSourceIdentity,
 } from '../lib/quick-task-evidence';
+import { QUICK_TASK_EVIDENCE_MAX_AGE_MS } from '../lib/quick-task-evidence-contract';
 import {
   type AgentPipeline,
   repoDisplayName,
@@ -46,6 +48,7 @@ import {
   supportedAgentPipelines,
   type WatchedRepo,
 } from '../lib/watched-repo';
+import { formatStartTime } from './format';
 import { LazyConsoleMarkdown } from './lazy-console-markdown';
 import { NewSessionCheckbox } from './new-session-checkbox';
 import {
@@ -79,6 +82,8 @@ interface QuickTaskSubmission {
   priority: QueuePriority;
   fallbackPipelines?: AgentPipeline[];
   deliverable?: 'report';
+  /** Canonical UTC; omitted starts now. */
+  startAt?: string;
   description: string;
   source: QuickTaskSourceContext;
   file?: File;
@@ -153,6 +158,9 @@ export function QuickTaskDialog({
   );
   const [fileGithubIssue, setFileGithubIssue] = useState(false);
   const [readOnlyReport, setReadOnlyReport] = useState(false);
+  /** `datetime-local` value in the browser's time zone; empty starts now. */
+  const [startAt, setStartAt] = useState('');
+  const startAtRef = useRef<HTMLInputElement>(null);
   const [separateTask, setSeparateTask] = useState(!followUp?.continueTask);
   const [fresh, setFresh] = useState(false);
   const [continuing, setContinuing] = useState(false);
@@ -258,7 +266,13 @@ export function QuickTaskDialog({
   function showSubmissionFailure(
     request: QuickTaskSubmission,
     message: string,
+    /** The server refused this exact request, so no item exists. */
+    rejected = false,
   ): void {
+    // Its start time may have passed on the way, and then no retry of it can
+    // succeed. Keep the request, with its attachment, startable.
+    const { startAt: refusedStart, ...immediate } = request;
+    const startNow = rejected && refusedStart !== undefined;
     notifications.update({
       id: submissionNotificationId(request),
       message: (
@@ -269,10 +283,10 @@ export function QuickTaskDialog({
             variant="light"
             onClick={() => {
               notifications.update(pendingNotification(request));
-              launchSubmission(request);
+              launchSubmission(startNow ? immediate : request);
             }}
           >
-            Retry
+            {startNow ? 'Start now' : 'Retry'}
           </Button>
         </Stack>
       ),
@@ -321,7 +335,7 @@ export function QuickTaskDialog({
 
   async function settleSubmission(request: QuickTaskSubmission): Promise<void> {
     try {
-      let error: { message: string } | null | undefined;
+      let error: { code?: string; message: string } | null | undefined;
       if (request.file) {
         // The tracking-issue choice runs after creation in this browser;
         // the strict evidence intent rejects it as an unknown key.
@@ -333,6 +347,9 @@ export function QuickTaskDialog({
       } else {
         [error] = await createItem({
           id: request.workId,
+          ...(request.startAt === undefined
+            ? {}
+            : { startAt: request.startAt }),
           spec: {
             title: deriveQuickTaskTitle(request.description),
             pipeline: request.pipeline,
@@ -357,7 +374,14 @@ export function QuickTaskDialog({
           },
         });
       }
-      if (error) throw new Error(error.message);
+      if (error) {
+        showSubmissionFailure(
+          request,
+          error.message,
+          error.code === 'BAD_REQUEST',
+        );
+        return;
+      }
       const destination = openInWorkspace
         ? '/work?' +
           new URLSearchParams({
@@ -384,6 +408,8 @@ export function QuickTaskDialog({
             <Text size="xs">
               {request.repository.owner}/{request.repository.name} ·{' '}
               {request.pipeline}
+              {request.startAt &&
+                ` · Starts ${formatStartTime(request.startAt)}`}
             </Text>
             {issueNote}
           </Stack>
@@ -459,6 +485,7 @@ export function QuickTaskDialog({
     setPriority('normal');
     setFallbackPipelines([]);
     setReadOnlyReport(false);
+    setStartAt('');
     setFresh(false);
     setSeparateTask(!followUp?.continueTask);
     setScreenshot(null);
@@ -474,6 +501,26 @@ export function QuickTaskDialog({
       !selectedRepo ||
       submitInFlightRef.current
     ) {
+      return;
+    }
+    // A half-typed date reads as empty, which must not mean "now".
+    if (startAtRef.current?.validity.badInput) {
+      showErrorToast('Finish the start time, or clear it.');
+      return;
+    }
+    const start = startAt ? new Date(startAt) : undefined;
+    if (start && !(start.getTime() > Date.now())) {
+      showErrorToast('Choose a start time in the future, or clear it.');
+      return;
+    }
+    if (
+      start &&
+      screenshot &&
+      start.getTime() - Date.now() >= QUICK_TASK_EVIDENCE_MAX_AGE_MS
+    ) {
+      showErrorToast(
+        'A screenshot can be read for 30 days. Choose an earlier start or remove it.',
+      );
       return;
     }
     let requestId: string;
@@ -514,6 +561,7 @@ export function QuickTaskDialog({
             ),
           }),
       ...(readOnlyReport ? { deliverable: 'report' } : {}),
+      ...(start ? { startAt: start.toISOString() } : {}),
       description: requestDescription,
       source,
       ...(screenshot ? { file: screenshot } : {}),
@@ -754,6 +802,7 @@ export function QuickTaskDialog({
             >
               <summary className="lcars-disclosure__summary">
                 Options · {effectivePipeline} · {priority}
+                {startAt && ' · scheduled'}
               </summary>
               <Stack gap="sm">
                 <Select
@@ -783,6 +832,14 @@ export function QuickTaskDialog({
                   onChange={(event) =>
                     setPriority(event.currentTarget.value as QueuePriority)
                   }
+                />
+                <TextInput
+                  ref={startAtRef}
+                  type="datetime-local"
+                  label="Start at"
+                  description="Leave empty to start now. Your local time."
+                  value={startAt}
+                  onChange={(event) => setStartAt(event.currentTarget.value)}
                 />
                 {options}
               </Stack>

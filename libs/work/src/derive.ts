@@ -38,6 +38,8 @@ export interface ItemRunView {
   priority?: WorkSpec['priority'];
   createdAt: string;
   updatedAt: string;
+  /** The run's earliest start, when its creator set one. */
+  startAt?: string;
   result?: Run['result'];
   sourceRevision?: Run['sourceRevision'];
   revisionAttempt?: Run['revisionAttempt'];
@@ -141,6 +143,7 @@ function toItemRunView(r: Run): ItemRunView {
     priority: r.priority ?? 'normal',
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    ...(r.startAt === undefined ? {} : { startAt: r.startAt }),
     ...(r.result === undefined ? {} : { result: r.result }),
     ...(r.sourceRevision === undefined
       ? {}

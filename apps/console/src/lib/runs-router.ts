@@ -125,6 +125,8 @@ import { toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
+import { workForbiddenReason } from './work-authorization';
+import { grantForPrincipal } from './work-grants';
 import { sessionsForRuns } from './work-sessions';
 import { refreshSlackWork } from './work-slack';
 
@@ -150,6 +152,27 @@ async function completionActivity(run: Run, read = sessionsForRuns) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/** Whether a scheduled item's run still rests on its creator's grant: the run
+ * with the start time, or its automatic retry or fallback, which carries none.
+ * A later request was authorized for whoever made it, and so are the
+ * successors of that run. */
+async function onCreatorsAuthority(
+  store: Pick<OrchestratorStore, 'listRuns'>,
+  run: Run,
+): Promise<boolean> {
+  if (run.startAt !== undefined) return true;
+  if (
+    run.requestSource !== 'auto-retry' &&
+    run.requestSource !== 'provider-fallback'
+  )
+    return false;
+  const runs = await store.listRuns(run.task);
+  return !runs.some(
+    (earlier) =>
+      earlier.requestSource === 'caller' && earlier.startAt === undefined,
+  );
 }
 
 export interface RunsContext {
@@ -1347,6 +1370,34 @@ export const runsRouter = os.router({
       const storedTask = isWorkAnchor(claimed.task)
         ? (await context.store.readTask(claimed.task))?.task
         : undefined;
+      if (
+        storedTask?.work['startAt'] !== undefined &&
+        (await onCreatorsAuthority(context.store, claimed))
+      ) {
+        // The creator chose when this runs, so their grant must still hold
+        // now, as a schedule's must at each occurrence. No run token has left
+        // this handler, so canceling interrupts no worker.
+        const { origin, spec } = storedWorkPayloadSchema.parse(storedTask.work);
+        const grant = grantForPrincipal(origin.principal);
+        const forbidden = workForbiddenReason(
+          {
+            principal: origin.principal,
+            pipelines: grant?.scopes.includes('work.operator')
+              ? grant.pipelines
+              : [],
+          },
+          // A fallback runs on another agent than the spec names.
+          { ...spec, pipeline: claimed.pipeline },
+        );
+        if (forbidden !== undefined) {
+          const canceled = await context.orchestrator.cancel(
+            claimed.runId,
+            forbidden,
+          );
+          if (!isRefusal(canceled)) await context.drain();
+          return undefined;
+        }
+      }
       const source = isWorkAnchor(claimed.task)
         ? storedTask === undefined
           ? undefined

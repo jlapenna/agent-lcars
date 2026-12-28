@@ -30,6 +30,7 @@ import {
   REPOSITORY_JOB_REQUEST_MAX_BYTES,
   sayUpdateSchema,
   screenQuestionSchema,
+  startAtSchema,
   workflowsContract,
   workIdSchema,
   workReplyRequestIdSchema,
@@ -50,7 +51,7 @@ import { executeHandoffCommand } from './work-handoff-command';
 export type { WorkCommandDeps } from './work-command-deps';
 
 export const WORK_CLI_USAGE =
-  'usage: work create --repo <owner/name> --pipeline <claude|codex|opencode|agy|pi> [--priority <urgent|normal|background>] --title "<text>" (--description "<text>" | --description-file <path>) [--fallback-pipelines <ordered,csv|none>] [--deliverable report]\n' +
+  'usage: work create --repo <owner/name> --pipeline <claude|codex|opencode|agy|pi> [--priority <urgent|normal|background>] --title "<text>" (--description "<text>" | --description-file <path>) [--fallback-pipelines <ordered,csv|none>] [--deliverable report] [--start-at <ISO time with Z or offset>]\n' +
   '       work status <id> [--watch] | work list [--state <running|done|parked|failed|canceled>] [--repo <owner/name>] | work cancel <id> | work redispatch <id> [--fallback-pipelines <ordered,csv|none>]\n' +
   '       work redispatch <owner/repo>#<n> --mode <implement|review> --request-id <key> [--fallback-pipelines <ordered,csv|none>] (another run of an admitted GitHub issue or PR)\n' +
   '       work cancel <owner/repo>#<n> [--run <run-id>] (cancel its active run only while no executor has claimed it; the anchor stays open)\n' +
@@ -171,7 +172,7 @@ const SETTLED = new Set(['done', 'parked', 'failed', 'canceled']);
 interface ItemSummary {
   id: string;
   state: string;
-  runs?: { delivery?: { state: string } }[];
+  runs?: { startAt?: string; delivery?: { state: string } }[];
   spec: {
     title: string;
     pipeline: string;
@@ -180,13 +181,33 @@ interface ItemSummary {
   };
 }
 
-function line(item: ItemSummary): string {
-  const delivery = item.runs?.at(-1)?.delivery;
+/** In this machine's time zone, named so the reader need not know it. */
+function formatStart(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+}
+
+function line(item: ItemSummary, now: Date): string {
+  const run = item.runs?.at(-1);
+  const startAt =
+    item.state === 'running' &&
+    run?.startAt !== undefined &&
+    Date.parse(run.startAt) > now.getTime()
+      ? run.startAt
+      : undefined;
   const state =
-    item.state === 'running' && delivery?.state === 'waiting'
+    item.state === 'running' && run?.delivery?.state === 'waiting'
       ? 'delivery:waiting'
-      : item.state;
-  return `${item.id}  ${state.padEnd(8)}  ${item.spec.pipeline.padEnd(8)}  ${workRepository(item.spec)}  ${item.spec.title}`;
+      : startAt === undefined
+        ? item.state
+        : 'scheduled';
+  return `${item.id}  ${state.padEnd(8)}  ${item.spec.pipeline.padEnd(8)}  ${workRepository(item.spec)}  ${item.spec.title}${startAt === undefined ? '' : `  (starts ${formatStart(startAt)})`}`;
 }
 
 function readDescription(rest: string[]): string | undefined {
@@ -958,6 +979,14 @@ export async function executeWorkCommand(
         const deliverable = flag(rest, '--deliverable');
         if (rest.includes('--deliverable') && deliverable !== 'report')
           return usageFailure(deps);
+        const startAt = flag(rest, '--start-at');
+        if (
+          // Ignoring `--start-at=<time>` would start the work now.
+          rest.some((arg) => arg.startsWith('--start-at=')) ||
+          (rest.includes('--start-at') &&
+            !startAtSchema.safeParse(startAt).success)
+        )
+          return usageFailure(deps);
         const description = readDescription(rest);
         const fallback = flag(rest, '--fallback-pipelines');
         if (rest.includes('--fallback-pipelines') && fallback === undefined)
@@ -974,6 +1003,7 @@ export async function executeWorkCommand(
         const id = ulid(deps.now().getTime());
         const created = await c.create({
           id,
+          ...(startAt === undefined ? {} : { startAt }),
           spec: {
             title,
             description,
@@ -984,19 +1014,19 @@ export async function executeWorkCommand(
             target: { repo },
           },
         });
-        deps.stdout(line(created));
+        deps.stdout(line(created, deps.now()));
         return { ok: true };
       }
       case 'status': {
         const id = rest[0];
         if (!id) return usageFailure(deps);
         let current = await c.get({ id });
-        deps.stdout(line(current));
+        deps.stdout(line(current, deps.now()));
         if (rest.includes('--watch')) {
           while (!SETTLED.has(current.state)) {
             await deps.sleep(15_000);
             current = await c.get({ id });
-            deps.stdout(line(current));
+            deps.stdout(line(current, deps.now()));
           }
         }
         return { ok: current.state !== 'failed' };
@@ -1014,7 +1044,7 @@ export async function executeWorkCommand(
           ...(repo ? { repo } : {}),
           limit: 50,
         });
-        for (const found of items) deps.stdout(line(found));
+        for (const found of items) deps.stdout(line(found, deps.now()));
         if (items.length === 0) deps.stdout('(no work items)');
         return { ok: true };
       }
@@ -1047,7 +1077,7 @@ export async function executeWorkCommand(
                   ? {}
                   : { fallbackPipelines }),
               });
-        deps.stdout(line(updated));
+        deps.stdout(line(updated, deps.now()));
         return { ok: true };
       }
       default:

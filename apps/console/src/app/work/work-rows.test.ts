@@ -182,3 +182,32 @@ it('sorts running work above idle pull requests, then by recency', () => {
     'old',
   ]);
 });
+
+it('says when a scheduled task starts until that time comes', () => {
+  const scheduled = (startAt: string) => {
+    const base = withResult('running', '');
+    return nativeRow(
+      queueEntry({
+        ...base,
+        runs: [
+          {
+            ...base.runs[0]!,
+            state: 'running',
+            result: undefined,
+            startAt,
+            queue: { state: 'queued' },
+          },
+        ],
+      }),
+    );
+  };
+  expect(scheduled('2099-12-28T17:47:00.000Z')).toMatchObject({
+    state: 'Scheduled',
+    startAt: '2099-12-28T17:47:00.000Z',
+    live: false,
+  });
+  expect(scheduled('2020-01-01T00:00:00.000Z')).toMatchObject({
+    state: 'Queued',
+    live: true,
+  });
+});

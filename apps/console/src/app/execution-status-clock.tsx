@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StateMark } from './ops-primitives';
 import { RelativeTime } from './relative-time';
 import { subscribeToTick } from './shared-tick';
+import { StartTime } from './start-time';
 
 /** Cadence for expiring an execution phase in a long-open tab. */
 export const EXECUTION_CLOCK_TICK_MS = 10_000;
@@ -49,6 +50,11 @@ export function ExecutionStatusClock({ run }: { run: ExecutionRun }) {
       >
         {EXECUTION_PHASE_LABELS[phase]}
       </StateMark>
+      {phase === 'scheduled' && run.startAt && (
+        <Text size="xs" c="dimmed">
+          Starts <StartTime iso={run.startAt} />
+        </Text>
+      )}
       {placement && (
         <Text size="xs" c="dimmed">
           Placement observed <RelativeTime iso={placement.observedAt} />

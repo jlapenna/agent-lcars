@@ -1,3 +1,4 @@
+import { executionPhase } from '@agent-lcars/dispatch-contracts';
 import { isSourceManagedWork } from '@agent-lcars/work';
 import { type ItemView, latestRun } from '@agent-lcars/work/derive';
 
@@ -24,14 +25,18 @@ export function queueEntry(item: ItemView) {
       : item.state === 'running'
         ? 'active'
         : 'finished';
+  const scheduled =
+    run !== undefined && executionPhase(run) === 'scheduled'
+      ? run.startAt
+      : undefined;
   const label = {
     parked: canAnswer ? 'Waiting for input' : 'Parked',
     failed: 'Run failed',
-    running: 'In progress',
+    running: scheduled ? 'Scheduled' : 'In progress',
     done: run?.result?.summary === 'report' ? 'Report' : 'Completed',
     canceled: 'Canceled',
   }[item.state];
-  return { item, run, managed, canAnswer, group, label };
+  return { item, run, managed, canAnswer, group, label, scheduled };
 }
 
 export function workQueue(items: ItemView[], queue: Queue) {

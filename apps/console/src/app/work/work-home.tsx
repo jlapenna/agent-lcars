@@ -15,6 +15,7 @@ import { LiveDashboard } from '../live-dashboard';
 import { queueReasonFor } from '../queue-reason';
 import { QuickTaskButton } from '../quick-task-button';
 import { RelativeTime } from '../relative-time';
+import { StartTime } from '../start-time';
 import { developerData } from './developer-data';
 import { homeLink } from './home-link';
 import { RepositoryScope } from './queue-controls';
@@ -123,7 +124,7 @@ type Scope = Pick<HomeProps, 'repo' | 'queue' | 'isAdmin'>;
 
 function TaskRow({
   href,
-  row: { tier, state, title, lead, preview, project, updated, action },
+  row: { tier, state, title, lead, preview, project, updated, action, startAt },
   note,
 }: {
   href: string;
@@ -138,7 +139,13 @@ function TaskRow({
         <span>
           <span title={project}>{project.split('/').at(-1)}</span>
           {note && <> · {note}</>} ·{' '}
-          <RelativeTime iso={updated} variant="compact" />
+          {startAt ? (
+            <>
+              Starts <StartTime iso={startAt} />
+            </>
+          ) : (
+            <RelativeTime iso={updated} variant="compact" />
+          )}
         </span>
       </small>
       <span className="desk-copy">

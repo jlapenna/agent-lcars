@@ -68,7 +68,9 @@ change that adds it.
 
 Work lists items and Bridge lists runs. A running item appears in both: once as
 an item with its state, once as the run working it. That is two different
-things, not a duplicate.
+things, not a duplicate. An item with a [start time](../../libs/work/README.md#start-time)
+is in Work alone, as **Scheduled** with that time, until the time comes: its
+run is not in flight, so no live-run list, queue count or stall warning has it.
 
 ## One detail page per thing
 
