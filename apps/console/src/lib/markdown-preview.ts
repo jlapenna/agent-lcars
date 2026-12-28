@@ -4,7 +4,7 @@ const CODE = '\uE000';
 /** A line without its Markdown formatting. Only a matched pair around
  *  words counts as formatting. Everything else is text and stays: `_id`,
  *  `foo_bar`, `2 * 3`, a glob, `**kwargs`, anything in a code span. */
-function plainLine(line: string, mode: 'queue' | 'excerpt') {
+function plainLine(line: string, mode: 'queue' | 'excerpt', table: boolean) {
   if (/^\s*(?:```|~~~)/.test(line)) return '';
   const spans: string[] = [];
   return (
@@ -20,14 +20,26 @@ function plainLine(line: string, mode: 'queue' | 'excerpt') {
         spans.push(code);
         return CODE;
       })
+      .replace(/\|/g, (pipe) => (table ? ' ' : pipe))
       .replace(/!?\[([^[\]]{0,300})\]\([^()]{0,2000}\)/g, '$1')
       .replace(/https?:\/\/\S+/g, (url) => (mode === 'queue' ? '' : url))
       .replace(
-        /(?<![\p{L}\p{N}*_])(\*{1,3}|~~|_)(?=[\p{L}\p{N}\uE000])(.*?)(?<=[\p{L}\p{N}.!?:)\uE000])\1(?![\p{L}\p{N}*_])/gu,
+        /(?<![\p{L}\p{N}*_])(\*{1,3}|~~|_)(?=[\p{L}\p{N}\uE000])(.*?)(?<=[\p{L}\p{N}.!?:)%\uE000])\1(?![\p{L}\p{N}*_])/gu,
         '$2',
       )
       .replaceAll(CODE, () => spans.shift() ?? '')
       .trim()
+  );
+}
+
+function tableRule(line: string) {
+  return (
+    line.includes('|') &&
+    line
+      .trim()
+      .replace(/^\||\|$/gu, '')
+      .split('|')
+      .every((cell) => /^:?-+:?$/u.test(cell.trim()))
   );
 }
 
@@ -38,10 +50,22 @@ export function markdownText(
   text: string,
   mode: 'queue' | 'excerpt' = 'excerpt',
 ) {
-  return text
+  const lines = text
     .slice(0, 2000)
-    .split('\n')
-    .map((line) => plainLine(line, mode))
+    // Hide machine comments but keep examples quoted as inline code.
+    .replace(/`[^`\n]+`|<!--[\s\S]*?-->/gu, (part) =>
+      part.startsWith('`') ? part : '',
+    )
+    .split('\n');
+  let table = false;
+  return lines
+    .map((line, index) => {
+      // A separator after a header distinguishes tables from shell pipes.
+      if (!line.includes('|')) table = false;
+      else if (!table) table = tableRule(lines[index + 1] ?? '');
+      else if (tableRule(line)) return '';
+      return plainLine(line, mode, table);
+    })
     .filter(
       (line) =>
         mode !== 'queue' ||

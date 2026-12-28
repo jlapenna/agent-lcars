@@ -60,6 +60,17 @@ it('previews prose and drops commands, links and markup', () => {
   ).toEqual([undefined, undefined, undefined, undefined]);
 });
 
+it('keeps report cells and prose without table rules or hidden comments', () => {
+  expect(
+    preview(
+      '# Backup capacity\n\n| Volume | Used |\n| --- | ---: |\n| Snapshots | **41%** |\n\nStable. <!-- agent-lcars:console-reply -->',
+    ),
+  ).toBe('Backup capacity Volume Used Snapshots 41% Stable.');
+  expect(
+    preview('<!-- earlier\ncontext -->See `a | b` and `<!-- marker -->`.'),
+  ).toBe('See a | b and <!-- marker -->.');
+});
+
 it('keeps identifiers, code and globs as written', () => {
   expect(preview('Rename `foo_bar` to `foobar`?')).toBe(
     'Rename foo_bar to foobar?',
