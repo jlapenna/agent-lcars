@@ -426,6 +426,7 @@ export class RepositoryJobs {
     // visible; do not launch until the current grant permits it again.
     const profile = this.authorizeOccurrence(occurrence);
     const execution = occurrence.definition.job.execution;
+    const priority = execution.priority ?? 'background';
     if (isHarnessJobExecution(execution)) {
       const previous =
         occurrence.baselineOccurrence === undefined
@@ -458,7 +459,7 @@ export class RepositoryJobs {
         taskId: { workId: occurrence.workId },
         requestId: occurrence.id,
         pipeline: execution.harness,
-        priority: 'background',
+        priority,
         ...(allowedPipelines && allowedPipelines.length > 0
           ? {
               providerFallback: {
@@ -490,7 +491,7 @@ export class RepositoryJobs {
             title: `${occurrence.definition.name} · ${occurrence.definition.repository}`,
             description,
             pipeline: execution.harness,
-            priority: 'background',
+            priority,
             ...(execution.fallbackHarnesses?.length
               ? { fallbackPipelines: execution.fallbackHarnesses }
               : {}),
@@ -510,7 +511,7 @@ export class RepositoryJobs {
       taskId: { workId: occurrence.workId },
       requestId: occurrence.id,
       pipeline: 'goose',
-      priority: 'background',
+      priority,
       params: {
         mode: 'recipe',
         jobOccurrence: occurrence.id,
@@ -529,7 +530,7 @@ export class RepositoryJobs {
           // may be longer than a Work description; reference it instead.
           description: `Repository job occurrence ${occurrence.id}. Its pinned definition, parameters and results are at /api/work/v1/jobs/occurrences/${occurrence.id}.`,
           pipeline: 'goose',
-          priority: 'background',
+          priority,
           target: { repo: occurrence.definition.repository },
           jobOccurrence: occurrence.id,
         },

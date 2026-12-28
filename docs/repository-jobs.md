@@ -66,6 +66,13 @@ run's full message on physical retirement. Where their harness is armed for the
 They can be interrupted by a cancel but not steered: an occurrence runs its
 pinned definition and inputs. Goose jobs are not driven.
 
+`execution.priority` is `background` (the default) or `normal`. Use `normal`
+only for a job that development waits on, such as repairing a failed pull
+request or verifying a deployment. LCARS gives normal work more claim turns
+than background work, which keeps a reserved turn. On the k3s fleet a normal
+job starts ahead of ordinary CI; a background job queues with CI. The value
+applies to scheduled and manual occurrences.
+
 Jobs activate on merge to the default branch. Every maintenance tick refreshes
 the catalogs of all control-plane repositories
 (`AGENT_LCARS_CONTROL_PLANE_REPOSITORIES`); a repository without `.lcars/jobs`

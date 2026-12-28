@@ -5061,7 +5061,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -6552,7 +6552,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -8064,7 +8064,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -9590,7 +9590,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -11137,7 +11137,7 @@
                                   },
                                   "priority": {
                                     "type": "string",
-                                    "const": "background"
+                                    "enum": ["normal", "background"]
                                   },
                                   "target": {
                                     "type": "object",
@@ -12539,7 +12539,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -14065,7 +14065,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -15624,7 +15624,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -24864,7 +24864,7 @@
                                 },
                                 "priority": {
                                   "type": "string",
-                                  "const": "background"
+                                  "enum": ["normal", "background"]
                                 },
                                 "target": {
                                   "type": "object",

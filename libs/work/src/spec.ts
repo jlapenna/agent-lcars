@@ -159,7 +159,7 @@ export const recipeWorkSpecSchema = z.strictObject({
   title: z.string().min(1).max(WORK_TITLE_MAX),
   description: workDescriptionSchema,
   pipeline: z.literal('goose'),
-  priority: z.literal('background'),
+  priority: z.enum(['normal', 'background']),
   target: workTargetSchema,
   jobOccurrence: z.string().regex(/^[a-f0-9]{64}$/u),
 });

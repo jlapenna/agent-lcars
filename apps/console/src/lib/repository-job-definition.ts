@@ -67,6 +67,8 @@ const recipeParameterSchema = z.strictObject({
   requirement: z.enum(['required', 'optional']),
   default: z.string().optional(),
 });
+// Absent means background. `urgent` stays with work a person dispatches.
+const priority = z.enum(['normal', 'background']).optional();
 export const gooseJobExecutionSchema = z.strictObject({
   recipe: z.literal('./recipe.yaml'),
   profile: name,
@@ -77,6 +79,7 @@ export const gooseJobExecutionSchema = z.strictObject({
     // timer room to report before the Pod is killed.
     .refine((value) => parseInt(value, 10) <= 45),
   maxAttempts: z.union([z.literal(1), z.literal(2)]),
+  priority,
   resources: resourcesSchema,
 });
 export const harnessJobExecutionSchema = z
@@ -100,6 +103,7 @@ export const harnessJobExecutionSchema = z
       // Direct coding runners stay within the 90m Pod/provider envelope.
       .refine((value) => parseInt(value, 10) <= 80),
     maxAttempts: z.union([z.literal(1), z.literal(2)]),
+    priority,
     resources: resourcesSchema,
   })
   .refine(
