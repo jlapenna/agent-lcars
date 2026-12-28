@@ -477,7 +477,21 @@ test('Developer workspace starts a request in a dialog and opens the admitted co
 
 test('Developer workspace uses wide viewports without squeezing the conversation or hiding actions', async ({
   page,
+  request,
+  baseURL,
 }) => {
+  const updated = await request.patch(API, {
+    headers: workAdminHeaders(baseURL),
+    data: {
+      title: TITLE,
+      description: Array.from(
+        { length: 40 },
+        (_, index) =>
+          `Step ${index + 1}: preserve the decision and its audit trail before changing storage.`,
+      ).join('\n\n'),
+    },
+  });
+  expect(updated.ok()).toBe(true);
   await page.goto(`/work?focus=${ID}`);
   const task = page.getByRole('region', { name: 'Selected work' });
   const conversation = task.getByRole('region', {
@@ -558,9 +572,22 @@ test('Developer workspace uses wide viewports without squeezing the conversation
       status.getByRole('button', { name: 'Reply', exact: true }),
     ).toBeVisible();
   }
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await expect(status).toHaveAttribute('data-sticky', 'true');
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(1000);
+  await expect
+    .poll(async () => (await status.boundingBox())?.y)
+    .toBeGreaterThanOrEqual(0);
+  await expect
+    .poll(async () => (await status.boundingBox())?.y)
+    .toBeLessThanOrEqual(32);
+  const reply = status.getByRole('button', { name: 'Reply', exact: true });
+  await expect(reply).toBeInViewport();
   await page.setViewportSize({ width: 1920, height: 180 });
   await expect(status).toHaveCSS('position', 'static');
-  const reply = status.getByRole('button', { name: 'Reply', exact: true });
   await reply.scrollIntoViewIfNeeded();
   await expect(reply).toBeInViewport();
   await reply.click();

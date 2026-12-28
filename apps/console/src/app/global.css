@@ -5939,6 +5939,10 @@ a.lcars-readout .lcars-readout__detail {
 .desk-back {
   margin-bottom: 18px;
 }
+/* Keep the frame clipped without making it the sticky panel's scrollport. */
+.console-workspace:has(.desk-task) {
+  overflow: clip;
+}
 .desk-task {
   min-width: 0;
   max-width: none;
