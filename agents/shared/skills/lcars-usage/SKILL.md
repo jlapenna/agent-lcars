@@ -13,12 +13,12 @@ flags; hosts update at different times.
 
 Each file is complete for its situation. Read only the one you need.
 
-| Situation                                                                   | Read                                                                 |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Create, schedule, answer, redispatch or cancel Work; hand off or take over  | [references/manage-work.md](references/manage-work.md)               |
-| An approved or green pull request is not merging, or its merge must be held | [references/pull-request-stuck.md](references/pull-request-stuck.md) |
-| A watch needs narrowing, wakes you too often, or was refused                | [references/waiting.md](references/waiting.md)                       |
-| Read a Console page's data, or answer, snooze or resolve Inbox items        | [references/console.md](references/console.md)                       |
+| Situation                                                                  | Read                                                                 |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Create, schedule, answer, redispatch or cancel Work; hand off or take over | [references/manage-work.md](references/manage-work.md)               |
+| An approved or green pull request is not merging, or progress is blocked   | [references/pull-request-stuck.md](references/pull-request-stuck.md) |
+| A watch needs narrowing, wakes you too often, or was refused               | [references/waiting.md](references/waiting.md)                       |
+| Read a Console page's data, or answer, snooze or resolve Inbox items       | [references/console.md](references/console.md)                       |
 
 ## Know which kind of session you are
 

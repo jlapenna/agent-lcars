@@ -60,12 +60,14 @@ holds for this head. If it says `no LCARS review on this head` and the task is
 Run it only when your user's request authorizes a redispatch. If it is refused
 as busy, see [manage-work.md](manage-work.md#answer-redispatch-and-cancel).
 
-## Hold your own merge
+## When work is blocked
 
-To make a pull request wait for a deployment, an image or another merge, add
-`status:blocked` and comment what it waits for. Remove the label to release it.
-Add it before the approval and checks are in, because by then the merge may
-already be under way.
+Use `status:blocked` only when an obstacle prevents progress and the agent
+cannot resolve it on its own. Record the concrete obstacle and the external
+action needed to unblock it. Never add it to request or await review, wait
+for CI, address review feedback, or create a general-purpose merge hold.
+Branch protection enforces review and required checks. Interactive sessions
+waiting on those gates use [event subscriptions](waiting.md).
 
-Do not hold with `status:needs-human`. It asks the maintainer to act and puts
+Do not use `status:needs-human` as a hold either. It asks the maintainer to act and puts
 the pull request in their Inbox.
