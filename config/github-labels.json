@@ -31,7 +31,7 @@
     },
     "status:blocked": {
       "color": "b60205",
-      "description": "Waiting on an external dependency or prerequisite"
+      "description": "Progress blocked by an obstacle the agent cannot resolve on its own"
     },
     "status:needs-human": {
       "color": "d93f0b",

@@ -377,7 +377,7 @@ lcars session status "waiting on CI for #1247"          # what it is doing RIGHT
   opened it), which drifts from reality the moment work moves past that
   prompt.
 - **Status** — update on state changes someone might act on (`waiting on CI
-for #1247`, `blocked on review`, `rerunning after a flake`), and clear it
+for #1247`, `waiting on review`, `rerunning after a flake`), and clear it
   (`lcars session status --clear`) the moment it stops being true — the
   console shows a status's age, so a stale one reads as visibly wrong
   rather than silently vanishing. Status is not narration: if you would not

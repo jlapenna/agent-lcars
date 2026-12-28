@@ -1,5 +1,7 @@
 /** How agy shows a failed model call, which is otherwise a completed turn. */
 const ERROR_TEXT = /^\s*⚠ (.+)$/su;
+/** A spent quota, which agy reports with or without the API's status. */
+const QUOTA_TEXT = /RESOURCE_EXHAUSTED|^Individual quota reached\b/u;
 
 /**
  * `agy acp`, the Agent Client Protocol over stdio. A message sent during a
@@ -65,7 +67,7 @@ export const agy = {
       if (errorText !== undefined)
         // The form the runner reads a quota stop and its reset from.
         fail(
-          errorText.includes('RESOURCE_EXHAUSTED')
+          QUOTA_TEXT.test(errorText)
             ? `RESOURCE_EXHAUSTED: ${errorText}`
             : errorText,
         );

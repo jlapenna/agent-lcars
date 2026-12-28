@@ -57,7 +57,9 @@ Constraints these probes established:
   text in a turn that ends normally. Usage follows every text the model wrote
   but never this one, so the driver fails the round on error text without
   usage, and an agent that quotes the error does not. The image gate checks a
-  refused call.
+  refused call. A spent quota can come without the API's `RESOURCE_EXHAUSTED`
+  status, as only `Individual quota reached. ... Resets in 67h2m18s.`; the
+  driver adds the status, so the provider rests until that reset.
 - `agy acp` has no `--effort`. Each effort is a model of its own, so a review
   selects the low variant of the account's model.
 - agy takes no message ID from the caller, and an earlier prompt's return does
