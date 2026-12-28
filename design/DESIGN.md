@@ -170,9 +170,24 @@ This rule covers the frame those destinations share.
 Every destination, Work Home included, draws the same header, elbow rail and
 destination rail; no route replaces or restates them. Work Home's queues and
 repository choice sit in its workspace toolbar, under the shared Work
-sub-navigation, and a single column holds the action list, repository overview
-or full task thread. Reserve accent color for the next action and status. Keep
-long conversations readable and actions within reach.
+sub-navigation. A single column holds the action list or repository overview.
+A focused task uses the workspace width: its Back link, repository and title
+share the leading edge. When the task workspace is at least 72rem wide, show
+the conversation beside a 20–24rem status panel holding the current update,
+actions, contextual starts and delivery evidence. The conversation takes the
+remaining width; constrain prose to 72ch, not the whole workspace, so code,
+tables and presentation surfaces can use the wider column.
+The conversation is one chronological column at every viewport width. Stack
+each human turn above its agent reply; never turn messages into columns to
+fill spare space.
+Keep the status panel's actions reachable while reading, without trapping a
+tall panel or covering the conversation. Below that width, put status and
+actions before the conversation in one column, with document scrolling and
+no tall sticky summary. Interactive screens and presentation surfaces keep
+the conversation column's width rather than being squeezed into the status
+panel; an interactive exchange may span the workspace before its history.
+Reserve accent color for the next action and status. Keep long conversations
+readable and actions within reach.
 
 **Work forms belong in dialogs.** Open creation, reply, follow-up and edit
 fields only on request. Keep the action that opens each dialog visible,

@@ -7,6 +7,7 @@ import {
   NATIVE_WORK_TITLE as TITLE,
   readNativeRuns,
   seedDetailNavigationEvidence,
+  seedQuestion,
   seedRelatedReview,
   seedTaskDelivery,
   WORK_ADMIN_HEADERS,
@@ -474,7 +475,214 @@ test('Developer workspace starts a request in a dialog and opens the admitted co
   await expect(selected.getByText('Canceled', { exact: true })).toBeVisible();
 });
 
-for (const width of [390, 1280]) {
+test('Developer workspace uses wide viewports without squeezing the conversation or hiding actions', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const updated = await request.patch(API, {
+    headers: workAdminHeaders(baseURL),
+    data: {
+      title: TITLE,
+      description: Array.from(
+        { length: 40 },
+        (_, index) =>
+          `Step ${index + 1}: preserve the decision and its audit trail before changing storage.`,
+      ).join('\n\n'),
+    },
+  });
+  expect(updated.ok()).toBe(true);
+  await page.goto(`/work?focus=${ID}`);
+  const task = page.getByRole('region', { name: 'Selected work' });
+  const conversation = task.getByRole('region', {
+    name: 'Conversation',
+    exact: true,
+  });
+  const status = task.getByRole('complementary', {
+    name: 'Current status and actions',
+  });
+  await expect(
+    task.getByRole('heading', { name: TITLE, exact: true }),
+  ).toBeVisible();
+  const wideWorkspace =
+    72 *
+    (await page.evaluate(() =>
+      parseFloat(getComputedStyle(document.documentElement).fontSize),
+    ));
+  for (const width of [2870, 1920, 1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const [taskBounds, conversationBounds, statusBounds, backBounds] =
+      await Promise.all([
+        task.boundingBox(),
+        conversation.boundingBox(),
+        status.boundingBox(),
+        page.getByRole('link', { name: /Back to work/ }).boundingBox(),
+      ]);
+    expect(taskBounds).not.toBeNull();
+    expect(conversationBounds).not.toBeNull();
+    expect(statusBounds).not.toBeNull();
+    expect(backBounds).not.toBeNull();
+    if (!taskBounds || !conversationBounds || !statusBounds || !backBounds)
+      throw new Error('The resolved task layout must have measurable bounds');
+    expect(Math.abs(taskBounds.x - backBounds.x)).toBeLessThanOrEqual(1);
+    expect(taskBounds.x + taskBounds.width).toBeGreaterThan(width - 40);
+    if (taskBounds.width >= wideWorkspace) {
+      expect(conversationBounds.width).toBeGreaterThan(taskBounds.width / 2);
+      expect(statusBounds.x).toBeGreaterThanOrEqual(
+        conversationBounds.x + conversationBounds.width,
+      );
+      expect(
+        Math.abs(statusBounds.y - conversationBounds.y),
+      ).toBeLessThanOrEqual(1);
+      expect(statusBounds.width).toBeGreaterThanOrEqual(320);
+      expect(statusBounds.width).toBeLessThanOrEqual(384);
+      await expect(
+        conversation.getByRole('heading', {
+          name: 'Conversation',
+          exact: true,
+        }),
+      ).toBeInViewport();
+    } else {
+      expect(conversationBounds.y).toBeGreaterThanOrEqual(
+        statusBounds.y + statusBounds.height,
+      );
+      await expect(status).toHaveCSS('position', 'static');
+    }
+    const round = conversation
+      .getByRole('list', { name: 'Conversation' })
+      .getByRole('listitem')
+      .first();
+    const [requestBounds, responseBounds] = await Promise.all([
+      round.locator('.thread-request').boundingBox(),
+      round.getByTestId('agent-turn').boundingBox(),
+    ]);
+    expect(requestBounds).not.toBeNull();
+    expect(responseBounds).not.toBeNull();
+    if (!requestBounds || !responseBounds)
+      throw new Error('Both conversation turns must have measurable bounds');
+    expect(responseBounds.y).toBeGreaterThanOrEqual(
+      requestBounds.y + requestBounds.height,
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await expect(
+      status.getByRole('button', { name: 'Reply', exact: true }),
+    ).toBeVisible();
+  }
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await expect(status).toHaveAttribute('data-sticky', 'true');
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(1000);
+  await expect
+    .poll(async () => (await status.boundingBox())?.y)
+    .toBeGreaterThanOrEqual(0);
+  await expect
+    .poll(async () => (await status.boundingBox())?.y)
+    .toBeLessThanOrEqual(32);
+  const reply = status.getByRole('button', { name: 'Reply', exact: true });
+  await expect(reply).toBeInViewport();
+  await page.setViewportSize({ width: 1920, height: 180 });
+  await expect(status).toHaveCSS('position', 'static');
+  await reply.scrollIntoViewIfNeeded();
+  await expect(reply).toBeInViewport();
+  await reply.click();
+  await expect(
+    page.getByRole('dialog', { name: 'Reply', exact: true }),
+  ).toBeVisible();
+});
+
+test('Developer workspace gives an interactive screen the full workspace on a wide display', async ({
+  page,
+}) => {
+  const prompt = 'Approve the migration plan';
+  const cleanup = await seedQuestion({
+    requestId: 'wide-plan',
+    prompt,
+    surface: {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'wide-plan',
+        catalogId: 'lcars.jlapenna.net:question/v1',
+        components: [
+          {
+            id: 'root',
+            component: 'Column',
+            children: ['note', 'notes', 'approve'],
+          },
+          {
+            id: 'note',
+            component: 'Text',
+            text: 'Review the complete migration plan.',
+          },
+          {
+            id: 'notes',
+            component: 'TextField',
+            label: 'Notes',
+            value: { '@path': '/notes' },
+          },
+          { id: 'approve-label', component: 'Text', text: 'Approve plan' },
+          {
+            id: 'approve',
+            component: 'Button',
+            variant: 'primary',
+            child: 'approve-label',
+            action: { event: { name: 'approve' } },
+          },
+        ],
+      },
+    },
+  });
+  try {
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    await page.goto(`/work?focus=${ID}`);
+    const form = page.getByRole('form', { name: prompt });
+    await expect(form).toBeVisible();
+    const bounds = await form.boundingBox();
+    expect(bounds?.width).toBeGreaterThan(1200);
+    await expect(
+      page.getByRole('complementary', { name: 'Current status and actions' }),
+    ).toHaveCSS('position', 'static');
+    await expect(
+      form.getByRole('button', { name: 'Approve plan' }),
+    ).toBeEnabled();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Cancel work?', exact: true })
+      .getByRole('button', { name: 'Cancel work', exact: true })
+      .click();
+    const status = page.getByRole('complementary', {
+      name: 'Current status and actions',
+    });
+    await expect(status.getByText('Canceled', { exact: true })).toBeVisible();
+    // Cancellation retires unanswered forms, rather than disabling them.
+    await expect(form).toHaveCount(0);
+    const statusBounds = await status.boundingBox();
+    const historyBounds = await page
+      .getByRole('region', { name: 'Conversation', exact: true })
+      .boundingBox();
+    expect(statusBounds).not.toBeNull();
+    expect(historyBounds).not.toBeNull();
+    if (!statusBounds || !historyBounds)
+      throw new Error('Status and conversation must have measurable bounds');
+    expect(historyBounds.x + historyBounds.width).toBeLessThanOrEqual(
+      statusBounds.x,
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
+for (const width of [390, 1280, 1920]) {
   test(`Developer workspace answers a parked question in place at ${width}px`, async ({
     page,
   }) => {

@@ -38,6 +38,7 @@ import { githubAttention, parkedQuestion } from './parked-handoff';
 import { AnswerAgent, ParkedQuestion, type Question } from './parked-question';
 import { RelatedWork } from './related-work';
 import { safeHttpUrl } from './safe-url';
+import { TaskStatus } from './task-status';
 import {
   OutputLinks,
   pullRequest,
@@ -383,109 +384,119 @@ async function Conversation({
         </Link>
       </div>
       <h2>{title}</h2>
-      {question ? (
-        <ParkedQuestion id={origin.id} question={question} label={label} />
-      ) : (
-        headline && (
-          <div className="desk-brief" data-attention={attention}>
-            <div className="desk-change">
-              <small>
-                {attention
-                  ? item?.state === 'failed'
-                    ? 'Failure'
-                    : 'Needs attention'
-                  : 'What changed'}
-              </small>
-              <span>{headline.trim().slice(0, 320)}</span>
-            </div>
-            {featured ? (
-              <div className="desk-tools">
-                {inspect && (
-                  <a href={inspect} target="_blank" rel="noreferrer">
-                    Inspect failure ↗
-                  </a>
+      <div className="desk-task-layout">
+        <TaskStatus>
+          {question ? (
+            <ParkedQuestion id={origin.id} question={question} label={label} />
+          ) : (
+            headline && (
+              <div className="desk-brief" data-attention={attention}>
+                <div className="desk-change">
+                  <small>
+                    {attention
+                      ? item?.state === 'failed'
+                        ? 'Failure'
+                        : 'Needs attention'
+                      : 'What changed'}
+                  </small>
+                  <span>{headline.trim().slice(0, 320)}</span>
+                </div>
+                {featured ? (
+                  <div className="desk-tools">
+                    {inspect && (
+                      <a href={inspect} target="_blank" rel="noreferrer">
+                        Inspect failure ↗
+                      </a>
+                    )}
+                    <Fix pull={featured} repos={watchedRepos} />
+                  </div>
+                ) : (
+                  review && (
+                    <a href={review.href} target="_blank" rel="noreferrer">
+                      Review changes ↗
+                    </a>
+                  )
                 )}
-                <Fix pull={featured} repos={watchedRepos} />
               </div>
-            ) : (
-              review && (
-                <a href={review.href} target="_blank" rel="noreferrer">
-                  Review changes ↗
-                </a>
-              )
+            )
+          )}
+          {!compactPull && (
+            <div className="desk-actions" data-question={!!question}>
+              {!question && (
+                <strong>
+                  {focusedPull?.pr.mergedAt
+                    ? 'Pull request #' + focusedPull.anchor.number + ' merged'
+                    : label}
+                </strong>
+              )}
+              {actions}
+              {(multipleRounds || (refs.length > 0 && !!item?.runs.length)) && (
+                <nav className="desk-jumps" aria-label="Within this task">
+                  <a href="#conversation-start">Request</a>
+                  {multipleRounds && <a href="#latest-turn">Latest turn</a>}
+                  {refs.length > 0 && <a href="#task-outputs">Progress</a>}
+                </nav>
+              )}
+            </div>
+          )}
+          {refs.length > 0 && (
+            <section
+              id="task-outputs"
+              aria-labelledby="task-progress-heading"
+              className="desk-outputs"
+            >
+              <h3 id="task-progress-heading">Progress</h3>
+              {pulls.map((href, index) => {
+                const pull = deliveries[index];
+                const key = pullRequest(href);
+                return pull ? (
+                  <Delivery
+                    key={href}
+                    reply={
+                      compactPull && focusedPull === pull ? actions : undefined
+                    }
+                    focus={origin.id}
+                    work={item}
+                    pull={pull}
+                    watchedRepos={watchedRepos}
+                    featured={featured === pull}
+                  />
+                ) : (
+                  <div key={href}>
+                    <OutputLinks refs={[href]} /> · Status unavailable
+                    {key && <DeployStatus item={item} prKey={key} />}
+                  </div>
+                );
+              })}
+              <OutputLinks
+                refs={refs.filter((href) => !pulls.includes(href))}
+              />
+            </section>
+          )}
+          <div className="desk-context">
+            {origin.kind !== 'PR' && (
+              <RelatedWork
+                repos={watchedRepos}
+                repository={repository}
+                kind={origin.kind}
+                id={origin.id}
+                title={title}
+                message={item?.runs.at(-1)?.result?.message}
+                // A finished task's own actions offer the follow-up.
+                retired={
+                  origin.kind === 'task' && item?.state === 'done' && !!actions
+                }
+              />
             )}
           </div>
-        )
-      )}
-      {!compactPull && (
-        <div className="desk-actions" data-question={!!question}>
-          {!question && (
-            <strong>
-              {focusedPull?.pr.mergedAt
-                ? 'Pull request #' + focusedPull.anchor.number + ' merged'
-                : label}
-            </strong>
-          )}
-          {actions}
-          {(multipleRounds || (refs.length > 0 && !!item?.runs.length)) && (
-            <nav className="desk-jumps" aria-label="Within this task">
-              <a href="#conversation-start">Request</a>
-              {multipleRounds && <a href="#latest-turn">Latest turn</a>}
-              {refs.length > 0 && <a href="#task-outputs">Progress</a>}
-            </nav>
-          )}
-        </div>
-      )}
-      {question && conversation}
-      {refs.length > 0 && (
+        </TaskStatus>
         <section
-          id="task-outputs"
-          aria-labelledby="task-progress-heading"
-          className="desk-outputs"
+          className="desk-conversation"
+          aria-labelledby="conversation-start"
         >
-          <h3 id="task-progress-heading">Progress</h3>
-          {pulls.map((href, index) => {
-            const pull = deliveries[index];
-            const key = pullRequest(href);
-            return pull ? (
-              <Delivery
-                key={href}
-                reply={
-                  compactPull && focusedPull === pull ? actions : undefined
-                }
-                focus={origin.id}
-                work={item}
-                pull={pull}
-                watchedRepos={watchedRepos}
-                featured={featured === pull}
-              />
-            ) : (
-              <div key={href}>
-                <OutputLinks refs={[href]} /> · Status unavailable
-                {key && <DeployStatus item={item} prKey={key} />}
-              </div>
-            );
-          })}
-          <OutputLinks refs={refs.filter((href) => !pulls.includes(href))} />
+          {conversation}
         </section>
-      )}
-      <div className="desk-context">
-        {origin.kind !== 'PR' && (
-          <RelatedWork
-            repos={watchedRepos}
-            repository={repository}
-            kind={origin.kind}
-            id={origin.id}
-            title={title}
-            message={item?.runs.at(-1)?.result?.message}
-            // A finished task's own actions offer the follow-up.
-            retired={
-              origin.kind === 'task' && item?.state === 'done' && !!actions
-            }
-          />
-        )}
       </div>
-      {!question && conversation}
     </section>
   );
 }

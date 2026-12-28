@@ -5939,9 +5939,82 @@ a.lcars-readout .lcars-readout__detail {
 .desk-back {
   margin-bottom: 18px;
 }
+/* Keep the frame clipped without making it the sticky panel's scrollport. */
+.console-workspace:has(.desk-task) {
+  overflow: clip;
+}
 .desk-task {
-  max-width: 54rem;
-  margin: auto;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  container: task-workspace / inline-size;
+}
+.desk-task-layout {
+  display: grid;
+  gap: var(--lcars-space-5);
+}
+.desk-status,
+.desk-conversation {
+  min-width: 0;
+}
+.desk-status .desk-actions {
+  position: static;
+}
+.desk-status .desk-actions > :is([data-work-screen], :has([data-work-screen])) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.desk-conversation > h3 {
+  margin-top: 0;
+}
+.desk-conversation
+  .lcars-markdown
+  > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
+  max-width: 72ch;
+}
+.desk-conversation .thread-request {
+  margin-left: 0;
+}
+.desk-conversation .thread-meta {
+  flex-wrap: wrap;
+  gap: var(--lcars-space-2);
+}
+@container task-workspace (min-width: 72rem) {
+  .desk-task-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(20rem, 25cqi, 24rem);
+    column-gap: var(--lcars-space-6);
+    align-items: start;
+  }
+  .desk-status {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+  .desk-status[data-sticky='true'] {
+    position: sticky;
+    top: var(--lcars-space-4);
+  }
+  .desk-conversation {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  /* An interactive exchange needs the main workspace, not a narrow panel. */
+  .desk-task-layout:has([data-work-screen]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .desk-task-layout:has([data-work-screen])
+    > :is(.desk-status, .desk-conversation) {
+    grid-column: 1;
+    grid-row: auto;
+    position: static;
+  }
+  .desk-status .desk-jumps {
+    gap: 0 var(--lcars-space-3);
+  }
+}
+.desk:has(.desk-task) .desk-triage {
+  max-width: none;
+  margin-inline: 0;
 }
 .desk-line,
 .desk-actions {

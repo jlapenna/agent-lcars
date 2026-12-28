@@ -47,6 +47,21 @@ each pull request through review, checks and merge to dated deployment
 evidence. Keep missing verification visible. The [developer journeys](../docs/console-ia/journeys.md#developer-journeys)
 define when these controls are available.
 
+Focused tasks fill the workspace beside the navigation rail. At a workspace
+width of 72rem or more, the conversation occupies the flexible main column
+and current status, actions, contextual starts and Progress occupy a 20–24rem
+side panel. The title and return navigation align with the workspace. Prose
+stays within 72ch while code, tables and interactive presentations can use
+the main column. The conversation stays in one chronological column at every
+width, with each human turn above its agent reply. Additional workspace width
+is for status, actions and evidence, never parallel message columns.
+Keep actions reachable without pinning an entire tall
+summary over the thread. Smaller workspaces stack status and actions before
+the conversation and use document scrolling. Interactive screens always
+retain the main column's width and may expand the exchange across the workspace
+before its history. The prototype demonstrates running, decision,
+completed and failed tasks with the same responsive structure.
+
 Completed tasks have one **Follow up** action. Its dialog keeps one instruction
 draft while choosing **Continue this task** (the default) or **Create a separate
 task**, shows the latest agent response, and names the submission **Continue
