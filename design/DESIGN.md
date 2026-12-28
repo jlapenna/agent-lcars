@@ -182,7 +182,8 @@ tall panel or covering the conversation. Below that width, put status and
 actions before the conversation in one column, with document scrolling and
 no tall sticky summary. Interactive screens and presentation surfaces keep
 the conversation column's width rather than being squeezed into the status
-panel. Reserve accent color for the next action and status.
+panel; an interactive exchange may span the workspace before its history.
+Reserve accent color for the next action and status.
 Use a compact elbow and horizontal task navigation on phones. Keep long conversations readable and
 actions within reach.
 

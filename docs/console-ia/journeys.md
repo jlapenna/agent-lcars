@@ -125,7 +125,8 @@ than centering a narrow task inside another constrained column. In a wide
 workspace, the conversation and a compact current-status panel sit side by
 side beneath the task heading. The panel owns the current update, decision,
 actions, contextual starts and delivery evidence; the main column owns the
-conversation and any interactive screen or presentation. Constrain prose
+conversation and any interactive screen or presentation. An interactive
+exchange may expand across the workspace before its history. Constrain prose
 line length independently of code and tables. In smaller workspaces, status
 and actions precede the conversation in document order. Every action and
 piece of evidence remains reachable at short heights and browser zoom;

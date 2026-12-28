@@ -52,7 +52,8 @@ stays within 72ch while code, tables and interactive presentations can use
 the main column. Keep actions reachable without pinning an entire tall
 summary over the thread. Smaller workspaces stack status and actions before
 the conversation and use document scrolling. Interactive screens always
-retain the main column's width. The prototype demonstrates running, decision,
+retain the main column's width and may expand the exchange across the workspace
+before its history. The prototype demonstrates running, decision,
 completed and failed tasks with the same responsive structure.
 
 Completed tasks have one **Follow up** action. Its dialog keeps one instruction
