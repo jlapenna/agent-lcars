@@ -699,6 +699,58 @@ describe('New work creation', () => {
     );
   });
 
+  it('keeps the screenshot when starting now after a scheduled upload is refused', async ({
+    onTestFinished,
+  }) => {
+    vi.setSystemTime(new Date('2030-01-15T09:59:59'));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    (createItemWithEvidence as Mock)
+      .mockResolvedValueOnce([
+        { code: 'BAD_REQUEST', message: 'start time has already passed' },
+        undefined,
+      ])
+      .mockResolvedValueOnce([undefined, { id: 'created' }]);
+    renderButton();
+    fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog', {}, { timeout: 5000 });
+    const file = new File(['image'], 'screen.png', { type: 'image/png' });
+    const description = 'Inspect screenshot';
+    const start = '2030-01-15T10:00';
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: description },
+    });
+    fireEvent.change(screen.getByLabelText('Start at'), {
+      target: { value: start },
+    });
+    fireEvent.change(screen.getByLabelText('Screenshot file'), {
+      target: { files: [file] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+
+    const failure = await waitFor(() => {
+      const call = vi
+        .mocked(notifications.update)
+        .mock.calls.find(([notification]) => notification.color === 'red');
+      if (!call) throw new Error('Expected the failure notification');
+      return call[0];
+    });
+    render(<MantineProvider>{failure.message}</MantineProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Start now' }));
+    await waitFor(() =>
+      expect(createItemWithEvidence).toHaveBeenCalledTimes(2),
+    );
+
+    const [[refused], [started]] = vi.mocked(createItemWithEvidence).mock.calls;
+    expect(refused.get('evidence')).toBe(file);
+    expect(started.get('evidence')).toBe(file);
+    const { startAt, ...intent } = JSON.parse(String(refused.get('intent')));
+    expect(startAt).toBe(new Date(start).toISOString());
+    expect(intent.description).toBe(description);
+    expect(JSON.parse(String(started.get('intent')))).toEqual(intent);
+  });
+
   it('uses the evidence-aware native action for an attachment', async () => {
     (createItemWithEvidence as Mock).mockResolvedValue([
       undefined,
