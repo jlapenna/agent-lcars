@@ -231,7 +231,11 @@ The idle section is drawn under "All work" as it is under the default.
 1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
    A watched repository in scope takes precedence over a remembered default.
-   Keep agent and priority visible, with fallback routing behind a disclosure.
+   The screenshot picker is always shown with the description, never inside a
+   disclosure. From 48em up, show every option expanded: agent, priority, start
+   time, fallback routing and issue filing. On narrower screens fallback routing
+   stays behind a disclosure, and a dialog opened into the workspace also
+   folds the options under a summary naming the agent and priority.
    Show the target and a link to the created item until dismissed. Schedules,
    Jobs and Issue sources remain available through Work pages.
 2. **Continue work**. Answer decisions opens the repository's Inbox for an

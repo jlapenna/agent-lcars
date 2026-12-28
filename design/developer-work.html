@@ -855,6 +855,15 @@ function showDialog(title,body,submit,handle,draftKey='',safeExit='Cancel'){
 function messageField(label,value=''){
   return `<div class="field"><label for="text">${label}</label><textarea class="textarea" id="text" data-od-id="message" name="text" maxlength="5000" required>${escapeText(value)}</textarea></div>`;
 }
+// From 48em up New work has room for every option, so nothing folds there.
+const wideForm=matchMedia('(min-width: 48em)');
+function unfoldNewWork(){
+  modal.querySelectorAll('[data-wide-open]').forEach(details=>{
+    if(wideForm.matches)details.open=true;
+    details.querySelector('summary').hidden=wideForm.matches;
+  });
+}
+wideForm.addEventListener('change',unfoldNewWork);
 function newWork(from){
   const t=from&&selected;
   const option=t&&sourceOptions(t)[from];
@@ -869,7 +878,8 @@ function newWork(from){
     ${option?`<div class="field"><label for="origin">Source reference</label><textarea name="origin" class="input" rows="2" id="origin" data-od-id="source-reference" required maxlength="180">${escapeText(draft.origin)}</textarea></div>`:''}
     ${t?.kind==='running'?'<div class="meta">This starts a separate task. The current run continues unchanged.</div>':''}
     ${messageField('Instruction',draft.text)}
-    <details ${draft.branch||draft.startAt?'open':''}><summary data-od-id="optional-settings">Optional settings</summary>
+    <div class="field"><label for="screenshot">Attach screenshot</label><input type="file" class="input" data-od-id="screenshot" id="screenshot" accept="image/png,image/jpeg,image/webp"></div>
+    <details data-wide-open ${draft.branch||draft.startAt?'open':''}><summary data-od-id="optional-settings">Optional settings</summary>
       <div class="field"><label for="branch">Base branch</label><input name="branch" class="input" data-od-id="branch" id="branch" maxlength="120" placeholder="Repository default" value="${escapeText(draft.branch)}"></div>
       <div class="field"><label for="start-at">Start at</label><input type="datetime-local" name="startAt" class="input" data-od-id="start-at" id="start-at" value="${escapeText(draft.startAt)}"><div class="meta">Leave empty to start now. Your local time.</div></div>
     </details>`;
@@ -879,6 +889,7 @@ function newWork(from){
     state.items.unshift(t);save();collapsed.delete('progress');
     go(url('overview',repo===-1?-1:t.repo,option?t.id:'',false,''));notify(data.type+(later?' scheduled in ':' queued in ')+repos[t.repo]);
   },key);
+  unfoldNewWork();
   modal.querySelector('form').addEventListener('change',()=>{
     modal.querySelector('[type=submit]').textContent=modal.querySelector('[name=type]:checked')?.value==='Report'?'Start report':'Start work';
   });

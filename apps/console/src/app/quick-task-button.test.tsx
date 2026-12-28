@@ -485,6 +485,76 @@ describe('New work creation', () => {
       expect.objectContaining({ color: 'green' }),
     );
   });
+  it.each([
+    { wide: false, label: 'folds the options on a phone' },
+    { wide: true, label: 'unfolds every option on a wide screen' },
+  ])('$label, never the screenshot picker', async ({ wide }) => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: wide && query.includes('min-width'),
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        }) as unknown as MediaQueryList,
+    );
+    render(
+      <MantineProvider>
+        <QuickTaskButton watchedRepos={[REPO]} openInWorkspace />
+      </MantineProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog', {}, { timeout: 5_000 });
+
+    expect(
+      screen
+        .getByRole('button', { name: 'Attach screenshot' })
+        .closest('details'),
+    ).toBeNull();
+    for (const summary of [/^Options/, 'Fallback agents']) {
+      const element = screen.getByText(summary);
+      await waitFor(() => expect(element.closest('details')?.open).toBe(wide));
+      expect(element.hidden).toBe(wide);
+    }
+    vi.mocked(window.matchMedia).mockRestore();
+  });
+
+  it('reopens options closed on a phone once the screen widens', async () => {
+    let wide = false;
+    const listeners = new Set<(event: { matches: boolean }) => void>();
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          get matches() {
+            return wide && query.includes('min-width');
+          },
+          media: query,
+          addEventListener: (
+            _: string,
+            listener: (event: { matches: boolean }) => void,
+          ) => query.includes('min-width') && listeners.add(listener),
+          removeEventListener: (
+            _: string,
+            listener: (event: { matches: boolean }) => void,
+          ) => listeners.delete(listener),
+        }) as unknown as MediaQueryList,
+    );
+    renderButton();
+    fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog', {}, { timeout: 5_000 });
+    const options = screen.getByText(/^Options/).closest('details');
+    if (!options) throw new Error('Options disclosure is missing');
+    options.open = false;
+
+    wide = true;
+    act(() => listeners.forEach((listener) => listener({ matches: true })));
+
+    await waitFor(() => expect(options.open).toBe(true));
+    vi.mocked(window.matchMedia).mockRestore();
+  });
+
   it('carries explicitly selected fallback order on this task only', async () => {
     renderButton();
     fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
