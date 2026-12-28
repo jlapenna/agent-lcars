@@ -68,6 +68,9 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
 .sync-compact b.snap { color: var(--ink-dim); }
 .who { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); white-space: nowrap; }
 .who .av, .menu .av { width: 32px; height: 32px; background: var(--hairline); display: grid; place-items: center; font: 600 var(--text-md) var(--f-display); letter-spacing: var(--tracking-eyebrow); }
+/* The header's commands and avatar are one row of equal blocks. */
+.utilities .who .av { width: var(--control-h); height: var(--control-h); }
+.utilities .btn-icon { width: var(--control-h); height: var(--control-h); }
 .icon { width: 16px; height: 16px; flex: none; }
 
 .signal { display: flex; gap: var(--space-1); height: 6px; margin: var(--space-4) 0 var(--space-3); }
@@ -541,7 +544,7 @@ body[data-work-page="jobs"] .fold-toggle { display: none; }
 body[data-work-page="jobs"] .toolbar { gap: var(--space-3); }
 body[data-work-page="jobs"] .toolbar .field, .jobs .field { min-height: var(--target-min); height: auto; font-size: var(--text-lg); min-width: 0; max-width: 100%; border-color: var(--control-border); border-radius: 0; }
 body[data-work-page="jobs"] .toolbar .search { flex: 1 1 220px; }
-body[data-work-page="jobs"] .btn, .jobs .btn { min-height: var(--target-min); height: auto; padding: var(--space-3); white-space: normal; line-height: var(--leading-snug); }
+body[data-work-page="jobs"] :is(.toolbar, .content) .btn, .jobs .btn { min-height: var(--target-min); height: auto; padding: var(--space-3); white-space: normal; line-height: var(--leading-snug); }
 body[data-work-page="jobs"] .title-row { gap: var(--space-3); }
 body[data-work-page="jobs"] .sync-compact { white-space: normal; }
 .jobs { min-width: 0; }

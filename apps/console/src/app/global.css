@@ -556,8 +556,10 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 }
 
 @media (max-width: 63.99em) {
-  .console-header .lcars-refresh-button {
-    height: 44px;
+  .console-header .lcars-refresh-button,
+  .console-header .lcars-command-utilities .mantine-Button-root {
+    height: var(--lcars-target-min);
+    min-height: var(--lcars-target-min);
   }
 }
 
@@ -3687,8 +3689,25 @@ a.lcars-readout .lcars-readout__detail {
     display: inline;
   }
 
-  .console-page-shell[data-frame='rail'] .lcars-refresh-button {
-    min-height: 36px;
+  /* The header's commands and avatar are one row of equal blocks
+     (design/DESIGN.md, "Scope control rules by position"). */
+  .console-page-shell[data-frame='rail']
+    .lcars-command-utilities
+    :is(.mantine-Button-root, .mantine-ActionIcon-root) {
+    height: var(--lcars-control-h);
+    min-height: var(--lcars-control-h);
+  }
+
+  .console-page-shell[data-frame='rail']
+    .lcars-command-utilities
+    .mantine-ActionIcon-root {
+    width: var(--lcars-control-h);
+    min-width: var(--lcars-control-h);
+  }
+
+  .console-identity .console-identity__avatar {
+    width: var(--lcars-control-h);
+    height: var(--lcars-control-h);
   }
 
   .console-page-shell[data-frame='rail']

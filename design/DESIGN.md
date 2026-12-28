@@ -135,6 +135,11 @@ Scope control rules by **position**, not by component class. The header's
 utility slot is fed by different components on different routes; a rule keyed
 on where a control is cannot be missed by the next component that lands there.
 
+The header's utility slot is one row of equal blocks. Its commands and the
+identity avatar share one height: `--lcars-control-h` from 64em, where the
+icon-only menu trigger and the avatar are squares of that size, and
+`--lcars-target-min` below 64em.
+
 ### 5. One elbow
 
 The elbow — a broad rail turning through a concentric quarter-circle into a
