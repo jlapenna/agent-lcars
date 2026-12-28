@@ -12,7 +12,7 @@ or development skill, not in a mandatory second protocol.
 Fixed vocabulary such as `status:needs-human`, provider handoff wording, and
 fleet identities is fixed because the console and automation consume the
 GitHub state agents produce. Control-plane implementation details belong in
-Agent LCARS's situational `lcars` skill, not in every worker's prompt.
+Agent LCARS's `agent-lcars-dev` skill, not in every worker's prompt.
 
 This protocol applies to headless LCARS dispatches, not interactive sessions
 working directly with the maintainer. The shared issue hook recognizes a

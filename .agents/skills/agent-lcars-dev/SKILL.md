@@ -1,6 +1,6 @@
 ---
 name: agent-lcars-dev
-description: Developer toolkit and mandatory guardrails for the agent-lcars repo — worktree/checkout safety, creating and verifying pull requests, and repo-wide hard limits (Terraform, deploy, Firestore, cross-repo independence). Load it at the start of every session in this repo, even if the task seems generic, because it defines the mandatory guardrails for git and deployment. Headless CI behavior lives in agent-protocol; LCARS control-plane internals live in the situational lcars skill.
+description: Developer toolkit and mandatory guardrails for the agent-lcars repo — worktree/checkout safety, creating and verifying pull requests, and repo-wide hard limits (Terraform, deploy, Firestore, cross-repo independence). Load it at the start of every session in this repo, even if the task seems generic, because it defines the mandatory guardrails for git and deployment. Also use it to change or explain how the fleet control plane works inside: the orchestrator, dispatch, reconciliation, session resume, provider telemetry and auto-merge machinery. Headless CI behavior lives in agent-protocol; operating LCARS, including why one pull request is not merging, lives in lcars-usage.
 ---
 
 # Agent LCARS Dev Toolkit
@@ -215,11 +215,13 @@ appropriate for focused contracts and failure cases.
 
 Read the reference before starting the corresponding task:
 
-| Workflow                                    | When to use                                                                                          |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [pr.md](references/pr.md)                   | Creating or updating a Pull Request.                                                                 |
-| [verify.md](references/verify.md)           | Definition of Done — run before declaring any change complete.                                       |
-| [stacked-prs.md](references/stacked-prs.md) | Multiple auto-merge-armed PRs racing a moving `main`, or a reviewed stacked chain ready to collapse. |
+| Workflow                                                            | When to use                                                                                          |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [pr.md](references/pr.md)                                           | Creating or updating a Pull Request.                                                                 |
+| [verify.md](references/verify.md)                                   | Definition of Done — run before declaring any change complete.                                       |
+| [stacked-prs.md](references/stacked-prs.md)                         | Multiple auto-merge-armed PRs racing a moving `main`, or a reviewed stacked chain ready to collapse. |
+| [control-plane.md](references/control-plane.md)                     | Changing or explaining dispatch, reconciliation, telemetry or auto-merge: the summary.               |
+| [control-plane-reference.md](references/control-plane-reference.md) | The same machinery in detail: webhooks, modes, leases, outbox, telemetry, session resume.            |
 
 ## Related Skills
 
@@ -228,8 +230,7 @@ Load these when the task enters their domain:
 - **[lcars-usage](../lcars-usage/SKILL.md)** — Work ownership and operator
   workflows, including the interactive/dispatched boundary.
 - **[agent-protocol](../agent-protocol/SKILL.md)** — complete headless CI
-  behavior. **[lcars](../lcars/SKILL.md)** — situational dispatch/orchestrator,
-  telemetry, and auto-merge implementation reference.
+  behavior.
 - **[verifying-console-session](../verifying-console-session/SKILL.md)** —
   capture and reuse a real authenticated LCARS browser session for approved
   production UI verification when hermetic E2E cannot prove the live auth or

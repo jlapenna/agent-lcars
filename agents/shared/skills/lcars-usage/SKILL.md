@@ -1,6 +1,6 @@
 ---
 name: lcars-usage
-description: Operate Agent LCARS with the `lcars` CLI and its Work API. Use before implementing a GitHub issue or pull request in an LCARS-enrolled repository, to check who owns it; to create, schedule for a set time, answer, redispatch, cancel, hand off or take over LCARS Work; to find out why an approved pull request is not merging; to wait for a review, checks, a merge, an Actions run, another agent session or LCARS Work instead of polling or looping on sleep; to read what a Console page shows (Inbox, Bridge, Agents, Sessions, Shuttlebay, Costs, Performance, Settings, a task) or handle Inbox items; and to tell whether a task is an explicit LCARS dispatch. Developing the LCARS application and its control-plane internals have separate repository skills.
+description: Operate Agent LCARS with the `lcars` CLI and its Work API. Use before implementing a GitHub issue or pull request in an LCARS-enrolled repository, to check who owns it; to create, schedule for a set time, answer, redispatch, cancel, hand off or take over LCARS Work; to find out why an approved pull request is not merging; to wait for a review, checks, a merge, an Actions run, another agent session or LCARS Work instead of polling or looping on sleep; to read what a Console page shows (Inbox, Bridge, Agents, Sessions, Shuttlebay, Costs, Performance, Settings, a task) or handle Inbox items; and to tell whether a task is an explicit LCARS dispatch. Developing LCARS itself, including its control-plane internals, belongs to agent-lcars-dev in its own repository.
 ---
 
 # Using Agent LCARS
@@ -102,7 +102,6 @@ them, unless told otherwise. Use the CLI or Work API, not database edits, and
 do not change credentials or machine configuration to get access.
 
 [OPERATIONS.md](https://github.com/jlapenna/agent-lcars/blob/main/OPERATIONS.md)
-owns Work API access and maintenance. To change LCARS itself, read
-[agent-lcars-dev](https://github.com/jlapenna/agent-lcars/blob/main/.agents/skills/agent-lcars-dev/SKILL.md),
-and for dispatch or reconciliation internals,
-[lcars](https://github.com/jlapenna/agent-lcars/blob/main/.agents/skills/lcars/SKILL.md).
+owns Work API access and maintenance. To change LCARS itself, or to learn
+how dispatch and reconciliation work inside, read
+[agent-lcars-dev](https://github.com/jlapenna/agent-lcars/blob/main/.agents/skills/agent-lcars-dev/SKILL.md).

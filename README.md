@@ -26,8 +26,8 @@ repository:
 
 The [shared agent protocol](.agents/skills/agent-protocol/reference/agent-protocol.md)
 is the complete behavioral contract for every dispatched run. The
-[LCARS skill](.agents/skills/lcars/SKILL.md) is a situational control-plane
-reference for developers changing dispatch and reconciliation machinery. The
+[control-plane notes](.agents/skills/agent-lcars-dev/references/control-plane.md)
+are a reference for developers changing dispatch and reconciliation machinery. The
 console then tracks the run from intake through review, merge, and any
 maintainer follow-up.
 
