@@ -29,7 +29,7 @@ export interface EmbedSurface extends SurfaceBase {
   Component: ComponentType<EmbedProps>;
 }
 
-const FILE_SURFACES: readonly FileSurface[] = [
+export const FILE_SURFACES: readonly FileSurface[] = [
   {
     label: 'Web page',
     comments: 'document',

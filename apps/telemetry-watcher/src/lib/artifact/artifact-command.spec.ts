@@ -884,6 +884,8 @@ describe('lcars artifact CLI commands', () => {
       '# RFC: Reviewer Personas (`.lcars/reviewers/`)\n\n## 1. Overview\n\nFull inline RFC prose.\n',
     );
     fs.writeFileSync(plotPath, 'PNGDATA');
+    const photoPath = path.join(dir, 'photo.jpg');
+    fs.writeFileSync(photoPath, 'JPGDATA');
 
     const docId = 'abababab-cdcd-4efe-8123-456789abcdef';
     const attId = '99999999-8888-4777-8666-555555555555';
@@ -997,24 +999,36 @@ describe('lcars artifact CLI commands', () => {
         '--no-open',
         rfcPath,
         plotPath,
+        photoPath,
       ],
       deps,
     );
     expect(createCode).toBe(0);
     expect(err).toEqual([]);
-    // Only the PNG image was uploaded as an attachment; rfc.md was inlined!
-    expect(uploadedNames).toEqual(['diagram.png']);
+    // Only the images were uploaded as attachments; rfc.md was inlined!
+    expect(uploadedNames).toEqual(['diagram.png', 'photo.jpg']);
     expect(currentText).toContain('Please review Section 2.');
     expect(currentText).toContain('## 1. Overview\n\nFull inline RFC prose.');
     expect(currentText).not.toContain('# RFC: Reviewer Personas');
     expect(currentText).not.toContain('rfc.md');
     expect(currentText).toContain(
-      `![diagram.png](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId})`,
+      [
+        `![diagram.png](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId})`,
+        '',
+        `- [diagram.png](https://share.lan.jlapenna.net/share-viewer/?doc=${docId}&att=${attId}&name=diagram.png) ([download](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId}))`,
+        '',
+        `![photo.jpg](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId})`,
+        '',
+        '- [photo.jpg](',
+      ].join('\n'),
     );
 
     const stored = [...records.values()][0]!;
-    expect(stored.totalFiles).toBe(1);
-    expect(stored.files.map((f) => f.name)).toEqual(['diagram.png']);
+    expect(stored.totalFiles).toBe(2);
+    expect(stored.files.map((f) => f.name)).toEqual([
+      'diagram.png',
+      'photo.jpg',
+    ]);
 
     // --doc --replace with --title and duplicate --summary-file + positional .md
     // updates the title, deduplicates the body, and uploads zero attachments.

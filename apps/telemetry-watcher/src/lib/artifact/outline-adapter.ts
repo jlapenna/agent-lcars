@@ -42,21 +42,23 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.txt': 'text/plain',
 };
 
-const VIEWABLE_EXTS = new Set([
-  '.pdf',
-  '.stl',
-  '.3mf',
-  '.step',
-  '.stp',
-  '.tsv',
-  '.csv',
-  '.json',
-  '.html',
-  '.htm',
-]);
+/**
+ * What `share-viewer` renders, apart from Markdown, which is inlined below.
+ * tools/contract-tests/artifact-viewer-types.test.ts keeps this equal to the
+ * viewer's own surfaces (docs/artifacts.md §5.2).
+ */
+export const VIEWABLE_EXTS: ReadonlySet<string> = new Set(
+  [
+    ...['html', 'htm', 'pdf', 'stl', '3mf', 'step', 'stp'],
+    ...['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'],
+    ...['csv', 'tsv', 'jsonl', 'ndjson', 'json'],
+    ...['txt', 'log', 'diff', 'patch', 'yaml', 'yml', 'toml', 'ini', 'env'],
+    ...['sql', 'py', 'ts', 'tsx', 'js', 'jsx', 'go', 'rs', 'sh', 'xml', 'css'],
+  ].map((ext) => `.${ext}`),
+);
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
-const MARKDOWN_EXTS = new Set(['.md', '.markdown']);
+export const MARKDOWN_EXTS = new Set(['.md', '.markdown']);
 
 const ASCII_PUNCTUATION = new Set(
   '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~'.split(''),
@@ -929,8 +931,11 @@ function buildFileLines(
     const downloadUrl = `${origin}/api/attachments.redirect?id=${encodeURIComponent(u.id)}`;
     let itemViewerUrl: string | undefined;
     if (IMAGE_EXTS.has(ext) && !viewerSlug) {
-      lines.push(`![${u.name}](${downloadUrl})`);
-    } else if (VIEWABLE_EXTS.has(ext) || viewerSlug) {
+      // A paragraph of its own, not part of the list item before or after it.
+      if (lines.length > 0) lines.push('');
+      lines.push(`![${u.name}](${downloadUrl})`, '');
+    }
+    if (VIEWABLE_EXTS.has(ext) || viewerSlug) {
       const params = new URLSearchParams({
         doc: docId,
         att: u.id,
