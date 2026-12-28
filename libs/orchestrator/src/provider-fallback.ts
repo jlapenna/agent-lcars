@@ -473,6 +473,10 @@ export function rerouteQueuedRun(input: {
  *  being recorded, and the review then waited for hours (#3705). */
 export const REVIEW_QUEUE_STALL_MS = 30 * 60_000;
 
+/** How long a GitHub review may wait on a provider that is full before it
+ * moves to one that could start it now. */
+export const REVIEW_FULL_PROVIDER_MS = 5 * 60_000;
+
 /** The hourly review budget, not a silent provider, explains this wait. The
  * allowance refills at the top of each UTC hour, so a review that aged while
  * it was spent is not stalled when the window opens: the first claims of a
@@ -503,6 +507,8 @@ export function rerouteStalledReview(input: {
   availablePipelines: readonly string[];
   /** Pipelines not cooling down, whatever their occupancy. */
   uncooledPipelines: readonly string[];
+  /** Pipelines that could start this review now, when its own is full. */
+  idleReviewPipelines?: readonly string[];
   /** Absent when no review budget is configured. */
   reviewBudgetWindow?: ReviewBudgetWindow;
   /** When an operator last turned the run's agent back on. */
@@ -517,15 +523,29 @@ export function rerouteStalledReview(input: {
     (run.queue.deferredUntil !== undefined && run.queue.deferredUntil > now)
   )
     return refused('run-not-live');
+  const idle = mayLeaveFullProvider(
+    run,
+    now,
+    input.reviewBudgetWindow,
+    input.onSince,
+  )
+    ? selectFallbackPipeline(
+        run,
+        input.authorizedPipelines,
+        input.idleReviewPipelines ?? [],
+      )
+    : undefined;
   if (
-    !isStalledGithubReview(run, now, input.onSince) ||
-    (input.reviewBudgetWindow !== undefined &&
-      reviewWaitIsDeliberate(run, now, input.reviewBudgetWindow))
+    idle === undefined &&
+    (!isStalledGithubReview(run, now, input.onSince) ||
+      (input.reviewBudgetWindow !== undefined &&
+        reviewWaitIsDeliberate(run, now, input.reviewBudgetWindow)))
   )
     return refused('work-spec-mismatch');
   // Never move a stalled review onto a provider that is cooling down: it
   // cannot claim there, and the move costs the review its queue position.
   const pipeline =
+    idle ??
     selectFallbackPipeline(
       run,
       input.authorizedPipelines,
@@ -561,7 +581,7 @@ export function rerouteStalledReview(input: {
           at: now,
           to: 'canceled',
           by: 'provider-fallback',
-          note: `Unclaimed on ${run.pipeline} for ${REVIEW_QUEUE_STALL_MS / 60_000} minutes; ${pipeline === undefined ? 'waiting for a new provider round' : `fresh fallback to ${pipeline}`}`,
+          note: `Unclaimed on ${run.pipeline} for ${(idle === undefined ? REVIEW_QUEUE_STALL_MS : REVIEW_FULL_PROVIDER_MS) / 60_000} minutes; ${pipeline === undefined ? 'waiting for a new provider round' : `fresh fallback to ${pipeline}`}`,
         },
       ],
     }),
@@ -611,6 +631,7 @@ export function isStalledGithubReview(
   run: Run,
   now: string,
   onSince: string = run.createdAt,
+  waitMs: number = REVIEW_QUEUE_STALL_MS,
 ): boolean {
   return (
     !isWorkAnchor(run.task) &&
@@ -623,7 +644,22 @@ export function isStalledGithubReview(
         Date.parse(run.queue.deferredUntil ?? run.createdAt),
         Date.parse(onSince),
       ) >=
-      REVIEW_QUEUE_STALL_MS
+      waitMs
+  );
+}
+
+/** Whether a review has waited long enough to leave a full provider for an
+ * idle one. The move spends budget at once, so it needs some left. */
+export function mayLeaveFullProvider(
+  run: Run,
+  now: string,
+  window: ReviewBudgetWindow | undefined,
+  onSince?: string,
+): boolean {
+  return (
+    window?.exhausted !== true &&
+    window?.unreadable !== true &&
+    isStalledGithubReview(run, now, onSince, REVIEW_FULL_PROVIDER_MS)
   );
 }
 

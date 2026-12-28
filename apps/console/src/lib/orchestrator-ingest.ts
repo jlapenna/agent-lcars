@@ -7,6 +7,7 @@ import {
   REVIEW_LABELS,
 } from '@agent-lcars/dispatch-contracts';
 import {
+  PULL_REQUEST_WORK_PARAM,
   type RequestBinding,
   type TaskId,
   taskIdSchema,
@@ -497,7 +498,11 @@ function interpretPullRequestEvent(
       pullRequest.number,
       deliveryId,
       implementPipeline,
-      { mode: 'implement', ...crossRepoParams(pullRequest.labels ?? []) },
+      {
+        mode: 'implement',
+        [PULL_REQUEST_WORK_PARAM]: 'true',
+        ...crossRepoParams(pullRequest.labels ?? []),
+      },
       work,
       undefined,
       labelRouting,
@@ -608,6 +613,7 @@ function interpretIssueCommentEvent(
     {
       mode: 'reply',
       reply: comment.body,
+      ...(issue.pull_request && { [PULL_REQUEST_WORK_PARAM]: 'true' }),
       ...crossRepoParams(issue.labels),
     },
     work,
