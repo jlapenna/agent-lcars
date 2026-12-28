@@ -1,6 +1,6 @@
 ---
 name: agent-lcars-dev
-description: Developer toolkit and mandatory guardrails for the agent-lcars repo — worktree/checkout safety, creating and verifying pull requests, and repo-wide hard limits (Terraform, deploy, Firestore, cross-repo independence). Load it at the start of every session in this repo, even if the task seems generic, because it defines the mandatory guardrails for git and deployment. Also use it to change or explain how the fleet control plane works inside: the orchestrator, dispatch, reconciliation, session resume, provider telemetry and auto-merge machinery. Headless CI behavior lives in agent-protocol; operating LCARS, including why one pull request is not merging, lives in lcars-usage.
+description: Developer toolkit and mandatory guardrails for the agent-lcars repo — worktree/checkout safety, creating and verifying pull requests, and repo-wide hard limits (Terraform, deploy, Firestore, cross-repo independence). Load it at the start of every session in this repo, even if the task seems generic, because it defines the mandatory guardrails for git and deployment. Also use it to change or explain how the fleet control plane works inside, including the orchestrator, dispatch, reconciliation, session resume, provider telemetry and auto-merge machinery. Headless CI behavior lives in agent-protocol; operating LCARS, including why one pull request is not merging, lives in lcars-usage.
 ---
 
 # Agent LCARS Dev Toolkit
