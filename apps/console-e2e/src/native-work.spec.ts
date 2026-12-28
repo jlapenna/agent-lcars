@@ -523,30 +523,27 @@ test('Developer workspace uses wide viewports without squeezing the conversation
           exact: true,
         }),
       ).toBeInViewport();
-      const round = conversation
-        .getByRole('list', { name: 'Conversation' })
-        .getByRole('listitem')
-        .first();
-      const [requestBounds, responseBounds] = await Promise.all([
-        round.locator('.thread-request').boundingBox(),
-        round.getByTestId('agent-turn').boundingBox(),
-      ]);
-      expect(requestBounds).not.toBeNull();
-      expect(responseBounds).not.toBeNull();
-      if (!requestBounds || !responseBounds)
-        throw new Error('Both conversation turns must have measurable bounds');
-      expect(responseBounds.x).toBeGreaterThanOrEqual(
-        requestBounds.x + requestBounds.width,
-      );
-      expect(Math.abs(requestBounds.y - responseBounds.y)).toBeLessThanOrEqual(
-        1,
-      );
     } else {
       expect(conversationBounds.y).toBeGreaterThanOrEqual(
         statusBounds.y + statusBounds.height,
       );
       await expect(status).toHaveCSS('position', 'static');
     }
+    const round = conversation
+      .getByRole('list', { name: 'Conversation' })
+      .getByRole('listitem')
+      .first();
+    const [requestBounds, responseBounds] = await Promise.all([
+      round.locator('.thread-request').boundingBox(),
+      round.getByTestId('agent-turn').boundingBox(),
+    ]);
+    expect(requestBounds).not.toBeNull();
+    expect(responseBounds).not.toBeNull();
+    if (!requestBounds || !responseBounds)
+      throw new Error('Both conversation turns must have measurable bounds');
+    expect(responseBounds.y).toBeGreaterThanOrEqual(
+      requestBounds.y + requestBounds.height,
+    );
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
