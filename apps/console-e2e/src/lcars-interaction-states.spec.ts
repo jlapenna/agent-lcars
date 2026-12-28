@@ -304,6 +304,14 @@ test.describe('overlays inherit the LCARS theme', () => {
     await expect(
       dialog.getByRole('heading', { name: 'New work' }),
     ).toBeVisible();
+    // Creation takes the whole viewport rather than floating over the page.
+    const viewport = page.viewportSize();
+    await expect
+      .poll(async () => {
+        const box = await dialog.boundingBox();
+        return box && { width: box.width, height: box.height };
+      })
+      .toEqual(viewport);
     // The dispatch button starts disabled until a description is typed —
     // the modal's own contract, worth pinning now that it's actually opened
     // in a browser rather than only in jsdom.
