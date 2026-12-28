@@ -1938,6 +1938,9 @@ fi
 # run record; the GitHub outcome comment never renders a failure's message.
 if [[ "$OUTCOME" = agent-failed || "$OUTCOME" = agent-timeout ]] && [ -z "$AGENT_MESSAGE" ]; then
   provider_output="$(tail -c 12288 "$PROVIDER_OUTPUT_FILE" 2>/dev/null | redact_runner_secrets || true)"
+  # A driven agent can name its failure only in the failure events.
+  [ -n "$provider_output" ] ||
+    provider_output="$(trim_tail_complete_lines "$RAW_PROVIDER_FAILURES" 12288 | redact_runner_secrets || true)"
   AGENT_MESSAGE="$AGENT_NAME exited $AGENT_EXIT before its final message. Last output (redacted, at most 12 KiB):
 
 ${provider_output:-(none)}"
