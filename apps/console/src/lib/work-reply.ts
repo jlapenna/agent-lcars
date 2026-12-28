@@ -28,6 +28,7 @@ import {
 } from '@agent-lcars/work';
 import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
+import { pullRequestWorkParams } from './pull-request-work';
 import { replySession } from './reply-resume';
 import { isClosedItemState } from './session-expiry';
 import { hasCrossRepoOption } from './watched-repo';
@@ -308,6 +309,11 @@ export async function requestReply(
             request.fallbackPipelines ?? null,
           ),
         }),
+    ...(await pullRequestWorkParams(
+      context.runtime.store,
+      request.task,
+      request.githubKind,
+    )),
   };
   const outcome = await context.runtime.orchestrator.request({
     taskId: request.task,

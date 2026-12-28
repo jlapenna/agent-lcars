@@ -1331,6 +1331,7 @@ async function qualifyDependencyUpdate(
   });
   const outcome = await admitGithubWork(deps, {
     anchor,
+    anchorKind: 'pr',
     requestId,
     params: {
       mode: 'implement',
@@ -2449,6 +2450,7 @@ async function reconcilePullRequestRemediationOnce(
     });
     const outcome = await admitGithubWork(deps, {
       anchor,
+      anchorKind: 'pr',
       requestId,
       params: {
         mode: 'implement',

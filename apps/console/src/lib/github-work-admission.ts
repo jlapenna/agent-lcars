@@ -40,6 +40,7 @@ import {
   selectCrossModelReviewer,
   UNIFIED_REVIEW_LABEL,
 } from './pr-review-routing';
+import { pullRequestWorkParams } from './pull-request-work';
 import { readEffectiveReviewPolicy } from './review-policy';
 import { repositoryForbiddenReason } from './work-authorization';
 import { normalizeWorkPayload } from './work-from-github';
@@ -399,12 +400,15 @@ export async function admitGithubWork(
     continuation: input.remediationFallback
       ? undefined
       : await githubIssueContinuation(runtime, anchor, input),
-    params: policy?.automaticReviewsEnabledSince
-      ? {
-          ...input.params,
-          reviewPolicyEpoch: policy.automaticReviewsEnabledSince,
-        }
-      : input.params,
+    params: {
+      ...input.params,
+      ...(policy?.automaticReviewsEnabledSince
+        ? { reviewPolicyEpoch: policy.automaticReviewsEnabledSince }
+        : {}),
+      ...(input.params['mode'] === 'review'
+        ? {}
+        : await pullRequestWorkParams(runtime.store, anchor, input.anchorKind)),
+    },
     work,
     ...(input.issue === undefined ? {} : { issue: input.issue }),
     // This comparison must execute in the store transaction. A standalone
@@ -646,12 +650,15 @@ export async function redispatchGithubWork(
           ),
       ),
     continuation: await githubIssueContinuation(runtime, anchor, input),
-    params: policy?.automaticReviewsEnabledSince
-      ? {
-          ...input.params,
-          reviewPolicyEpoch: policy.automaticReviewsEnabledSince,
-        }
-      : input.params,
+    params: {
+      ...input.params,
+      ...(policy?.automaticReviewsEnabledSince
+        ? { reviewPolicyEpoch: policy.automaticReviewsEnabledSince }
+        : {}),
+      ...(input.params['mode'] === 'review'
+        ? {}
+        : await pullRequestWorkParams(runtime.store, anchor)),
+    },
   });
   if (isRefusal(outcome)) {
     if (outcome.reason === 'pipeline-forbidden')

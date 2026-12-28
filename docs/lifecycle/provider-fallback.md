@@ -60,6 +60,17 @@ has timed out or failed. Remediation's head-review recovery then starts a new
 round only after that. Production review budgets are 20 minutes for hosted providers
 and 40 for OpenCode (`direct-runner.sh`).
 
+A GitHub PR review moves off a full provider after `REVIEW_FULL_PROVIDER_MS`
+(5 minutes from admission or the end of a deferral), for example off Codex while a
+long coding run holds its only claim. The provider is full when it is at its
+claim ceiling or its [code review limit](../code-review-qualification.md#emergency-code-review-stop).
+The review moves only to an authorized, unattempted provider that could start
+it now: one that is not cooling down, is under both limits and has no other
+review waiting. Otherwise it stays, so a busy fleet never uses up its
+attempts. This move needs remaining review budget, but not the budget window's
+first 30 minutes to pass: the full provider explains the wait. It is recorded
+as `queue-stall`, like the move below.
+
 A GitHub PR review left unclaimed on its provider for `REVIEW_QUEUE_STALL_MS`
 (30 minutes from admission or the end of a deferral) moves to an authorized,
 unattempted provider (`queue-stall`), preferring one that can claim now and

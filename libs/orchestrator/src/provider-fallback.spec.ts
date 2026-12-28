@@ -349,6 +349,56 @@ function runFallbackContract(
       expect((await f.store.readActiveRun(TASK))?.pipeline).toBe('codex');
     });
 
+    it('moves a review off a full provider early, only to one that could start it', async () => {
+      const f = fixture();
+      const hold = async (runId: string) => {
+        await f.store.enqueueRun({ runId, now: f.now() });
+        const held = await f.store.transactRun({
+          runId,
+          decide: ({ task, run }) => {
+            if (!task || !run) throw new Error('missing run');
+            return {
+              task: task.task,
+              run: { ...run, queue: { state: 'claimed' } },
+              outbox: [],
+            };
+          },
+        });
+        expect(isRefusal(held)).toBe(false);
+      };
+      const review = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: review.runId, now: f.now() });
+      // Its provider has room, so the wait is not the provider's.
+      f.advanceMinutes(6);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+
+      // Two other reviews fill Claude, and coding work holds Codex's one claim.
+      for (const issue of [21, 22]) {
+        const other = await f.request({
+          task: { repo: 'octo/example', issue },
+          params: { mode: 'review' },
+          alternatives: [],
+        });
+        await hold(other.runId);
+      }
+      const coding = await f.request({
+        task: { repo: 'octo/example', issue: 23 },
+        pipeline: 'codex',
+        alternatives: [],
+      });
+      await hold(coding.runId);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      // Codex comes first in the policy but is full too.
+      const moved = await f.store.readActiveRun(TASK);
+      expect(moved).toMatchObject({
+        pipeline: 'opencode',
+        providerFallback: { trigger: { reason: 'queue-stall' } },
+      });
+    });
+
     // Live 2026-12-14: with automatic reviews paused, ten merged PRs' reviews
     // cycled 25-29 times through every provider, then sat queued for days.
     it('settles an automatic review the code-review policy holds instead of rerouting it (#4070)', async () => {
