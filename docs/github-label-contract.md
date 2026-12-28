@@ -12,13 +12,17 @@ respective artifact facts.
 
 - `type:*` classifies the work. Prefer one primary type.
 - `status:*` records durable workflow state. `status:needs-human` means a
-  maintainer must take the next action; `status:blocked` means an external
-  dependency or prerequisite is preventing progress. They are not aliases.
+  maintainer must take the next action; `status:blocked` means work cannot
+  proceed because of an obstacle the agent cannot resolve on its own. Record
+  the concrete obstacle and the external action needed to unblock it.
+  Requesting or awaiting review, pending CI, and review feedback the agent
+  can address are normal delivery work, never reasons to add `status:blocked`.
+  It is not a general-purpose merge hold. They are not aliases.
   On a pull request either label holds the merge: auto-merge is disarmed
   while the label is present and armed again when the last of them is
-  removed. To hold a pull request that waits on something other than a
-  person (a deployment, a published image, another merge), add
-  `status:blocked` and say in a comment what it waits on.
+  removed. This merge behavior does not authorize adding either label merely
+  to prevent a pull request from merging; branch protection enforces review
+  and required checks.
   `status:needs-human` also puts the item in the Decision Inbox and in
   Work's Needs you, so use it only when a maintainer must act.
   `status:ledger` marks an anchor kept open on purpose as a durable ledger or

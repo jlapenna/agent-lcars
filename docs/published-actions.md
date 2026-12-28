@@ -167,16 +167,17 @@ retargets it to the default branch, its next push, CI completion or the sweep
 arms it.
 
 Adding `status:needs-human` or `status:blocked` disarms the PR; removing the
-last of them (`unlabeled`) re-arms it. `status:blocked` is the merge hold
-that asks nobody for anything: the
-[label contract](github-label-contract.md#shared-vocabulary) keeps it out of
-the Decision Inbox. Every disarm and every arm reads the live labels first:
+last of them (`unlabeled`) re-arms it. `status:blocked` records an obstacle
+the agent cannot resolve on its own, as defined by the
+[label contract](github-label-contract.md#shared-vocabulary); it is not a
+general-purpose merge hold, and review or CI waits do not qualify. The label
+alone keeps the item out of the Decision Inbox. Every disarm and every arm reads the live labels first:
 a label event or a sweep that starts from an older view neither disarms a PR
 whose last hold is gone nor arms one that gained a hold. The read sits
 immediately before the call, not inside it. A hold added in the instant
 between them is undone while the arm is still pending, but a PR that is
-already mergeable merges with that call, so add a hold before the PR can
-merge. A caller that does not yet subscribe to `unlabeled` re-arms at the
+already mergeable merges with that call, so the label cannot reliably stop a
+merge already under way. A caller that does not yet subscribe to `unlabeled` re-arms at the
 PR's next push, label change, CI completion or the sweep.
 
 `reconcile-automerge` is the repair path for an arm lost to event delivery: on

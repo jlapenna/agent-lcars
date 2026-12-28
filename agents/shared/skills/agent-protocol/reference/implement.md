@@ -432,7 +432,10 @@ source review pass, address known feedback and honor explicit holds. Mark the
 draft ready, refresh the check and feedback, and arm squash auto-merge as
 described below. Pending asynchronous GitHub approval or CI alone is never a
 reason to keep the PR in draft or park the implementing worker. Branch
-protection enforces those gates at merge.
+protection enforces those gates at merge. Do not add `status:blocked` to
+request or await review, wait for CI, or address review feedback. It is
+reserved for an obstacle the agent cannot resolve on its own, never a
+general-purpose merge hold.
 Before ready/arming, declare the exact fully completed issue scope and read
 GitHub's actual `closingIssuesReferences` at the reviewed/pushed head. Required
 runtime or deployment acceptance still open means that issue is excluded:

@@ -3428,6 +3428,11 @@ run_scenario agy-driven-limit agy
 unset FAKE_AGY_REFUSED FAKE_AGY_STDOUT
 jq -e '.outcome == "provider-limit" and (.message | endswith("provider failure events: RESOURCE_EXHAUSTED: RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 115h52m50s."))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "agy-driven-limit: lost the quota stop or its reset ($(cat "$COMPLETE_LOG"))"
+export FAKE_AGY_REFUSED='The model refused this call.'
+run_scenario agy-driven-refused agy
+unset FAKE_AGY_REFUSED
+jq -e '.outcome == "agent-failed" and (.message | endswith("The model refused this call."))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "agy-driven-refused: lost the reason the agent failed ($(cat "$COMPLETE_LOG"))"
 export FAKE_AGY_HOLD=1 FAKE_CANCEL_AT='fake agy is holding its turn'
 run_scenario agy-driven-cancel agy
 assert_driven_termination

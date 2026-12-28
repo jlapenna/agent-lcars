@@ -74,6 +74,19 @@ test('a refused model call fails the round with its quota reset', async () => {
   );
 });
 
+test('a quota stop without the API status is still a quota stop', async () => {
+  const r = await round();
+  // The whole text agy 1.6.4 printed on 2026-12-27.
+  r.says(
+    'step-1',
+    '\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 67h2m18s.\n',
+  );
+  await r.ends(0);
+  assert.deepEqual(r.seen.failures, [
+    'RESOURCE_EXHAUSTED: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 67h2m18s.',
+  ]);
+});
+
 test('a model call refused partway through its answer fails the round', async () => {
   const r = await round();
   r.says('step-1', 'I will start by');
