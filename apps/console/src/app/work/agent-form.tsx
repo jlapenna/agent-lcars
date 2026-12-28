@@ -78,7 +78,11 @@ function PublicUpdate({ view }: { view: InteractionView }) {
           {view.update}
         </LazyConsoleMarkdown>
       )}
-      {view.presentation && <AgentScreen screen={view.presentation} />}
+      {view.presentation && (
+        <div data-work-screen>
+          <AgentScreen screen={view.presentation} />
+        </div>
+      )}
       {view.blocks?.map((block, index) => (
         <Stack gap={2} key={index}>
           <Text fw={600}>{block.title}</Text>
@@ -154,7 +158,7 @@ export function AgentForm({
   const key = view.id + ':' + view.runId + ':' + form.requestId;
   const pressed = form.actions?.find(({ name }) => name === view.action);
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" data-work-screen={!!form.screen || undefined}>
       <PublicUpdate view={view} />
       <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
         <LazyConsoleMarkdown hideImages httpsOnly>
