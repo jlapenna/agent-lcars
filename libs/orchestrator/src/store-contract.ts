@@ -4932,7 +4932,9 @@ export function runOrchestratorStoreContract(
           work: TASK_WORK,
         });
         if (isRefusal(outcome)) throw new Error('unexpected refusal');
-        const { runId } = decidedRun(outcome);
+        const { runId, leaseExpiresAt } = decidedRun(outcome);
+        // Until the outbox queues it, only the lease keeps it from a retry.
+        expect(leaseExpiresAt > startAt).toBe(true);
         await store.enqueueRun({ runId, now: T0 });
         expect(await store.readRun(runId)).toMatchObject({
           startAt,

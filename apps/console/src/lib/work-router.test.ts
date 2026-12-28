@@ -1634,8 +1634,9 @@ describe('items routes', () => {
       for (const bad of [
         '2020-01-01T00:00:00Z',
         '2099-12-28T09:47:00',
-        // Year 10000 in UTC, which no stored run time can hold.
+        // Year 10000, in UTC or once its lease is added, cannot be stored.
         '9999-12-31T23:59:59-08:00',
+        '9999-12-31T23:30:00Z',
       ])
         expect(
           (await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt: bad }))

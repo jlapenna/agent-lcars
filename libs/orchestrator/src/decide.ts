@@ -719,7 +719,9 @@ function mintRun(input: {
                 : runId,
           },
         }),
-    leaseExpiresAt: runLeaseExpiresAt(now),
+    // Not before its start time: a run the outbox has not queued yet could
+    // otherwise expire and be retried at once.
+    leaseExpiresAt: runLeaseExpiresAt(input.startAt ?? now),
     events: [
       {
         at: now,

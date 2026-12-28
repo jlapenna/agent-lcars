@@ -1134,6 +1134,70 @@ describe('claim', () => {
     },
   );
 
+  it("leaves a later requester's fallback to their own grant", async () => {
+    const { store, orchestrator, now } = fixture();
+    const workId = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+    const request = {
+      taskId: { workId },
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'user:scheduler', channel: 'api' },
+        spec: {
+          title: 't',
+          description: 'd',
+          pipeline: 'claude',
+          target: { repo: 'jlapenna/agent-lcars' },
+        },
+        startAt: NOW,
+      },
+    };
+    const fail = (n: number) =>
+      orchestrator.report(`work:${workId}/r${n}`, {
+        ok: false,
+        summary: 'blocked',
+      });
+    await orchestrator.request({
+      ...request,
+      requestId: 'create',
+      pipeline: 'claude',
+      startAt: NOW,
+    });
+    await fail(1);
+    await orchestrator.request({
+      ...request,
+      requestId: 'redispatch',
+      pipeline: 'claude',
+    });
+    await fail(2);
+    await orchestrator.request({
+      ...request,
+      requestId: 'fallback',
+      requestSource: 'provider-fallback',
+      pipeline: 'codex',
+    });
+    const runId = `work:${workId}/r3`;
+    await store.enqueueRun({ runId, now: NOW });
+    // The creator holds no grant at all by now.
+    vi.stubEnv('AGENT_LCARS_WORK_GRANTS', '[]');
+    try {
+      const response = await call(
+        {
+          store,
+          orchestrator,
+          now,
+          ...context,
+          principal: executorPrincipal(['codex']),
+        },
+        'POST',
+        '/runs/claim',
+        { runner: 'runner-1' },
+      );
+      expect(response.json?.runId).toBe(runId);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('settles at most one closed GitHub backlog item per claim request', async () => {
     const { store, orchestrator, now } = fixture();
     const closedRunId = await seedQueuedGithubRun(store, orchestrator, 70);

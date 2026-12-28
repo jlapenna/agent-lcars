@@ -177,13 +177,13 @@ const deliveryBindingSchema = z.object({
     .optional(),
 });
 
-/** An unambiguous instant: `Z` or an offset is required. The offset must not
- * move it out of the four-digit years a stored run time can hold: an
- * unreadable run would fail every read of the live queue. */
+/** An unambiguous instant: `Z` or an offset is required. Year 9999 is out: a
+ * run's own times follow its start, and none may leave the four-digit years a
+ * stored run can hold, or every read of the live queue would fail. */
 export const startAtSchema = z.iso
   .datetime({ offset: true })
   .refine(
-    (value) => /^\d{4}-/u.test(new Date(value).toISOString()),
+    (value) => new Date(value).getUTCFullYear() < 9999,
     'Start time is out of range',
   );
 

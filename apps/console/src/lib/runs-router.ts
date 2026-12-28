@@ -154,6 +154,27 @@ async function completionActivity(run: Run, read = sessionsForRuns) {
   }
 }
 
+/** Whether a scheduled item's run still rests on its creator's grant: the run
+ * with the start time, or its automatic retry or fallback, which carries none.
+ * A later request was authorized for whoever made it, and so are the
+ * successors of that run. */
+async function onCreatorsAuthority(
+  store: Pick<OrchestratorStore, 'listRuns'>,
+  run: Run,
+): Promise<boolean> {
+  if (run.startAt !== undefined) return true;
+  if (
+    run.requestSource !== 'auto-retry' &&
+    run.requestSource !== 'provider-fallback'
+  )
+    return false;
+  const runs = await store.listRuns(run.task);
+  return !runs.some(
+    (earlier) =>
+      earlier.requestSource === 'caller' && earlier.startAt === undefined,
+  );
+}
+
 export interface RunsContext {
   deferScheduledDreams?: boolean;
   sessionsFor?: typeof sessionsForRuns;
@@ -1351,11 +1372,7 @@ export const runsRouter = os.router({
         : undefined;
       if (
         storedTask?.work['startAt'] !== undefined &&
-        // An automatic successor has no `startAt` of its own: without this, a
-        // claim lost before its cancel landed would be retried unchecked.
-        (claimed.startAt !== undefined ||
-          claimed.requestSource === 'auto-retry' ||
-          claimed.requestSource === 'provider-fallback')
+        (await onCreatorsAuthority(context.store, claimed))
       ) {
         // The creator chose when this runs, so their grant must still hold
         // now, as a schedule's must at each occurrence. No run token has left
