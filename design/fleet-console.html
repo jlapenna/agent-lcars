@@ -426,9 +426,7 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 .est { color: var(--ink-dim); font-size: var(--text-xs); }
 
 /* Laptop widths keep the title's room: the full live status joins from
-   80em and the identity's login from 90em; below that, the status rides
-   under the title and the identity is its avatar. */
-@media (max-width: 89.99em) { .who > div:last-child { display: none; } }
+   80em; below that, it rides under the title. */
 @media (max-width: 79.99em) { .sync { display: none; } .sync-compact { display: block; } }
 
 @media (max-width: 1320px) {
@@ -833,7 +831,7 @@ body[data-work-page="home"] .subnav {margin-bottom:0}
         <button class="btn btn-secondary btn-icon" id="menu-btn" type="button" aria-label="More console options" aria-haspopup="menu" aria-expanded="false" data-od-id="console-menu">
           <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
         </button>
-        <div class="who" data-od-id="identity"><div class="av">JL</div><div>jlapenna<div class="dim t-sm">admin · work.operator</div></div></div>
+        <div class="who" data-od-id="identity"><div class="av" role="img" aria-label="Signed in as jlapenna" title="Signed in as jlapenna">JL</div></div>
         <div class="menu" id="menu" role="menu" aria-label="Console"></div>
       </div>
     </div>
