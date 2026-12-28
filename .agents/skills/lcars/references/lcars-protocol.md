@@ -47,5 +47,5 @@ and dependency bots' PRs.
 
 Worktree, verification, deployment, Terraform, Firestore, credential, and
 cross-repository source-independence rules live in
-[agent-lcars-dev](../agent-lcars-dev/SKILL.md). They are development policy,
+[agent-lcars-dev](../../agent-lcars-dev/SKILL.md). They are development policy,
 not a second headless-agent behavior contract.
