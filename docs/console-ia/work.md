@@ -34,5 +34,6 @@ confirmation by an operator with Codex access. Automatic capture shares its iden
 protected PR. Use one deterministic Work id per repository, PR, head and merge time. Carry identifiers only across this boundary. For skill errors,
 use the repository's existing eval suite and format. For product defects,
 use the owning test suite. Keep raw sessions, private inputs, infrastructure
-failures and credentials out of fixtures. Verify the failure and correction
-where possible and report unavailable comparisons explicitly.
+failures and credentials out of fixtures. Follow the [coverage and reproduction
+rules](../lifecycle/acceptance-evidence.md#automatic-evidence-after-merge)
+for both manual and automatic capture.
