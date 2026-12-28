@@ -334,6 +334,9 @@ lcars work create --repo jlapenna/agent-lcars --pipeline codex \
 - A new item whose `startAt` has already passed is refused with 400. Replaying
   a create with the same id, spec and `startAt` returns the existing item at
   any time; a different or missing `startAt` conflicts with 409.
+- In New work, a start that passes during submission keeps the request and
+  offers **Start now**. A start later than a screenshot's
+  [30-day access](../../docs/quick-task-evidence.md) is refused.
 - To change the time, or to start now, cancel the item and create another.
 - Item views carry `startAt` on that run. Until it passes, the item's state is
   `running`, as for any waiting run, and the Console and CLI show it as

@@ -773,6 +773,7 @@ describe('lcars work', () => {
   });
   it.each([
     ['--start-at'],
+    ['--start-at=2099-12-28T09:47:00Z'],
     ['--start-at', 'tomorrow'],
     ['--start-at', '2099-12-28T09:47:00'],
     ['--priority', 'invalid'],

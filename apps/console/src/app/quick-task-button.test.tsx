@@ -608,6 +608,63 @@ describe('New work creation', () => {
     );
   });
 
+  it('offers to start now when the start passes during submission', async () => {
+    (createItem as Mock)
+      .mockResolvedValueOnce([
+        { code: 'BAD_REQUEST', message: 'start time has already passed' },
+        undefined,
+      ])
+      .mockResolvedValueOnce([undefined, { id: 'created' }]);
+    renderButton();
+    fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog');
+    fireEvent.change(screen.getByLabelText('Start at'), {
+      target: { value: '2099-12-28T09:47' },
+    });
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'A long description worth keeping' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    await waitFor(() => expect(notifications.update).toHaveBeenCalled());
+    const failure = vi
+      .mocked(notifications.update)
+      .mock.calls.find(([notification]) => notification.color === 'red');
+    if (!failure) throw new Error('Expected the failure notification');
+    render(<MantineProvider>{failure[0].message}</MantineProvider>);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Start now' }));
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(2));
+    const [[refused], [started]] = (createItem as Mock).mock.calls;
+    const { startAt, ...immediate } = refused;
+    expect(startAt).toBeDefined();
+    expect(started).toEqual(immediate);
+  });
+
+  it('does not start now on a half-typed start or outlive a screenshot', async () => {
+    renderButton();
+    fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog');
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Inspect later' },
+    });
+    const start = screen.getByLabelText('Start at');
+    const validity = vi
+      .spyOn(start as HTMLInputElement, 'validity', 'get')
+      .mockReturnValue({ badInput: true } as ValidityState);
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    validity.mockRestore();
+    fireEvent.change(start, { target: { value: '2099-12-28T09:47' } });
+    fireEvent.change(screen.getByLabelText('Screenshot file'), {
+      target: {
+        files: [new File(['image'], 'screen.png', { type: 'image/png' })],
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    expect(createItem).not.toHaveBeenCalled();
+    expect(createItemWithEvidence).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Description')).toHaveValue('Inspect later');
+  });
+
   it('retries the frozen urgent request while the next draft resets to normal', async () => {
     (createItem as Mock)
       .mockResolvedValueOnce([{ message: 'Response lost' }, undefined])

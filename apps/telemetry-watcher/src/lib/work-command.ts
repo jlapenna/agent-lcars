@@ -981,8 +981,10 @@ export async function executeWorkCommand(
           return usageFailure(deps);
         const startAt = flag(rest, '--start-at');
         if (
-          rest.includes('--start-at') &&
-          !startAtSchema.safeParse(startAt).success
+          // Ignoring `--start-at=<time>` would start the work now.
+          rest.some((arg) => arg.startsWith('--start-at=')) ||
+          (rest.includes('--start-at') &&
+            !startAtSchema.safeParse(startAt).success)
         )
           return usageFailure(deps);
         const description = readDescription(rest);

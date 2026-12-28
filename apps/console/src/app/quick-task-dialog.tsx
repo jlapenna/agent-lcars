@@ -40,6 +40,7 @@ import {
   type QuickTaskSourceContext,
   type QuickTaskSourceIdentity,
 } from '../lib/quick-task-evidence';
+import { QUICK_TASK_EVIDENCE_MAX_AGE_MS } from '../lib/quick-task-evidence-contract';
 import {
   type AgentPipeline,
   repoDisplayName,
@@ -159,6 +160,7 @@ export function QuickTaskDialog({
   const [readOnlyReport, setReadOnlyReport] = useState(false);
   /** `datetime-local` value in the browser's time zone; empty starts now. */
   const [startAt, setStartAt] = useState('');
+  const startAtRef = useRef<HTMLInputElement>(null);
   const [separateTask, setSeparateTask] = useState(!followUp?.continueTask);
   const [fresh, setFresh] = useState(false);
   const [continuing, setContinuing] = useState(false);
@@ -264,7 +266,13 @@ export function QuickTaskDialog({
   function showSubmissionFailure(
     request: QuickTaskSubmission,
     message: string,
+    /** The server refused this exact request, so no item exists. */
+    rejected = false,
   ): void {
+    // Its start time may have passed on the way, and then no retry of it can
+    // succeed. Keep the request, with its attachment, startable.
+    const { startAt: refusedStart, ...immediate } = request;
+    const startNow = rejected && refusedStart !== undefined;
     notifications.update({
       id: submissionNotificationId(request),
       message: (
@@ -275,10 +283,10 @@ export function QuickTaskDialog({
             variant="light"
             onClick={() => {
               notifications.update(pendingNotification(request));
-              launchSubmission(request);
+              launchSubmission(startNow ? immediate : request);
             }}
           >
-            Retry
+            {startNow ? 'Start now' : 'Retry'}
           </Button>
         </Stack>
       ),
@@ -327,7 +335,7 @@ export function QuickTaskDialog({
 
   async function settleSubmission(request: QuickTaskSubmission): Promise<void> {
     try {
-      let error: { message: string } | null | undefined;
+      let error: { code?: string; message: string } | null | undefined;
       if (request.file) {
         // The tracking-issue choice runs after creation in this browser;
         // the strict evidence intent rejects it as an unknown key.
@@ -366,7 +374,14 @@ export function QuickTaskDialog({
           },
         });
       }
-      if (error) throw new Error(error.message);
+      if (error) {
+        showSubmissionFailure(
+          request,
+          error.message,
+          error.code === 'BAD_REQUEST',
+        );
+        return;
+      }
       const destination = openInWorkspace
         ? '/work?' +
           new URLSearchParams({
@@ -488,9 +503,24 @@ export function QuickTaskDialog({
     ) {
       return;
     }
+    // A half-typed date reads as empty, which must not mean "now".
+    if (startAtRef.current?.validity.badInput) {
+      showErrorToast('Finish the start time, or clear it.');
+      return;
+    }
     const start = startAt ? new Date(startAt) : undefined;
     if (start && !(start.getTime() > Date.now())) {
       showErrorToast('Choose a start time in the future, or clear it.');
+      return;
+    }
+    if (
+      start &&
+      screenshot &&
+      start.getTime() - Date.now() >= QUICK_TASK_EVIDENCE_MAX_AGE_MS
+    ) {
+      showErrorToast(
+        'A screenshot can be read for 30 days. Choose an earlier start or remove it.',
+      );
       return;
     }
     let requestId: string;
@@ -804,6 +834,7 @@ export function QuickTaskDialog({
                   }
                 />
                 <TextInput
+                  ref={startAtRef}
                   type="datetime-local"
                   label="Start at"
                   description="Leave empty to start now. Your local time."
