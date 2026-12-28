@@ -20,7 +20,6 @@ import {
   isRefusal,
   type Orchestrator,
   type OrchestratorStore,
-  PULL_REQUEST_WORK_PARAM,
   type Run,
   type VersionedTask,
 } from '@agent-lcars/orchestrator';
@@ -1332,10 +1331,10 @@ async function qualifyDependencyUpdate(
   });
   const outcome = await admitGithubWork(deps, {
     anchor,
+    anchorKind: 'pr',
     requestId,
     params: {
       mode: 'implement',
-      [PULL_REQUEST_WORK_PARAM]: 'true',
       context: buildQualificationContext({
         repo: anchor.repo,
         number: anchor.issue,
@@ -2451,10 +2450,10 @@ async function reconcilePullRequestRemediationOnce(
     });
     const outcome = await admitGithubWork(deps, {
       anchor,
+      anchorKind: 'pr',
       requestId,
       params: {
         mode: 'implement',
-        [PULL_REQUEST_WORK_PARAM]: 'true',
         context,
         ...(unresolvedThreadIds.length > 0 && {
           remediationThreads: unresolvedThreadIds.join(' '),

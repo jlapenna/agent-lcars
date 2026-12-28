@@ -619,23 +619,6 @@ describe('interpretDelivery', () => {
       },
     },
     {
-      name: 'a reply on a pull request is pull request work',
-      event: 'issue_comment',
-      payload: issueCommentPayload({
-        issue: {
-          state: 'open',
-          number: 9,
-          title: 'Question about X',
-          body: 'Some context.',
-          pull_request: {},
-        },
-      }),
-      expected: {
-        kind: 'request',
-        params: { mode: 'reply', pullRequestWork: 'true' },
-      },
-    },
-    {
       name: '/oc comment -> reply/opencode',
       event: 'issue_comment',
       payload: issueCommentPayload({

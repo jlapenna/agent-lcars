@@ -13,6 +13,7 @@ import {
   type OrchestratorStore,
   OUTBOX_LEASE_MS,
   PLACEMENT_WAIT_EXCEEDED_NOTE,
+  PULL_REQUEST_WORK_PARAM,
   REVIEW_SUPERSEDED_SUMMARY,
   type Run,
   type Task,
@@ -528,6 +529,11 @@ async function handleAgentDependency(
       ...(parent.params?.timeoutMinutes === undefined
         ? {}
         : { timeoutMinutes: parent.params.timeoutMinutes }),
+      ...(parent.params?.[PULL_REQUEST_WORK_PARAM] === undefined
+        ? {}
+        : {
+            [PULL_REQUEST_WORK_PARAM]: parent.params[PULL_REQUEST_WORK_PARAM],
+          }),
       dependencyParentRunId: parent.runId,
       dependencyState: childState,
       ...(childRun === undefined
