@@ -170,8 +170,19 @@ Work Home uses a dedicated developer frame inside the shared shell.
 Keep the single LCARS elbow, signal bands, square modules and condensed
 display type. The broad rail turns into the top arm above Work and carries
 New work, numbered task groups and repositories in place of fleet figures.
-Keep tools and Diagnostics secondary. A single column holds the action list, repository overview or
-full task thread. Reserve accent color for the next action and status.
+Keep tools and Diagnostics secondary. A single column holds the action list
+or repository overview. A focused task uses the workspace width: its Back link,
+repository and title share the leading edge. When the task workspace is at
+least 72rem wide, show the conversation beside a 20–24rem status panel holding
+the current update, actions, contextual starts and delivery evidence. The
+conversation takes the remaining width; constrain prose to 72ch, not the whole
+workspace, so code, tables and presentation surfaces can use the wider column.
+Keep the status panel's actions reachable while reading, without trapping a
+tall panel or covering the conversation. Below that width, put status and
+actions before the conversation in one column, with document scrolling and
+no tall sticky summary. Interactive screens and presentation surfaces keep
+the conversation column's width rather than being squeezed into the status
+panel. Reserve accent color for the next action and status.
 Use a compact elbow and horizontal task navigation on phones. Keep long conversations readable and
 actions within reach.
 

@@ -120,6 +120,17 @@ the scoped list when clear. Stay on refusals, partial submissions, manual
 refreshes and actions elsewhere. Overview and repository conversations
 stay focused even after a successful reply.
 
+**Focused task layout.** Use the space beside the Work navigation rail rather
+than centering a narrow task inside another constrained column. In a wide
+workspace, the conversation and a compact current-status panel sit side by
+side beneath the task heading. The panel owns the current update, decision,
+actions, contextual starts and delivery evidence; the main column owns the
+conversation and any interactive screen or presentation. Constrain prose
+line length independently of code and tables. In smaller workspaces, status
+and actions precede the conversation in document order. Every action and
+piece of evidence remains reachable at short heights and browser zoom;
+neither layout pins a tall summary over the thread.
+
 **Repository overview.** Choosing a repository (`?repo=owner/name`)
 brings its questions, open pull requests, active work and recent results
 together, in that order. Pull requests linked from its tasks' results are
