@@ -193,6 +193,43 @@ it('shows partial cost, merges and reported improvements separately', () => {
   );
 });
 
+it('renders the final report and step evidence as Markdown without loading images', () => {
+  const at = '2026-01-01T00:00:00.000Z';
+  render(
+    <MantineProvider>
+      <Outcomes
+        view={{
+          state: 'done',
+          createdAt: at,
+          updatedAt: at,
+          steps: [
+            {
+              key: 'verify',
+              state: 'done',
+              report: 'Verified: 2\n\n- **Passed**',
+            },
+            {
+              key: 'report',
+              state: 'done',
+              report:
+                '[Changes](https://example.org/diff) ![pixel](https://example.org/p.png)',
+            },
+          ],
+        }}
+        spend=""
+        now={0}
+      />
+    </MantineProvider>,
+  );
+  expect(screen.getByRole('link', { name: 'Changes' })).toHaveAttribute(
+    'href',
+    'https://example.org/diff',
+  );
+  fireEvent.click(screen.getByText('View evidence'));
+  expect(screen.getByText('Passed').tagName).toBe('STRONG');
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
 it('labels the example outcomes and keeps sample steps separate from live work', () => {
   render(
     <MantineProvider>

@@ -16,6 +16,7 @@ import type { ActionItem } from '../lib/action-items';
 import type { ClaimedIdleReason } from '../lib/claimed-idle';
 import type { CliSession } from '../lib/cli-sessions';
 import { itemHref } from '../lib/item-href';
+import { markdownText } from '../lib/markdown-preview';
 import { repoKey } from '../lib/watched-repo';
 import { RepoBadge } from './agent-activity-panel';
 import { BridgePaneLink } from './bridge-pane-link';
@@ -153,7 +154,10 @@ function ItemStateMark({ item }: { item: ItemView }) {
 
 function ItemCell({ item }: { item: WorkRowItem }) {
   const run = latestRun(item.runs);
-  const message = item.state !== 'running' && run?.result?.message?.trim();
+  const message =
+    item.state !== 'running' &&
+    run?.result?.message &&
+    markdownText(run.result.message);
   return (
     <>
       <span className="item-ref">

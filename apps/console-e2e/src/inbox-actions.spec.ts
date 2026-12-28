@@ -1,4 +1,10 @@
-import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
+import type {
+  APIRequestContext,
+  Locator,
+  Page,
+  Request,
+  Route,
+} from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
 import { E2E_ITEM_NUMBERS, usePopulatedFixtures } from './seed';
@@ -205,12 +211,13 @@ test('Work sends a parked agent the reviewed comment without reposting it on Git
   request,
 }) => {
   const issue = E2E_ITEM_NUMBERS.humanNeeded;
-  const ask = 'Which retention window should I use?';
+  const ask =
+    'Which [retention window](https://example.org/policy) should I use?';
   const runId = await seedGithubPark(
     issue,
     `I posted the question.\n\nHuman ask: ${ask}\n\nHuman option: Keep 30 days\nHuman option: Keep 90 days`,
   );
-  const comment = 'Keep 90 days.';
+  const comment = 'Keep **90 days**.';
   await updateDashboardAnchor({
     issue,
     labels: ['status:needs-human'],
@@ -224,23 +231,31 @@ test('Work sends a parked agent the reviewed comment without reposting it on Git
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto(`/work?focus=${REPO_QUERY}%23${issue}`);
   const question = page.getByRole('region', { name: 'Decision needed' });
-  await expect(question).toContainText(ask);
+  const policy = (container: Locator) =>
+    container.getByRole('link', { name: 'retention window' });
+  await expect(policy(question)).toHaveAttribute(
+    'href',
+    'https://example.org/policy',
+  );
   await expect(question.getByRole('listitem')).toHaveText([
     'Keep 30 days',
     'Keep 90 days',
   ]);
-  await expect(question).toContainText(comment);
+  await expect(question.getByText('90 days', { exact: true })).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
   await page.getByRole('button', { name: 'Reply on GitHub' }).click();
-  await expect(page.getByRole('dialog')).toContainText(
-    'Posts a GitHub comment only',
-  );
+  const github = page.getByRole('dialog', { name: 'Reply on GitHub' });
+  await expect(github).toContainText('Posts a GitHub comment only');
+  await expect(policy(github)).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Answer agent' }).click();
+  await expect(
+    policy(page.getByRole('dialog', { name: 'Answer agent' })),
+  ).toBeVisible();
   const field = page.getByRole('textbox', {
     name: 'Instructions for the agent',
   });

@@ -1,5 +1,7 @@
 import type { ItemRunView } from '@agent-lcars/work/derive';
 
+import { markdownText } from './markdown-preview';
+
 export function recipeReportSummary(successful: boolean) {
   return successful ? 'Recipe completed' : 'Recipe coverage incomplete';
 }
@@ -40,7 +42,7 @@ export function outputReport(
         ? 'Read recovered report'
         : 'Read full report';
   return {
-    title: title && title.length <= 100 ? title : undefined,
+    title: title && title.length <= 100 ? markdownText(title) : undefined,
     headline,
     warning,
     label,

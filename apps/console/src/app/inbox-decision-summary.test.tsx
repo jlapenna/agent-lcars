@@ -38,7 +38,11 @@ const card: NativeDecisionCard = {
         pipeline: 'codex',
         createdAt: '2026-10-23T00:00:00Z',
         updatedAt: '2026-10-23T00:00:00Z',
-        result: { ok: true, summary: 'park', message: 'Choose 30 or 90 days.' },
+        result: {
+          ok: true,
+          summary: 'park',
+          message: 'Choose **30** or [90 days](https://example.org/retention).',
+        },
       },
     ],
   },

@@ -6,6 +6,7 @@ import {
   getInboxDecisionSummary,
   inboxDecisionContext,
 } from '../lib/inbox-decision-summary';
+import { markdownText } from '../lib/markdown-preview';
 import { type InboxCard, nativeCardText } from './inbox-card';
 
 export async function InboxDecisionDescription({
@@ -20,7 +21,7 @@ export async function InboxDecisionDescription({
   const summary = await getInboxDecisionSummary(context, observedAt);
   return summary?.description ? (
     <span title="AI-generated summary; verify against the original context">
-      {summary.description}
+      {markdownText(summary.description)}
     </span>
   ) : (
     <span role="status" aria-label="Decision summary">
@@ -51,7 +52,7 @@ export function withInboxDecisionSummary(
     return card;
   const fallback =
     'work' in card
-      ? nativeCardText(card)
+      ? markdownText(nativeCardText(card)).slice(0, 240)
       : 'Read the original context for the decision.';
   return {
     ...card,

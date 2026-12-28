@@ -104,6 +104,53 @@ const sectionOrder = () =>
   screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 describe('native item page', () => {
+  it('formats the native task description in read-only Source', () => {
+    const item = {
+      ...parkedItem,
+      spec: { ...parkedItem.spec, description: 'Check `healthz`.' },
+    };
+    render(
+      <MantineProvider>
+        <ItemPageContent
+          detail={{ status: 'ok', item }}
+          canViewSessions={false}
+          canOperate={false}
+        />
+      </MantineProvider>,
+    );
+    const source = screen
+      .getByRole('heading', { name: 'Source' })
+      .closest('section')!;
+    expect(within(source).getByText('healthz').tagName).toBe('CODE');
+  });
+
+  it('renders the tracker description in Source', () => {
+    renderDetail({
+      ...parkedItem,
+      issue: {
+        reference: {
+          tracker: 'github',
+          repo: 'jlapenna/agent-lcars',
+          issue: 42,
+        },
+        identifier: '#42',
+        title: 'Health check',
+        description:
+          'Add [health check](https://example.org/health) to `server.ts`.',
+        url: 'https://github.com/jlapenna/agent-lcars/issues/42',
+        updatedAt: parkedItem.updatedAt,
+        state: 'open',
+        labels: [],
+        assignees: [],
+      },
+    });
+    fireEvent.click(screen.getByText('Current issue description'));
+    expect(screen.getByRole('link', { name: 'health check' })).toHaveAttribute(
+      'href',
+      'https://example.org/health',
+    );
+    expect(screen.getByText('server.ts').tagName).toBe('CODE');
+  });
   it.each(['source-managed', 'recipe'] as const)(
     'offers separate follow-up on a completed %s item in Full details',
     async (kind) => {

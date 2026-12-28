@@ -14,6 +14,7 @@ import { Anchor, Button, Modal, Stack, Text } from '@mantine/core';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
+import { markdownText } from '../../lib/markdown-preview';
 import { LazyConsoleMarkdown } from '../lazy-console-markdown';
 import { OpsPanel } from '../ops-primitives';
 import { useResolution } from '../work/triage';
@@ -72,7 +73,11 @@ export function openQuestion(view: InteractionView | undefined) {
 function PublicUpdate({ view }: { view: InteractionView }) {
   if (!view.update && !view.presentation && !view.blocks?.length) return null;
   return (
-    <Stack gap="xs" style={{ overflowWrap: 'anywhere' }}>
+    <Stack
+      className="conversation"
+      gap="xs"
+      style={{ overflowWrap: 'anywhere' }}
+    >
       {view.update && (
         <LazyConsoleMarkdown hideImages httpsOnly>
           {view.update}
@@ -87,23 +92,29 @@ function PublicUpdate({ view }: { view: InteractionView }) {
               {block.text}
             </LazyConsoleMarkdown>
           )}
-          {block.kind === 'checklist' &&
-            block.items.map((item, i) => (
-              <Text key={i}>
-                {item.done ? '☑ Complete' : '☐ Pending'} · {item.text}
-              </Text>
-            ))}
-          {block.kind === 'comparison' &&
-            block.rows.map((row, i) => (
-              <Text key={i}>
-                <strong>{row.label}</strong> — {row.detail}
-              </Text>
-            ))}
+          {block.kind === 'checklist' && (
+            <AgentScreen
+              screen={{
+                components: [
+                  { id: 'root', component: 'Checklist', items: block.items },
+                ],
+              }}
+            />
+          )}
+          {block.kind === 'comparison' && (
+            <AgentScreen
+              screen={{
+                components: [
+                  { id: 'root', component: 'Comparison', rows: block.rows },
+                ],
+              }}
+            />
+          )}
           {(block.kind === 'screenshot' || block.kind === 'deliverable') && (
             <>
-              <Text>
+              <LazyConsoleMarkdown hideImages httpsOnly>
                 {block.kind === 'screenshot' ? block.alt : block.description}
-              </Text>
+              </LazyConsoleMarkdown>
               <Anchor href={block.url} rel="noreferrer" target="_blank">
                 {block.kind === 'screenshot'
                   ? 'View screenshot'
@@ -152,15 +163,21 @@ export function AgentForm({
   const form = view.form;
   if (!form) return <PublicUpdate view={view} />;
   const key = view.id + ':' + view.runId + ':' + form.requestId;
+  const prompt = (
+    <div
+      className="conversation"
+      style={{ fontWeight: 600, overflowWrap: 'anywhere' }}
+    >
+      <LazyConsoleMarkdown hideImages httpsOnly>
+        {form.prompt}
+      </LazyConsoleMarkdown>
+    </div>
+  );
   const pressed = form.actions?.find(({ name }) => name === view.action);
   return (
     <Stack gap="xs">
       <PublicUpdate view={view} />
-      <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
-        <LazyConsoleMarkdown hideImages httpsOnly>
-          {form.prompt}
-        </LazyConsoleMarkdown>
-      </div>
+      {prompt}
       {view.answeredBy ? (
         <Text role="status">
           Answered by {view.answeredBy}
@@ -185,17 +202,20 @@ export function AgentForm({
           </Button>
           <Modal
             key={key}
-            title={form.prompt}
+            title="Answer question"
             opened={answerFor === key}
             onClose={() => setAnswerFor(undefined)}
             keepMounted
           >
-            <FormFields
-              form={form}
-              id={view.id}
-              runId={view.runId}
-              disabled={disabled}
-            />
+            <Stack gap="sm">
+              {answerFor === key && prompt}
+              <FormFields
+                form={form}
+                id={view.id}
+                runId={view.runId}
+                disabled={disabled}
+              />
+            </Stack>
           </Modal>
         </>
       )}
@@ -223,7 +243,7 @@ function FormFields({
   if (saved) return <Text role="status">{saved}</Text>;
   return (
     <form
-      aria-label={form.prompt}
+      aria-label={markdownText(form.prompt) || 'Answer question'}
       // Only a screen's primary button needs its required fields, so the
       // check below replaces the browser's.
       noValidate={!!form.screen}
