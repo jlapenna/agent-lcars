@@ -886,6 +886,8 @@ describe('lcars artifact CLI commands', () => {
     fs.writeFileSync(plotPath, 'PNGDATA');
     const photoPath = path.join(dir, 'photo.jpg');
     fs.writeFileSync(photoPath, 'JPGDATA');
+    const dotfilePath = path.join(dir, '.env');
+    fs.writeFileSync(dotfilePath, 'EXAMPLE=1');
 
     const docId = 'abababab-cdcd-4efe-8123-456789abcdef';
     const attId = '99999999-8888-4777-8666-555555555555';
@@ -1000,13 +1002,14 @@ describe('lcars artifact CLI commands', () => {
         rfcPath,
         plotPath,
         photoPath,
+        dotfilePath,
       ],
       deps,
     );
     expect(createCode).toBe(0);
     expect(err).toEqual([]);
-    // Only the images were uploaded as attachments; rfc.md was inlined!
-    expect(uploadedNames).toEqual(['diagram.png', 'photo.jpg']);
+    // Everything but rfc.md, which was inlined, was uploaded as an attachment.
+    expect(uploadedNames).toEqual(['diagram.png', 'photo.jpg', '.env']);
     expect(currentText).toContain('Please review Section 2.');
     expect(currentText).toContain('## 1. Overview\n\nFull inline RFC prose.');
     expect(currentText).not.toContain('# RFC: Reviewer Personas');
@@ -1022,13 +1025,20 @@ describe('lcars artifact CLI commands', () => {
         '- [photo.jpg](',
       ].join('\n'),
     );
+    // The viewer reads a dotfile's name as its extension.
+    const dotfileViewerUrl = `https://share.lan.jlapenna.net/share-viewer/?doc=${docId}&att=${attId}&name=.env`;
+    expect(currentText).toContain(
+      `- [.env](${dotfileViewerUrl}) ([download](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId}))`,
+    );
 
     const stored = [...records.values()][0]!;
-    expect(stored.totalFiles).toBe(2);
+    expect(stored.totalFiles).toBe(3);
     expect(stored.files.map((f) => f.name)).toEqual([
       'diagram.png',
       'photo.jpg',
+      '.env',
     ]);
+    expect(stored.files[2]!.viewerUrl).toBe(dotfileViewerUrl);
 
     // --doc --replace with --title and duplicate --summary-file + positional .md
     // updates the title, deduplicates the body, and uploads zero attachments.

@@ -60,6 +60,16 @@ export const VIEWABLE_EXTS: ReadonlySet<string> = new Set(
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
 export const MARKDOWN_EXTS = new Set(['.md', '.markdown']);
 
+/**
+ * Reads the extension as the viewer's `extensionOf` does. `path.extname` finds
+ * none in a dotfile such as `.env`, which the viewer renders.
+ */
+function fileExtension(filePath: string): string {
+  const name = path.basename(filePath);
+  const dot = name.lastIndexOf('.');
+  return dot === -1 ? '' : name.slice(dot).toLowerCase();
+}
+
 const ASCII_PUNCTUATION = new Set(
   '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~'.split(''),
 );
@@ -844,7 +854,7 @@ async function uploadAttachment(
   sha256: string;
 }> {
   const name = path.basename(filePath);
-  const ext = path.extname(name).toLowerCase();
+  const ext = fileExtension(name);
   const mimeType = MIME_BY_EXT[ext] ?? 'application/octet-stream';
   const { bytes, sha256 } = sha256File(filePath);
 
@@ -927,7 +937,7 @@ function buildFileLines(
   const lines: string[] = [];
   const entries: ArtifactFileEntry[] = [];
   for (const u of uploads) {
-    const ext = path.extname(u.name).toLowerCase();
+    const ext = fileExtension(u.name);
     const downloadUrl = `${origin}/api/attachments.redirect?id=${encodeURIComponent(u.id)}`;
     let itemViewerUrl: string | undefined;
     if (IMAGE_EXTS.has(ext) && !viewerSlug) {
@@ -1003,7 +1013,7 @@ export async function publishOutline(
   const markdownPaths: string[] = [];
   const attachPaths: string[] = [];
   for (const filePath of options.files) {
-    if (MARKDOWN_EXTS.has(path.extname(filePath).toLowerCase())) {
+    if (MARKDOWN_EXTS.has(fileExtension(filePath))) {
       markdownPaths.push(filePath);
     } else {
       attachPaths.push(filePath);
