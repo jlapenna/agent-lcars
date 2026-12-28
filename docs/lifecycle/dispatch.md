@@ -28,6 +28,32 @@ Part of [Agent dispatch](../lifecycle-systems.md). How Work is admitted, starts,
    drain. Expiry alone is not deletion authority. Both perform bounded retry; an exhausted retry budget parks the
    task for manual action.
 
+## Claim order
+
+A free slot finishes open pull requests before it starts new work. Among the
+queued runs a provider can take now, the QueueExecutor's claim picks from the
+first group that has one:
+
+1. **Code reviews**, within their
+   [limits](../code-review-qualification.md#emergency-code-review-stop): two at
+   a time on a provider and four in all.
+2. **Work on an open pull request**: remediation, dependency qualification, an
+   agent label or a reply on the pull request. These runs carry
+   `params.pullRequestWork: 'true'`, and their retries and fallbacks keep it.
+3. **Everything else**: new implementation, recipes, summaries and background
+   jobs.
+
+Most reviews take two or three minutes and a coding run can take twenty, so a
+review that starts first costs new work little, while one that waits holds a
+finished pull request. The order only picks the next run: it never stops a
+running one. Reviews can hold at most four of the executor's five slots, so
+one is always left for the other groups.
+
+Inside a group the provider with the fewest runs in progress goes first, then
+the longest wait. That provider's `urgent`, `normal` and `background` runs
+take turns 4:2:1. Urgent new work therefore still waits for reviews and pull
+request work.
+
 ## Pi coding agent
 
 Select `pi` explicitly for Work, including as an ordered fallback. Pi uses
