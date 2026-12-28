@@ -136,8 +136,9 @@ repository job's run, which also takes no reply, so the page says to start a
 new run from Work → Jobs; `delivery` for an item whose pull request is still
 being delivered, which takes a reply instead, so the page says so. A refused
 request is explained in a sentence, never as the refusal code the API
-returns (`task-busy`). The creation dialog is **New work**;
-its submission says **Start work** for a change or **Start report** for a
+returns (`task-busy`). The creation dialog is **New work** and takes the full
+view at every width, unlike the centered reply, follow-up and edit dialogs.
+Its submission says **Start work** for a change or **Start report** for a
 read-only report. Follow-up submission retains **Continue task** and
 **Create task**, which distinguish its two outcomes.
 For each open pull request with failing checks, offer one **Request a fix**
