@@ -1,6 +1,6 @@
-# LCARS Protocol — Situational Reference
+# Agent LCARS control-plane reference
 
-Background for [`lcars-protocol.md`](lcars-protocol.md): how dispatch,
+Background for [`control-plane.md`](control-plane.md): how dispatch,
 reconciliation, and the session-resume story actually work. None of it is
 something a dispatched agent acts on directly, which is why it is not in the
 file every dispatch reads before it can do anything (agent-lcars#1210). Read

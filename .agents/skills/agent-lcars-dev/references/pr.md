@@ -31,7 +31,7 @@
    Let LCARS route routine PRs for independent review — but a draft is never
    routed: review dispatch needs a non-draft `opened`, `ready_for_review`,
    `synchronize` or `reopened` event, a `review`/`review:*` label, or a `/review`
-   comment (see the `lcars` skill's protocol reference). So publish the draft,
+   comment (see [the control-plane reference](control-plane-reference.md)). So publish the draft,
    run the closing-scope check below, then mark it ready to request the review and
    wait at that head: a draft waits for a review that never arrives (#3700 lost
    2h45m that way). Omit a maintainer reviewer on draft creation, recovery and
@@ -104,7 +104,7 @@
    whoever opened it — agent bot identities
    (`gh variable get AGENT_BOT_LOGINS`) and the maintainer's own login alike.
    The ruleset's approval, review-thread resolution and required checks gate
-   the merge. See the [lcars](../../lcars/SKILL.md) skill for the mechanism
+   the merge. See [control-plane.md](control-plane.md) for the mechanism
    and how to register a new pipeline's bot login. Because marking ready arms
    delivery, run the closing-scope check above before `gh pr ready`.
 
