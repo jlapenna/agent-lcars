@@ -69,6 +69,9 @@ it('keeps report cells and prose without table rules or hidden comments', () => 
   expect(
     preview('<!-- earlier\ncontext -->See `a | b` and `<!-- marker -->`.'),
   ).toBe('See a | b and <!-- marker -->.');
+  expect(preview('one<!-- hidden -->two')).toBe('one two');
+  expect(preview('Result <!<!-- hidden -->-- end')).toBe('Result <! -- end');
+  expect(preview('Done. <!-- ' + 'hidden '.repeat(300) + '-->')).toBe('Done.');
 });
 
 it('keeps identifiers, code and globs as written', () => {

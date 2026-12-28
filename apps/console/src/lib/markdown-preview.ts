@@ -52,10 +52,11 @@ export function markdownText(
 ) {
   const lines = text
     .slice(0, 2000)
-    // Hide machine comments but keep examples quoted as inline code.
-    .replace(/`[^`\n]+`|<!--[\s\S]*?-->/gu, (part) =>
-      part.startsWith('`') ? part : '',
-    )
+    // Keep inline code intact. A comment, even one cut off by the input
+    // limit, separates its neighbors so they cannot form a new token.
+    .split(/(`[^`\n]+`|<!--[\s\S]*?(?:-->|$))/gu)
+    .map((part) => (part.startsWith('<!--') ? ' ' : part))
+    .join('')
     .split('\n');
   let table = false;
   return lines
