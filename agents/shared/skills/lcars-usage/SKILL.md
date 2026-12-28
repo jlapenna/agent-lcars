@@ -150,6 +150,20 @@ When the user's request authorizes canceling that attempt, settle it with
 redispatch. This cancels only an attempt no executor has claimed; a claimed run
 is a live provider conversation and is refused. The anchor stays open.
 
+## Start work at a later time
+
+For one job at one time, pass `--start-at <ISO time with Z or offset>` to
+`lcars work create`. A cron schedule repeats, so do not use one for this, and
+do not wait in the session. An `lcars` from before the option ignores it and
+starts the work at once: pass it only when `lcars work` lists `--start-at` in
+its usage.
+
+Until that time the API reports the item as `running` with a queued run, which
+is not a stuck run; the CLI and the Console show it as scheduled. To change the
+time or start now, cancel the item and create another. The
+[start time contract](https://github.com/jlapenna/agent-lcars/blob/main/libs/work/README.md#start-time)
+owns the rules.
+
 ## Wait for events instead of polling
 
 On a workstation where the LCARS delivery agent runs, a session can subscribe
