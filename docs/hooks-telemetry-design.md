@@ -463,8 +463,12 @@ Reopen this when a dispatched run's transcript costs more than 100 ms per read.
   homegit does not manage these entries: `dot_claude/modify_settings.json` and
   `dot_codex/modify_hooks.json` keep the installer's groups, drop repeated
   ones, and merge homegit's own tmux and herdr hooks beside them.
-- Codex trust. Codex runs a hook from `~/.codex/hooks.json` only after a person
-  reviews it. It records the review in `~/.codex/config.toml` as
+- Codex trust. Codex runs a hook from `~/.codex/hooks.json` only once it is
+  trusted, normally after a person reviews it. On homegit's hosts, homegit
+  trusts the LCARS launcher entries itself after `lcars integration install`
+  (the operator's decision of 2026-12-28; see "Codex hook trust" in homegit's
+  README). The installer still never writes trust, so a host without homegit
+  asks a person. Codex records trust in `~/.codex/config.toml` as
   `[hooks.state."<hooks.json path>:<event_snake_case>:<group>:<hook>"]
 trusted_hash = "..."`, so a new entry, a changed entry and an entry whose
   position moved all need review again. An unreviewed hook interrupts people,
@@ -1294,6 +1298,9 @@ of several open prompts is answered the extension reports one that still waits.
    interactive Codex start on a host until someone reviewed it. Moving the
    already reviewed entries was rejected, because it shifts other tools' hooks
    in the same events and makes Codex ask about those.
+   Changed on 2026-12-28: homegit trusts changed launcher entries through
+   Codex's own `hooks/list` and `config/batchWrite`, which report and store the
+   hash, so nothing computes one. New entries stay managed.
 3. Hook distribution: **`lcars integration install`** owns the user-level hook
    entries and launcher scripts (section 4.7); homegit calls it rather than
    templating hook JSON. Homelab delivers the managed Codex file.
