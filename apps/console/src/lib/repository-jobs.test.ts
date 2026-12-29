@@ -2112,13 +2112,14 @@ it('reserves a final-profile recovery once and rejects a stale, vetoed or supers
 });
 
 describe('named agent jobs', () => {
-  function prepare(agent = 'planner') {
+  function prepare(agent = 'planner', fallbackAgents?: string[]) {
     const f = fixture([], 'repository');
     const { resources } = f.definition.job.execution;
     const manifest = {
       ...f.definition.job,
       execution: {
         agent,
+        ...(fallbackAgents ? { fallbackAgents } : {}),
         prompt: './prompt.md',
         timeout: '10m',
         maxAttempts: 1,
@@ -2179,6 +2180,40 @@ describe('named agent jobs', () => {
         }).success,
       ).toBe(false);
   });
+  it('keeps fallback order and grants only authorized coding pipelines', async () => {
+    const f = prepare('codex', ['agy', 'pi', 'claude']);
+    f.jobs.deps.granted = (_principal, _repo, pipeline) => pipeline !== 'pi';
+    const occurrence = await f.admit();
+    const task = (await f.native.readTask({ workId: occurrence.workId }))!.task;
+    expect(task.work['spec']).toMatchObject({
+      pipeline: 'codex',
+      fallbackPipelines: ['agy', 'pi', 'claude'],
+    });
+    const [run] = await f.native.listRuns({ workId: occurrence.workId });
+    expect(run?.providerFallback).toMatchObject({
+      principal: 'user:joe',
+      allowedPipelines: ['agy', 'claude'],
+    });
+  });
+
+  it.each([
+    { agent: 'planner', fallbackAgents: [] },
+    { agent: 'planner', fallbackAgents: ['claude'] },
+    { agent: 'codex', fallbackAgents: ['planner'] },
+    { agent: 'codex', fallbackAgents: ['codex'] },
+    { agent: 'codex', fallbackAgents: ['agy', 'agy'] },
+    { harness: 'codex', fallbackAgents: ['agy'] },
+  ])('rejects invalid or mixed agent fallbacks %j', (selection) => {
+    const { manifest } = prepare();
+    const { agent: _agent, ...execution } = manifest.execution;
+    expect(
+      repositoryJobSchema.safeParse({
+        ...manifest,
+        execution: { ...execution, ...selection },
+      }).success,
+    ).toBe(false);
+  });
+
   it('runs a scheduled agent under the enabling principal with no fallback', async () => {
     vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
     vi.stubEnv('AGENT_LCARS_WATCHED_REPOS', '[{"owner":"octo","name":"repo"}]');

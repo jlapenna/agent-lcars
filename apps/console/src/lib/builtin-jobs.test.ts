@@ -110,6 +110,34 @@ describe('built-in jobs', () => {
     expect(prompt(changed, { workflows: 'other.yml' })).toContain('other.yml');
   });
 
+  it.each([
+    [{ agent: 'claude' }, 'claude', []],
+    [{ agent: 'pi' }, 'pi', ['claude']],
+    [{ fallbackAgents: [] }, 'codex', []],
+    [{ fallbackAgents: ['agy', 'pi'] }, 'codex', ['agy', 'pi']],
+    [{ fallbackHarnesses: ['agy'] }, 'codex', ['agy']],
+  ] as const)(
+    'merges %j with the built-in defaults',
+    (execution, harness, fallbackHarnesses) => {
+      expect(use('ci-times', { execution }).job.execution).toMatchObject({
+        harness,
+        fallbackHarnesses,
+      });
+    },
+  );
+
+  it.each([
+    { agent: 'planner', fallbackAgents: [] },
+    { harness: 'planner' },
+    { agent: 'claude', fallbackAgents: ['claude'] },
+    { agent: 'claude', fallbackHarnesses: [] },
+    { harness: 'pi', fallbackAgents: [] },
+    { agent: 'pi', harness: 'claude' },
+    { fallbackAgents: ['planner'] },
+  ])('rejects invalid built-in selection %j', (execution) => {
+    expect(() => use('hindsight-dream', { execution })).toThrow();
+  });
+
   it('may be renamed, except the job other code knows by name', () => {
     expect(use('ci-times', {}, 'weekly')).toMatchObject({
       name: 'weekly',

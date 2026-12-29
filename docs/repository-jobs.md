@@ -56,10 +56,9 @@ an explicit disable still records a sticky veto until re-enabled.
 Goose jobs (`execution.recipe: ./recipe.yaml`) accept a timeout up to `45m`,
 leaving the runner time to report inside the executor's 50-minute Goose Pod
 deadline.
-Native harness jobs (`execution.harness` with `execution.prompt: ./prompt.md`
-or `execution.workflow: ./workflow.js`,
-optional `fallbackHarnesses`, timeout up to `80m`, and `result.contract` of
-`report-v1` or `deliverable-v1`) mint standard Work items on the requested
+Native coding jobs (a [fixed agent](#named-agents) with `prompt.md` or a
+[Claude Code workflow](#claude-code-workflow-jobs)) allow up to `80m`. Prompt jobs
+support `report-v1` or `deliverable-v1`. These jobs mint standard Work items on the requested
 pipeline with `jobOccurrence` fencing and stage `report.md` from the settled
 run's full message on physical retirement. Where their harness is armed for the
 [provider drive](lifecycle/provider-drive.md#provider-drive), these jobs use it too.
@@ -127,10 +126,24 @@ execution:
     limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
 ```
 
-The five fixed names select the corresponding coding harness. Existing
-harness, script and recipe jobs are unchanged. An agent selection is exclusive
-with harness, workflow, recipe and provider fallback. A custom name selects
-the repository's own [agent](repository-agents.md#named-execution-targets).
+The five fixed names (`codex`, `claude`, `opencode`, `agy`, `pi`) select their
+coding harnesses. A prompt job with a fixed agent can list other fixed agents
+in fallback order. For example, use these fields in the execution block above
+to try Codex first, then AgY, then Claude.
+
+```yaml
+agent: codex
+fallbackAgents: [agy, claude]
+```
+
+Each fallback must be unique and different from the primary. Only providers
+granted to the job principal for this repository are eligible. The existing
+`harness` and `fallbackHarnesses` spelling remains valid with the same behavior.
+Use one spelling per execution block. Scripts and recipes keep their existing
+syntax and cannot use `agent` or `fallbackAgents`.
+
+A custom name selects the repository's own [agent](repository-agents.md#named-execution-targets).
+It cannot specify a fallback list or appear in one.
 It accepts a background `report-v1` prompt job on the built-in `repository`
 job profile. The job allocation check remains in force. The agent runs within
 its own operator-managed runtime limits. Job secrets, administrative authority,
@@ -171,7 +184,11 @@ with:
 | `with`        | String values for the parameters the built-in declares. Every required one must be set and an unknown one is an error.                                                                         |
 | `description` | Replaces the built-in's description.                                                                                                                                                           |
 | `triggers`    | Replaces the built-in's triggers whole; `triggers: { manual: true }` drops its schedule.                                                                                                       |
-| `execution`   | Replaces any of `harness`, `fallbackHarnesses`, `profile`, `timeout` and `maxAttempts`. Changing only `harness` also removes that harness from the built-in's fallbacks.                       |
+| `execution`   | Replaces any of `agent`, `fallbackAgents`, `profile`, `timeout` and `maxAttempts`. The legacy `harness` and `fallbackHarnesses` keys also work.                                                |
+
+Built-ins accept only fixed coding agents. Changing the primary removes it
+from the inherited fallbacks. An explicit list replaces the inherited list,
+and `fallbackAgents: []` clears it.
 
 No other field is accepted beside `uses`. The built-in keeps its resources,
 concurrency, state and result contract.
@@ -524,8 +541,8 @@ the same trusted shell boundary as other runtimes, not a command sandbox.
 
 A job on the `lcars-admin` profile may call the Work and Console APIs as an
 operator, for fleet reviews, audits and other development or administrative work
-that otherwise needs an interactive session. It must be a prompt job with an
-`execution.harness`: a recipe's tools never receive the run token. Its run sends
+that otherwise needs an interactive session. It must be a prompt job with a
+fixed coding agent. A recipe's tools never receive the run token. Its run sends
 that token with its run ID:
 
 ```sh
