@@ -159,6 +159,11 @@ function rejectUnknownFlags(
   if (unknown.length > 0) {
     throw new Error(`Unsupported option: ${unknown.join(', ')}`);
   }
+  for (const [flag, value] of flags) {
+    if (typeof value === 'string' && value.startsWith('--')) {
+      throw new Error(`Missing value for ${flag}`);
+    }
+  }
 }
 
 function strFlag(

@@ -177,6 +177,10 @@ describe('lcars artifact publish public', () => {
         payroll,
       ),
     ).toBe(1);
+    expect(
+      await lcars('publish', 'public', '--title', '--dry-run', report),
+    ).toBe(1);
+    expect(err.at(-1)).toBe('Missing value for --title');
     expect(bucket.objects.size).toBe(0);
 
     await lcars('publish', 'public', '--name', 'x', report);
