@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 import { deployRuns } from '../../lib/deploy-status';
@@ -7,7 +8,12 @@ import {
   DeployStatus,
   readDeployStatus,
   recentPulls,
+  RecordedDeploy,
 } from './deploy-status';
+import { Deployment } from './deployment';
+import { inspectDeployment } from './deployment-action';
+
+vi.mock('./deployment-action', () => ({ inspectDeployment: vi.fn() }));
 
 const { read } = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('../../lib/orchestrator-runtime', () => ({
@@ -50,46 +56,98 @@ it('links the matching deploy attempt and names the merged revision', async () =
   );
 });
 
+async function progress(status: string | null | undefined, attempt = 1) {
+  vi.mocked(deployRuns).mockResolvedValueOnce([
+    status === undefined
+      ? undefined
+      : status
+        ? [
+            {
+              workflow: 'deploy-console.yml',
+              phase: status === 'in_progress' ? 'in_progress' : 'completed',
+              run: 77,
+              attempt,
+              status,
+              updatedAt: merged.mergedAt,
+            },
+          ]
+        : [],
+  ]);
+  const record = await readDeployStatus({ prKey, mergeCommit });
+  return (
+    <MantineProvider>
+      <Deployment
+        repo={repo}
+        number={42}
+        merged
+        steps={{
+          Implementation: 'PR opened',
+          Review: 'Optional',
+          Checks: 'See checks',
+          Merge: 'Complete',
+        }}
+        recorded={record?.stage}
+        hasRecordedRuns={!!record?.runs?.length}
+      >
+        {record && <RecordedDeploy {...record} />}
+      </Deployment>
+    </MantineProvider>
+  );
+}
+
+function stages() {
+  return within(screen.getByRole('list', { name: 'Pull request stages' }));
+}
+
 it.each([
-  ['verified', 'Verified'],
-  ['success', undefined],
-  ['skipped', undefined],
-  ['in_progress', 'In progress'],
-])(
-  'uses recorded %s evidence in the deployment stage',
-  async (status, expected) => {
-    vi.mocked(deployRuns).mockResolvedValueOnce([
-      [
-        {
-          workflow: 'deploy-console.yml',
-          phase: status === 'in_progress' ? 'in_progress' : 'completed',
-          run: 77,
-          attempt: 2,
-          status,
-          updatedAt: merged.mergedAt,
-        },
-      ],
-    ]);
-    const record = await readDeployStatus({ prKey, mergeCommit });
-    expect(record?.stage).toBe(expected);
+  ['failure', 'Workflow failed', 'Deploy workflow failed'],
+  ['verified', 'Verified', 'Deploy verified'],
+  ['success', 'Unverified', 'Deploy workflow passed'],
+  ['unverified', 'Unverified', 'Deploy unverified'],
+  ['skipped', 'Unverified', 'Deploy skipped'],
+  ['in_progress', 'In progress', 'Deploy workflow running'],
+  [null, 'Unverified', 'No deploy recorded'],
+  [undefined, 'Unverified', 'Deployment history unavailable'],
+] as const)(
+  'shows stage and history together for %s',
+  async (status, stage, history) => {
+    render(await progress(status));
+    expect(stages().getByText(stage)).toBeVisible();
+    expect(screen.getByText(history, { exact: false })).toBeVisible();
   },
 );
+
+it('replaces failed evidence with the later verified attempt', async () => {
+  const view = render(await progress('failure'));
+  view.rerender(await progress('verified', 2));
+  expect(stages().getByText('Verified')).toBeVisible();
+  expect(screen.getByRole('link', { name: /Deploy verified/ })).toHaveAttribute(
+    'href',
+    'https://github.com/' + repo + '/actions/runs/77/attempts/2',
+  );
+});
+
+it('prefers a fresh result while retaining the failed attempt link', async () => {
+  vi.mocked(inspectDeployment).mockResolvedValueOnce({
+    state: 'Verified',
+    sha: mergeCommit,
+  });
+  render(await progress('failure', 2));
+  fireEvent.click(screen.getByRole('button', { name: 'Verify deployment' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Verified');
+  expect(stages().getByText('Verified')).toBeVisible();
+  expect(
+    screen.getByRole('link', { name: /Deploy workflow failed/ }),
+  ).toHaveAttribute(
+    'href',
+    'https://github.com/' + repo + '/actions/runs/77/attempts/2',
+  );
+});
 
 it('does not assign a deploy to an unmerged PR or an unwatched repository', async () => {
   read.mockResolvedValue({ ...merged, mergedAt: null });
   expect(await DeployStatus({ prKey })).toBeNull();
   expect(await DeployStatus({ prKey: 'elsewhere/repo#42' })).toBeNull();
-});
-
-it('separates a missing deployment from a failed status read', async () => {
-  read.mockResolvedValue(merged);
-  vi.mocked(deployRuns)
-    .mockResolvedValueOnce([[]])
-    .mockResolvedValueOnce([undefined]);
-  const view = render(await DeployStatus({ prKey }));
-  expect(screen.getByText(/No deploy recorded/)).toBeVisible();
-  view.rerender(await DeployStatus({ prKey }));
-  expect(screen.getByText(/Deployment history unavailable/)).toBeVisible();
 });
 
 it('adds a PR for a completed delivery without a reported URL only for admins', () => {

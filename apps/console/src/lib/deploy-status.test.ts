@@ -152,11 +152,14 @@ describe('Work deploy evidence', () => {
           ],
         },
       });
+      const failure = payload('completed', { conclusion: 'failure' });
+      await recordDeployEvent(event, failure);
       await recordDeployEvent(event, payload('completed', { run_attempt: 2 }));
+      await recordDeployEvent(event, failure);
       expect(jobs).toHaveBeenCalledWith(
         expect.objectContaining({ run_id: 72, attempt_number: 2 }),
       );
-      expect(await read()).toMatchObject([{ status: expected }]);
+      expect(await read()).toMatchObject([{ attempt: 2, status: expected }]);
     },
   );
 });

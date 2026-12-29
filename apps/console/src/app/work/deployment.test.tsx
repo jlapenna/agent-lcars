@@ -41,7 +41,14 @@ function showDelivery(hasRecordedRuns: boolean) {
   );
 }
 
-it.each(['Verified', 'Reported', 'In progress', 'Failed', 'Inactive'] as const)(
+it.each([
+  'Verified',
+  'Reported',
+  'In progress',
+  'Workflow failed',
+  'Failed',
+  'Inactive',
+] as const)(
   'replaces the missing history message when the lookup returns %s',
   async (state) => {
     vi.mocked(inspectDeployment).mockResolvedValueOnce({ state, sha, href });
