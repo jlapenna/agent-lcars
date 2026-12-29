@@ -129,21 +129,11 @@ resource "google_firestore_index" "sessions_spend" {
   }
 }
 
-# Telemetry writers stamp `expireAt` and readers assume Firestore deletes the
-# document after it (libs/telemetry session retention, the runner
-# autoscaler's `runner-status` snapshots), but no TTL policy existed: on
-# 2026-11-25, 3,259 sessions and 36 of 55 runner-status snapshots were past
-# their `expireAt`, and every Bridge, Agents and Shuttlebay render read the
-# retired snapshots. `index_config` is omitted so the field keeps its
-# automatic single-field indexes.
-resource "google_firestore_field" "sessions_expire_at_ttl" {
-  project    = var.project_id
-  database   = google_firestore_database.default.name
-  collection = "sessions"
-  field      = "expireAt"
-  ttl_config {}
-}
-
+# The runner autoscaler stamps `expireAt` on its `runner-status` snapshots and
+# readers assume Firestore deletes them after it: every Bridge, Agents and
+# Shuttlebay render reads the collection. `index_config` is omitted so the
+# field keeps its automatic single-field indexes. `sessions` has no TTL policy
+# on purpose: session entries are permanent, whatever `expireAt` they carry.
 resource "google_firestore_field" "runner_status_expire_at_ttl" {
   project    = var.project_id
   database   = google_firestore_database.default.name
@@ -292,6 +282,29 @@ resource "google_storage_bucket" "transcripts" {
   depends_on = [google_project_service.services]
 }
 
+# Transcripts of every archived session, host and runner. The writer stamps
+# each object's custom time with the session's last activity, and the object is
+# deleted 90 days after it. The age rule catches an object without the stamp.
+# Nothing here is recoverable once deleted, so versioning and soft delete are
+# off.
+resource "google_storage_bucket" "session_archive" {
+  name                        = "${var.project_id}-session-archive"
+  location                    = "US"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  versioning { enabled = false }
+  soft_delete_policy { retention_duration_seconds = 0 }
+  lifecycle_rule {
+    condition { days_since_custom_time = 90 }
+    action { type = "Delete" }
+  }
+  lifecycle_rule {
+    condition { age = 120 }
+    action { type = "Delete" }
+  }
+  depends_on = [google_project_service.services]
+}
+
 resource "google_storage_bucket" "quick_task_evidence" {
   name                        = "${var.project_id}-quick-task-evidence"
   location                    = "US"
@@ -347,6 +360,48 @@ resource "google_project_iam_custom_role" "quick_task_evidence_runtime" {
   ]
 }
 
+# Replacing an object needs delete as well as create. A host never reads back
+# what it uploaded, so this role has no get or list.
+resource "google_project_iam_custom_role" "session_archive_host_upload" {
+  role_id     = "sessionArchiveHostUpload"
+  title       = "Session archive host upload"
+  description = "Create, replace and delete transcript objects without reading them."
+  permissions = [
+    "storage.objects.create",
+    "storage.objects.delete",
+  ]
+}
+
+resource "google_project_iam_custom_role" "transcript_object_writer" {
+  role_id     = "transcriptObjectWriter"
+  title       = "Transcript object writer"
+  description = "Create, read and delete transcript objects by name, without listing."
+  permissions = [
+    "storage.objects.create",
+    "storage.objects.get",
+    "storage.objects.delete",
+  ]
+}
+
+resource "google_project_iam_custom_role" "transcript_bucket_settings" {
+  role_id     = "transcriptBucketSettings"
+  title       = "Transcript bucket settings reader"
+  description = "Read a transcript bucket's settings, such as its deletion rules, but none of its objects."
+  permissions = ["storage.buckets.get"]
+}
+
+resource "google_project_iam_custom_role" "session_archive_console" {
+  role_id     = "sessionArchiveConsole"
+  title       = "Session archive Console access"
+  description = "List, read and delete archived transcripts."
+  permissions = [
+    "storage.objects.delete",
+    "storage.objects.get",
+    "storage.objects.list",
+  ]
+}
+
+# Runners only, once hosts hold host_telemetry's key.
 resource "google_service_account" "telemetry_writer" {
   account_id   = "telemetry-writer"
   display_name = "Agent LCARS telemetry writer"
@@ -361,6 +416,43 @@ resource "google_project_iam_member" "writer_firestore" {
     description = "Telemetry writers cannot access dispatch-controller."
     expression  = "resource.name == \"projects/${var.project_id}/databases/${google_firestore_database.default.name}\""
   }
+}
+
+# The identity of every enrolled host's hooks and transcript sharer: session
+# entries, and the seven-day shared copies. It cannot reach runner transcripts
+# and has no Work API grant, unlike telemetry_writer.
+resource "google_service_account" "host_telemetry" {
+  account_id   = "host-telemetry"
+  display_name = "Agent LCARS host session telemetry"
+}
+
+resource "google_project_iam_member" "host_telemetry_firestore" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.host_telemetry.email}"
+  condition {
+    title       = "host-telemetry-default-database"
+    description = "Host telemetry cannot access dispatch-controller."
+    expression  = "resource.name == \"projects/${var.project_id}/databases/${google_firestore_database.default.name}\""
+  }
+}
+
+resource "google_storage_bucket_iam_member" "host_telemetry_shared_copies" {
+  bucket = google_storage_bucket.transcripts.name
+  role   = google_project_iam_custom_role.transcript_object_writer.name
+  member = "serviceAccount:${google_service_account.host_telemetry.email}"
+  condition {
+    title       = "host-telemetry-shared-copies"
+    description = "Confines hosts to the consented seven-day copies."
+    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.transcripts.name}/objects/cli-consented-v1/\")"
+  }
+}
+
+# The sharer verifies the deployed retention policy before it uploads.
+resource "google_storage_bucket_iam_member" "host_telemetry_transcripts_settings" {
+  bucket = google_storage_bucket.transcripts.name
+  role   = google_project_iam_custom_role.transcript_bucket_settings.name
+  member = "serviceAccount:${google_service_account.host_telemetry.email}"
 }
 
 resource "google_project_iam_member" "apphosting_firestore" {
@@ -442,6 +534,23 @@ resource "google_storage_bucket_iam_member" "apphosting_transcripts" {
   bucket = google_storage_bucket.transcripts.name
   role   = "roles/storage.objectViewer"
   member = "serviceAccount:firebase-app-hosting-compute@${var.project_id}.iam.gserviceaccount.com"
+}
+
+resource "google_storage_bucket_iam_member" "apphosting_session_archive" {
+  bucket = google_storage_bucket.session_archive.name
+  role   = google_project_iam_custom_role.session_archive_console.name
+  member = "serviceAccount:firebase-app-hosting-compute@${var.project_id}.iam.gserviceaccount.com"
+}
+
+resource "google_storage_bucket_iam_member" "writer_session_archive" {
+  bucket = google_storage_bucket.session_archive.name
+  role   = google_project_iam_custom_role.transcript_object_writer.name
+  member = "serviceAccount:${google_service_account.telemetry_writer.email}"
+  condition {
+    title       = "runner-transcripts"
+    description = "Confines runners to their own folder of the archive."
+    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.session_archive.name}/objects/runs/\")"
+  }
 }
 
 resource "google_storage_bucket_iam_member" "apphosting_quick_task_evidence" {
