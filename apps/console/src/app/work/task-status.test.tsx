@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { TaskStatus } from './task-status';
@@ -40,4 +40,27 @@ it('unpins an update that outgrows the viewport and rechecks content and viewpor
   unmount();
   expect(disconnect).toHaveBeenCalledOnce();
   bounds.mockRestore();
+});
+
+it('keeps an unsent reply mounted as the task parks and resumes', async () => {
+  const question = { id: 'org/repo#1', runId: 'org/repo#1/r1' };
+  const read = vi
+    .fn()
+    .mockResolvedValue(Response.json({ ...question, state: 'parked' }));
+  vi.stubGlobal('fetch', read);
+  const panel = (parked: boolean) => (
+    <TaskStatus question={parked ? question : undefined}>
+      <textarea aria-label="Reply" />
+    </TaskStatus>
+  );
+  const { rerender } = render(panel(false));
+  fireEvent.change(screen.getByRole('textbox'), {
+    target: { value: 'Unsent' },
+  });
+  expect(read).not.toHaveBeenCalled();
+  await act(async () => rerender(panel(true)));
+  expect(screen.getByRole('textbox')).toHaveValue('Unsent');
+  rerender(panel(false));
+  expect(screen.getByRole('textbox')).toHaveValue('Unsent');
+  expect(read).toHaveBeenCalledOnce();
 });

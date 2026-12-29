@@ -158,6 +158,19 @@ describe('buildQueueView', () => {
     expect(view.items[0]?.actionTypes).toEqual(['ready-for-agent']);
   });
 
+  it('keeps an older silent error available for previews without making it a parked question', () => {
+    const older = terminalRun(1, 'success', '2026-07-31T00:00:00Z');
+    const latest = terminalRun(1, 'success', '2026-07-31T01:00:00Z');
+    const sessions = new Map([[older.id, { turns: 0 }]]);
+    const view = buildQueueView(
+      [item(1, ['needs-human'])],
+      { ...activity(), recentRuns: [latest, older] },
+      sessions as Parameters<typeof buildQueueView>[2],
+    );
+    expect(view.items[0]?.diagnosticRunId).toBe(older.id);
+    expect(view.items[0]?.decisionRunId).toBeUndefined();
+  });
+
   it('times a decision the run queued from when the run ended', () => {
     const view = buildQueueView(
       [item(1, []), item(2, ['review-requested'])],
