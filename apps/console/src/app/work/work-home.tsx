@@ -13,6 +13,7 @@ import { queueReasonFor } from '../queue-reason';
 import { RelativeTime } from '../relative-time';
 import { RepositorySelector } from '../repository-selector';
 import { StartTime } from '../start-time';
+import { CompactDisclosure } from './compact-disclosure';
 import { developerData } from './developer-data';
 import { homeLink } from './home-link';
 import { resultRefs } from './result-refs';
@@ -338,14 +339,21 @@ export function WorkHome(props: HomeProps) {
         ariaLabel="Developer workspace"
         toolbar={
           canCreateWork ? (
-            <>
+            <CompactDisclosure
+              key={homeLink(repo, queue)}
+              label={
+                (groups.find(([key]) => key === queue)?.[1] ?? 'Overview') +
+                ' · ' +
+                (repo?.split('/').at(-1) ?? 'All repositories')
+              }
+            >
               <Queues repo={repo} queue={queue} />
               <RepositorySelector
                 repos={watchedRepos}
                 selected={repo}
                 action="/work"
               />
-            </>
+            </CompactDisclosure>
           ) : undefined
         }
       >

@@ -5680,6 +5680,48 @@ a.lcars-readout .lcars-readout__detail {
 .console-workspace__toolbar .console-subnav {
   margin: 0;
 }
+.compact-disclosure,
+.compact-disclosure__content {
+  display: contents;
+}
+.compact-disclosure__toggle {
+  display: none;
+}
+.console-subnav > .compact-disclosure {
+  grid-column: 1 / -1;
+}
+@media (max-width: 47.99em) {
+  .compact-disclosure {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .compact-disclosure__toggle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--lcars-space-3);
+    width: 100%;
+    min-height: 44px;
+    padding: var(--lcars-space-2) var(--lcars-space-3);
+    font: inherit;
+    color: var(--lcars-ink);
+    background: var(--lcars-surface);
+    border: 1px solid var(--lcars-hairline);
+    text-align: start;
+    cursor: pointer;
+  }
+  .compact-disclosure__content {
+    display: none;
+    min-width: 0;
+  }
+  .compact-disclosure[data-expanded='true'] > .compact-disclosure__content {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lcars-space-2);
+    padding-top: var(--lcars-space-2);
+  }
+}
 /* On a phone the queues take their own row, two by two. */
 @media (max-width: 40em) {
   .console-workspace__toolbar .console-subnav {
@@ -6208,6 +6250,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 .desk-change {
   flex: 1 1 18rem;
+  min-width: 0;
 }
 .desk-question small,
 .desk-change small {
@@ -6237,11 +6280,47 @@ a.lcars-readout .lcars-readout__detail {
   margin: var(--lcars-space-1) 0 0;
   color: var(--lcars-ink-dim);
 }
-.desk-change span {
+.desk-summary > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.desk-summary > summary::-webkit-details-marker {
+  display: none;
+}
+.desk-summary__text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
+}
+.desk-summary[open] .desk-summary__text {
+  display: none;
+}
+.desk-summary__body {
+  margin-top: var(--lcars-space-2);
+}
+.desk-summary__more,
+.desk-summary__less {
+  color: var(--lcars-ink-dim);
+  text-decoration: underline;
+}
+.desk-summary__less,
+.desk-summary[open] .desk-summary__more {
+  display: none;
+}
+.desk-summary[open] .desk-summary__less {
+  display: inline;
+}
+.form-answer dl {
+  margin: var(--lcars-space-2) 0;
+}
+.form-answer dt {
+  font-weight: 600;
+}
+.form-answer dd {
+  margin: 0 0 var(--lcars-space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .desk-stages {
   margin: 8px 0;
