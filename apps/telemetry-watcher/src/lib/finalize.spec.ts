@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
+import { logger } from '@agent-lcars/logging';
 import {
   parseTranscriptTimeline,
   SessionDoc,
@@ -319,7 +320,13 @@ describe('finalizeSidecar', () => {
     },
   );
 
-  it('tries to remove every file when one removal fails', async () => {
+  it('tries to remove every file when one removal fails', async ({
+    onTestFinished,
+  }) => {
+    const warn = vi.spyOn(logger, 'warn');
+    onTestFinished(() => {
+      warn.mockRestore();
+    });
     const { store } = createFakeStore();
     const { uploadTranscript, uploads } = createFakeUploader();
     const removeTranscript = vi.fn().mockRejectedValue(new Error('down'));
@@ -343,6 +350,12 @@ describe('finalizeSidecar', () => {
       removeTranscript,
     });
     expect(uploads).toHaveLength(2);
+    const warnings = warn.mock.calls.map(([message]) => String(message));
+    for (const { object } of uploads) {
+      expect(warnings.find((message) => message.includes(object))).toContain(
+        'repeat lcars session delete',
+      );
+    }
     expect(removeTranscript).toHaveBeenCalledTimes(2);
   });
 
