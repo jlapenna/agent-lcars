@@ -17,7 +17,10 @@ import {
   type SessionMessagePanel,
   sessionMessagePanel,
 } from '../../../lib/session-messages';
-import type { SessionTranscriptResult } from '../../../lib/session-transcript';
+import {
+  resolveSessionTranscriptTarget,
+  type SessionTranscriptResult,
+} from '../../../lib/session-transcript';
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { ConversationPreview } from '../../decision-trajectory';
@@ -53,6 +56,22 @@ export function ArchivedSessionTranscript({
   doc: SessionDoc;
   transcript?: SessionTranscriptResult;
 }) {
+  if (doc.transcriptArchive) {
+    const target = resolveSessionTranscriptTarget(doc);
+    if (target.status === 'eligible')
+      return transcript ? (
+        <LoadedTranscript doc={doc} transcript={transcript} />
+      ) : null;
+    if (target.status !== 'ineligible')
+      return (
+        <OpsPanel title="Transcript">
+          <Text size="sm" c="dimmed" data-testid="archived-transcript-state">
+            {target.warning}
+          </Text>
+        </OpsPanel>
+      );
+  }
+
   if (!doc.transcriptGcsUri) {
     if (doc.source !== 'cli') return null;
     if (doc.cliTranscriptArchive?.live && !doc.cliTranscriptArchive.captureId)
@@ -112,11 +131,21 @@ export function ArchivedSessionTranscript({
     return null;
   }
 
+  return <LoadedTranscript doc={doc} transcript={transcript} />;
+}
+
+function LoadedTranscript({
+  doc,
+  transcript,
+}: {
+  doc: SessionDoc;
+  transcript: SessionTranscriptResult;
+}) {
   return (
     <PaginatedTranscriptView
       key={`${doc.sessionId}:${transcript.snapshotId ?? transcript.nextCursor}:${transcript.storageError ? 'error' : 'loaded'}`}
       sessionId={doc.sessionId}
-      agent={agent}
+      agent={doc.agent}
       snapshotId={transcript.snapshotId}
       initialEvents={transcript.events}
       initialNextCursor={transcript.nextCursor}
@@ -264,7 +293,7 @@ function SessionDetailViewContent({
           </div>
 
           <div id="details">
-            <SessionDetails doc={detail.doc} />
+            <SessionDetails doc={detail.doc} now={generatedAt} />
           </div>
         </Stack>
       )}

@@ -240,7 +240,7 @@ function historicalWorkflowRunUrl(
   return /^[1-9][0-9]*$/u.test(runId) ? runUrl(repo, runId) : undefined;
 }
 
-function transcriptStatus(
+export function transcriptStatus(
   archive: TranscriptArchive,
   now: string,
 ): NonNullable<SessionRow['transcript']> {

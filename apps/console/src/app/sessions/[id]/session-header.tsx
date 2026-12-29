@@ -1,4 +1,4 @@
-import type { SessionDoc } from '@agent-lcars/telemetry';
+import type { SessionDoc, TranscriptArchive } from '@agent-lcars/telemetry';
 import {
   displayLiveness,
   isClaudeSubagentSessionId,
@@ -16,7 +16,10 @@ import {
   sessionLiveViewUrl,
   shareArtifactUrl,
 } from '../../../lib/deployment';
-import { sessionDurationSeconds } from '../../../lib/session-archive';
+import {
+  sessionDurationSeconds,
+  transcriptStatus,
+} from '../../../lib/session-archive';
 import { AgentBadge, SourceBadge } from '../../agent-activity-panel';
 import { Eyebrow } from '../../eyebrow';
 import { formatCost, formatDuration } from '../../format';
@@ -58,7 +61,23 @@ function formatTokens(doc: SessionDoc): string {
   return `${total.toLocaleString('en-US')} cost-weighted total (${parts.join(', ')})`;
 }
 
-function resumable(doc: SessionDoc): boolean {
+/** How long the session archive keeps the transcript. The time zone is fixed so
+ * that the server and the browser agree. */
+function transcriptKept(archive: TranscriptArchive, now: string): string {
+  const { status, ...kept } = transcriptStatus(archive, now);
+  if ('expiresAt' in kept)
+    return `Kept until ${new Date(kept.expiresAt).toLocaleDateString('en-US', {
+      dateStyle: 'medium',
+      timeZone: 'America/Los_Angeles',
+    })}`;
+  return status === 'deleted' ? 'Deleted' : 'Expired';
+}
+
+const isKept = (doc: SessionDoc, now: string) =>
+  !doc.transcriptArchive ||
+  transcriptStatus(doc.transcriptArchive, now).status === 'available';
+
+function resumable(doc: SessionDoc, now: string): boolean {
   // Gated on the agent, not just the source: `resume-archive` installs the
   // JSONL under ~/.claude/projects and runs `claude --resume`, so it cannot
   // resume a Codex rollout. Native session records include a transcript URI
@@ -67,6 +86,7 @@ function resumable(doc: SessionDoc): boolean {
   return (
     doc.source === 'issue-agent' &&
     Boolean(doc.transcriptGcsUri) &&
+    isKept(doc, now) &&
     doc.agent === 'claude-code' &&
     !isClaudeSubagentSessionId(doc.sessionId)
   );
@@ -189,7 +209,7 @@ export function SessionStanding({
 
         {children}
 
-        {resumable(doc) && (
+        {resumable(doc, now) && (
           <details className="lcars-disclosure" data-testid="session-continue">
             <summary className="lcars-disclosure__summary">
               Continue locally
@@ -299,7 +319,7 @@ export function SessionResults({
  * closed on arrival. Source-specific fields (cli: host/cwd/worktree/branch;
  * issue-agent: run/issue links) and the archive's location live here.
  */
-export function SessionDetails({ doc }: { doc: SessionDoc }) {
+export function SessionDetails({ doc, now }: { doc: SessionDoc; now: string }) {
   const durationSeconds = sessionDurationSeconds(
     doc.startedAt,
     doc.lastActivityAt,
@@ -349,6 +369,11 @@ export function SessionDetails({ doc }: { doc: SessionDoc }) {
               <RelativeTime iso={doc.lastActivityAt} />
             </Field>
             <Field label="Duration">{formatDuration(durationSeconds)}</Field>
+            {doc.transcriptArchive && (
+              <Field label="Transcript">
+                {transcriptKept(doc.transcriptArchive, now)}
+              </Field>
+            )}
 
             {doc.source === 'cli' && doc.host && (
               <Field label="Host">{doc.host}</Field>
@@ -397,6 +422,7 @@ export function SessionDetails({ doc }: { doc: SessionDoc }) {
           archive their transcripts to GCS, while `fleet-tools` workstation
           `resume-archive` targets root Claude sessions only. */}
           {doc.source === 'issue-agent' &&
+            isKept(doc, now) &&
             doc.transcriptGcsUri &&
             (doc.agent === 'codex' ||
               doc.agent === 'opencode' ||
@@ -419,6 +445,7 @@ export function SessionDetails({ doc }: { doc: SessionDoc }) {
             )}
 
           {doc.source === 'issue-agent' &&
+            isKept(doc, now) &&
             doc.transcriptGcsUri &&
             doc.agent !== 'claude-code' &&
             doc.agent !== 'codex' &&
@@ -434,7 +461,7 @@ export function SessionDetails({ doc }: { doc: SessionDoc }) {
               </Stack>
             )}
 
-          {doc.source === 'cli' && (
+          {doc.source === 'cli' && !doc.transcriptArchive && (
             <Text size="xs" c="dimmed" data-testid="cli-summary-note">
               CLI sessions ship summaries only — no full transcript is archived
               for this session.

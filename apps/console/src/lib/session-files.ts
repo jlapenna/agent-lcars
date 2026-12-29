@@ -4,90 +4,20 @@ import { Readable } from 'node:stream';
 
 import { logger } from '@agent-lcars/logging';
 import {
-  type AvailableTranscriptArchive,
-  parseArchiveName,
-  parseClaudeSubagentPath,
-  sessionArchiveBucketName,
-} from '@agent-lcars/telemetry';
-import {
   deleteArchivedSession,
   listTranscriptFolder,
   openTranscriptFile,
 } from '@agent-lcars/telemetry/server';
-import { getProjectId } from '@agent-lcars/util-server';
 
+import {
+  archivedSessionFiles,
+  baseName,
+  SessionFilesError,
+} from './archived-session-files';
 import { readSessionDoc } from './work-sessions';
 
-/** The session has no archived files to read. */
-export class SessionFilesError extends Error {
-  constructor(readonly deleted: boolean) {
-    super(deleted ? 'The transcript was deleted' : 'No archived files');
-  }
-}
-
-const baseName = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);
-
-interface SessionFolder extends Pick<
-  AvailableTranscriptArchive,
-  'folder' | 'mainFile' | 'expiresAt'
-> {
-  mainName: string;
-  /** False for a subagent stored with its parent. */
-  ownsFolder: boolean;
-  /** The resumable copy a runner stores beside the transcript. */
-  resumeFile?: string;
-}
-
-/** Where a session's files are. Any host can write an entry, so its addresses
- * count only if they have the exact form the archive's writers use for this
- * very session (libs/telemetry/README.md). */
-async function sessionFolder(sessionId: string): Promise<SessionFolder> {
-  const session = await readSessionDoc(sessionId);
-  const archive = session?.transcriptArchive;
-  if (archive?.status !== 'available')
-    throw new SessionFilesError(archive?.status === 'deleted');
-  const { mainFile, folder } = archive;
-  const root = `gs://${sessionArchiveBucketName(getProjectId())}/`;
-  const parsed = folder.startsWith(root)
-    ? parseArchiveName(folder.slice(root.length))
-    : undefined;
-  if (!parsed) throw new SessionFilesError(false);
-  const { kind, place, agent } = parsed;
-  const [owner, end, ...rest] = parsed.path;
-  const ownsFolder = owner === sessionId;
-  const beside = `${root}runs/${place}/${agent}/`;
-  const resumeFile = `${beside}${sessionId}.export.json`;
-  const isWriterLayout = !!owner && end === '' && rest.length === 0;
-  const isOwnMainFile =
-    kind === 'hosts'
-      ? mainFile.startsWith(folder) &&
-        (ownsFolder ||
-          parseClaudeSubagentPath(mainFile)?.sessionId === sessionId)
-      : kind === 'runs' &&
-        ownsFolder &&
-        // The folder that holds every subagent of the run.
-        sessionId !== 'subagents' &&
-        [
-          `${beside}${sessionId}.jsonl`,
-          `${beside}subagents/${sessionId}.jsonl`,
-          resumeFile,
-        ].includes(mainFile);
-  if (!isWriterLayout || !isOwnMainFile) throw new SessionFilesError(false);
-  // Named one by one, because a stored record can hold other fields.
-  return {
-    folder,
-    mainFile,
-    expiresAt: archive.expiresAt,
-    ownsFolder,
-    mainName:
-      kind === 'hosts' ? mainFile.slice(folder.length) : baseName(mainFile),
-    ...(kind === 'runs' &&
-      session?.source === 'issue-agent' &&
-      session.transcriptGcsUri !== undefined &&
-      session.resumeGcsUri === resumeFile &&
-      mainFile !== resumeFile && { resumeFile }),
-  };
-}
+const sessionFolder = async (sessionId: string) =>
+  archivedSessionFiles(sessionId, await readSessionDoc(sessionId));
 
 export async function listSessionFiles(sessionId: string) {
   const session = await sessionFolder(sessionId);
