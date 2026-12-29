@@ -634,6 +634,8 @@ describe('GitHub item page', () => {
     expect(screen.getByTestId('item-summary-state')).toHaveTextContent(
       'parked',
     );
-    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Reply on GitHub' }),
+    ).toBeInTheDocument();
   });
 });

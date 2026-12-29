@@ -941,7 +941,9 @@ test('Developer workspace answers GitHub without leaving the conversation', asyn
   await page
     .getByRole('textbox', { name: 'GitHub comment' })
     .fill('Use thirty days and retain the audit trail.');
-  await page.getByRole('button', { name: 'Post and hand off' }).click();
+  await page
+    .getByRole('button', { name: 'Post and hand off to claude', exact: true })
+    .click();
   await expect(
     pane.getByRole('status').filter({ hasText: 'Dispatched claude' }),
   ).toBeVisible();

@@ -249,7 +249,13 @@ test('Work sends a parked agent the reviewed comment without reposting it on Git
   ).toBe(true);
   await page.getByRole('button', { name: 'Reply on GitHub' }).click();
   const github = page.getByRole('dialog', { name: 'Reply on GitHub' });
-  await expect(github).toContainText('Posts a GitHub comment only');
+  await expect(github).toContainText(
+    `${REPOSITORY}#${issue} under your GitHub username. Anyone who can read the issue can see it.`,
+  );
+  await expect(
+    github.getByRole('button', { name: 'Post comment' }),
+  ).toBeVisible();
+  await expect(github).toContainText('The agent will stay paused.');
   await expect(policy(github)).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Answer agent' }).click();
@@ -292,13 +298,20 @@ test.describe('Inbox authorized action journeys', () => {
     const number = E2E_ITEM_NUMBERS.humanNeededPostDeploy;
     const url = await selectItem(page, number);
     const detail = page.getByTestId('decision-detail');
-    await detail.getByRole('button', { name: 'Reply…', exact: true }).click();
-    const draft = detail.getByPlaceholder('Reply…', { exact: true });
+    await detail
+      .getByRole('button', { name: 'Reply on GitHub', exact: true })
+      .click();
+    const draft = detail.getByRole('textbox', { name: 'GitHub comment' });
     await expect(
       detail.getByText('Comment only', { exact: true }),
     ).toBeVisible();
+    await expect(detail).toContainText(
+      `${REPOSITORY}#${number} under your GitHub username. Anyone who can read the issue can see it.`,
+    );
     await draft.fill('Keep the human decision open.');
-    await detail.getByRole('button', { name: 'Reply', exact: true }).click();
+    await detail
+      .getByRole('button', { name: 'Post comment', exact: true })
+      .click();
     await expect(
       page.getByText('No agent assigned - posted as a comment only', {
         exact: false,
@@ -328,7 +341,7 @@ test.describe('Inbox authorized action journeys', () => {
     await detail.getByText('/codex', { exact: true }).click();
     await draft.fill('Use a 30-day retention window.');
     await detail
-      .getByRole('button', { name: 'Reply & dispatch', exact: true })
+      .getByRole('button', { name: 'Post and hand off to codex', exact: true })
       .click();
     await expect(
       page.getByText(`#${number}: Dispatched codex`, { exact: true }),
@@ -435,9 +448,15 @@ test.describe('Inbox authorized action journeys', () => {
     const number = E2E_ITEM_NUMBERS.humanNeeded;
     const url = await selectItem(page, number);
     const detail = page.getByTestId('decision-detail');
-    await detail.getByRole('button', { name: 'Reply…', exact: true }).click();
-    await detail.getByPlaceholder(/Reply/).fill('Choose 90 days.');
-    await detail.getByRole('button', { name: 'Reply', exact: true }).click();
+    await detail
+      .getByRole('button', { name: 'Reply on GitHub', exact: true })
+      .click();
+    await detail
+      .getByRole('textbox', { name: 'GitHub comment' })
+      .fill('Choose 90 days.');
+    await detail
+      .getByRole('button', { name: 'Post and hand off to claude', exact: true })
+      .click();
     await expect(
       page.getByText(`#${number}: Dispatched claude`, { exact: true }),
     ).toBeVisible();
@@ -527,10 +546,14 @@ test.describe('Inbox authorized action journeys', () => {
     });
     const url = await selectItem(page, number);
     const detail = page.getByTestId('decision-detail');
-    await detail.getByRole('button', { name: 'Reply…', exact: true }).click();
-    const draft = detail.getByPlaceholder(/Reply/);
+    await detail
+      .getByRole('button', { name: 'Reply on GitHub', exact: true })
+      .click();
+    const draft = detail.getByRole('textbox', { name: 'GitHub comment' });
     await draft.fill('Retain this rejected reply.');
-    await detail.getByRole('button', { name: 'Reply', exact: true }).click();
+    await detail
+      .getByRole('button', { name: 'Post comment', exact: true })
+      .click();
     await expect(detail.getByText(message)).toBeVisible();
     await expect(draft).toHaveValue('Retain this rejected reply.');
     expect(await readTaskAdmission(number)).toEqual({
