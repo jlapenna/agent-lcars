@@ -144,7 +144,9 @@ their entries have no `transcriptArchive`.
 
 A runner transcript that cannot be reduced is still archived. Its session ID
 comes from the file name, and the entry gets only the transcript fields if
-hooks already created it.
+hooks already created it. Only `transcriptArchive` names the file, so no run
+tries to resume from it. The exception is Antigravity, whose database export is
+separate: when that worked, the entry gets both addresses and can be resumed.
 
 The Console treats a transcript as `missing-archive` from one day before it
 expires, so a resumed run never starts from a file that is about to go.

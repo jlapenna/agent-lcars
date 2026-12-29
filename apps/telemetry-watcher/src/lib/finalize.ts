@@ -555,7 +555,13 @@ async function finalizeUnreduced(
       intentId: config.intentId,
       issueNumber: config.issueNumber,
       repo: config.repo,
-      transcriptGcsUri: archived.transcriptGcsUri,
+      // Only Antigravity's own database export can be resumed. Naming any
+      // other unread transcript here would offer it to the next run, which
+      // refuses to start from it.
+      ...(archived.resumeGcsUri && {
+        transcriptGcsUri: archived.transcriptGcsUri,
+        resumeGcsUri: archived.resumeGcsUri,
+      }),
       transcriptArchive: archived.transcriptArchive,
     },
   );

@@ -60,14 +60,24 @@ export function createFirestoreStore(
         const snapshot = await transaction.get(ref);
         if (transcriptOnly && snapshot.exists) {
           const { liveness, transcriptArchive } = doc;
+          const gone = FieldValue.delete();
           transaction.set(
             ref,
             {
               liveness,
-              ...(doc.transcriptGcsUri !== undefined && {
-                transcriptGcsUri: doc.transcriptGcsUri,
-                renderable: doc.renderable,
-              }),
+              // An earlier run's addresses do not describe this transcript.
+              ...(doc.source === 'issue-agent' &&
+              doc.transcriptGcsUri !== undefined
+                ? {
+                    transcriptGcsUri: doc.transcriptGcsUri,
+                    resumeGcsUri: doc.resumeGcsUri ?? gone,
+                    renderable: doc.renderable,
+                  }
+                : {
+                    transcriptGcsUri: gone,
+                    resumeGcsUri: gone,
+                    renderable: gone,
+                  }),
               ...(transcriptArchive && { transcriptArchive }),
               blocked: FieldValue.delete(),
               [SESSION_WRITTEN_AT_FIELD]: FieldValue.serverTimestamp(),

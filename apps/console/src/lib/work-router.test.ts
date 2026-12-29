@@ -2370,6 +2370,34 @@ describe('items routes', () => {
         1,
       );
     });
+
+    it('refuses CONFLICT for a session whose archived transcript has expired', async () => {
+      const mainFile = 'gs://bucket/runs/x/claude-code/sess_4.jsonl';
+      const ctx = context({
+        getSessionDoc: async () =>
+          sessionDoc({
+            sessionId: 'sess_4',
+            intentId: `work:${ID}/r1`,
+            transcriptGcsUri: mainFile,
+            transcriptArchive: {
+              status: 'available',
+              mainFile,
+              folder: 'gs://bucket/runs/x/claude-code/sess_4/',
+              bytes: 1,
+              sourceBytes: 1,
+              uploadedAt: '2026-01-01T00:00:00.000Z',
+              expiresAt: '2026-04-01T00:00:00.000Z',
+            },
+          }),
+      });
+      await parkedItem(ctx);
+
+      const r = await call(ctx, 'POST', `/items/${ID}/redispatch`, {
+        resumeSessionId: 'sess_4',
+      });
+      expect(r.status).toBe(409);
+      expect(await ctx.runtime.store.listRuns({ workId: ID })).toHaveLength(1);
+    });
   });
 
   describe('reply', () => {

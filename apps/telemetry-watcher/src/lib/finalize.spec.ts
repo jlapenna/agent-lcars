@@ -325,10 +325,14 @@ describe('finalizeSidecar', () => {
           agent: 'codex',
           liveness: 'ended',
           repo: { owner: 'jlapenna', name: 'agent-lcars' },
-          transcriptGcsUri: `gs://b/runs/42/codex/${id}.jsonl`,
+          transcriptArchive: expect.objectContaining({
+            mainFile: `gs://b/runs/42/codex/${id}.jsonl`,
+          }),
         }),
       }),
     ]);
+    // Nothing may offer it to a later run as a conversation to resume.
+    expect(writes[0]?.doc).not.toHaveProperty('transcriptGcsUri');
   });
 
   it('ships Claude subagent transcripts as distinct ended child sessions without overwriting the parent transcript', async () => {
@@ -628,9 +632,13 @@ describe('finalizeSidecar', () => {
     ]);
   });
 
-  it.each([true, false])(
-    'offers an Antigravity resume only with its conversation database (present: %s)',
-    async (present) => {
+  it.each([
+    { present: true, readable: true },
+    { present: true, readable: false },
+    { present: false, readable: true },
+  ])(
+    'offers an Antigravity run to resume only with its database ($present), even if its transcript is unread (readable: $readable)',
+    async ({ present, readable }) => {
       const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-finalize-'));
       try {
         const id = '54a4d726-d9c7-4b8d-9690-57870d145dc4';
@@ -659,14 +667,18 @@ describe('finalizeSidecar', () => {
           discover: (rootPath: string) =>
             rootPath === brainDir ? [transcript] : [],
           readFile: () =>
-            JSON.stringify({
-              step_index: 0,
-              source: 'USER_EXPLICIT',
-              type: 'USER_INPUT',
-              status: 'DONE',
-              created_at: '2026-11-06T16:36:12.429Z',
-              content: 'Hello',
-            }),
+            JSON.stringify(
+              readable
+                ? {
+                    step_index: 0,
+                    source: 'USER_EXPLICIT',
+                    type: 'USER_INPUT',
+                    status: 'DONE',
+                    created_at: '2026-11-06T16:36:12.429Z',
+                    content: 'Hello',
+                  }
+                : { format: 'unknown' },
+            ),
           resolveGitBranch: async () => undefined,
           resolveGitRepo: async () => undefined,
           uploadTranscript,
@@ -685,6 +697,7 @@ describe('finalizeSidecar', () => {
             resumeGcsUri: `gs://bucket/${base}.export.json`,
           }),
         });
+        expect(write?.transcriptOnly).toBe(readable ? undefined : true);
         expect(write?.clearFields.includes('resumeGcsUri')).toBe(!present);
       } finally {
         fs.rmSync(root, { recursive: true, force: true });
