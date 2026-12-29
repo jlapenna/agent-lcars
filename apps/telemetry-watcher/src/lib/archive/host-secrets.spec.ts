@@ -82,7 +82,7 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
   write(
     '.openclaw/.env',
     'LITELLM_KEY="ENV-VALUE"\n# note\nBASE_URL=https://example.test\n' +
-      'HOOK_URL=https://hooks.test/services/T0123456789ABCDEFGHIJ?key=QUERY-KEY\n' +
+      'HOOK_URL=https://hooks.test/services/T0123456789ABCDEFGHIJ?key=QUERY-KEY&next=https%3A%2F%2Fplain.test\n' +
       'DATABASE=postgres://user:DB%2FPASSWORD@db.test/x\n',
   );
   write(
@@ -91,7 +91,7 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
       hooks: { token: 'HOOK-TOKEN' },
       "apiKey": "LITERAL-KEY", "botToken": { "source": "env", "id": "BOT_TOKEN" },
       "password": "\${FROM_ENV}", "maxTokens": 8192, "defaultSessionKey": "hook-session",
-      servers: [{ headers: { Authorization: 'Bearer HEADER-TOKEN' }, env: { PLAIN: 'ENV-IN-CONFIG', DIR: '${home}' } }] }`,
+      servers: [{ headers: { Authorization: 'Bearer HEADER-TOKEN' }, env: { PLAIN: 'ENV-IN-CONFIG-0123', MODE: 'a-long-setting-in-words', TOKEN: 'Bearer \${FROM_ENV}', DIR: '${home}' } }] }`,
   );
   const database = (file: string, statements: string) => {
     write(file, '');
@@ -105,7 +105,12 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
      INSERT INTO auth_profile_store VALUES ('${JSON.stringify({
        profiles: {
          a: { type: 'api_key', provider: 'provider-name', key: 'PROFILE-KEY' },
-         c: { type: 'oauth', email: 'joe@example.test', idToken: 'NEW-FIELD' },
+         c: {
+           type: 'oauth',
+           email: 'joe@example.test',
+           idToken: 'NEW-FIELD',
+           note: 'some words about it',
+         },
          b: { keyRef: { source: 'env', id: 'LITELLM_KEY_NAME' } },
        },
      })}');`,
@@ -122,7 +127,7 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
   expect(load().sort()).toEqual([
     'DB%2FPASSWORD',
     'DB/PASSWORD',
-    'ENV-IN-CONFIG',
+    'ENV-IN-CONFIG-0123',
     'ENV-VALUE',
     'HEADER-TOKEN',
     'HOOK-TOKEN',
@@ -132,7 +137,7 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
     'PROFILE-KEY',
     'QUERY-KEY',
     'T0123456789ABCDEFGHIJ',
-    'https://hooks.test/services/T0123456789ABCDEFGHIJ?key=QUERY-KEY',
+    'https://hooks.test/services/T0123456789ABCDEFGHIJ?key=QUERY-KEY&next=https%3A%2F%2Fplain.test',
     'postgres://user:DB%2FPASSWORD@db.test/x',
   ]);
   expect(load({ XDG_DATA_HOME: path.join(home, 'data') })).toContain(

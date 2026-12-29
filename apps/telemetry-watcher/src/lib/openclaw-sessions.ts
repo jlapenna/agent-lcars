@@ -318,19 +318,8 @@ const activityRow = z.object({
   traceAt: z.number().nullable(),
 });
 
-/** What a sign-in record holds beside its secrets. `keyRef` and the like name
- * a secret kept elsewhere. */
-const PUBLIC_FIELD = /^(?:type|provider|email|displayName|mode|\w+Ref)$/u;
-
-function credentialFields(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
-  if (typeof value !== 'object' || value === null) return [];
-  return Object.entries(value).flatMap(([name, field]) =>
-    PUBLIC_FIELD.test(name) ? [] : credentialFields(field),
-  );
-}
-
-/** The model sign-ins every OpenClaw agent here keeps in its database. */
+/** The sign-in records every OpenClaw agent here keeps in its database, as
+ * JSON. */
 export function openclawSignIns(stateDirectory: string): string[] {
   if (!fs.existsSync(agentsDirectory(stateDirectory))) return [];
   return agentIds(stateDirectory).flatMap((agentId) =>
@@ -338,7 +327,7 @@ export function openclawSignIns(stateDirectory: string): string[] {
       database
         .prepare('SELECT store_json AS json FROM auth_profile_store')
         .all()
-        .flatMap(({ json }) => credentialFields(JSON.parse(String(json)))),
+        .map(({ json }) => String(json)),
     ),
   );
 }

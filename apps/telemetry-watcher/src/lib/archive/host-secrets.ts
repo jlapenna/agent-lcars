@@ -14,7 +14,6 @@ import {
   hostOpenCodeDatabase,
   openCodeSignIns,
 } from '../opencode-export-capture';
-import { secretsInFile } from '../runner-secrets';
 
 const MIN_SECRET_LENGTH = 8;
 
@@ -28,10 +27,10 @@ const SCOPE_NAME = /^[a-z_-]+(?::[a-z_-]+)+$/su;
  * scope name or a path on this host, and the parts of an address or a header
  * that carry the secret. */
 function secretParts(value: string): string[] {
-  if (SCOPE_NAME.test(value) || value.startsWith('${')) return [];
+  if (SCOPE_NAME.test(value) || /^\$\{[^}]*\}$/u.test(value)) return [];
   if (path.isAbsolute(value) && fs.existsSync(value)) return [];
   const header = /^(?:bearer|basic|token)\s+(\S.*)$/iu.exec(value)?.[1];
-  if (header) return [header];
+  if (header) return secretParts(header);
   if (!/^[a-z][a-z\d+.-]*:\/\//iu.test(value) || !URL.canParse(value))
     return [value];
   const url = new URL(value);
@@ -39,7 +38,9 @@ function secretParts(value: string): string[] {
     url.password,
     // Some services take the key as the user name.
     ...(url.password ? [] : [url.username]),
-    ...[...url.searchParams.values()].map(encodeURIComponent),
+    ...[...url.searchParams].flatMap(([name, item]) =>
+      namedSecret(name, item).map(encodeURIComponent),
+    ),
     url.hash.slice(1),
     ...url.pathname
       .split('/')
@@ -65,35 +66,60 @@ function privateKeys(contents: string): string[] {
   );
 }
 
-const signIn = (contents: string) =>
-  secretsInFile(contents).flatMap(secretParts);
-
-const dotenvValues = (contents: string) =>
-  Object.values(parseEnv(contents)).flatMap((value) =>
-    value ? secretParts(value) : [],
-  );
-
 const SECRET_NAME =
   /(?:token|secret|password|passwd|key|authorization|credentials?|cookie)$/iu;
+const NOT_A_SECRET_NAME = /session_?key$/iu;
 
-/** Secrets written into OpenClaw's settings, rather than named there and kept
- * in `.env`: under a telling name, or any request header or environment
- * variable. */
-function configuredSecrets(contents: string): string[] {
-  const walk = (value: unknown, secret: boolean): string[] => {
-    if (typeof value === 'string') return secret ? secretParts(value) : [];
+/** A value whose name does not tell counts only if it looks random or is an
+ * address that carries a secret: removing an ordinary word or a user's name
+ * would damage every transcript. */
+function namedSecret(name: string, value: string): string[] {
+  const telling = SECRET_NAME.test(name) && !NOT_A_SECRET_NAME.test(name);
+  return telling || /:\/\//u.test(value) || /^(?=.*\d)\S{16,}$/u.test(value)
+    ? secretParts(value)
+    : [];
+}
+
+/** The secrets among a parsed document's strings, by their names. `inside`
+ * limits values with no telling name to those below the names it matches. */
+function documentSecrets(document: unknown, inside?: RegExp): string[] {
+  const walk = (value: unknown, name: string, open: boolean): string[] => {
+    if (typeof value === 'string')
+      return open || SECRET_NAME.test(name) ? namedSecret(name, value) : [];
     if (typeof value !== 'object' || value === null) return [];
     if (Array.isArray(value))
-      return value.flatMap((item) => walk(item, secret));
-    return Object.entries(value).flatMap(([name, item]) => {
-      // `{ source, provider, id }` names a secret kept elsewhere.
-      if (secret && 'source' in value && 'id' in value) return [];
-      const telling = SECRET_NAME.test(name) && !/sessionKey$/iu.test(name);
-      return walk(item, secret || telling || /^(?:headers|env)$/u.test(name));
-    });
+      return value.flatMap((item) => walk(item, name, open));
+    // `{ source, provider, id }` names a secret kept elsewhere.
+    if ('source' in value && 'id' in value) return [];
+    return Object.entries(value).flatMap(([key, item]) =>
+      walk(item, key, open || !!inside?.test(key)),
+    );
   };
-  return walk(JSON5.parse(contents), false);
+  return walk(document, '', inside === undefined);
 }
+
+/** A sign-in file: a JSON document, or one bare credential. */
+function signIn(contents: string): string[] {
+  let document: unknown;
+  try {
+    document = JSON.parse(contents);
+  } catch {
+    // Not JSON.
+  }
+  return typeof document === 'object' && document !== null
+    ? documentSecrets(document)
+    : secretParts(contents.trim());
+}
+
+const dotenvSecrets = (contents: string) =>
+  Object.entries(parseEnv(contents)).flatMap(([name, value]) =>
+    value ? namedSecret(name, value) : [],
+  );
+
+/** Secrets written into OpenClaw's settings, rather than named there and kept
+ * in `.env`. */
+const configuredSecrets = (contents: string) =>
+  documentSecrets(JSON5.parse(contents), /^(?:headers|env)$/u);
 
 const ghTokens = (contents: string) =>
   [...contents.matchAll(/^\s*oauth_token:\s*["']?([^\s"']+)/gmu)].flatMap(
@@ -152,12 +178,9 @@ export function loadHostSecrets(
     [path.join(home, '.gemini/oauth_creds.json'), signIn],
     [path.join(home, '.pi/agent/auth.json'), signIn],
     [path.join(home, '.config/gh/hosts.yml'), ghTokens],
-    [path.join(openclaw, '.env'), dotenvValues],
+    [path.join(openclaw, '.env'), dotenvSecrets],
     [path.join(openclaw, 'openclaw.json'), configuredSecrets],
-    [
-      path.join(openclaw, 'credentials/browser-extension-relay.secret'),
-      secretsInFile,
-    ],
+    [path.join(openclaw, 'credentials/browser-extension-relay.secret'), signIn],
   ];
   const secrets = new Set<string>();
   const inlineKey = env['AGENT_TELEMETRY_WRITER_KEY_JSON'];
@@ -170,7 +193,7 @@ export function loadHostSecrets(
       if (value.length >= MIN_SECRET_LENGTH) secrets.add(value);
   }
   for (const [name, read] of [
-    ['OpenClaw', () => openclawSignIns(openclaw).flatMap(secretParts)],
+    ['OpenClaw', () => openclawSignIns(openclaw).flatMap(signIn)],
     ['OpenCode', () => openCodeSignIns(opencode).flatMap(signIn)],
   ] as const) {
     let values: string[];
