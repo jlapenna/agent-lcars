@@ -1,5 +1,5 @@
 import { SessionDoc, SessionWrite } from '@agent-lcars/telemetry';
-import { FieldValue, Timestamp } from '@google-cloud/firestore';
+import { FieldValue } from '@google-cloud/firestore';
 import { FakeFirestore } from 'firestore-jest-mock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +21,6 @@ function sessionDoc(overrides: Partial<SessionDoc> = {}): SessionDoc {
     liveness: 'live',
     startedAt: '2026-07-10T10:00:00.000Z',
     lastActivityAt: '2026-07-10T10:05:00.000Z',
-    expireAt: '2026-08-09T10:05:00.000Z',
     turns: 1,
     toolCallCounts: {},
     tokens: {
@@ -67,32 +66,6 @@ describe('createFirestoreStore', () => {
       .doc('session-1')
       .get();
     expect(snap.data()?.['spend']).toEqual({ tokens: 180, costUsd: 2.5 });
-  });
-
-  it('writes expireAt as a native Firestore Timestamp, not the ISO string', async () => {
-    const store = createFirestoreStore({ projectId: 'test-project' });
-
-    await store.upsertSession(sessionWrite());
-
-    const snap = await fakeFirestore
-      .collection('sessions')
-      .doc('session-1')
-      .get();
-    expect(snap.data()?.['expireAt']).toBeInstanceOf(Timestamp);
-  });
-
-  it('omits expireAt from the write when the doc has none', async () => {
-    const doc = sessionDoc();
-    delete (doc as Partial<SessionDoc>).expireAt;
-    const store = createFirestoreStore({ projectId: 'test-project' });
-
-    await store.upsertSession({ doc, clearFields: [] });
-
-    const snap = await fakeFirestore
-      .collection('sessions')
-      .doc('session-1')
-      .get();
-    expect(snap.data()).not.toHaveProperty('expireAt');
   });
 
   it('maps clearFields to FieldValue.delete() sentinels in the write', async () => {

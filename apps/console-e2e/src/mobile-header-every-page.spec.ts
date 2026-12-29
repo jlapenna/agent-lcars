@@ -254,6 +254,13 @@ test.describe('shared mobile header on every console page and view @mobile-layou
         await test.step(subpage.path, async () => {
           await page.goto(subpage.path);
           const subnav = page.getByRole('navigation', { name: 'Work pages' });
+          const toggle = subnav.getByRole('button', {
+            name: `Work pages · ${subpage.current}`,
+          });
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          await expect(subnav.getByRole('link')).toHaveCount(0);
+          await toggle.click();
+          await expect(toggle).toHaveAttribute('aria-expanded', 'true');
           const links = subnav.getByRole('link');
           await expect(links).toHaveText([
             'Home',

@@ -124,6 +124,7 @@ describe('ActionItemCard', () => {
       'fetch',
       vi
         .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
         .mockResolvedValueOnce(Response.json(question))
         .mockResolvedValueOnce(
           Response.json({
@@ -152,11 +153,28 @@ describe('ActionItemCard', () => {
         },
       }),
     );
+    const reload = await screen.findByRole('button', {
+      name: 'Reload question',
+    });
+    expect(screen.queryByRole('button', { name: 'Morning' })).toBeNull();
+    vi.mocked(answerGithubDecision).mockClear();
+    vi.mocked(replyToItem).mockClear();
+    fireEvent.click(reload);
     expect(
       await screen.findByRole('button', { name: 'Answer question' }),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Morning' })).toBeNull();
 
+    expect(answerGithubDecision).not.toHaveBeenCalled();
+    expect(replyToItem).not.toHaveBeenCalled();
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([, init]) => JSON.parse(String(init?.body))),
+    ).toEqual([
+      { op: 'read', id: question.id },
+      { op: 'read', id: question.id },
+    ]);
     window.dispatchEvent(new Event('lcars:work-refresh'));
     expect(
       await screen.findByRole('button', { name: 'Morning' }),

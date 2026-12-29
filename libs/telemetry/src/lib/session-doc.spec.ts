@@ -5,8 +5,6 @@ import {
   buildSessionDoc,
   buildSessionWrite,
   canonicalActiveSince,
-  CLI_SESSION_RETENTION_DAYS,
-  ISSUE_AGENT_SESSION_RETENTION_DAYS,
   parseSessionDoc,
 } from './session-doc';
 import { sessionSpendForWrite } from './session-spend';
@@ -105,7 +103,6 @@ describe('buildSessionDoc', () => {
       liveness: 'live',
       startedAt: '2026-07-10T10:00:00.000Z',
       lastActivityAt: '2026-07-10T10:05:00.000Z',
-      expireAt: '2026-08-09T10:05:00.000Z',
       turns: 2,
       toolCallCounts: { Bash: 1 },
       tokens: {
@@ -139,11 +136,6 @@ describe('buildSessionDoc', () => {
       },
     );
 
-    const expectedExpireAt = new Date('2026-07-10T10:05:00.000Z');
-    expectedExpireAt.setUTCDate(
-      expectedExpireAt.getUTCDate() + ISSUE_AGENT_SESSION_RETENTION_DAYS,
-    );
-
     expect(doc).toEqual({
       sessionId: 'session-1',
       source: 'issue-agent',
@@ -152,7 +144,6 @@ describe('buildSessionDoc', () => {
       liveness: 'ended',
       startedAt: '2026-07-10T10:00:00.000Z',
       lastActivityAt: '2026-07-10T10:05:00.000Z',
-      expireAt: expectedExpireAt.toISOString(),
       turns: 2,
       toolCallCounts: { Bash: 1 },
       tokens: {
@@ -270,80 +261,15 @@ describe('buildSessionDoc', () => {
     expect(doc).not.toHaveProperty('artifacts');
   });
 
-  it('computes expireAt as lastActivityAt + CLI_SESSION_RETENTION_DAYS for cli docs', () => {
-    const doc = buildSessionDoc(
-      baseSummary({
-        source: 'cli',
-        lastActivityAt: '2026-01-01T00:00:00.000Z',
+  it('never sets an expiry: session entries are permanent', () => {
+    expect(buildSessionDoc(baseSummary(), 'ended')).not.toHaveProperty(
+      'expireAt',
+    );
+    expect(
+      buildSessionDoc(baseSummary({ source: 'issue-agent' }), 'ended', {
+        runId: 'run-123',
       }),
-      'ended',
-    );
-
-    const expected = new Date('2026-01-01T00:00:00.000Z');
-    expected.setUTCDate(expected.getUTCDate() + CLI_SESSION_RETENTION_DAYS);
-    expect(doc.expireAt).toBe(expected.toISOString());
-  });
-
-  it('computes expireAt as lastActivityAt + ISSUE_AGENT_SESSION_RETENTION_DAYS for issue-agent docs', () => {
-    const doc = buildSessionDoc(
-      baseSummary({
-        source: 'issue-agent',
-        lastActivityAt: '2026-01-01T00:00:00.000Z',
-      }),
-      'ended',
-      { runId: 'run-123' },
-    );
-
-    const expected = new Date('2026-01-01T00:00:00.000Z');
-    expected.setUTCDate(
-      expected.getUTCDate() + ISSUE_AGENT_SESSION_RETENTION_DAYS,
-    );
-    expect(doc.expireAt).toBe(expected.toISOString());
-  });
-
-  it('omits expireAt for a native work item session, which expires when the item closes', () => {
-    const doc = buildSessionDoc(
-      baseSummary({
-        source: 'issue-agent',
-        lastActivityAt: '2026-01-01T00:00:00.000Z',
-      }),
-      'live',
-      { runId: 'run-123', intentId: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r2' },
-    );
-
-    expect(doc).not.toHaveProperty('expireAt');
-  });
-
-  it('keeps the activity-based expireAt for a GitHub-anchored run', () => {
-    const doc = buildSessionDoc(
-      baseSummary({
-        source: 'issue-agent',
-        lastActivityAt: '2026-01-01T00:00:00.000Z',
-      }),
-      'live',
-      { runId: 'run-123', intentId: 'octo/example#3107/r1' },
-    );
-
-    expect(doc.expireAt).toBeDefined();
-  });
-
-  it('omits expireAt instead of throwing when lastActivityAt has no parseable timestamp (cli)', () => {
-    const doc = buildSessionDoc(
-      baseSummary({ source: 'cli', lastActivityAt: '' }),
-      'ended',
-    );
-
-    expect(doc).not.toHaveProperty('expireAt');
-  });
-
-  it('omits expireAt instead of throwing when lastActivityAt has no parseable timestamp (issue-agent)', () => {
-    const doc = buildSessionDoc(
-      baseSummary({ source: 'issue-agent', lastActivityAt: '' }),
-      'ended',
-      { runId: 'run-123' },
-    );
-
-    expect(doc).not.toHaveProperty('expireAt');
+    ).not.toHaveProperty('expireAt');
   });
 
   it('carries lastToolCall/model/permissionMode/title through when present', () => {
@@ -649,24 +575,6 @@ describe('buildSessionWrite', () => {
     expect(write.clearFields).toEqual(
       expect.arrayContaining(['status', 'statusUpdatedAt']),
     );
-  });
-
-  it('never clears expireAt, so a late sidecar write cannot undo the close stamp', () => {
-    for (const write of [
-      buildSessionWrite(baseSummary({ source: 'issue-agent' }), 'ended', {
-        runId: 'run-123',
-        intentId: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1',
-      }),
-      buildSessionWrite(baseSummary({ source: 'cli' }), 'ended', {
-        forceSource: 'issue-agent',
-        repo: { owner: 'jlapenna', name: 'agent-lcars' },
-        runId: 'run-123',
-        intentId: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1',
-      }),
-    ]) {
-      expect(write.doc).not.toHaveProperty('expireAt');
-      expect(write.clearFields).not.toContain('expireAt');
-    }
   });
 
   it('requests a clear even for a runner-mode write that never had a status', () => {

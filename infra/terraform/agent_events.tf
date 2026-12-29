@@ -70,6 +70,21 @@ resource "google_pubsub_subscription_iam_member" "agent_events_host_subscribes" 
   member       = "serviceAccount:${google_service_account.agent_events_host[each.key].email}"
 }
 
+# The host's own transcripts in the session archive. It cannot read them back,
+# or touch another host's.
+resource "google_storage_bucket_iam_member" "agent_events_host_session_archive" {
+  for_each = var.agent_event_delivery_hosts
+
+  bucket = google_storage_bucket.session_archive.name
+  role   = google_project_iam_custom_role.session_archive_host_upload.name
+  member = "serviceAccount:${google_service_account.agent_events_host[each.key].email}"
+  condition {
+    title       = "host-transcripts"
+    description = "Confines ${each.key} to its own folder of the archive."
+    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.session_archive.name}/objects/hosts/${each.key}/\")"
+  }
+}
+
 output "agent_event_deliveries_topic" { value = google_pubsub_topic.agent_event_deliveries.id }
 output "agent_event_host_subscriptions" {
   value = { for host, subscription in google_pubsub_subscription.agent_events_host : host => subscription.id }

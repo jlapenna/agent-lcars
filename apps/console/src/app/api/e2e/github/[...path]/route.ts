@@ -27,7 +27,6 @@ import {
   updateFixtureIssueContent,
   updateFixturePrBranch,
 } from '../../../../../lib/e2e-github-fixtures';
-import { SESSION_EXPIRY_WORKFLOW_FILE } from '../../../../../lib/github-actions-oidc';
 
 /**
  * Stands in for the bounded GitHub REST surface console writes and exact
@@ -289,31 +288,6 @@ export async function POST(
         ),
       },
     });
-  }
-  // Native item closure dispatches session expiry through GitHub. Provider
-  // execution uses QueueExecutor; unknown workflows must stay unhandled.
-  if (
-    path[0] === 'repos' &&
-    path.length === 7 &&
-    path.slice(1, 3).join('/') === controlPlaneRepository() &&
-    path[3] === 'actions' &&
-    path[4] === 'workflows' &&
-    path[5] === SESSION_EXPIRY_WORKFLOW_FILE &&
-    path[6] === 'dispatches'
-  ) {
-    const body = (await req.json()) as {
-      ref?: unknown;
-      inputs?: Record<string, unknown>;
-    };
-    const inputs = body.inputs;
-    return body.ref === 'main' &&
-      typeof inputs?.['item'] === 'string' &&
-      inputs['item'] !== ''
-      ? new NextResponse(null, { status: 204 })
-      : NextResponse.json(
-          { message: 'Invalid session expiry dispatch fixture request' },
-          { status: 422 },
-        );
   }
   if (
     path[0] === 'repos' &&

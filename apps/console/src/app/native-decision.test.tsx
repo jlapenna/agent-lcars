@@ -7,7 +7,8 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { useLayoutEffect } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DecisionRow } from './decision-row';
 import {
@@ -94,6 +95,19 @@ describe('native decision question', () => {
 });
 
 describe('native decision Reply', () => {
+  beforeEach(({ onTestFinished }) => {
+    const read = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        id: card.work.anchor.workId,
+        runId: 'r1',
+        state: 'parked',
+      }),
+    );
+    onTestFinished(() => {
+      read.mockRestore();
+    });
+  });
+
   it('labels a selected automatic wait without presenting a human decision, while allowing an optional reply', () => {
     render(
       <MantineProvider>
@@ -117,7 +131,7 @@ describe('native decision Reply', () => {
       screen.getByRole('textbox', { name: 'Reply to the agent' }),
     ).toBeTruthy();
   });
-  it('shows the decision brief while preserving the full handoff and reply', () => {
+  it('shows the decision brief while preserving the full handoff and reply', async () => {
     render(
       <MantineProvider>
         <NativeDecisionDetail
@@ -136,7 +150,7 @@ describe('native decision Reply', () => {
     );
     expect(screen.getByText('Which storage should I use?')).toBeTruthy();
     expect(
-      screen.getByRole('textbox', { name: 'Reply to the agent' }),
+      await screen.findByRole('textbox', { name: 'Reply to the agent' }),
     ).toBeTruthy();
   });
 
@@ -205,6 +219,7 @@ describe('native decision Reply', () => {
   });
 
   it('submits approval in one click and binds it to the displayed park', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
     const [run] = card.work.runs;
     const reply = vi.fn().mockResolvedValue([null, { resumed: true }]);
     render(
@@ -231,7 +246,18 @@ describe('native decision Reply', () => {
         />
       </MantineProvider>,
     );
-    const button = screen.getByRole('button', { name: 'Approve staging' });
+    const reload = await screen.findByRole('button', {
+      name: 'Reload question',
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Approve staging' }),
+    ).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(reload);
+    const button = await screen.findByRole('button', {
+      name: 'Approve staging',
+    });
+    expect(reply).not.toHaveBeenCalled();
     fireEvent.click(button);
     await waitFor(() => expect(button).toBeDisabled());
     expect(reply).toHaveBeenCalledExactlyOnceWith({
@@ -250,11 +276,11 @@ describe('native decision Reply', () => {
         <NativeDecisionDetail card={card} replyToWorkItem={reply} />
       </MantineProvider>,
     );
-    const choice = screen.getByRole('checkbox', {
+    const choice = await screen.findByRole('checkbox', {
       name: 'Start a new session',
     });
     fireEvent.click(choice);
-    fireEvent.change(screen.getByRole('textbox'), {
+    fireEvent.change(await screen.findByRole('textbox'), {
       target: { value: 'Try a new approach.' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
@@ -279,7 +305,7 @@ describe('native decision Reply', () => {
         </MantineProvider>,
       );
       fireEvent.change(
-        screen.getByRole('textbox', { name: 'Reply to the agent' }),
+        await screen.findByRole('textbox', { name: 'Reply to the agent' }),
         { target: { value: 'Use Firestore.' } },
       );
       fireEvent.click(
@@ -326,7 +352,7 @@ describe('native decision Reply', () => {
         <NativeDecisionDetail card={card} replyToWorkItem={reply} />
       </MantineProvider>,
     );
-    fireEvent.change(screen.getByRole('textbox'), {
+    fireEvent.change(await screen.findByRole('textbox'), {
       target: { value: 'Use Firestore.' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Reply', exact: true }));
@@ -386,7 +412,7 @@ describe('native decision Reply', () => {
         />
       </MantineProvider>,
     );
-    fireEvent.change(screen.getByRole('textbox'), {
+    fireEvent.change(await screen.findByRole('textbox'), {
       target: { value: 'Use Firestore.' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Reply', exact: true }));
@@ -401,13 +427,97 @@ describe('native decision Reply', () => {
     expect(screen.getByRole('textbox')).toHaveValue('Use Firestore.');
   });
 
-  it('withholds Reply for an ungranted principal while preserving the question and history', () => {
+  it('keeps the reply editor focused but blocks submission through a failed live refresh', async () => {
+    const reply = vi.fn();
+    render(
+      <MantineProvider>
+        <NativeDecisionDetail card={card} replyToWorkItem={reply} />
+      </MantineProvider>,
+    );
+    const draft = await screen.findByRole('textbox', {
+      name: 'Reply to the agent',
+    });
+    draft.focus();
+    fireEvent.change(draft, { target: { value: 'Keep this draft' } });
+    const submit = screen.getByRole('button', { name: 'Reply' });
+    expect(submit).toBeEnabled();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await act(async () => {
+      window.dispatchEvent(new Event('lcars:work-refresh'));
+    });
+    expect(draft).toHaveFocus();
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload question' }));
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(draft).toHaveFocus();
+    expect(draft).toHaveValue('Keep this draft');
+    expect(reply).not.toHaveBeenCalled();
+  });
+
+  it('retains the draft when an old question refresh overlaps the decision leaving the queue', async () => {
+    const reply = vi.fn();
+    function Detail({ answered }: { answered: boolean }) {
+      useLayoutEffect(() => {
+        if (answered) window.dispatchEvent(new Event('lcars:work-refresh'));
+      }, [answered]);
+      return (
+        <NativeDecisionDetail
+          card={
+            answered
+              ? {
+                  ...card,
+                  canReply: false,
+                  work: { ...card.work, state: 'running' },
+                }
+              : card
+          }
+          replyToWorkItem={reply}
+        />
+      );
+    }
+    const view = render(
+      <MantineProvider>
+        <Detail answered={false} />
+      </MantineProvider>,
+    );
+    const draft = await screen.findByRole('textbox', {
+      name: 'Reply to the agent',
+    });
+    draft.focus();
+    fireEvent.change(draft, { target: { value: 'Keep my unsent reply' } });
+    view.rerender(
+      <MantineProvider>
+        <Detail answered />
+      </MantineProvider>,
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole('textbox', { name: 'Reply to the agent' }),
+      ).toHaveValue('Keep my unsent reply');
+      expect(draft).toHaveFocus();
+    });
+    expect(
+      screen.getByRole('button', { name: 'Reply', exact: true }),
+    ).toBeDisabled();
+    expect(screen.queryByText('Loading question…')).toBeNull();
+    expect(screen.queryByText('Couldn’t load the question')).toBeNull();
+    expect(reply).not.toHaveBeenCalled();
+  });
+
+  it('withholds Reply for an ungranted principal while preserving the question and history', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
     render(
       <MantineProvider>
         <NativeDecisionDetail card={{ ...card, canReply: false }} />
       </MantineProvider>,
     );
     expect(screen.getByText('Which storage should I use?')).toBeVisible();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t load the question',
+    );
+    expect(
+      screen.getByText(/Reply requires a Work operator grant/),
+    ).toBeVisible();
     // The item summary's title is the pane's one link to the item page.
     expect(
       screen.getByRole('link', { name: 'Choose storage' }),

@@ -2,7 +2,13 @@
 
 import { Button, Stack, Text } from '@mantine/core';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useState,
+  useTransition,
+} from 'react';
 
 import type { ActionItem } from '../../lib/action-items';
 import { repoItemKey } from '../../lib/watched-repo';
@@ -11,7 +17,7 @@ import { AgentOptions } from '../item/reply-context';
 import { ReplyDialog } from '../item/reply-dialog';
 import { LazyConsoleMarkdown } from '../lazy-console-markdown';
 import { NewSessionCheckbox } from '../new-session-checkbox';
-import { AgentForm, openQuestion, useAgentQuestion } from './agent-form';
+import { AgentForm, useAgentQuestion } from './agent-form';
 import { useResolution } from './triage';
 
 export interface Question {
@@ -21,16 +27,34 @@ export interface Question {
   comment?: string;
 }
 
-export function ParkedQuestion({
+// The prompt and the separate action bar must agree on the same read.
+const QuestionContext = createContext<ReturnType<
+  typeof useAgentQuestion
+> | null>(null);
+
+export function QuestionProvider({
   id,
+  runId,
+  children,
+}: {
+  id: string;
+  runId?: string;
+  children: ReactNode;
+}) {
+  const read = useAgentQuestion(id, runId);
+  return <QuestionContext value={read}>{children}</QuestionContext>;
+}
+
+export function ParkedQuestion({
   question,
   label,
 }: {
-  id: string;
   question: Question;
   label: string;
 }) {
-  const asked = openQuestion(useAgentQuestion(id, question.runId));
+  const read = useContext(QuestionContext);
+  if (!read) return null;
+  const { asked, unknown, notice } = read;
   return (
     <section
       aria-label="Decision needed"
@@ -40,7 +64,9 @@ export function ParkedQuestion({
       <div className="desk-question">
         <small>Agent paused · {label}</small>
         {asked ? (
-          <AgentForm view={asked} />
+          <AgentForm view={asked} notice={notice} disabled={unknown} />
+        ) : unknown ? (
+          notice
         ) : (
           <>
             <div className="conversation" style={{ fontWeight: 600 }}>
@@ -83,11 +109,8 @@ export function AnswerAgent({
   const [fresh, setFresh] = useState(false);
   const [feedback, setFeedback] = useState<ActionResult>();
   const [pending, start] = useTransition();
-  const asked = openQuestion(
-    useAgentQuestion(repoItemKey(item.repo, item.number), question.runId),
-  );
-  // The question is answered where it is shown.
-  if (asked) return null;
+  const read = useContext(QuestionContext);
+  if (!read || read.unknown || read.asked) return null;
   if (feedback?.ok) return <Text role="status">{feedback.note}</Text>;
   return (
     <Stack gap="xs">

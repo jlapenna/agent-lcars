@@ -11,7 +11,10 @@ import {
 } from '@agent-lcars/work';
 import { describe, expect, it, vi } from 'vitest';
 
-import { routeAgentEvent } from './agent-event-routing';
+import {
+  routeAgentEvent,
+  routeAgentEventToSubscriptions,
+} from './agent-event-routing';
 import {
   MemoryAgentEventSubscriptionStore,
   type Registration,
@@ -354,6 +357,41 @@ describe('routeAgentEvent', () => {
     ]);
     expect(await store.get('a')).toBeUndefined();
     expect(publish).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('comments from a host preview snapshot', () => {
+  const comment = {
+    ...review,
+    id: 'preview-comment-1',
+    kind: 'comment',
+    occurredAt: '2026-11-25T12:01:00.000Z',
+  };
+
+  it('neither reaches nor ends a watch registered after the comment', async () => {
+    const wait = { kinds: ['comment'], until: 'comment' };
+    const { store, publish, deps } = await seeded(
+      subscription('older'),
+      subscription('newer', {
+        ...wait,
+        createdAt: '2026-11-25T12:02:00.000Z',
+      }),
+      // GitHub reports whole seconds, so this comment may be the newer one.
+      subscription('same-second', {
+        ...wait,
+        createdAt: '2026-11-25T12:01:00.700Z',
+      }),
+    );
+    const candidates = await store.listForKey(comment.key);
+    await routeAgentEventToSubscriptions(comment, candidates, deps, {
+      snapshot: true,
+    });
+    expect(published(publish).map(({ body }) => body.subscriptionId)).toEqual([
+      'older',
+      'same-second',
+    ]);
+    expect(await store.get('newer')).toBeDefined();
+    expect(await store.get('same-second')).toBeUndefined();
   });
 });
 

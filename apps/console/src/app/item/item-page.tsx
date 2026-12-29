@@ -122,6 +122,7 @@ export const ITEM_PAGE = {
 interface Sections {
   summary: ReactNode;
   source?: ReactNode;
+  editor?: ReactNode;
   actions?: ReactNode;
   timeline?: ItemTimelineEvent[];
   history?: ItemView;
@@ -218,6 +219,11 @@ function nativeSections(
     origin: item.origin,
     spec: item.spec,
   });
+  const editable =
+    !item.issue &&
+    !sourceManaged &&
+    item.spec.pipeline !== 'goose' &&
+    canOperate;
   return {
     summary: (
       <WorkItemSummary
@@ -228,16 +234,17 @@ function nativeSections(
     ),
     source: item.issue ? (
       <IssueSourcePanel issue={item.issue} />
-    ) : sourceManaged || item.spec.pipeline === 'goose' || !canOperate ? (
+    ) : !editable ? (
       <div className="conversation">
         <ConsoleMarkdown hideImages>{item.spec.description}</ConsoleMarkdown>
       </div>
-    ) : item.state === 'running' ? undefined : (
+    ) : undefined,
+    editor: editable && (
       <EditWork
         id={item.id}
         title={item.spec.title}
         description={item.spec.description}
-        running={false}
+        running={item.state === 'running'}
         update={updateItem}
       />
     ),
@@ -415,6 +422,7 @@ export function ItemPageContent({
     : { kind: 'work' as const, workId: detail.item.id };
   const source = (
     <>
+      {sections.editor}
       {sections.source && <OpsPanel title="Source">{sections.source}</OpsPanel>}
       {sections.history && <WorkSourceEvents item={sections.history} />}
       {sections.timeline && (

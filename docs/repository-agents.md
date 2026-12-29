@@ -431,6 +431,27 @@ the same runtime or the caller holds wider grants.
   label or closing the issue does not cancel a report. Use Work cancellation
   for that. To request a new proposal after editing, reapply the label.
 
+## Named execution targets
+
+Use the same local name in a job and a workflow. The five fixed coding names
+are reserved. A custom name denotes a directory in the target repository,
+independent of any GitHub label aliases. A label binding does not grant
+execution authority.
+
+The principal needs both the parent operation's permission and
+`work.claw.admit` for the agent's resolved runtime. Check repository access,
+catalog availability, the operator veto, profile principal and harness
+compatibility. Pin the revision, definition digest and runtime at admission.
+Before releasing delayed work check authorization and the current digest
+again. Fail closed on a changed or unavailable target. Never silently choose
+another agent. Use ordinary agent Work and the pinned revision for execution,
+with no caller credentials or permissions added to the agent.
+
+The issue planner returns a JSON proposal for
+[controller review](workflows.md#reviewing-a-proposal). Its output remains
+untrusted report data. A report can suggest agents, but cannot supply
+credentials, a target repository, a linked Work id or execution authority.
+
 ## Admission and delivery
 
 - **Admission:** `POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`

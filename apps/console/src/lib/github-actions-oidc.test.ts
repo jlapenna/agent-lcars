@@ -14,7 +14,6 @@ vi.mock('jose', async (importOriginal) => {
 });
 
 import {
-  assertSessionExpiryOidcClaims,
   assertWorkApiOidcClaims,
   githubActionsWorkSubject,
   verifyWorkApiOidcToken,
@@ -29,52 +28,6 @@ const repository = 'jlapenna/agent-lcars';
 // tests still resolves `controlPlaneRepository()` (the control plane's home)
 // to `repository` above.
 const secondRepo = 'other-org/other-repo';
-
-// The session-expiry workflow, pinned to its own workflow file,
-// dispatch-only.
-const SESSION_EXPIRY_OIDC_AUDIENCE = 'agent-lcars-session-expiry';
-const SESSION_EXPIRY_WORKFLOW_PATH =
-  '.github/workflows/work-session-expiry.yml';
-
-const sessionExpiryClaims = {
-  aud: SESSION_EXPIRY_OIDC_AUDIENCE,
-  repository,
-  repository_id: '1307149765',
-  run_id: '93099054200',
-  job_workflow_ref: `${repository}/${SESSION_EXPIRY_WORKFLOW_PATH}@refs/heads/main`,
-  ref: 'refs/heads/main',
-  event_name: 'workflow_dispatch',
-};
-
-describe('GitHub Actions session-expiry OIDC claims', () => {
-  it('accepts the dispatched expiry workflow on main', () => {
-    expect(
-      assertSessionExpiryOidcClaims(sessionExpiryClaims, repository),
-    ).toEqual({
-      repository,
-      repositoryId: 1_307_149_765,
-      runId: 93_099_054_200,
-    });
-  });
-
-  it.each([
-    [{ ...sessionExpiryClaims, repository: 'attacker/fork' }, 'repository'],
-    [
-      {
-        ...sessionExpiryClaims,
-        job_workflow_ref: `${repository}/.github/workflows/work-session-pin-tick.yml@refs/heads/main`,
-      },
-      'job_workflow_ref',
-    ],
-    [{ ...sessionExpiryClaims, ref: 'refs/heads/feature' }, 'ref'],
-    [{ ...sessionExpiryClaims, event_name: 'schedule' }, 'event_name'],
-    [{ ...sessionExpiryClaims, event_name: 'pull_request' }, 'event_name'],
-  ])('rejects a caller with the wrong %s claim', (claims, field) => {
-    expect(() => assertSessionExpiryOidcClaims(claims, repository)).toThrow(
-      field,
-    );
-  });
-});
 
 // Unlike the reconciler's pinned workflow, Work dispatch admits the caller
 // repository's own protected-main workflows, so maintained automation can

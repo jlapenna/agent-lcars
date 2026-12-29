@@ -177,11 +177,9 @@ describe('IAM contract model', () => {
     ).toEqual(['google_service_account.claude_token_reader.email']);
     expect(everyFile).not.toMatch(/claude-token-reader@/);
 
-    expect(
-      everyFile.match(/google_service_account\.telemetry_writer\.name/g) ?? [],
-    ).toEqual(['google_service_account.telemetry_writer.name']);
-    expect(everyFile).toMatch(
-      /resource "google_service_account_iam_member" "agent_lcars_writer_impersonation" \{[^}]*member\s*=\s*"principalSet:\/\/iam\.googleapis\.com\/\$\{google_iam_workload_identity_pool\.github\.name\}\/attribute\.repository\/\$\{var\.github_owner\}\/\$\{var\.github_repository\}"/s,
+    // No workflow may act as the runners' telemetry identity.
+    expect(everyFile).not.toMatch(
+      /google_service_account\.telemetry_writer\.name/,
     );
   });
 });

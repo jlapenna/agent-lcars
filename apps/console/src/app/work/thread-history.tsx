@@ -4,6 +4,7 @@ import { ConsoleMarkdown } from '../console-markdown';
 import { ExecutionStatus } from '../execution-status';
 import { RelativeTime } from '../relative-time';
 import { clawRoundQuestion } from './event-work';
+import { HumanReply } from './human-reply';
 import { safeHttpUrl } from './safe-url';
 
 /** Quick Task appends its capture metadata to the stored description.
@@ -72,8 +73,10 @@ export function ThreadHistory({ item }: { item: ItemView }) {
   return (
     <ol aria-label="Conversation" className="thread-history">
       {item.runs.map((run, index) => {
+        const clawQuestion = clawRoundQuestion(run);
+        const isReply = clawQuestion === undefined && run.reply !== undefined;
         const request =
-          clawRoundQuestion(run) ??
+          clawQuestion ??
           run.reply ??
           (index === 0
             ? (run.issue?.description ?? requestText(item.spec.description))
@@ -81,6 +84,7 @@ export function ThreadHistory({ item }: { item: ItemView }) {
         return (
           <li
             key={run.runId}
+            data-run-id={run.runId}
             id={index === item.runs.length - 1 ? 'latest-turn' : undefined}
           >
             <div className="thread-meta">
@@ -91,9 +95,14 @@ export function ThreadHistory({ item }: { item: ItemView }) {
             </div>
             <div className="thread-request">
               <strong>
-                {run.reply ? 'Reply' : request ? 'Request' : 'Retry'}
+                {isReply ? 'Reply' : request ? 'Request' : 'Retry'}
               </strong>
-              {request && <ConsoleMarkdown>{request}</ConsoleMarkdown>}
+              {request &&
+                (isReply ? (
+                  <HumanReply text={request} />
+                ) : (
+                  <ConsoleMarkdown>{request}</ConsoleMarkdown>
+                ))}
             </div>
             <div className="thread-response" data-testid="agent-turn">
               <strong>

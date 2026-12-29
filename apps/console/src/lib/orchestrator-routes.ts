@@ -129,11 +129,6 @@ export interface OrchestratorRouteDeps {
   /** Deliberate review holds (code-review policy, hourly review budget) the
    * queue backlog does not count as a provider stall (#4069, #4070). */
   readReviewQueueHolds?: (now: string) => Promise<ReviewQueueHolds>;
-  /** Dispatches `work-session-expiry.yml` for a native item whose open/
-   * closed state changed outside the outbox: a parked item's close (no run
-   * settles) or a closed item's reopen. The workflow applies whatever state
-   * it then reads. Never rejects. */
-  expireItemSessions?: (workId: string) => Promise<void>;
   recoverStaleLcarsApproval?: (input: DismissedLcarsApproval) => Promise<void>;
   /** Withdraws one review as the LCARS reviewer App. */
   dismissPullRequestReview?: (input: {

@@ -87,6 +87,7 @@ export interface AgentEventsContext {
   routeGithubEvent: (
     event: AgentEvent,
     host: string,
+    createdCommentId?: string,
   ) => Promise<{ eventId: string; deliveries: readonly { outcome: string }[] }>;
 }
 
@@ -692,11 +693,15 @@ export const agentEventsRouter = os.router({
       const routed = await context.routeGithubEvent(
         { ...event, link: `https://github.com/${repository}/pull/${number}` },
         host,
+        event.kind === 'comment' ? input.createdCommentId : undefined,
       );
       return {
         eventId: routed.eventId,
         delivered: routed.deliveries.filter((d) => d.outcome === 'published')
           .length,
+        ...(routed.deliveries.some((d) => d.outcome === 'receipt-pending') && {
+          receiptPending: true as const,
+        }),
       };
     },
   ),

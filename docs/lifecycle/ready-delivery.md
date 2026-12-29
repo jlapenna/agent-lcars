@@ -47,7 +47,7 @@ target, drops the binding. There is no runtime-receipt state; a WorkSpec's
 legacy `deliveryRuntime` field is accepted and ignored.
 
 Native logical completion emits a distinct `delivery-outcome/<runId>` event
-through the existing outcome outbox and session-expiry owner. The original
+through the existing outcome outbox. The original
 execution result and settled report event remain unchanged. Native webhooks
 receive this event ID as their idempotency key, so delivery retries cannot
 replay the earlier execution outcome.

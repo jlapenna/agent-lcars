@@ -217,6 +217,32 @@ a.pull, button.pull { position: relative }
 .filter-note + .section { padding-top: 12px }
 .filter-note span { overflow-wrap: anywhere }
 
+/* Queue and repository choices. The rail shows them directly from 64em, and
+   the header's repository menu from 48em. Below that both fold behind one
+   control that names the current scope. */
+.scope-bar { padding-top: 12px }
+.scope-bar .disclose { display: none }
+.queues { display: flex; flex-wrap: wrap; gap: 2px }
+.queues a { display: flex; align-items: center; min-height: var(--target-min); padding: 6px 12px; color: var(--muted); font-weight: 500 }
+.queues a:hover { background: var(--surface-tint-strong); color: var(--ink-on-muted) }
+.queues a[aria-current] { color: var(--fg); box-shadow: inset 0 -3px var(--accent) }
+.scope-bar .field { display: none }
+@media (width >= 64em) { .scope-bar { display: none } }
+@media (width < 48em) {
+  .topnav #scope { display: none }
+  #more { margin-left: 0 }
+  .scope-bar .disclose { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--target-min); padding: 8px 12px; border: 1px solid var(--edge); text-align: left; font-size: var(--text-lg); line-height: 1.3 }
+  .disclose:hover { background: var(--surface-tint-strong) }
+  .disclose span { flex: none; color: var(--muted); font: 600 var(--text-sm)/1.3 var(--font-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase }
+  .disclose b { min-width: 0; font-weight: 500; overflow-wrap: anywhere }
+  .disclose svg { margin-left: auto }
+  .disclose[aria-expanded=true] svg { transform: rotate(180deg) }
+  .disclose[aria-expanded=false] + .scope-panel { display: none }
+  .scope-panel { display: grid; gap: 12px; padding-top: 8px }
+  .queues { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)) }
+  .scope-bar .field { display: flex }
+}
+
 /* Focused task and linked output */
 #workspace:has(.detail) .container { max-width: none }
 .task-body { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start }
@@ -266,6 +292,10 @@ a.pull, button.pull { position: relative }
 .change p { max-width: 68ch; font-size: var(--text-lg) }
 .change ul { padding-inline-start: 1.25rem; margin-block: 8px 16px; max-width: 72ch }
 .change p + p { margin-top: 8px }
+.change .update-text { white-space: pre-line }
+.update-text.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+.btn.toggle-update { margin-top: 6px; padding-inline: 0; color: var(--accent-ink) }
+.btn.toggle-update:hover { border-color: transparent; color: var(--fg); text-decoration: underline; text-underline-offset: 4px }
 .delivery { padding: 16px 0; border-bottom: 1px solid var(--border) }
 .delivery h3 { font: 600 var(--text-lg)/1.4 var(--font-display); text-transform: uppercase; letter-spacing: var(--tracking-display) }
 .delivery .row-between { flex-wrap: wrap; gap: 4px 12px }
@@ -299,6 +329,20 @@ a.pull, button.pull { position: relative }
 .turn p, .result p, .dialog-body p { font-size: var(--text-lg); line-height: 1.6; white-space: pre-wrap; max-width: 72ch }
 .turn p { margin-top: 8px }
 .turn h3 { font-weight: 600 }
+.round-mark { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding-block: 12px 0 }
+.round-mark:focus, .turn:focus, .task-status:focus { outline: none }
+.round-mark:focus-visible, .turn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+.thread > .round-mark + .turn { padding-top: 8px }
+.round-mark h3 { font: 600 var(--text-lg)/1.4 var(--font-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase }
+.jump { display: inline-flex; align-items: center; min-height: var(--target-min); color: var(--accent-ink) }
+.round-mark h3 .jump { color: var(--fg) }
+.jump:hover { text-decoration: underline; text-underline-offset: 4px }
+.thread-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px }
+.answer { margin-top: 8px; max-width: 72ch; font-size: var(--text-lg); line-height: 1.6 }
+.turn .answer p { margin: 0; font-weight: 500 }
+.answer dl { display: grid; grid-template-columns: fit-content(45%) minmax(0,1fr); gap: 6px 24px; margin: 10px 0 0 }
+.answer dt { color: var(--muted) }
+.answer dd { margin: 0; white-space: pre-wrap }
 .avatar { width: 32px; height: 32px; border: 1px solid var(--edge); display: grid; place-items: center; border-radius: var(--radius); color: var(--muted) }
 .avatar .signal { width: 22px; gap: 2px }
 .result { padding-top: 24px }
@@ -370,6 +414,7 @@ summary:hover { color: var(--fg) }
   .sub { column-gap: 8px }
   .section, .section + .section { padding-top: 16px }
   .turn { gap: 10px; padding-block: 18px }
+  .answer dl { column-gap: 16px }
   .detail { padding-top: 12px }
 }
 @media (max-height: 42em) {
@@ -462,7 +507,13 @@ const samples = [
   {id:283,repo:1,issue:731,kind:'review',age:'18m',title:'Rotate backup snapshots',
     request:'Trim old snapshots on the backup host without removing the last good copy.',
     message:'Can I keep daily snapshots for 30 days instead of 14?',
-    context:'The weekly job can miss a run when the host sleeps. A 30-day window leaves more recovery points. The last verified snapshot will always be kept.'},
+    context:'The weekly job can miss a run when the host sleeps. A 30-day window leaves more recovery points. The last verified snapshot will always be kept.',
+    turns:[
+      {who:'You',text:'Trim old snapshots on the backup host without removing the last good copy.',at:'08:10'},
+      {who:'Agent',at:'08:24',text:'Daily snapshots older than 14 days can go. The newest verified snapshot is excluded from every cleanup. I listed what would be removed and deleted nothing.'},
+      {who:'You',round:true,at:'08:31',text:'Check that against the weekly backup before you remove anything.'},
+      {who:'Agent',at:'08:52',text:'Can I keep daily snapshots for 30 days instead of 14?\n\nThe weekly job can miss a run when the host sleeps. A 30-day window leaves more recovery points. The last verified snapshot will always be kept.'}
+    ]},
   {id:282,repo:2,kind:'failed',age:'42m',title:'Update the release workflow',
     request:'Update the release workflow to use the shared version check. Run the release tests before opening a pull request.',
     message:'Release tests failed to start',context:'The dependency download timed out before the test suite started. No changes were published. Retry to run the same request again.'},
@@ -482,6 +533,21 @@ const samples = [
     request:'Use the checkout’s actual branch when the git directory is a file.',
     message:'Branch detection now uses Git’s symbolic reference. I tested a linked checkout and a detached HEAD.',
     file:'src/current-branch.ts',before:'const branch = readHead(".git/HEAD");',after:'const branch = git("branch", "--show-current").trim();'},
+  {id:286,repo:1,kind:'done',age:'25m',type:'Report',title:'Choose where build artifacts are stored',
+    request:'Compare local and remote storage for build artifacts. Recommend one, and don’t change anything yet.',
+    message:'The remote store is ready to switch on. Release builds restore cleanly. Nightly restores and the first cleanup are still unverified.',
+    summary:'The remote store is ready to switch on, with two checks still unverified. Release builds upload, restore and match their checksums.\n\nMoving to 30 days of retention needs about 210 GB, well inside the current limit. The local copy stays in place until the switch is confirmed, so going back means changing one setting.\n\nNot verified: a nightly build has not been restored yet, because the first one uploads tonight. The first cleanup run is also untested. It is due in 30 days, and it could remove a release build if the keep rule is wrong.',
+    turns:[
+      {who:'You',text:'Compare local and remote storage for build artifacts. Recommend one, and don’t change anything yet.',at:'09:04'},
+      {who:'Agent',at:'09:21',text:'Local storage is faster to write and costs nothing extra, but it fills up about every three weeks. When it does, someone deletes old builds by hand, and twice this quarter that removed a build a rollback needed.\n\nThe remote store adds around 40 seconds to each build. It keeps builds through a host rebuild and can expire old ones on a schedule.\n\nI recommend the remote store. Before I plan the move I need to know how long to keep builds and which existing ones to copy.'},
+      {who:'You',round:true,at:'09:40',text:JSON.stringify({question:'Where should build artifacts live, and for how long?',action:'Use the remote store',values:{retention:'30 days',keep_release_builds:true,copy_existing_builds:['Release','Nightly'],pause_builds_during_copy:false}})},
+      {who:'Agent',at:'10:12',text:'I planned the move around those answers. Builds keep running while the copy happens, so new artifacts are written to both stores until it finishes.\n\nRelease builds go first because rollbacks depend on them. Nightly builds follow, newest first. Each file is compared by checksum after it lands, and a mismatch is copied again before the run continues.\n\nThirty days of nightly builds plus every release comes to about 210 GB.'},
+      {who:'You',round:true,at:'10:30',text:'That works. Copy the release builds only for now, and tell me whether a rollback would be slower.'},
+      {who:'Agent',at:'11:18',text:'All release builds are copied and every checksum matches. Nothing was removed from local storage.\n\nA rollback takes about 25 seconds longer, because the build is downloaded before it starts. Keeping the two most recent releases on the host would remove that delay for the usual case.'},
+      {who:'You',round:true,at:'11:32',text:'Keep the two most recent releases local. Then test a restore and tell me what is left before we switch.'},
+      {who:'Agent',at:'12:05',text:'The two most recent releases now stay on the host. I restored three release builds from the remote store, and each one matched its checksum and started.\n\nTwo things are still unverified. No nightly build has been restored, because the first one uploads tonight. The first cleanup run is due in 30 days and has not been tested.\n\nThe switch is one setting. Local storage is unchanged, so you can go back the same way.'}
+    ],
+    report:[['Recommendation','Switch builds to the remote store and keep the two most recent releases on the host.'],['Verification','Three release builds were restored, matched their checksums and started.'],['Still unverified','Restoring a nightly build, and the first cleanup run.']]},
   {id:277,repo:0,kind:'done',age:'3h',type:'Report',title:'Audit slow console queries',
     request:'Identify which query holds up the first render of Work. Recommend a smaller read.',
     message:'The work list loads each item’s full conversation before it can display the title. The report traces the read and proposes a smaller response.',
@@ -511,7 +577,7 @@ const deliveries={
     evidence:{revision:'a70c349',at:'2026-12-22T18:42:00Z',date:'22 Dec 2026 · 18:42 UTC',
       observation:'The running sync-padd uploader reported the merge revision. A partial download stayed out of the upload queue until it was renamed.'}}
 };
-const storageKey = 'lcars.developer-work.v3';
+const storageKey = 'lcars.developer-work.v5';
 let local = true;
 function read(){
   try {
@@ -535,7 +601,8 @@ const ageOf = t => {
   const m=Math.floor((Date.now()-t.updated)/60000);
   return m<1?'now':m<60?m+'m':m<1440?Math.floor(m/60)+'h':Math.floor(m/1440)+'d';
 };
-let active='overview', repo=-1, query='', selected, output, collapsed=new Set(), timer, menuButton, listY=0;
+let active='overview', repo=-1, query='', selected, output, collapsed=new Set(), timer, menuButton, listY=0, scopeOpen=false, keepScope=false;
+const expanded=new Set();
 function notify(message){
   clearTimeout(timer);
   $('#notice').textContent=message+(local?' · Simulated':' · Simulated in this tab');
@@ -545,7 +612,7 @@ function url(view=active,r=repo,id='',artifact=false,q=query){
   const params=new URLSearchParams();
   if(repos[r])params.set('repo',repos[r]);
   if(q)params.set('q',q);
-  return `#${view}${id?'/'+id:''}${artifact?'/output':''}${params.size?'?'+params:''}`;
+  return `#${view}${id?'/'+id:''}${artifact?'/'+(artifact===true?'output':artifact):''}${params.size?'?'+params:''}`;
 }
 function go(hash){
   if(location.hash===hash)render();
@@ -573,6 +640,15 @@ function rail(){
     ${links.map(([to,mark,label])=>`<a class="navlink" data-od-id="automation-${to}" href="./fleet-console.html#work/${to}" target="_blank" rel="noopener">${icon(mark)}${label}</a>`).join('')}
     <a class="navlink" data-od-id="diagnostics" href="./fleet-console.html#deck" target="_blank" rel="noopener">${icon('diagnostics')}Diagnostics${icon('arrow')}</a></footer>
   </div>`;
+}
+function scopeBar(){
+  const label=`${views[active]} · ${repos[repo]||'All repositories'}`;
+  return `<div class="scope-bar" data-od-id="work-scope">
+    <button type="button" class="disclose" data-od-id="work-scope-toggle" data-action="scope" aria-expanded="${scopeOpen}" aria-controls="scope-panel"><span>Scope</span><b>${label}</b>${icon('down')}</button>
+    <div class="scope-panel" id="scope-panel">
+      <nav class="queues" aria-label="Queue" data-od-id="work-queues">${Object.entries(views).map(([v,name])=>`<a href="${escapeText(url(v))}" data-od-id="queue-view-${v}" ${v===active?'aria-current="page"':''}>${name}</a>`).join('')}</nav>
+      <div class="field"><label for="scope-repo">Repository</label><select class="input" id="scope-repo" data-od-id="work-repository">${['All repositories',...repos].map((name,i)=>`<option value="${i-1}" ${i-1===repo?'selected':''}>${name}</option>`).join('')}</select></div>
+    </div></div>`;
 }
 function reference(t){
   return `<span class="ref">${icon('repo')}${repos[t.repo]} <span class="num">${source(t)}</span></span>`;
@@ -628,16 +704,45 @@ function list(){
     return tasks.length?group(g,tasks):'';
   }).join('');
   const note=query?`<div class="row filter-note"><span>Search results for “${escapeText(query)}”</span><button data-action="clear" data-od-id="clear-search" class="btn btn-ghost">${icon('close')}Clear search</button></div>`:'';
-  return note+(content||`<section class="section blank" data-od-id="empty"><h2 data-od-id="empty-title">${views[active]}</h2><p>${query?'No matching tasks.':active==='needs'?'Nothing needs you.':'No tasks in this view.'}</p><button class="btn btn-secondary" data-od-id="show-all" data-action="show-all">Show all work</button></section>`);
+  return scopeBar()+note+(content||`<section class="section blank" data-od-id="empty"><h2 data-od-id="empty-title">${views[active]}</h2><p>${query?'No matching tasks.':active==='needs'?'Nothing needs you.':'No tasks in this view.'}</p><button class="btn btn-secondary" data-od-id="show-all" data-action="show-all">Show all work</button></section>`);
+}
+// Only the published answer envelope is projected. Any other text, including
+// other JSON, is shown as it was written.
+function formAnswer(text){
+  let data;
+  try{data=JSON.parse(text)}catch{return ''}
+  const plain=v=>v&&typeof v==='object'&&!Array.isArray(v);
+  const scalar=v=>['string','number','boolean'].includes(typeof v);
+  if(!plain(data)||!Object.keys(data).every(key=>['question','action','values'].includes(key)))return '';
+  const {question,action,values}=data;
+  if(typeof question!=='string'||!question.trim()||(action!==undefined&&typeof action!=='string')||!plain(values))return '';
+  if(!Object.values(values).every(v=>scalar(v)||(Array.isArray(v)&&v.every(scalar))))return '';
+  const read=v=>Array.isArray(v)?v.map(read).join(', ')||'None':v===true?'Yes':v===false?'No':v===''?'Not given':String(v);
+  const label=key=>{const words=/\s/.test(key)?key:key.replace(/[_-]+/g,' ');return words.charAt(0).toUpperCase()+words.slice(1)};
+  const rows=[...(action?[['Chosen action',action]]:[]),...Object.entries(values).map(([key,v])=>[label(key),read(v)])];
+  return `<div class="answer" data-od-id="form-answer"><p>${escapeText(question)}</p>${rows.length?`<dl>${rows.map(([key,v])=>`<dt>${escapeText(key)}</dt><dd>${escapeText(v)}</dd>`).join('')}</dl>`:''}</div>`;
 }
 function turn({who,text,at},index){
-  return `<article class="turn" data-od-id="turn-${index}"><div class="avatar">${who==='You'?icon('user'):signal}</div><div><div class="row"><h3>${escapeText(who)}</h3>${at?`<span class="meta num">${escapeText(at)}</span>`:''}</div><p>${escapeText(text)}</p></div></article>`;
+  return `<article class="turn" id="turn-${index}" tabindex="-1" data-od-id="turn-${index}"><div class="avatar">${who==='You'?icon('user'):signal}</div><div><div class="row"><h3>${escapeText(who)}</h3>${at?`<span class="meta num">${escapeText(at)}</span>`:''}</div>${who==='You'&&formAnswer(text)||`<p>${escapeText(text)}</p>`}</div></article>`;
 }
+function turnsOf(t){
+  const turns=t.turns?[...t.turns]:[{who:'You',text:t.request}];
+  if(!t.turns&&t.message)turns.push({who:'Agent',text:t.message+(t.context?'\n\n'+t.context:''),at:t.age});
+  return [...turns,...(t.thread||[])];
+}
+// The first request opens round 1. A reply that starts another run opens the next.
+const roundsOf = t => 1+turnsOf(t).filter(item=>item.round).length;
+const jump = (t,part,label) => `<a class="jump" data-od-id="jump-${part}" href="${escapeText(url(active,repo,t.id,part))}">${label}</a>`;
 function conversation(t){
-  const turns=[{who:'You',text:t.request}];
-  if(t.message)turns.push({who:'Agent',text:t.message+(t.context?'\n\n'+t.context:''),at:t.age});
-  turns.push(...(t.thread||[]));
-  return turns.map(turn).join('');
+  const total=roundsOf(t);
+  let round=0;
+  return turnsOf(t).map((item,index)=>{
+    if(index&&!item.round)return turn(item,index);
+    round++;
+    if(total===1)return turn(item,index);
+    const links=round===total?jump(t,'round-1','Original request')+jump(t,'status','Status and actions'):'';
+    return `<div class="round-mark" id="round-${round}" data-od-id="round-${round}" tabindex="-1"><h3 data-od-id="round-heading-${round}"><a class="jump" href="${escapeText(url(active,repo,t.id,'round-'+round))}">Round ${round} of ${total}</a></h3>${links}</div>`+turn(item,index);
+  }).join('');
 }
 function queuePosition(t){
   if(active!=='needs'||!t||output)return;
@@ -709,6 +814,7 @@ function nextActions(t){
   return primary||link?`<div class="actions">${primary}${follow}${link}</div>`:'';
 }
 function changed(t){
+  if(t.summary&&t.kind==='done')return t.summary;
   const info=deliveries[t.pr];
   if(info?.failedCheck)return info.failedCheck.name+' failed on PR #'+t.pr+'. '+info.failedCheck.reason;
   if(info?.merge==='Merged')return 'PR #'+t.pr+' merged. The watcher now skips temporary files. '+(t.verified?'Production matches the merged revision.':'Deployment is still unknown.');
@@ -735,6 +841,14 @@ function decision(t){
     <p>The agent is still paused. Send instructions to continue.</p>
   </div>${nextActions(t)}</div>`;
 }
+// A question always shows whole. Any other update starts at three lines.
+function update(t){
+  const text=escapeText(changed(t));
+  if(stageOf(t)==='needs'&&t.kind!=='failed')return `<p>${text}</p>`;
+  const open=expanded.has(t.id);
+  return `<p class="update-text${open?'':' short'}" id="update-text" data-od-id="update-text">${text}</p>
+    <button type="button" class="btn toggle-update" data-od-id="toggle-update" data-action="toggle-update" aria-expanded="${open}" aria-controls="update-text">${open?'Show less':'Show full update'}</button>`;
+}
 function detail(t){
   const artifact=t.pr?'Pull request #'+t.pr:'Report';
   const summary=output?`${artifact} · ${t.title}`:t.title;
@@ -749,13 +863,13 @@ function detail(t){
         ${t.branch?`<p class="meta">Base branch · ${escapeText(t.branch)}</p>`:''}
       </div>
       <div class="task-body" data-od-id="task-body">
-        <aside class="task-status" data-od-id="task-status" aria-label="Task status">
-          ${t.kind==='ask'&&t.options?decision(t):`<div class="change" data-od-id="latest-change"><div><h3 data-od-id="change-heading">What changed</h3><p>${escapeText(changed(t))}</p></div>${nextActions(t)}</div>`}
+        <aside class="task-status" id="status" tabindex="-1" data-od-id="task-status" aria-label="Task status">
+          ${t.kind==='ask'&&t.options?decision(t):`<div class="change" data-od-id="latest-change"><div><h3 data-od-id="change-heading">What changed</h3>${update(t)}</div>${nextActions(t)}</div>`}
           ${deliveryStrip(t)}
           ${origins(t)}
         </aside>
         <div class="task-main" data-od-id="task-main">
-          ${output?result+`<a class="btn btn-ghost back" data-od-id="conversation" href="${escapeText(url(active,repo,t.id))}">${icon('back')}View conversation</a>`:`<div class="thread" data-od-id="conversation-thread"><h3 class="thread-title" data-od-id="thread-title">Conversation</h3>${conversation(t)}</div>`}
+          ${output?result+`<a class="btn btn-ghost back" data-od-id="conversation" href="${escapeText(url(active,repo,t.id))}">${icon('back')}View conversation</a>`:`<div class="thread" data-od-id="conversation-thread"><div class="thread-head"><h3 class="thread-title" data-od-id="thread-title">Conversation</h3>${roundsOf(t)>1?jump(t,'round-'+roundsOf(t),'Latest round'):''}</div>${conversation(t)}</div>`}
         </div>
       </div>
     </section>`;
@@ -763,11 +877,76 @@ function detail(t){
 // Keep short panels in reach. Longer ones scroll with the document, including their evidence.
 function fitStatus(){
   const panel=main.querySelector('.task-status');
-  if(panel)panel.classList.toggle('fits',panel.offsetHeight+$('.topnav').offsetHeight+32<=window.innerHeight);
+  if(!panel)return;
+  const text=panel.querySelector('.update-text.short');
+  if(text)panel.querySelector('.toggle-update').hidden=text.scrollHeight<=text.clientHeight+1;
+  panel.classList.toggle('fits',panel.offsetHeight+$('.topnav').offsetHeight+32<=window.innerHeight);
 }
+function toggleUpdate(button){
+  const panel=button.closest('.task-status'), text=$('#update-text');
+  const open=!expanded.has(selected.id), pinned=getComputedStyle(panel).position==='sticky', from=positionNow();
+  expanded[open?'add':'delete'](selected.id);
+  text.classList.toggle('short',!open);
+  button.setAttribute('aria-expanded',String(open));
+  button.textContent=open?'Show less':'Show full update';
+  fitStatus();
+  // A pinned panel that outgrows the window goes back to the top of the page.
+  // Follow it there, then return the reader to their place on Show less.
+  if(open&&pinned&&!panel.classList.contains('fits')){
+    readFrom=from;
+    window.scrollTo(0,window.scrollY+panel.getBoundingClientRect().top-readingLine());
+  }else if(!open&&readFrom){
+    moveTo(readFrom);readFrom=undefined;
+  }
+}
+
+// Each task keeps its reading position for the life of the tab: the message at
+// the top of the view and how far into it, so changes above don't move it.
+const readingKey='lcars.developer-work.reading';
+let reading={}, readFrom, readingTimer;
+try{reading=JSON.parse(sessionStorage.getItem(readingKey))||{}}catch{}
+const readingLine=()=>$('.topnav').offsetHeight+8;
+function keepReading(){
+  clearTimeout(readingTimer);
+  try{sessionStorage.setItem(readingKey,JSON.stringify(reading))}catch{}
+}
+function positionNow(){
+  const line=readingLine();
+  const at=[...main.querySelectorAll('.round-mark,.turn')].filter(el=>el.getBoundingClientRect().top<=line+1).pop();
+  return at?{at:at.dataset.odId,offset:at.getBoundingClientRect().top-line}:{y:window.scrollY};
+}
+function moveTo(place){
+  const el=place.at&&main.querySelector(`[data-od-id="${CSS.escape(place.at)}"]`);
+  window.scrollTo(0,el?window.scrollY+el.getBoundingClientRect().top-readingLine()-place.offset:place.y||0);
+}
+function remember(){
+  // While the address already names another page, a scroll is not the reader's.
+  if(!selected||output||modal.open||location.hash.slice(1).split('?')[0].split('/')[1]!==String(selected.id))return;
+  reading[selected.id]=positionNow();
+  clearTimeout(readingTimer);
+  readingTimer=setTimeout(keepReading,150);
+}
+// A followed link to a message wins over the saved place. A reload or redraw
+// keeps the place, even while the address still names a message. An open
+// question is the way in to its task, so only other tasks start at the end.
+function openAt(anchor,follow){
+  if(!follow&&reading[selected.id])anchor='';
+  const target=anchor?document.getElementById(anchor):null;
+  const total=roundsOf(selected);
+  if(anchor==='status')window.scrollTo(0,0);
+  else if(target)moveTo({at:target.dataset.odId,offset:0});
+  else if(reading[selected.id])moveTo(reading[selected.id]);
+  else if(total>1&&!['ask','review'].includes(selected.kind))moveTo({at:'round-'+total,offset:0});
+  else window.scrollTo(0,0);
+  target?.focus({preventScroll:true});
+  remember();
+}
+window.addEventListener('scroll',remember,{passive:true});
+window.addEventListener('pagehide',keepReading);
 const panelSize=new ResizeObserver(fitStatus);
 window.addEventListener('resize',fitStatus);
-function render(){
+// `follow` is set for navigation. A redraw in place never re-applies an anchor.
+function render(follow=false){
   closeMenu();
   dismissDrawer();
   if(modal.open)modal.close();
@@ -780,6 +959,8 @@ function render(){
   $('#rail').innerHTML=rail();
   $('#scope').innerHTML=icon('repo')+`<span>${repos[repo]||'All repositories'}</span>`+icon('down');
   panelSize.disconnect();
+  if(prior!==selected)readFrom=undefined;
+  history.scrollRestoration=selected?'manual':'auto';
   main.innerHTML=selected?detail(selected):list();
   if(selected)panelSize.observe(main.querySelector('.task-status'));
   document.title=(selected?.title||'Work')+' · LCARS';
@@ -787,7 +968,13 @@ function render(){
   const returning=prior&&!selected&&scoped(prior);
   const target=returning&&main.querySelector(`[data-od-id="open-${prior.id}"]`);
   (target||main).focus({preventScroll:true});
-  window.scrollTo(0,target?listY:0);
+  fitStatus();
+  if(selected&&!output)openAt(/^((round|turn)-\d+|status)$/.test(part||'')?part:'',follow);
+  else window.scrollTo(0,target?listY:0);
+}
+function setScope(open){
+  scopeOpen=open;
+  $('.disclose').setAttribute('aria-expanded',String(open));
 }
 function closeMenu(focus=false){
   if(!menuButton)return;
@@ -802,7 +989,7 @@ function toggleMenu(button){
   menuButton=button;
   const link=(action,label,glyph,key='')=>`<button data-od-id="option-${action}" class="row menu-item" data-action="${action}">${icon(glyph)}${label}${key?`<kbd>${key}</kbd>`:''}</button>`;
   menu.innerHTML=button.id==='scope'?['All repositories',...repos].map((name,i)=>`<a class="row menu-item" data-od-id="choose-${i}" href="${escapeText(url(active,i-1))}">${name}${i-1===repo?icon('check'):''}</a>`).join(''):
-    `<div class="menu-info">Local demo · Example data</div>${link('search','Search work','search','/')}${link('reset','Reset demo','retry')}`;
+    `<div class="menu-info">Local demo · Example data</div>${selected&&!output?link('add-round','Add a sample round','progress'):''}${link('search','Search work','search','/')}${link('reset','Reset demo','retry')}`;
   menu.hidden=false;
   button.setAttribute('aria-expanded','true');
   const box=button.getBoundingClientRect();
@@ -908,7 +1095,7 @@ function resume(t,text,status){
   const queue=queuePosition(t);
   t.thread ||= [];
   const at=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-  t.thread.push({who:'You',text,at});
+  t.thread.push({who:'You',text,at,round:true});
   t.kind='running';t.updated=Date.now();t.stage=status;
   state.items=[t,...state.items.filter(item=>item.id!==t.id)];
   collapsed.delete('progress');save();
@@ -923,6 +1110,13 @@ function resume(t,text,status){
     }else render();
   }else render();
   notify(feedback+' · '+source(t));
+}
+// Stands in for a round that arrives from elsewhere while the task is open.
+function addRound(t){
+  const at=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  (t.thread ||= []).push({who:'You',text:'Is anything still open?',at,round:true},
+    {who:'Agent',text:'Nothing has changed since the last update. The open points listed there still stand.',at});
+  t.updated=Date.now();save();render();notify('Round '+roundsOf(t)+' added below. Your place is kept');
 }
 function steer(t){
   const key='reply-'+t.id;
@@ -990,6 +1184,11 @@ function dismissDrawer(){
   if(drawer.firstElementChild)$('#rail').replaceChildren(drawer.firstElementChild);
 }
 document.addEventListener('change',e=>{
+  if(e.target.id==='scope-repo'){
+    // Stays open: arrow keys change a closed select one option at a time.
+    go(url(active,+e.target.value));
+    keepScope=true;
+  }
   if(e.target.id==='advance'){state.advance=e.target.checked;save()}
 });
 document.addEventListener('click',e=>{
@@ -1002,7 +1201,7 @@ document.addEventListener('click',e=>{
   if(el.matches('a')){
     if(!selected&&el.closest('.log-row'))listY=window.scrollY;
     if(el.closest('.rail-body')||wasMenu)collapsed.clear();
-    if(el.hash===location.hash&&!el.target){e.preventDefault();render()}
+    if(el.hash===location.hash&&!el.target){e.preventDefault();render(true)}
     if(el.classList.contains('lcars-skip-link')){e.preventDefault();main.focus();window.scrollTo(0,0)}
     return;
   }
@@ -1010,6 +1209,9 @@ document.addEventListener('click',e=>{
   const t=byId(id);
   switch(action){
     case 'create':newWork();break;
+    case 'scope':setScope(!scopeOpen);break;
+    case 'toggle-update':toggleUpdate(el);break;
+    case 'add-round':addRound(selected);break;
     case 'verify':{
       const info=deliveries[selected?.pr];
       if(info?.merge!=='Merged'||!info.evidence)break;
@@ -1035,7 +1237,7 @@ document.addEventListener('click',e=>{
     }
     case 'reset':
       showDialog('Reset demo?',`<p>Restore the sample tasks and remove your local changes and drafts?</p>`,'Reset demo',()=>{
-        state={items:structuredClone(samples),drafts:{}};save();collapsed.clear();go('#overview');notify('Example tasks restored');
+        state={items:structuredClone(samples),drafts:{}};save();reading={};keepReading();expanded.clear();collapsed.clear();go('#overview');notify('Example tasks restored');
       });
   }
 });
@@ -1060,6 +1262,7 @@ document.addEventListener('keydown',e=>{
     if(e.key==='Tab')closeMenu(true);
     return;
   }
+  if(e.key==='Escape'&&scopeOpen&&e.target.closest?.('.scope-bar')){setScope(false);$('.disclose').focus();return}
   if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.isComposing||e.defaultPrevented)return;
   if(e.target.isContentEditable||e.target.closest?.('input,textarea,select,[role="textbox"],dialog'))return;
   const key=e.key.toLowerCase();
@@ -1070,8 +1273,15 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&selected)go(url());
 });
 window.addEventListener('resize',()=>{closeMenu();if(matchMedia('(min-width: 64em)').matches)dismissDrawer()});
-window.addEventListener('hashchange',render);
-render();
+window.addEventListener('hashchange',()=>{
+  scopeOpen=keepScope;
+  render(true);
+  if(keepScope)$('#scope-repo')?.focus({preventScroll:true});
+  keepScope=false;
+});
+render(performance.getEntriesByType?.('navigation')?.[0]?.type!=='reload');
+// The bundled faces can change line lengths after the first draw.
+document.fonts?.ready.then(()=>{if(selected&&!output&&reading[selected.id])moveTo(reading[selected.id])});
 
 </script>
 </body>

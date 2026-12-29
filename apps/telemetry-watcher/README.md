@@ -172,7 +172,7 @@ publish-then-pin scheme whose pin silently went stale for months (#29).
 `lcars session archive --consent /absolute/path/to/transcript.jsonl` creates
 one snapshot of the current Claude Code, Codex, or Antigravity session. It uses
 the existing session-id environment resolution, host identity, repository
-allowlist and telemetry-writer credential. Consent is specific to this
+allowlist and host-telemetry credential. Consent is specific to this
 invocation: it does not enable background uploads, discover other sessions or
 change hook privacy. The session must already exist in telemetry on this host.
 Validation streams line by line into a private immutable staging snapshot before
@@ -380,8 +380,8 @@ each coding agent's own hooks run `lcars hook <runtime>` (Claude Code, Codex
 and Antigravity; OpenCode reports through its `lcars-telemetry/` plugin), which reads one hook payload on stdin, reduces the session's
 transcript with the same summary-only reducer, and appends a
 `SessionEventV1` to a local spool. A detached `lcars hook flush` then writes
-each event to the `sessions` collection as the `telemetry-writer` service
-account, in one Firestore transaction
+each event to the `sessions` collection as the `host-telemetry` service
+account (`telemetry-writer` on a runner), in one Firestore transaction
 that refuses an event older than what is stored.
 
 The telemetry hook process never touches the network, never prints to stdout, and
@@ -423,8 +423,8 @@ always exits 0. Every decision is one line in
    ```
 
 2. `~/.config/agent-lcars/writer-key.json` (mode 0600) holds the
-   `telemetry-writer` key, the value of `AGENT_TELEMETRY_WRITER_KEY_JSON`.
-   The environment variable of that name overrides the file; on a runner,
+   `host-telemetry` key. `AGENT_TELEMETRY_WRITER_KEY_JSON` in the environment
+   overrides the file; on a runner,
    `LCARS_TELEMETRY_CREDENTIALS_FILE` is preferred (falling back to
    `GOOGLE_APPLICATION_CREDENTIALS` when unset). Without credentials events stay
    in the spool (capped at 5 MB) until one appears.
@@ -476,7 +476,6 @@ client, `src/lib/hook/hook-config.ts`):
 | `LCARS_TELEMETRY_CREDENTIALS_FILE`      | —                                                                         | Runner-only path to the telemetry-writer credentials file (preferred over `GOOGLE_APPLICATION_CREDENTIALS` so it never becomes ambient credentials for the agent).                                                                      |
 | `AGENT_TELEMETRY_TRANSCRIPTS_BUCKET`    | `${AGENT_TELEMETRY_PROJECT_ID}-session-transcripts` (when project ID set) | GCS bucket where `runner finalize` archives sanitized transcripts.                                                                                                                                                                      |
 | `FIRESTORE_EMULATOR_HOST`               | —                                                                         | If set, writes to the emulator instead (takes precedence over the above).                                                                                                                                                               |
-| `SESSION_EXPIRY_BEARER`                 | required (`bin/session-expiry.ts` only)                                   | GitHub-Actions-OIDC bearer (`work.reaper` scope) the session-expiry script reads the work API with — see `work-session-expiry.yml`. `SESSION_EXPIRY_ITEM` (required) names the closed item.                                             |
 
 `runner finalize` picks its store in this order: the emulator when
 `FIRESTORE_EMULATOR_HOST` is set; the writer key JSON when both

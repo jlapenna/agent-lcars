@@ -20,6 +20,7 @@ import {
   workflowTelemetry,
 } from './inspection';
 import { Outcomes, progress } from './outcomes';
+import { ProposalReview } from './proposal-review';
 import { tone } from './tone';
 import { WorkflowControls } from './workflow-controls';
 
@@ -76,6 +77,11 @@ async function Detail({
                       {result.state}
                     </StateMark>
                     <Text fw={600}>{result.key}</Text>
+                    {step.prompt && (
+                      <Text>
+                        {step.prompt.title} · {step.prompt.repo} · {step.agent}
+                      </Text>
+                    )}
                     {step.spec && (
                       <Text>
                         {step.spec.title} · {step.spec.target?.repo}
@@ -137,7 +143,12 @@ async function Content({ query, isAdmin }: Access) {
     <OpsPanel
       title="Recent workflows"
       count={data.workflows.length}
-      actions={<WorkflowControls repo={controlPlaneRepository()} />}
+      actions={
+        <Group gap="xs">
+          <ProposalReview repo={controlPlaneRepository()} />
+          <WorkflowControls repo={controlPlaneRepository()} />
+        </Group>
+      }
     >
       <Stack>
         {!data.workflows.length && (

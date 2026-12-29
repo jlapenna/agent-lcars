@@ -50,8 +50,8 @@ while a dialog is open.
 
 ## Pull requests outside the LCARS App
 
-The host follows these through its own `gh` login. Only `review`, `merged`,
-`closed`, `reopened`, `checks-finished`, `conflict` and `ready-to-merge` work;
+The host follows these through its own `gh` login. Only `review`, `comment`,
+`merged`, `closed`, `reopened`, `checks-finished`, `conflict` and `ready-to-merge` work;
 other kinds are refused. Issues and Actions runs need App coverage.
 
 The first snapshot can report checks that had already finished and end a

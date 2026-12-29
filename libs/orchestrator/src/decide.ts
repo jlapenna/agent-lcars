@@ -620,7 +620,7 @@ function advanceSourceRevision(decision: Decision, now: string): Decision {
     !TERMINAL_FAILURE_SUMMARIES.has(run.result.summary ?? '') &&
     !isClawCapacityStop(run) &&
     !isEffectfulRun(run) &&
-    (run.revisionAttempt ?? 1) <= MAX_AUTO_RETRIES;
+    (run.revisionAttempt ?? 1) <= maxAutoRetries(run);
   if (!superseded && !retry) return decision;
   const next = mintRun({
     now,
@@ -1494,7 +1494,7 @@ function settleLostAndRetry(
   if (
     lostRun.sourceRevision !== undefined &&
     (lost.task.desiredRevision === undefined ||
-      (!unplaced && (lostRun.revisionAttempt ?? 1) > MAX_AUTO_RETRIES))
+      (!unplaced && (lostRun.revisionAttempt ?? 1) > retryBudget))
   )
     return lost;
   const retry = mintRun({

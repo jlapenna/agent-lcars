@@ -7,6 +7,7 @@ import {
   NATIVE_WORK_TITLE as TITLE,
   readNativeRuns,
   seedDetailNavigationEvidence,
+  seedNativeHandoff,
   seedQuestion,
   seedRelatedReview,
   seedTaskDelivery,
@@ -289,7 +290,48 @@ test.describe('native Work mutation journeys', () => {
     });
   });
 
-  test('keeps a refused edit and reply when a concurrent operator admits work', async ({
+  test('keeps a refused edit when a concurrent operator admits work', async ({
+    baseURL,
+    page,
+    request,
+  }) => {
+    await page.goto(DETAIL);
+    const edit = page.getByRole('button', { name: 'Edit', exact: true });
+    const title = page.getByRole('textbox', { name: 'Title', exact: true });
+    const description = page.getByRole('textbox', {
+      name: 'Description',
+      exact: true,
+    });
+    await edit.click();
+    await title.fill('Refused title');
+    await description.fill('Refused description');
+    const admitted = await request.post(`${API}/reply`, {
+      headers: workAdminHeaders(baseURL),
+      data: { text: 'Other operator reply' },
+    });
+    expect(admitted.ok()).toBe(true);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText(BUSY, { exact: true }).last()).toBeVisible();
+    // The conflict refresh hides editing until the admitted run stops.
+    const round = page.getByRole('row').filter({ hasText: `work:${ID}/r2` });
+    await expect(round).toContainText('running');
+    await expect(edit).toBeHidden();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Cancel work?' })
+      .getByRole('button', { name: 'Cancel work', exact: true })
+      .click();
+    await expect(round).toContainText('canceled');
+    await edit.click();
+    await expect(title).toHaveValue('Refused title');
+    await expect(description).toHaveValue('Refused description');
+    await page.getByRole('button', { name: 'Cancel edit' }).click();
+    await edit.click();
+    await expect(title).toHaveValue(TITLE);
+    await expect(description).toHaveValue('Implement durable storage.');
+  });
+
+  test('keeps a refused reply when a concurrent operator admits work', async ({
     baseURL,
     page,
     request,
@@ -302,24 +344,11 @@ test.describe('native Work mutation journeys', () => {
       .fill('Keep this refused reply.');
     await page.keyboard.press('Escape');
     await expect(respond).toBeFocused();
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
-    await page
-      .getByRole('textbox', { name: 'Title', exact: true })
-      .fill('Refused title');
     const admitted = await request.post(`${API}/reply`, {
       headers: workAdminHeaders(baseURL),
       data: { text: 'Other operator reply' },
     });
     expect(admitted.ok()).toBe(true);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText(BUSY, { exact: true }).last()).toBeVisible();
-    await expect(
-      page.getByRole('textbox', { name: 'Title', exact: true }),
-    ).toHaveValue('Refused title');
-    await page.getByRole('button', { name: 'Cancel edit' }).click();
-    await expect(
-      page.getByRole('heading', { name: TITLE, exact: true }),
-    ).toBeVisible();
     await respond.click();
     await expect(page.getByPlaceholder('Reply to the agent...')).toHaveValue(
       'Keep this refused reply.',
@@ -653,6 +682,235 @@ test('Developer workspace uses wide viewports without squeezing the conversation
   await expect(
     page.getByRole('dialog', { name: 'Reply', exact: true }),
   ).toBeVisible();
+});
+
+test('Developer workspace keeps phone controls compact and reachable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`/work?focus=${ID}&repo=supersprinklesracing%2Fsprinkles`);
+  const pages = page.getByRole('navigation', { name: 'Work pages' });
+  await expect(
+    pages.getByRole('link', { name: 'Items', exact: true }),
+  ).toBeHidden();
+  await pages.getByRole('button', { name: 'Work pages · Home' }).click();
+  await expect(
+    pages.getByRole('link', { name: 'Items', exact: true }),
+  ).toBeVisible();
+  await pages.getByRole('button', { name: 'Work pages · Home' }).click();
+  const repository = page.getByRole('combobox', {
+    name: 'Repository',
+    exact: true,
+  });
+  await expect(repository).toBeHidden();
+  const scope = page.getByRole('button', { name: 'Overview · sprinkles' });
+  await scope.focus();
+  await page.keyboard.press('Enter');
+  await expect(repository).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Recent work' })
+      .getByRole('link', { name: 'Needs you' }),
+  ).toBeVisible();
+  await scope.click();
+  const heading = page.getByRole('heading', { name: TITLE, exact: true });
+  await expect(heading).toBeInViewport();
+  expect((await heading.boundingBox())?.y).toBeLessThan(400);
+  await expect(
+    page.getByRole('button', { name: 'New work', exact: true }),
+  ).toBeInViewport();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test('Developer workspace expands the complete current update in place', async ({
+  page,
+}) => {
+  const qualification =
+    'Not verified: the fleet deployment still needs an operator check.';
+  await seedNativeHandoff(
+    'Progress recorded with the full audit trail. '.repeat(70) + qualification,
+  );
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto(`/work?focus=${ID}`);
+  const status = page.getByRole('complementary', {
+    name: 'Current status and actions',
+  });
+  const summary = status.locator('.desk-summary');
+  await expect(summary).not.toHaveAttribute('open', '');
+  await summary.getByText('Show full update', { exact: true }).click();
+  await expect(summary).toHaveAttribute('open', '');
+  await expect(summary.locator('.desk-summary__body')).toContainText(
+    qualification,
+  );
+  await expect(status).toHaveCSS('position', 'static');
+  await summary.locator('.desk-summary__body').evaluate((element) => {
+    if (element.scrollHeight > element.clientHeight)
+      throw new Error('Expanded update is still clipped');
+  });
+  await summary.getByText('Show less', { exact: true }).click();
+  await expect(summary).not.toHaveAttribute('open', '');
+  await expect(status).toHaveCSS('position', 'sticky');
+});
+
+test('Developer workspace keeps a new question in view when reloading above the conversation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`/work?focus=${ID}`);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(
+            sessionStorage.getItem(
+              'work:reading:task:' +
+                new URLSearchParams(location.search).get('focus'),
+            ) ?? '{}',
+          ).y,
+      ),
+    )
+    .toBe(0);
+  const prompt = 'Review the new decision';
+  const cleanup = await seedQuestion({
+    requestId: 'arriving-question',
+    prompt,
+    surface: {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'arriving-question',
+        catalogId: 'lcars.jlapenna.net:question/v1',
+        components: [
+          { id: 'root', component: 'Column', children: ['notes', 'approve'] },
+          {
+            id: 'notes',
+            component: 'TextField',
+            label: 'New decision notes',
+            value: { '@path': '/notes' },
+          },
+          { id: 'approve-label', component: 'Text', text: 'Approve' },
+          {
+            id: 'approve',
+            component: 'Button',
+            variant: 'primary',
+            child: 'approve-label',
+            action: { event: { name: 'approve' } },
+          },
+        ],
+      },
+    },
+  });
+  try {
+    await page.reload();
+    await expect(page.getByRole('form', { name: prompt })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(
+      page.getByRole('textbox', { name: 'New decision notes' }),
+    ).toBeInViewport();
+  } finally {
+    await cleanup();
+  }
+});
+
+test('Developer workspace renders form replies and preserves earlier reading across refresh', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const headers = workAdminHeaders(baseURL);
+  const description =
+    'Preserve the audit trail before changing storage.\n\n'.repeat(60);
+  expect(
+    (
+      await request.patch(API, { headers, data: { title: TITLE, description } })
+    ).ok(),
+  ).toBe(true);
+  const answer = JSON.stringify({
+    question: 'Release the hold?',
+    action: 'approve_plan',
+    values: {
+      hold: 'Release the hold and let it merge',
+      keepAudit: true,
+      count: 0,
+    },
+  });
+  expect(
+    (
+      await request.post(`${API}/reply`, { headers, data: { text: answer } })
+    ).ok(),
+  ).toBe(true);
+  expect(
+    (await request.post(`${API}/cancel`, { headers, data: {} })).ok(),
+  ).toBe(true);
+  const url = `/work?focus=${ID}`;
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto(url);
+  const latest = page.locator('#latest-turn');
+  await expect(latest).toBeInViewport();
+  await expect(
+    latest.getByText('Release the hold and let it merge', { exact: true }),
+  ).toBeVisible();
+  await expect(latest.getByText('Approve plan', { exact: true })).toBeVisible();
+  await expect(latest.getByText('Yes', { exact: true })).toBeVisible();
+  await expect(latest).not.toContainText('"values"');
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(
+            sessionStorage.getItem(
+              'work:reading:task:' +
+                new URLSearchParams(location.search).get('focus'),
+            ) ?? '{}',
+          ).y,
+      ),
+    )
+    .toBe(700);
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeCloseTo(700, 0);
+  // A locator click would scroll to the offscreen header before refreshing.
+  // Invoke the real handler without changing the position being tested.
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().headers()['rsc'] === '1' &&
+        new URL(response.url()).pathname === '/work',
+    ),
+    page
+      .getByRole('button', { name: 'Refresh', exact: true })
+      .evaluate((button) => {
+        if (!(button instanceof HTMLButtonElement))
+          throw new Error('Refresh control must be a button');
+        button.click();
+      }),
+  ]);
+  await expect(
+    page.getByRole('button', { name: 'Refresh', exact: true }),
+  ).toBeEnabled();
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeCloseTo(700, 0);
+  await page.goto(url + '#conversation-start');
+  await expect(
+    page.getByRole('heading', { name: 'Conversation', exact: true }),
+  ).toBeInViewport();
+  await page.goto(DETAIL);
+  const history = page.getByTestId('task-detail-history');
+  await expect(
+    history.getByText('Release the hold and let it merge', { exact: true }),
+  ).toBeVisible();
+  const original = history
+    .locator('details')
+    .filter({ has: page.locator('summary', { hasText: 'Original reply' }) });
+  await expect(original.locator('pre')).toBeHidden();
+  await original.locator('summary').click();
+  await expect(original.locator('pre')).toContainText('"values"');
 });
 
 test('Developer workspace gives an interactive screen the full workspace on a wide display', async ({

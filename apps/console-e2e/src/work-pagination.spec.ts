@@ -40,12 +40,20 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await seedWorkPagination();
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto('/work?view=items');
-  // The Work sub-navigation keeps Schedules one tap away on a phone.
+  // Open the compact Work navigation before using its page links on a phone.
+  const workPages = page.getByRole('navigation', { name: 'Work pages' });
+  const workPagesToggle = workPages.getByRole('button', {
+    name: 'Work pages · Items',
+  });
+  await expect(workPagesToggle).toHaveAttribute('aria-expanded', 'false');
+  await workPagesToggle.click();
   await expect(
     page
       .getByRole('navigation', { name: 'Work pages' })
       .getByRole('link', { name: 'Schedules', exact: true }),
   ).toBeVisible();
+  await workPagesToggle.click();
+  await expect(workPagesToggle).toHaveAttribute('aria-expanded', 'false');
   // Toolbar selects submit on change and carry the typed principal with them;
   // principal sits behind More filters so the band stays one row.
   // Phones fold the selects and More filters behind the Filters toggle.

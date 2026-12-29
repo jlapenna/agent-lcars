@@ -19,24 +19,6 @@ import {
 } from './types';
 import { isHerdrPaneId } from './unknown-value';
 
-/** Horizon past `lastActivityAt` at which a `source: 'cli'` session doc
- * becomes eligible for Firestore TTL deletion (see issue #2708). CLI
- * sessions run on a developer's own machine/worktree — 30d comfortably
- * outlives the console's 24h `activeSince` read cutoff (#2694/#2701)
- * without retaining that host/cwd/branch detail indefinitely (privacy +
- * noise; see #3107 follow-up 2, which split this from
- * `ISSUE_AGENT_SESSION_RETENTION_DAYS` below). */
-export const CLI_SESSION_RETENTION_DAYS = 30;
-
-/** Horizon past `lastActivityAt` at which a `source: 'issue-agent'` session
- * doc becomes eligible for Firestore TTL deletion. issue-agent docs are the
- * only index into the durable GCS transcript archive (`transcriptGcsUri`,
- * Slice 2) — that archived transcript has no TTL of its own, so once the
- * Firestore doc pointing at it expires, the archive becomes unbrowsable
- * from the console. 365d keeps that index alive for a full year (#3107
- * follow-up 2), well past the 30d `cli` docs get. */
-export const ISSUE_AGENT_SESSION_RETENTION_DAYS = 365;
-
 /** Field every session writer stamps with the Firestore server's commit time
  * (`FieldValue.serverTimestamp()`). Readers that keep an archive in memory
  * ask for the documents written since their last read, which keeps their
@@ -83,31 +65,6 @@ export function activeSinceRangeLowerBound(activeSince: string): string {
   return `${canonicalActiveSince(activeSince).slice(0, 19)}.`;
 }
 
-/** `intentId` prefix of a run that belongs to a native work item
- * (`work:<ulid>/r<n>`, the orchestrator's `taskKey` plus run generation). */
-const NATIVE_WORK_INTENT_PREFIX = 'work:';
-
-/**
- * Whether a write describes a session of a native work item. Such a session
- * carries NO `expireAt` while it is being written: a native item can stay
- * open (parked) for any length of time, and its sessions must outlive it.
- * The item's close transition stamps `expireAt` instead (the console
- * dispatches `work-session-expiry.yml`, which sets it to close time +
- * {@link ISSUE_AGENT_SESSION_RETENTION_DAYS}). Firestore's TTL policy
- * ignores a document without the field. A write never clears an existing
- * stamp: a reopened item's earlier stamp (a year out) is simply restamped
- * at its next close.
- */
-export function isNativeWorkSessionWrite(
-  source: SessionSummary['source'],
-  options: BuildSessionDocOptions,
-): boolean {
-  return (
-    source === 'issue-agent' &&
-    options.intentId?.startsWith(NATIVE_WORK_INTENT_PREFIX) === true
-  );
-}
-
 function requiredSessionAgent(summary: SessionSummary): SessionAgent {
   if (!isSessionAgent(summary.agent)) {
     throw new Error(`Session ${summary.sessionId} requires an explicit agent`);
@@ -127,27 +84,6 @@ function requiredIssueAgentRepository(
   return repo;
 }
 
-/** Returns `undefined` for a session with no parseable `lastActivityAt`
- * (e.g. a transcript with no timestamped lines yet — `reducer.ts` falls back
- * to `''` in that case) rather than throwing on `Invalid Date`. Retention
- * horizon is source-aware — see {@link CLI_SESSION_RETENTION_DAYS} /
- * {@link ISSUE_AGENT_SESSION_RETENTION_DAYS}. */
-function computeExpireAt(
-  lastActivityAt: string,
-  source: SessionSummary['source'],
-): string | undefined {
-  const lastActivityMs = new Date(lastActivityAt).getTime();
-  if (Number.isNaN(lastActivityMs)) {
-    return undefined;
-  }
-  const retentionDays =
-    source === 'issue-agent'
-      ? ISSUE_AGENT_SESSION_RETENTION_DAYS
-      : CLI_SESSION_RETENTION_DAYS;
-  const retentionMs = retentionDays * 24 * 60 * 60 * 1000;
-  return new Date(lastActivityMs + retentionMs).toISOString();
-}
-
 /**
  * Maps a {@link SessionSummary} (source-agnostic reducer output) into the
  * source-discriminated `SessionDoc` schema stored at `sessions/{sessionId}`.
@@ -161,9 +97,6 @@ export function buildSessionDoc(
 ): SessionDoc {
   const source = options.forceSource ?? summary.source;
   const agent = requiredSessionAgent(summary);
-  const expireAt = isNativeWorkSessionWrite(source, options)
-    ? undefined
-    : computeExpireAt(summary.lastActivityAt, source);
   const base = {
     sessionId: summary.sessionId,
     liveness,
@@ -176,7 +109,6 @@ export function buildSessionDoc(
     }),
     startedAt: summary.startedAt,
     lastActivityAt: summary.lastActivityAt,
-    ...(expireAt && { expireAt }),
     turns: summary.turns,
     toolCallCounts: summary.toolCallCounts,
     tokens: summary.tokens,
@@ -460,10 +392,7 @@ export function parseSessionDoc(value: unknown): SessionDoc {
  * Missing status clears both status fields; a missing OpenCode backend
  * observation clears `resolvedModel`, preventing a resumed run from
  * displaying the backend from an earlier request; any write with no
- * observed herdr-core terminal clears `herdrPaneId`; a native work item's
- * session omits `expireAt` but never clears it: the close stamp may land
- * before the sidecar's final write, and clearing would make the session
- * permanent (see {@link isNativeWorkSessionWrite}). Deleting an absent Firestore field is a no-op, and the
+ * observed herdr-core terminal clears `herdrPaneId`. Deleting an absent Firestore field is a no-op, and the
  * write cache deduplicates identical writes. Keeping this derivation stateless
  * also ensures the cache key describes the entire write operation.
  */

@@ -16,6 +16,33 @@ useE2eAdminBeforeEach();
 usePopulatedFixtures();
 
 test.describe('/sessions workspace @smoke', () => {
+  test('keeps every archive window reachable on a narrow phone', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.goto('/sessions');
+    const windows = page.getByRole('radiogroup', {
+      name: 'Window',
+      exact: true,
+    });
+    await expect(windows).toBeVisible();
+    for (const name of ['1h', '24h', '7d', '14d', '30d', '90d']) {
+      const target = windows
+        .getByRole('radio', { name, exact: true })
+        .locator('..');
+      const box = await target.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+    await windows.getByText('90d', { exact: true }).click();
+    await expect(page).toHaveURL(/[?&]days=90(?:&|$)/);
+    await expect(
+      windows.getByRole('radio', { name: '90d', exact: true }),
+    ).toBeChecked();
+  });
+
   test('uses the task-grouped archive hierarchy on desktop', async ({
     page,
   }) => {

@@ -198,6 +198,30 @@ function agentRuntime(
   };
 }
 
+export function pinnedAgentRound(
+  definition: AgentDefinition,
+  message: string,
+  requestId?: string,
+): AgentRound {
+  return agentRoundSchema.parse({
+    agent: agentId(definition.repository, definition.name),
+    revision: definition.revision,
+    digest: definition.digest,
+    // Pinned as written, `openclaw` included: naming a harness is how a
+    // definition asks for the launcher that stages `home/`.
+    ...(definition.manifest.harness === undefined
+      ? {}
+      : { harness: definition.manifest.harness }),
+    ...(definition.manifest.mode === undefined
+      ? {}
+      : { mode: definition.manifest.mode }),
+    requireToolEvidence: definition.manifest.requireToolEvidence ?? false,
+    retry: definition.manifest.retry ?? 'finite',
+    message,
+    ...(requestId === undefined ? {} : { requestId }),
+  });
+}
+
 /** Admit one round of a repository-owned agent. A
  * caller's `sourceKey` resolves to one stable Work item, the round's input is
  * immutable, the same input is the same round and a new one supersedes a
@@ -296,23 +320,7 @@ export async function admitAgentRun(
       'CONFLICT',
       'Issue event already bound to other Work',
     );
-  const round: AgentRound = agentRoundSchema.parse({
-    agent: id,
-    revision: definition.revision,
-    digest: definition.digest,
-    // Pinned as written, `openclaw` included: naming a harness is how a
-    // definition asks for the launcher that stages `home/`.
-    ...(definition.manifest.harness === undefined
-      ? {}
-      : { harness: definition.manifest.harness }),
-    ...(definition.manifest.mode === undefined
-      ? {}
-      : { mode: definition.manifest.mode }),
-    requireToolEvidence: definition.manifest.requireToolEvidence ?? false,
-    retry: definition.manifest.retry ?? 'finite',
-    message: request.message,
-    ...(requestId === undefined ? {} : { requestId }),
-  });
+  const round = pinnedAgentRound(definition, request.message, requestId);
   // A request id is an idempotency key: it alone names the round, so a
   // replay returns the round it first admitted (even after the definition
   // changed) and a different message under it is a conflict. Without one, the

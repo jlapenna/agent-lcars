@@ -4,7 +4,7 @@ import {
   sessionSpendForWrite,
   type SessionWrite,
 } from '@agent-lcars/telemetry';
-import { FieldValue, Firestore, Timestamp } from '@google-cloud/firestore';
+import { FieldValue, Firestore } from '@google-cloud/firestore';
 
 const AGENT_TELEMETRY_DATABASE_ID =
   process.env['AGENT_TELEMETRY_DATABASE_ID'] ?? '(default)';
@@ -47,10 +47,6 @@ export function createFirestoreStore(
   return {
     async upsertSession(write: SessionWrite): Promise<void> {
       const { doc, clearFields } = write;
-      // `expireAt` must be written as a native Firestore Timestamp (not the
-      // ISO string SessionDoc carries it as) or the sessions TTL policy
-      // (issue #2708/#2761) never sees it as eligible for deletion.
-      //
       // `clearFields` (issue #1257) maps to this SDK's own `FieldValue
       // .delete()` — not `firebase-admin/firestore`'s re-export, which
       // `libs/telemetry/src/server/store.ts` uses instead for the same
@@ -67,9 +63,6 @@ export function createFirestoreStore(
           {
             ...doc,
             spend: sessionSpendForWrite(write, snapshot.data()),
-            ...(doc.expireAt && {
-              expireAt: Timestamp.fromDate(new Date(doc.expireAt)),
-            }),
             ...Object.fromEntries(
               clearFields.map((field) => [field, FieldValue.delete()]),
             ),
