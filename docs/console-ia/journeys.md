@@ -37,6 +37,13 @@ next one. Say so in the confirmation, stay on the task, and offer no new
 session, since the message joins the one at work. Other running work cannot
 receive a follow-up until it stops.
 
+**Canceling native work.** In Work, Full details, stopped cards and their
+preview, **Cancel** opens **Cancel work?**. Name the item and explain that
+stopping it keeps its conversation in Results. Opening, closing, pressing
+Escape or choosing **Keep working** makes no change. **Cancel work** sends
+one request for the displayed item and round. Disable repeat submission while
+pending, allow retry after an error and reject stale confirmations.
+
 **Paused GitHub work.** When an open issue or pull request needs a human
 and its latest run is parked, lead with the agent's full question and any
 stated options, including on phones. A closing summary can precede the
