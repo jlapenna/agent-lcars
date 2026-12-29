@@ -108,17 +108,39 @@ describe('session files', () => {
     expect((await get(id, 's1.jsonl')).status).toBe(404);
   });
 
+  it('finds the transcript of a subagent a runner stored on its own', async () => {
+    const id = 's1--subagent--a1';
+    archive(`${RUN}${id}/`, `${RUN}subagents/${id}.jsonl`);
+    stored = { [`${RUN}subagents/${id}.jsonl`]: 'child' };
+    expect((await listSessionFiles(id)).main).toBe(`${id}.jsonl`);
+    expect((await get(id, `${id}.jsonl`)).status).toBe(200);
+  });
+
+  const CHILD = 's1--subagent--a1';
   it.each([
-    ['another bucket', 'gs://other/hosts/x/s1/', 'gs://other/hosts/x/s1/a'],
-    ["another session's folder", `${RUN}s2/`, `${RUN}s2.jsonl`],
-    ["another session's file", HOST, `${RUN}s2.jsonl`],
-  ])('refuses an entry that points at %s', async (_, folder, main) => {
+    ['another bucket', 's1', 'gs://other/x/s1/', 'gs://other/x/s1/s1.jsonl'],
+    ["another session's folder", 's1', `${RUN}s2/`, `${RUN}s2.jsonl`],
+    ["another session's file", 's1', HOST, `${RUN}s2.jsonl`],
+    ["another run's file", 's1', HOST, `${RUN}s1.jsonl`],
+    [
+      'the older bucket',
+      's1',
+      `${RUN}s1/`,
+      'gs://p-session-transcripts/s1.jsonl',
+    ],
+    ["a subagent's parent", CHILD, HOST, `${HOST}s1.jsonl`],
+    ['another subagent', CHILD, HOST, `${HOST}subagents/agent-a2.jsonl`],
+  ])('refuses an entry that points at %s', async (_, id, folder, main) => {
     archive(folder, main);
     stored = { [main]: 'private' };
-    expect(
-      (await get('s1', main.slice(main.lastIndexOf('/') + 1))).status,
-    ).toBe(404);
+    await expect(listSessionFiles(id)).rejects.toThrow('No archived files');
+    for (const name of [
+      main.slice(main.lastIndexOf('/') + 1),
+      main.slice(folder.length),
+    ])
+      expect((await get(id, name)).status).toBe(404);
     expect(mocks.openTranscriptFile).not.toHaveBeenCalled();
+    expect(mocks.listTranscriptFolder).not.toHaveBeenCalled();
   });
 
   it('tells deleted, expired, unreadable and unauthorized apart', async () => {

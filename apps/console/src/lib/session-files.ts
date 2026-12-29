@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { logger } from '@agent-lcars/logging';
 import {
   type AvailableTranscriptArchive,
-  isClaudeSubagentSessionId,
+  parseClaudeSubagentPath,
   sessionArchiveBucketName,
 } from '@agent-lcars/telemetry';
 import {
@@ -33,24 +33,29 @@ interface SessionFolder extends AvailableTranscriptArchive {
 }
 
 /** Where a session's files are. Any host can write an entry, so an address
- * counts only if it is in the archive and belongs to this very session. */
+ * counts only if it is one the archive's writers use for this very session. */
 async function sessionFolder(sessionId: string): Promise<SessionFolder> {
   const archive = (await readSessionDoc(sessionId))?.transcriptArchive;
   if (archive?.status !== 'available')
     throw new SessionFilesError(archive?.status === 'deleted');
   const { mainFile, folder } = archive;
-  const owner = folder.split('/').at(-2) ?? '';
-  const ownsFolder = owner === sessionId;
-  const isParentFolder =
-    isClaudeSubagentSessionId(sessionId) &&
-    sessionId.startsWith(`${owner}--subagent--`);
+  const ownsFolder = folder.endsWith(`/${sessionId}/`);
   const inFolder = mainFile.startsWith(folder);
+  // A runner stores the main file beside the folder.
+  const beside = folder.slice(0, -`${sessionId}/`.length);
+  const isOwnMainFile = ownsFolder
+    ? inFolder ||
+      [
+        `${beside}${sessionId}.jsonl`,
+        `${beside}${sessionId}.export.json`,
+        `${beside}subagents/${sessionId}.jsonl`,
+      ].includes(mainFile)
+    : inFolder &&
+      folder.endsWith('/') &&
+      parseClaudeSubagentPath(mainFile)?.sessionId === sessionId;
   if (
     !folder.startsWith(`gs://${sessionArchiveBucketName(getProjectId())}/`) ||
-    !folder.endsWith('/') ||
-    !(ownsFolder || isParentFolder) ||
-    // A runner stores the main file beside the folder, under the same name.
-    !(inFolder || (ownsFolder && baseName(mainFile).startsWith(`${owner}.`)))
+    !isOwnMainFile
   )
     throw new SessionFilesError(false);
   return {
