@@ -1,5 +1,6 @@
 import {
   type AgentEventSubscriptionView,
+  commentPredatesSubscription,
   eventEndsSubscription,
   MAX_AGENT_EVENT_CLOCK_SKEW_MS,
   parseAgentEventKey,
@@ -76,6 +77,9 @@ async function within(work: Promise<void>, ms: number): Promise<void> {
     clearTimeout(timer);
   }
 }
+
+/** How soon to report a comment again while its writer may still confirm it. */
+const RECEIPT_RECHECK_MS = 3_000;
 
 /** Owns only host PR sources; existing Pub/Sub delivery still owns notices.
  * One live stream per key, shared by this host's sessions. No polling; reads
@@ -458,13 +462,16 @@ export class GithubStreams {
           new Date(now).toISOString(),
         );
         if (stream.stopped) return;
+        let receiptPending = false;
         for (const event of events) {
           // The response can arrive after a new registration reused the ID.
           const recipients = [...stream.subscriptions.values()];
           const result = await this.deps.forwarder.reportGithub(event);
           if (!result.ok) throw new GithubSourceError('report-failed');
+          receiptPending ||= result.value.receiptPending === true;
           for (const s of recipients) {
             if (
+              !commentPredatesSubscription(event, s) &&
               subscriptionMatches(s, event) &&
               eventEndsSubscription(s, event)
             )
@@ -486,6 +493,9 @@ export class GithubStreams {
         stream.failures = 0;
         this.deps.metrics.githubSnapshots++;
         this.updateMetrics();
+        // The overlap reads the comment again. The Console stops waiting for
+        // the writer after a minute, so this ends.
+        if (receiptPending) this.readAgain(stream, RECEIPT_RECHECK_MS);
       }
     })().finally(() => {
       stream.reading = undefined;
@@ -506,6 +516,11 @@ export class GithubStreams {
       reason: githubSourceFailure(error),
     });
     const delay = Math.min(60_000, 1000 * 2 ** Math.min(stream.failures++, 6));
+    this.readAgain(stream, delay);
+  }
+
+  private readAgain(stream: Stream, delay: number): void {
+    if (stream.stopped || stream.retry) return;
     stream.retry = setTimeout(() => {
       stream.retry = undefined;
       if (stream.stopped) return;

@@ -116,6 +116,12 @@ export function validGithubPreviewNotice(
   return rest === `pulls/${number}`;
 }
 
+/** An event with GitHub's comment ID, which the Console compares with
+ * writers' receipts. It is attribution, not part of the event. */
+export interface GithubPreviewEvent extends AgentEvent {
+  readonly createdCommentId?: string;
+}
+
 /** One authoritative read after attach/reconnect and every notification.
  * The watermark advances only after the complete batch is published. Review
  * and state actors use the same trust rule as App events. Derived head checks
@@ -127,7 +133,7 @@ export async function readGithubPreviewEvents(
   number: number,
   since: string,
   now: string,
-): Promise<AgentEvent[]> {
+): Promise<GithubPreviewEvent[]> {
   const root = `repos/${repository}`;
   const pr = pull.parse(await api.get(`${root}/pulls/${number}`));
   if (
@@ -136,13 +142,14 @@ export async function readGithubPreviewEvents(
   )
     throw new Error('GitHub PR identity mismatch');
   const key = `github:pr:${repository.toLowerCase()}#${number}`;
-  const events: AgentEvent[] = [];
+  const events: GithubPreviewEvent[] = [];
   const add = (
     kind: string,
     identity: string,
     occurredAt: string,
     actor?: string,
     detail?: string,
+    createdCommentId?: string,
   ) => {
     const id = `github.preview.${createHash('sha256').update(`${key}:${identity}`).digest('hex')}`;
     const parsed = agentEventSchema.safeParse({
@@ -153,7 +160,11 @@ export async function readGithubPreviewEvents(
       ...(actor ? { actor } : {}),
       ...(detail ? { detail } : {}),
     });
-    if (parsed.success) events.push(parsed.data);
+    if (parsed.success)
+      events.push({
+        ...parsed.data,
+        ...(createdCommentId && { createdCommentId }),
+      });
   };
   const reviews = (
     await api.pages(`${root}/pulls/${number}/reviews?per_page=100`)
@@ -200,7 +211,14 @@ export async function readGithubPreviewEvents(
         association: c.author_association,
       })
     )
-      add('comment', `comment:${c.id}`, c.created_at, c.user?.login);
+      add(
+        'comment',
+        `comment:${c.id}`,
+        c.created_at,
+        c.user?.login,
+        undefined,
+        String(c.id),
+      );
   }
   if (pr.merged && pr.merged_by && pr.merged_at) {
     const actor = pr.merged_by.login;

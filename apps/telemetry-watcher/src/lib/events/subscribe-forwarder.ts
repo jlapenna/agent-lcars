@@ -1,5 +1,4 @@
 import {
-  type AgentEvent,
   agentEventsContract,
   type AgentEventSubscriptionRequest,
   type AgentEventSubscriptionView,
@@ -22,6 +21,7 @@ import type { RouterContractClient } from '@orpc/contract';
 import { OpenAPILink } from '@orpc/openapi/fetch';
 import { GoogleAuth } from 'google-auth-library';
 
+import type { GithubPreviewEvent } from './github-stream-source';
 import type { LocalErrorCode } from './local-protocol';
 
 /**
@@ -60,7 +60,9 @@ export interface SubscriptionForwarder {
   ): Promise<
     ForwardResult<{ readonly id: string; readonly createdAt?: string }>
   >;
-  reportGithub(event: AgentEvent): Promise<ForwardResult<SessionReportResult>>;
+  reportGithub(
+    event: GithubPreviewEvent,
+  ): Promise<ForwardResult<SessionReportResult>>;
   reportOutline(
     report: OutlineSourceReport,
   ): Promise<ForwardResult<SessionReportResult>>;
@@ -106,6 +108,8 @@ export interface SessionReportResult {
   readonly eventId: string;
   /** Subscriptions the event was published to. */
   readonly delivered: number;
+  /** A subscriber's own comment write is unconfirmed: report again. */
+  readonly receiptPending?: true;
 }
 
 export interface WorkApiForwarderDeps {
@@ -305,8 +309,13 @@ export function workApiSubscriptionForwarder(
         );
         return { id: deleted, ...(createdAt && { createdAt }) };
       }),
-    reportGithub: (event) =>
-      call((signal) => client.reportGithub({ event }, { signal })),
+    reportGithub: ({ createdCommentId, ...event }) =>
+      call((signal) =>
+        client.reportGithub(
+          { event, ...(createdCommentId && { createdCommentId }) },
+          { signal },
+        ),
+      ),
     reportOutline: (report) =>
       call((signal) => client.reportOutline(report, { signal })),
     observeOutline: (documentId, agentCreated) =>

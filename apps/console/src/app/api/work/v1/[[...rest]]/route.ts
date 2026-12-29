@@ -215,7 +215,7 @@ async function handle(request: Request): Promise<Response> {
         getSessionDoc: sessionForResume,
         readSessionDoc,
         now: () => new Date(),
-        routeGithubEvent: async (event, host) =>
+        routeGithubEvent: async (event, host, createdCommentId) =>
           routeAgentEventToSubscriptions(
             event,
             (await agentEventSubscriptionStore.listForKey(event.key)).filter(
@@ -230,6 +230,7 @@ async function handle(request: Request): Promise<Response> {
                 throw new Error('Host GitHub source cannot resume Work');
               },
             },
+            { createdCommentId, snapshot: true },
           ),
         routeEvent: async (event, origin) => {
           const routed = await routeAgentEvent(

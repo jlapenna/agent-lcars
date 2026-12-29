@@ -879,6 +879,21 @@ export function eventEndsSubscription(
   );
 }
 
+/** Whether a comment read from a shared snapshot was made before this
+ * subscription. The snapshot reaches back for the oldest one on the pull
+ * request, so a newer one must not get, or end on, what came before it.
+ * GitHub drops the fraction of a second, so the registration does too. */
+export function commentPredatesSubscription(
+  event: Pick<AgentEvent, 'kind' | 'occurredAt'>,
+  subscription: Pick<AgentEventSubscription, 'createdAt'>,
+): boolean {
+  return (
+    event.kind === 'comment' &&
+    Date.parse(event.occurredAt) <
+      Math.floor(Date.parse(subscription.createdAt) / 1000) * 1000
+  );
+}
+
 /** One delivery per (event, subscription). Reusing the id lets the router and
  * the delivery agent drop a repeat. */
 export function agentEventDeliveryId(

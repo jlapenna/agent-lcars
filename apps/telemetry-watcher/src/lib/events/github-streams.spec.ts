@@ -683,6 +683,48 @@ describe('host GitHub stream lifecycle', () => {
     await vi.waitFor(() => expect(t.metrics.githubSnapshots).toBe(2));
     expect(t.base.reportGithub).not.toHaveBeenCalled();
   });
+  it('keeps a comment wait registered after the comment, and reports again while a receipt is pending', async () => {
+    const t = setup({ existing: true });
+    const wait = { kinds: ['comment'], until: 'comment' };
+    const older = new Date(now - 10 * 60_000).toISOString();
+    t.rows.set('s1', { ...t.rows.get('s1')!, ...wait, createdAt: older });
+    t.rows.set('s2', { ...t.rows.get('s1')!, id: 's2' });
+    t.rows.set('s2', {
+      ...t.rows.get('s2')!,
+      createdAt: new Date(now).toISOString(),
+    });
+    t.api.pages.mockImplementation(async (path) =>
+      path.includes('/comments?')
+        ? [
+            [
+              {
+                id: 7,
+                user: { login: 'maintainer' },
+                author_association: 'MEMBER',
+                created_at: new Date(now - 60_000).toISOString(),
+              },
+            ],
+          ]
+        : [[]],
+    );
+    vi.mocked(t.base.reportGithub).mockResolvedValueOnce({
+      ok: true,
+      value: { eventId: 'event', delivered: 0, receiptPending: true },
+    });
+    vi.useFakeTimers();
+    await t.streams.restore();
+    await vi.waitFor(() => expect(t.base.reportGithub).toHaveBeenCalled());
+    expect(t.metrics.githubStreamsWanted).toBe(1);
+    const reports = vi.mocked(t.base.reportGithub).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(vi.mocked(t.base.reportGithub).mock.calls.length).toBeGreaterThan(
+      reports,
+    );
+    expect(t.base.reportGithub).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'comment', createdCommentId: '7' }),
+    );
+    expect(t.metrics.githubErrors).toBe(0);
+  });
   it('restores only marked native sources after agent restart', async () => {
     const t = setup({ existing: true });
     await t.streams.restore();

@@ -155,7 +155,12 @@ describe('GitHub preview source', () => {
     });
     const events = await read(source);
     expect(events).toMatchObject([
-      { kind: 'comment', actor: 'commenter1', occurredAt: now },
+      {
+        kind: 'comment',
+        actor: 'commenter1',
+        occurredAt: now,
+        createdCommentId: '1',
+      },
     ]);
     expect(events).toHaveLength(1);
     expect(JSON.stringify(events)).not.toContain('secrets');
