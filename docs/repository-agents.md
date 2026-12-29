@@ -1,8 +1,10 @@
 # Repository-owned claw agents
 
-Production runs whichever `claw-runner` image Homelab pins; the ACP launcher
-that runs agents on OpenClaw, Claude Code or Codex (#3411) needs an image that
-carries it.
+Homelab's [zone configuration](https://github.com/jlapenna/homelab/blob/main/github-runner-autoscaler/claw-zone.yml)
+normally tracks `claw-runner:latest` for both runtimes. New Jobs pull the
+promoted image automatically. A zone can pin a specific digest for rollback.
+The ACP launcher for OpenClaw, Claude Code or Codex (#3411) needs an image
+that carries it.
 
 Repository agents follow [repository jobs](repository-jobs.md): a repository
 defines what runs, an operator-owned profile grants authority, and LCARS
@@ -452,6 +454,18 @@ The issue planner returns a JSON proposal for
 untrusted report data. A report can suggest agents, but cannot supply
 credentials, a target repository, a linked Work id or execution authority.
 
+### Planner capabilities
+
+When building a `planner` brief, Console supplies a bounded list of candidate
+agents from the same repository. Use the Work origin's current operator grant
+and the same catalog and profile filters as controller discovery. Omit the
+planner itself, unavailable agents and other repositories. Include only short
+names, descriptions and whether the agent supports coding or reports. Omit
+credentials, runtime and profile configuration, labels and grant identities.
+Treat descriptions and issue text as untrusted data. An empty or unavailable
+directory grants nothing. Keep the original request intact. The controller
+reviews suggestions under their own current permissions before execution.
+
 ## Admission and delivery
 
 - **Admission:** `POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`
@@ -567,7 +581,7 @@ runtime table, in this order:
 
 1. Deploy an executor that knows `harness_container`. An earlier one refuses
    the key when it starts.
-2. Pin a claw image that carries the harness host on that runtime. An
+2. Verify the promoted or temporarily pinned image carries the harness host. An
    earlier image has no program for the harness's container to run.
 3. Set `harness_container: true` on that runtime and restart the executor.
    Jobs already created keep the shape they were created with.
