@@ -6,8 +6,8 @@ triggers:
     cron: '0 6 * * 1'
     timezone: America/Los_Angeles
 execution:
-  harness: codex
-  fallbackHarnesses: [claude]
+  agent: codex
+  fallbackAgents: [claude]
   prompt: ./prompt.md
   profile: repository
   timeout: 80m

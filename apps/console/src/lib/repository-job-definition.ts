@@ -124,21 +124,33 @@ export const harnessJobExecutionSchema = z
       (exec.harness === 'claude' && !exec.fallbackHarnesses?.length),
     'Only the claude harness runs a workflow, without fallbacks',
   );
-const agentJobExecutionSchema = z
-  .strictObject({
-    agent: agentNameSchema,
-    prompt: z.literal('./prompt.md'),
-    profile: name,
-    timeout: harnessJobExecutionSchema.shape.timeout,
-    maxAttempts: harnessJobExecutionSchema.shape.maxAttempts,
-    priority,
-    resources: resourcesSchema,
-  })
-  .transform(({ agent, ...execution }) =>
-    isDispatchPipeline(agent)
-      ? harnessJobExecutionSchema.parse({ ...execution, harness: agent })
-      : { ...execution, agent },
-  );
+const promptExecution = z.strictObject({
+  prompt: z.literal('./prompt.md'),
+  profile: name,
+  timeout: harnessJobExecutionSchema.shape.timeout,
+  maxAttempts: harnessJobExecutionSchema.shape.maxAttempts,
+  priority,
+  resources: resourcesSchema,
+});
+// Validate fixed names through the same schema as legacy and stored jobs.
+const agentJobExecutionSchema = z.union([
+  promptExecution
+    .extend({
+      agent: z.enum(PIPELINES),
+      fallbackAgents: z.array(z.enum(PIPELINES)).optional(),
+    })
+    .transform(({ agent, fallbackAgents, ...execution }) => ({
+      ...execution,
+      harness: agent,
+      ...(fallbackAgents === undefined
+        ? {}
+        : { fallbackHarnesses: fallbackAgents }),
+    }))
+    .pipe(harnessJobExecutionSchema),
+  promptExecution.extend({
+    agent: agentNameSchema.refine((agent) => !isDispatchPipeline(agent)),
+  }),
+]);
 
 export type JobExecution =
   | z.infer<typeof agentJobExecutionSchema>
