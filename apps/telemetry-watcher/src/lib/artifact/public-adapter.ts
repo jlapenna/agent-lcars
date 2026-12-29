@@ -111,7 +111,8 @@ function nameFromTitle(title: string): string {
 }
 
 /** Everything here becomes public, so a file the caller may not have noticed
- * (hidden, or reached through a link) stops the publish. */
+ * (hidden, or a link) stops the publish. The path leading to a source is the
+ * caller's own choice: worktrees and scratch folders sit under hidden ones. */
 function collectPublicFiles(sources: readonly string[]): Map<string, string> {
   const files = new Map<string, string>();
   const add = (relName: string, fullPath: string, size: number) => {
@@ -242,7 +243,14 @@ export async function publishPublic(
         `${PUBLIC_ORIGIN}/${name}/ already exists. Pass --replace to overwrite it, or choose another --name.`,
       );
     }
-    await mustRun(rclone, ['sync', '--checksum', stageDir, remote]);
+    // Without --replace, never change or delete an object another publisher
+    // wrote after the check above.
+    await mustRun(rclone, [
+      ...(options.replace ? ['sync'] : ['copy', '--immutable']),
+      '--checksum',
+      stageDir,
+      remote,
+    ]);
 
     const digest = createHash('sha256');
     const entries: ArtifactFileEntry[] = [];

@@ -149,6 +149,18 @@ function parseFlags(
   return { flags, positional };
 }
 
+/** An ignored flag would leave its value in the file list, and these commands
+ * change what the internet can read. */
+function rejectUnknownFlags(
+  flags: Map<string, string | boolean>,
+  allowed: readonly string[],
+): void {
+  const unknown = [...flags.keys()].filter((flag) => !allowed.includes(flag));
+  if (unknown.length > 0) {
+    throw new Error(`Unsupported option: ${unknown.join(', ')}`);
+  }
+}
+
 function strFlag(
   flags: Map<string, string | boolean>,
   name: string,
@@ -314,6 +326,13 @@ export async function executeArtifactCommand(
       }
 
       if (provider === 'public') {
+        rejectUnknownFlags(flags, [
+          '--title',
+          '--name',
+          '--replace',
+          '--rclone-config',
+          '--json',
+        ]);
         const result = await publishPublic(
           {
             title: strFlag(flags, '--title'),
@@ -341,8 +360,9 @@ export async function executeArtifactCommand(
 
     if (sub === 'unpublish') {
       const { flags, positional } = parseFlags(argv.slice(1));
+      rejectUnknownFlags(flags, ['--rclone-config']);
       const target = positional[0];
-      if (!target) {
+      if (!target || positional.length > 1) {
         deps.stderr(ARTIFACT_CLI_USAGE);
         return 2;
       }

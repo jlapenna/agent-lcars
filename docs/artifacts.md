@@ -438,10 +438,15 @@ LCARS schema changes.
     command fails. A single top-level HTML file also becomes `index.html`. Other
     files keep their names. The command prints the page's URL, or each file's URL
     when there is no page.
-  - A name already in use is refused without `--replace`, which makes the folder
-    match the given files and removes the rest.
+  - A name already in use is refused without `--replace`, and a first publish
+    never changes or deletes an object that is already there. `--replace` makes the
+    folder match the given files and removes the rest.
   - Hidden files and directories, symbolic links, and files over 100 MiB are
-    refused before anything is uploaded.
+    refused before anything is uploaded. This covers each given source and
+    everything inside it, not the folders leading to it: worktrees and scratch
+    folders often sit under a hidden one.
+  - An option these commands do not know is refused, so its value is never taken
+    as a file to publish.
   - `unpublish` deletes the folder and `list --public` lists what is public.
     Browsers may show a deleted file for five more minutes, and copies people
     made stay with them. The LCARS pointer stays as the record of what was

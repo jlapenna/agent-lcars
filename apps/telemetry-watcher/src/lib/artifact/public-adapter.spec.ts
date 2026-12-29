@@ -32,19 +32,26 @@ function fakeBucket() {
         }
         stdout = under(remote).join('\n');
       }
-    } else if (command === 'sync') {
+    } else if (command === 'sync' || command === 'copy') {
       const [source, remote] = [rest.at(-2)!, key(rest.at(-1)!)];
-      for (const k of under(remote)) objects.delete(k);
+      if (command === 'sync') {
+        for (const k of under(remote)) objects.delete(k);
+      }
       for (const entry of fs.readdirSync(source, {
         recursive: true,
         withFileTypes: true,
       })) {
         if (!entry.isFile()) continue;
         const full = path.join(entry.parentPath, entry.name);
-        objects.set(
-          `${remote}/${path.relative(source, full)}`,
-          fs.readFileSync(full, 'utf8'),
-        );
+        const target = `${remote}/${path.relative(source, full)}`;
+        const content = fs.readFileSync(full, 'utf8');
+        if (
+          rest.includes('--immutable') &&
+          (objects.get(target) ?? content) !== content
+        ) {
+          return { status: 1, stdout: '', stderr: 'immutable file modified' };
+        }
+        objects.set(target, content);
       }
     } else if (command === 'purge') {
       for (const k of under(key(rest[0]!))) objects.delete(k);
@@ -143,6 +150,38 @@ describe('lcars artifact publish public', () => {
 
     await lcars('publish', 'public', '--name', 'x', '--replace', next);
     expect([...bucket.objects.keys()]).toEqual(['x/new.png']);
+  });
+
+  it('leaves a name alone when another publisher takes it first', async () => {
+    const run = bucket.run;
+    bucket.run = async (args) => {
+      const result = await run(args);
+      if (args[2] === 'lsf') bucket.objects.set('x/index.html', 'theirs');
+      return result;
+    };
+    const mine = file('mine.html');
+    expect(await lcars('publish', 'public', '--name', 'x', mine)).toBe(1);
+    expect([...bucket.objects]).toEqual([['x/index.html', 'theirs']]);
+  });
+
+  it('refuses options it does not know', async () => {
+    const [report, payroll] = [file('report.pdf'), file('payroll.csv')];
+    expect(
+      await lcars(
+        'publish',
+        'public',
+        '--name',
+        'x',
+        report,
+        '--exclude',
+        payroll,
+      ),
+    ).toBe(1);
+    expect(bucket.objects.size).toBe(0);
+
+    await lcars('publish', 'public', '--name', 'x', report);
+    expect(await lcars('unpublish', 'x', '--dry-run')).toBe(1);
+    expect(bucket.objects.size).toBe(1);
   });
 
   it('refuses hidden files and links inside a directory', async () => {
