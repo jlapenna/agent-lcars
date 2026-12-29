@@ -4,7 +4,11 @@ export interface UploadTranscriptOptions {
   projectId?: string;
   bucket: string;
   object: string;
-  contents: string;
+  contents: string | Buffer;
+  /** Defaults to JSON lines. */
+  contentType?: string;
+  /** What the archive bucket counts a file's 90 days from. */
+  customTime?: Date;
 }
 
 let cachedStorage: Storage | undefined;
@@ -19,7 +23,7 @@ function getStorageClient(projectId?: string): Storage {
 }
 
 /**
- * Uploads a session's raw transcript to the shared transcripts bucket
+ * Uploads one file of a session's transcript to the archive bucket
  * (issue #24) so it survives the runner container being destroyed on job
  * exit — this is the write-side counterpart to
  * `@agent-lcars/telemetry`'s `fetchSessionTranscript`, which trusts
@@ -33,7 +37,14 @@ export async function uploadTranscript(
   await getStorageClient(options.projectId)
     .bucket(options.bucket)
     .file(options.object)
-    .save(options.contents, { contentType: 'application/x-ndjson' });
+    .save(options.contents, {
+      metadata: {
+        contentType: options.contentType ?? 'application/x-ndjson',
+        ...(options.customTime && {
+          customTime: options.customTime.toISOString(),
+        }),
+      },
+    });
 }
 
 /** @internal Reset the cached client for testing only. */

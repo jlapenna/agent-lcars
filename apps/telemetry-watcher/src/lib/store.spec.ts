@@ -88,6 +88,36 @@ describe('createFirestoreStore', () => {
     expect(snap.data()?.['statusUpdatedAt']).toBe(FieldValue.delete());
   });
 
+  it('gives an existing entry only the transcript when it could not be reduced', async () => {
+    const store = createFirestoreStore({ projectId: 'test-project' });
+    const read = async (id: string) =>
+      (await fakeFirestore.collection('sessions').doc(id).get()).data();
+    const archived = {
+      liveness: 'ended',
+      turns: 0,
+      transcriptGcsUri: 'gs://b/runs/1/codex/session-1.jsonl',
+      renderable: true,
+      transcriptArchive: { status: 'deleted' },
+    } as const;
+    await store.upsertSession(sessionWrite({ turns: 7, title: 'Kept' }));
+
+    await store.upsertSession({
+      ...sessionWrite(archived),
+      transcriptOnly: true,
+    });
+    await store.upsertSession({
+      ...sessionWrite({ ...archived, sessionId: 'session-2' }),
+      transcriptOnly: true,
+    });
+
+    expect(await read('session-1')).toMatchObject({
+      ...archived,
+      turns: 7,
+      title: 'Kept',
+    });
+    expect(await read('session-2')).toMatchObject(archived);
+  });
+
   it('requests no field deletions when clearFields is empty', async () => {
     const store = createFirestoreStore({ projectId: 'test-project' });
 

@@ -94,9 +94,12 @@ export interface EnvVars {
   /** GCP project the session store's Firestore database lives in; the database is
    * `AGENT_TELEMETRY_DATABASE_ID`, which defaults to the project's `(default)`. */
   AGENT_TELEMETRY_PROJECT_ID?: string;
-  /** GCS bucket `runner finalize` (issue #24) archives session transcripts
-   * to; defaults to `${AGENT_TELEMETRY_PROJECT_ID}-session-transcripts`. See
+  /** GCS bucket `runner finalize` archives session transcripts to; defaults
+   * to `${AGENT_TELEMETRY_PROJECT_ID}-session-archive`. See
    * `apps/telemetry-watcher/src/lib/finalize.ts`. */
+  AGENT_TELEMETRY_ARCHIVE_BUCKET?: string;
+  /** GCS bucket for seven-day shared copies; defaults to
+   * `${AGENT_TELEMETRY_PROJECT_ID}-session-transcripts`. */
   AGENT_TELEMETRY_TRANSCRIPTS_BUCKET?: string;
   /** Raw JSON contents of the `AGENT_TELEMETRY_WRITER_KEY_JSON` GCP secret. */
   AGENT_TELEMETRY_WRITER_KEY_JSON?: string;

@@ -46,7 +46,7 @@ export function createFirestoreStore(
 
   return {
     async upsertSession(write: SessionWrite): Promise<void> {
-      const { doc, clearFields } = write;
+      const { doc, clearFields, transcriptOnly } = write;
       // `clearFields` (issue #1257) maps to this SDK's own `FieldValue
       // .delete()` — not `firebase-admin/firestore`'s re-export, which
       // `libs/telemetry/src/server/store.ts` uses instead for the same
@@ -58,6 +58,24 @@ export function createFirestoreStore(
       const ref = firestore.collection(SESSIONS_COLLECTION).doc(doc.sessionId);
       await firestore.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
+        if (transcriptOnly && snapshot.exists) {
+          const { liveness, transcriptArchive } = doc;
+          transaction.set(
+            ref,
+            {
+              liveness,
+              ...(doc.transcriptGcsUri !== undefined && {
+                transcriptGcsUri: doc.transcriptGcsUri,
+                renderable: doc.renderable,
+              }),
+              ...(transcriptArchive && { transcriptArchive }),
+              blocked: FieldValue.delete(),
+              [SESSION_WRITTEN_AT_FIELD]: FieldValue.serverTimestamp(),
+            },
+            { merge: true },
+          );
+          return;
+        }
         transaction.set(
           ref,
           {

@@ -1,4 +1,5 @@
 import { optional } from '@agent-lcars/env';
+import { sessionArchiveBucketName } from '@agent-lcars/telemetry';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -11,7 +12,7 @@ export interface SharedWatcherConfig {
   firestoreWriterKeyJson?: string;
   firestoreEmulatorHost?: string;
   /** `gs://` bucket (name only, no scheme) used by runner finalize. */
-  transcriptsBucket?: string;
+  archiveBucket?: string;
 }
 
 /** `~/.claude/projects` (or `AGENT_TELEMETRY_CLAUDE_PROJECTS_DIR` when set) —
@@ -47,16 +48,16 @@ export function defaultSessionStateDir(): string {
 /** Environment-driven settings shared by every runner-mode command. */
 export function loadSharedConfig(): SharedWatcherConfig {
   const firestoreProjectId = optional('AGENT_TELEMETRY_PROJECT_ID');
-  const transcriptsBucket =
-    optional('AGENT_TELEMETRY_TRANSCRIPTS_BUCKET') ??
+  const archiveBucket =
+    optional('AGENT_TELEMETRY_ARCHIVE_BUCKET') ??
     (firestoreProjectId
-      ? `${firestoreProjectId}-session-transcripts`
+      ? sessionArchiveBucketName(firestoreProjectId)
       : undefined);
 
   return {
     firestoreProjectId,
     firestoreWriterKeyJson: optional('AGENT_TELEMETRY_WRITER_KEY_JSON'),
     firestoreEmulatorHost: optional('FIRESTORE_EMULATOR_HOST'),
-    ...(transcriptsBucket && { transcriptsBucket }),
+    ...(archiveBucket && { archiveBucket }),
   };
 }

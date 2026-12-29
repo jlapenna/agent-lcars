@@ -6,7 +6,7 @@ import { loadRunnerConfig } from './runner-config';
 const ENV_KEYS = [
   'AGENT_TELEMETRY_CLAUDE_PROJECTS_DIR',
   'AGENT_TELEMETRY_PROJECT_ID',
-  'AGENT_TELEMETRY_TRANSCRIPTS_BUCKET',
+  'AGENT_TELEMETRY_ARCHIVE_BUCKET',
   'AGENT_TELEMETRY_WRITER_KEY_JSON',
   'FIRESTORE_EMULATOR_HOST',
   'GITHUB_REPOSITORY',
@@ -213,17 +213,17 @@ describe('loadRunnerConfig', () => {
     );
   });
 
-  it('threads the derived transcriptsBucket through from loadSharedConfig (issue #24)', () => {
+  it('threads the derived archiveBucket through from loadSharedConfig (issue #24)', () => {
     process.env['AGENT_TELEMETRY_PROJECT_ID'] = 'agent-lcars';
 
     const config = loadRunnerConfig([]);
 
-    expect(config.transcriptsBucket).toBe('agent-lcars-session-transcripts');
+    expect(config.archiveBucket).toBe('agent-lcars-session-archive');
   });
 
-  it('omits transcriptsBucket entirely when no project id is configured', () => {
+  it('omits archiveBucket entirely when no project id is configured', () => {
     const config = loadRunnerConfig([]);
 
-    expect(config.transcriptsBucket).toBeUndefined();
+    expect(config.archiveBucket).toBeUndefined();
   });
 });

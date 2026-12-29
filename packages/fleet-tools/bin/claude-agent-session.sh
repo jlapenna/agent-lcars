@@ -4,7 +4,7 @@
 # is ephemeral; archive resume is the only supported session recovery path.
 set -euo pipefail
 
-TRANSCRIPTS_BUCKET="${CLAUDE_AGENT_TRANSCRIPTS_BUCKET:-agent-lcars-session-transcripts}"
+TRANSCRIPTS_BUCKET="${CLAUDE_AGENT_TRANSCRIPTS_BUCKET:-agent-lcars-session-archive}"
 
 usage() {
   cat <<EOF

@@ -137,7 +137,7 @@ describe('finalizeSidecar', () => {
         config: baseConfig({
           piAgentDir,
           runId: '42',
-          transcriptsBucket: 'bucket',
+          archiveBucket: 'bucket',
           opencodeResolvedModel: 'local-model',
           opencodeExportsDir: path.join(piAgentDir, 'absent'),
         }),
@@ -207,7 +207,7 @@ describe('finalizeSidecar', () => {
     await finalizeSidecar({
       config: baseConfig({
         runId: '42',
-        transcriptsBucket: 'agent-lcars-session-transcripts',
+        archiveBucket: 'agent-lcars-session-archive',
       }),
       store,
       discover: () => Object.keys(files),
@@ -220,15 +220,115 @@ describe('finalizeSidecar', () => {
     expect(uploads).toEqual([
       {
         projectId: undefined,
-        bucket: 'agent-lcars-session-transcripts',
+        bucket: 'agent-lcars-session-archive',
         object: 'runs/42/claude-code/session-b.jsonl',
         contents: content,
+        customTime: new Date('2026-07-19T10:00:00.000Z'),
       },
     ]);
+    expect(upserts[0]?.transcriptArchive).toMatchObject({
+      status: 'available',
+      mainFile:
+        'gs://agent-lcars-session-archive/runs/42/claude-code/session-b.jsonl',
+      folder: 'gs://agent-lcars-session-archive/runs/42/claude-code/session-b/',
+      bytes: Buffer.byteLength(content),
+      sourceBytes: Buffer.byteLength(content),
+      expiresAt: '2026-10-17T10:00:00.000Z',
+    });
     expect(upserts[0]).toMatchObject({
       transcriptGcsUri:
-        'gs://agent-lcars-session-transcripts/runs/42/claude-code/session-b.jsonl',
+        'gs://agent-lcars-session-archive/runs/42/claude-code/session-b.jsonl',
     });
+  });
+
+  it("archives Claude Code's tool results with secrets removed and bytes kept", async () => {
+    const { store, upserts } = createFakeStore();
+    const { uploadTranscript, uploads } = createFakeUploader();
+    const content = ISSUE_AGENT_TRANSCRIPT('s1', '2026-07-19T10:00:00.000Z');
+    const secret = 'super-secret-value';
+
+    await finalizeSidecar({
+      config: baseConfig({ runId: '42', archiveBucket: 'b' }),
+      store,
+      discover: (root) =>
+        root.includes('.claude') ? [`${root}/proj/s1.jsonl`] : [],
+      readFile: () => content,
+      discoverToolResults: () => [
+        { file: '/ok', name: 'tool-results/a.txt' },
+        { file: '/gone', name: 'tool-results/b.txt' },
+      ],
+      readCompanion: (file) => {
+        if (file === '/gone') throw new Error('ENOENT');
+        return Buffer.concat([
+          Buffer.from([0xff, 0x00]),
+          Buffer.from(`token ${secret} é`),
+        ]);
+      },
+      secrets: [secret],
+      resolveGitBranch: async () => undefined,
+      resolveGitRepo: async () => undefined,
+      uploadTranscript,
+    });
+
+    expect(uploads.map((u) => u.object)).toEqual([
+      'runs/42/claude-code/s1.jsonl',
+      'runs/42/claude-code/s1/tool-results/a.txt',
+    ]);
+    const stored = Buffer.concat([
+      Buffer.from([0xff, 0x00]),
+      Buffer.from('token [REDACTED] é'),
+    ]);
+    expect(uploads[1]?.contents).toEqual(stored);
+    expect(upserts[0]?.transcriptArchive).toMatchObject({
+      bytes: Buffer.byteLength(content) + stored.length,
+      sourceBytes: Buffer.byteLength(content),
+    });
+  });
+
+  it('archives a transcript it cannot reduce under the ID in its file name', async () => {
+    const writes: SessionWrite[] = [];
+    const { uploadTranscript, uploads } = createFakeUploader();
+    const id = '99929eb3-a69d-45aa-a3fa-2c2d34b0f151';
+    const files: Record<string, string> = {
+      [`/home/runner/.codex/sessions/rollout-2026-12-29T01-02-03-${id}.jsonl`]:
+        '{"a":"new format"}\nsuper-secret-value',
+      '/home/runner/.codex/sessions/unknown.jsonl': '{"a":1}',
+    };
+
+    await finalizeSidecar({
+      config: baseConfig({ runId: '42', archiveBucket: 'b' }),
+      store: {
+        async upsertSession(write) {
+          writes.push(write);
+        },
+      },
+      discover: (root) => Object.keys(files).filter((f) => f.startsWith(root)),
+      readFile: (p) => files[p] as string,
+      secrets: ['super-secret-value'],
+      resolveGitBranch: async () => undefined,
+      resolveGitRepo: async () => undefined,
+      uploadTranscript,
+    });
+
+    expect(uploads).toEqual([
+      expect.objectContaining({
+        object: `runs/42/codex/${id}.jsonl`,
+        contents: '{"a":"new format"}\n[REDACTED]',
+      }),
+    ]);
+    expect(writes).toEqual([
+      expect.objectContaining({
+        transcriptOnly: true,
+        doc: expect.objectContaining({
+          sessionId: id,
+          source: 'issue-agent',
+          agent: 'codex',
+          liveness: 'ended',
+          repo: { owner: 'jlapenna', name: 'agent-lcars' },
+          transcriptGcsUri: `gs://b/runs/42/codex/${id}.jsonl`,
+        }),
+      }),
+    ]);
   });
 
   it('ships Claude subagent transcripts as distinct ended child sessions without overwriting the parent transcript', async () => {
@@ -288,7 +388,7 @@ describe('finalizeSidecar', () => {
         runId: '77',
         intentId: 'jlapenna/agent-lcars#3400/r1',
         issueNumber: 3400,
-        transcriptsBucket: 'agent-lcars-session-transcripts',
+        archiveBucket: 'agent-lcars-session-archive',
       }),
       store,
       discover: (rootPath: string) =>
@@ -323,7 +423,7 @@ describe('finalizeSidecar', () => {
         cacheCreationTokens: 500,
         cacheReadTokens: 2000,
       },
-      transcriptGcsUri: `gs://agent-lcars-session-transcripts/runs/77/claude-code/subagents/${childSessionId}.jsonl`,
+      transcriptGcsUri: `gs://agent-lcars-session-archive/runs/77/claude-code/subagents/${childSessionId}.jsonl`,
     });
   });
 
@@ -385,7 +485,7 @@ describe('finalizeSidecar', () => {
       const paths = [...files.keys()];
       if (childFirst) paths.reverse();
       await finalizeSidecar({
-        config: baseConfig({ runId: '42', transcriptsBucket: 'test' }),
+        config: baseConfig({ runId: '42', archiveBucket: 'test' }),
         store,
         uploadTranscript,
         discover: (root) => paths.filter((p) => p.startsWith(root)),
@@ -439,7 +539,7 @@ describe('finalizeSidecar', () => {
     await finalizeSidecar({
       config: baseConfig({
         runId: '42',
-        transcriptsBucket: 'agent-lcars-session-transcripts',
+        archiveBucket: 'agent-lcars-session-archive',
       }),
       store,
       // Root-scoped (like runner.spec.ts's Codex tests) rather than
@@ -457,16 +557,17 @@ describe('finalizeSidecar', () => {
     expect(uploads).toEqual([
       {
         projectId: undefined,
-        bucket: 'agent-lcars-session-transcripts',
+        bucket: 'agent-lcars-session-archive',
         object: 'runs/42/codex/codex-runner-session.jsonl',
         contents: CODEX_TRANSCRIPT,
+        customTime: expect.any(Date),
       },
     ]);
     expect(upserts[0]).toMatchObject({
       agent: 'codex',
       renderable: true,
       transcriptGcsUri:
-        'gs://agent-lcars-session-transcripts/runs/42/codex/codex-runner-session.jsonl',
+        'gs://agent-lcars-session-archive/runs/42/codex/codex-runner-session.jsonl',
     });
   });
 
@@ -496,7 +597,7 @@ describe('finalizeSidecar', () => {
       config: baseConfig({
         runId: 'work:01M6RVDSR33D74CQ0GGB7Y4DHK/r1',
         antigravityBrainDir: brainRoot,
-        transcriptsBucket: 'agent-lcars-session-transcripts',
+        archiveBucket: 'agent-lcars-session-archive',
       }),
       store,
       discover: (rootPath: string) =>
@@ -510,9 +611,10 @@ describe('finalizeSidecar', () => {
     expect(uploads).toEqual([
       {
         projectId: undefined,
-        bucket: 'agent-lcars-session-transcripts',
+        bucket: 'agent-lcars-session-archive',
         object: `runs/work:01M6RVDSR33D74CQ0GGB7Y4DHK/r1/antigravity/${sessionId}.jsonl`,
         contents: antigravityTranscript,
+        customTime: expect.any(Date),
       },
     ]);
     expect(upserts).toEqual([
@@ -521,7 +623,7 @@ describe('finalizeSidecar', () => {
         agent: 'antigravity',
         liveness: 'ended',
         renderable: true,
-        transcriptGcsUri: `gs://agent-lcars-session-transcripts/runs/work:01M6RVDSR33D74CQ0GGB7Y4DHK/r1/antigravity/${sessionId}.jsonl`,
+        transcriptGcsUri: `gs://agent-lcars-session-archive/runs/work:01M6RVDSR33D74CQ0GGB7Y4DHK/r1/antigravity/${sessionId}.jsonl`,
       }),
     ]);
   });
@@ -551,7 +653,7 @@ describe('finalizeSidecar', () => {
           config: baseConfig({
             runId: 'r1',
             antigravityBrainDir: brainDir,
-            transcriptsBucket: 'bucket',
+            archiveBucket: 'bucket',
           }),
           store,
           discover: (rootPath: string) =>
@@ -641,7 +743,7 @@ describe('finalizeSidecar', () => {
       await finalizeSidecar({
         config: baseConfig({
           runId: 'r1',
-          transcriptsBucket: 'bucket',
+          archiveBucket: 'bucket',
           opencodeExportsDir: exportsDir,
         }),
         store,
@@ -708,7 +810,7 @@ describe('finalizeSidecar', () => {
       },
     ]);
     expect(
-      parseTranscriptTimeline(uploads[0]?.contents ?? '', 'opencode').events,
+      parseTranscriptTimeline(String(uploads[0]?.contents), 'opencode').events,
     ).toMatchObject([
       { kind: 'text', role: 'user', text: 'Inspect file' },
       {
@@ -735,7 +837,7 @@ describe('finalizeSidecar', () => {
       expect(clearFields).not.toContain('transcriptGcsUri');
       expect(uploads).toHaveLength(1);
       expect(uploads[0]?.object).toBe('runs/r1/opencode/ses_1.jsonl');
-      expect(JSON.parse(uploads[0]?.contents ?? '')).toEqual({
+      expect(JSON.parse(String(uploads[0]?.contents))).toEqual({
         info: {
           id: 'ses_1',
           directory: '/home/runner/_work/agent-lcars/agent-lcars',
@@ -870,7 +972,7 @@ describe('finalizeSidecar', () => {
     await finalizeSidecar({
       config: baseConfig({
         runId: '42',
-        transcriptsBucket: 'agent-lcars-session-transcripts',
+        archiveBucket: 'agent-lcars-session-archive',
       }),
       store,
       discover: () => Object.keys(files),
@@ -984,7 +1086,7 @@ describe('finalizeSidecar', () => {
     await expect(
       finalizeSidecar({
         config: baseConfig({
-          transcriptsBucket: 'agent-lcars-session-transcripts',
+          archiveBucket: 'agent-lcars-session-archive',
         }),
         store,
         discover: () => Object.keys(files),
@@ -1017,7 +1119,7 @@ describe('finalizeSidecar', () => {
       delete process.env['GITHUB_ACTIONS'];
       await finalizeSidecar({
         config: baseConfig({
-          transcriptsBucket: 'agent-lcars-session-transcripts',
+          archiveBucket: 'agent-lcars-session-archive',
         }),
         store,
         discover: () => Object.keys(files),
@@ -1033,7 +1135,7 @@ describe('finalizeSidecar', () => {
       process.env['GITHUB_ACTIONS'] = 'true';
       await finalizeSidecar({
         config: baseConfig({
-          transcriptsBucket: 'agent-lcars-session-transcripts',
+          archiveBucket: 'agent-lcars-session-archive',
         }),
         store,
         discover: () => Object.keys(files),
