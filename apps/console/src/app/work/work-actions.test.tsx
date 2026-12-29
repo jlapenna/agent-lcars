@@ -13,7 +13,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ReadOnlyAgentInteraction } from './agent-form';
 import { WorkActions } from './work-actions';
@@ -35,17 +35,34 @@ vi.mock('next/navigation', () => ({
 
 async function draftReply(value: string) {
   expect(screen.queryByRole('textbox')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /^(Reply|Follow up)$/ }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: /^(Reply|Follow up)$/ }),
+  );
   await screen.findByRole('dialog', undefined, { timeout: 5_000 });
   fireEvent.change(await screen.findByRole('textbox'), { target: { value } });
 }
 
+const workId = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
 describe('WorkActions', () => {
+  beforeEach(({ onTestFinished }) => {
+    let round = 0;
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        id: workId,
+        runId: 'work:ID1/r' + ++round,
+        state: 'parked',
+      }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+  });
+
   it('renders the last response in Reply and keeps the draft literal', async () => {
     render(
       <MantineProvider>
         <WorkActions
-          id="ID1"
+          id={workId}
           state="parked"
           cancel={vi.fn()}
           redispatch={vi.fn()}
@@ -69,7 +86,7 @@ describe('WorkActions', () => {
   });
   it('keeps a follow-up instruction when another round arrives before submission', async () => {
     const props = {
-      id: 'ID1',
+      id: workId,
       cancel: vi.fn(),
       redispatch: vi.fn(),
       reply: vi.fn(),
@@ -89,7 +106,7 @@ describe('WorkActions', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     rerender(view('done', 2));
     fireEvent.click(
-      screen.getByRole('button', { name: 'Follow up', exact: true }),
+      await screen.findByRole('button', { name: 'Follow up', exact: true }),
     );
     expect(await screen.findByRole('textbox')).toHaveValue(
       'Check snapshots too.',
@@ -98,7 +115,7 @@ describe('WorkActions', () => {
   });
   it('does not open a stale reply when a new question arrives', async () => {
     const props = {
-      id: 'ID1',
+      id: workId,
       state: 'parked' as const,
       cancel: vi.fn(),
       redispatch: vi.fn(),
@@ -263,7 +280,7 @@ describe('WorkActions', () => {
     const reply = vi.fn().mockResolvedValue([
       null,
       {
-        id: 'ID1',
+        id: workId,
         spec: { title: 'Choose decision storage' },
         admittedRunId: 'work:ID1/r1',
         resumed: false,
@@ -273,7 +290,7 @@ describe('WorkActions', () => {
     render(
       <MantineProvider>
         <WorkActions
-          id="ID1"
+          id={workId}
           state="running"
           latestRunId="work:ID1/r1"
           takesReplies
@@ -289,7 +306,7 @@ describe('WorkActions', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     });
     expect(reply).toHaveBeenCalledWith({
-      id: 'ID1',
+      id: workId,
       text: 'Also cover the empty case.',
     });
     expect(
@@ -302,7 +319,7 @@ describe('WorkActions', () => {
     const reply = vi.fn().mockResolvedValue([
       null,
       {
-        id: 'ID1',
+        id: workId,
         spec: { title: 'Choose decision storage' },
         admittedRunId: 'work:ID1/r2',
         resumed: true,
@@ -311,7 +328,7 @@ describe('WorkActions', () => {
     render(
       <MantineProvider>
         <WorkActions
-          id="ID1"
+          id={workId}
           state="parked"
           cancel={vi.fn()}
           redispatch={vi.fn()}
@@ -324,7 +341,10 @@ describe('WorkActions', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     });
     await waitFor(() =>
-      expect(reply).toHaveBeenCalledWith({ id: 'ID1', text: 'Use Firestore.' }),
+      expect(reply).toHaveBeenCalledWith({
+        id: workId,
+        text: 'Use Firestore.',
+      }),
     );
   });
 
@@ -332,7 +352,7 @@ describe('WorkActions', () => {
     render(
       <MantineProvider>
         <WorkActions
-          id="ID1"
+          id={workId}
           state="done"
           cancel={vi.fn()}
           redispatch={vi.fn()}
@@ -358,14 +378,14 @@ describe('WorkActions', () => {
       const reply = vi.fn().mockResolvedValue([
         null,
         {
-          id: 'ID1',
+          id: workId,
           spec: { title: 'Choose decision storage' },
           admittedRunId: 'work:ID1/r2',
           resumed,
         },
       ]);
       const props = {
-        id: 'ID1',
+        id: workId,
         latestRunId: 'work:ID1/r1',
         cancel: vi.fn(),
         redispatch: vi.fn(),
@@ -429,13 +449,13 @@ describe('WorkActions', () => {
       const reply = vi.fn().mockResolvedValue([
         null,
         {
-          id: 'ID1',
+          id: workId,
           spec: { title: 'Choose decision storage' },
           admittedRunId: 'work:ID1/r2',
           resumed: false,
         },
       ]);
-      const props = { id: 'ID1', cancel: vi.fn(), redispatch: vi.fn(), reply };
+      const props = { id: workId, cancel: vi.fn(), redispatch: vi.fn(), reply };
       const { rerender } = render(
         <MantineProvider>
           <WorkActions {...props} state="parked" latestRunId="work:ID1/r1" />
@@ -452,7 +472,9 @@ describe('WorkActions', () => {
           <WorkActions {...props} state={state} latestRunId="work:ID1/r2" />
         </MantineProvider>,
       );
-      expect(screen.getByRole('status')).toHaveTextContent(/fresh session/);
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        /fresh session/,
+      );
       rerender(
         <MantineProvider>
           <WorkActions {...props} state="canceled" latestRunId="work:ID1/r2" />
@@ -466,7 +488,7 @@ describe('WorkActions', () => {
     const response = [
       null,
       {
-        id: 'ID1',
+        id: workId,
         spec: { title: 'Choose decision storage' },
         admittedRunId: 'work:ID1/r2',
         resumed: false,
@@ -480,7 +502,7 @@ describe('WorkActions', () => {
           finish = resolve;
         }),
     );
-    const props = { id: 'ID1', cancel: vi.fn(), redispatch: vi.fn(), reply };
+    const props = { id: workId, cancel: vi.fn(), redispatch: vi.fn(), reply };
     const { rerender } = render(
       <MantineProvider>
         <WorkActions {...props} state="parked" latestRunId="work:ID1/r1" />
@@ -519,7 +541,7 @@ describe('WorkActions', () => {
     render(
       <MantineProvider>
         <WorkActions
-          id="ID1"
+          id={workId}
           latestRunId="work:ID1/r1"
           state="parked"
           cancel={vi.fn()}
@@ -650,5 +672,133 @@ describe('WorkActions', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe('parked question reads', () => {
+  const current = { id: workId, runId: 'r1', state: 'parked' };
+  const form = {
+    requestId: 'storage',
+    prompt: 'Choose storage',
+    fields: [{ id: 'store', kind: 'text', label: 'Storage', required: true }],
+  };
+  function setup(...responses: Response[]) {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      responses.shift()!,
+    );
+    vi.stubGlobal('fetch', fetch);
+    const actions = { reply: vi.fn(), redispatch: vi.fn(), cancel: vi.fn() };
+    const view = (runId: string, id = workId) => (
+      <MantineProvider>
+        <WorkActions {...actions} id={id} latestRunId={runId} state="parked" />
+      </MantineProvider>
+    );
+    const { rerender } = render(view('r1'));
+    return {
+      change: (runId: string, id?: string) => rerender(view(runId, id)),
+      assertReads(count: number) {
+        expect(
+          fetch.mock.calls.map(([url, init]) => [
+            url,
+            JSON.parse(String(init.body)),
+          ]),
+        ).toEqual(
+          Array.from({ length: count }, () => [
+            '/api/work/v1/interactions',
+            { op: 'read', id: workId },
+          ]),
+        );
+        for (const action of Object.values(actions))
+          expect(action).not.toHaveBeenCalled();
+      },
+    };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('clears an error on item change and refuses a response for another item', async () => {
+    const id = '01J5Z3K9QX8F0N2B4V6C8D1E3H';
+    const { change } = setup(
+      new Response(null, { status: 503 }),
+      Response.json({ ...current, form }),
+      Response.json({ ...current, id }),
+    );
+    await screen.findByRole('alert');
+    change('r1', id);
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Reload question' }),
+    );
+    expect(await screen.findByRole('button', { name: 'Reply' })).toBeEnabled();
+  });
+  it.each([true, false])(
+    'recovers from 503 by reading only (form present: %s)',
+    async (present) => {
+      const { assertReads } = setup(
+        new Response(null, { status: 503 }),
+        Response.json(present ? { ...current, form } : current),
+      );
+      expect(screen.getByText('Loading question…')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Reply|Retry/ })).toBeNull();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Couldn’t load the question',
+      );
+      expect(screen.queryByRole('button', { name: /Reply|Retry/ })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Reload question' }));
+      if (present) {
+        expect(
+          await screen.findByRole('button', { name: 'Answer question' }),
+        ).toBeEnabled();
+        expect(
+          screen.queryByRole('button', { name: /Reply|Retry/ }),
+        ).toBeNull();
+      } else {
+        expect(
+          await screen.findByRole('button', { name: 'Reply' }),
+        ).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+      }
+      expect(screen.queryByRole('alert')).toBeNull();
+      assertReads(2);
+    },
+  );
+
+  it('preserves a draft across refresh failure and rejects a stale round', async () => {
+    const question = { ...current, form };
+    const { change, assertReads } = setup(
+      Response.json(question),
+      new Response(null, { status: 503 }),
+      Response.json(question),
+      Response.json(question),
+      Response.json({ ...question, runId: 'r2' }),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Answer question' }),
+    );
+    fireEvent.change(await screen.findByRole('textbox'), {
+      target: { value: 'Firestore' },
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('lcars:work-refresh'));
+    });
+    expect(
+      screen.getByRole('button', { name: 'Submit answer' }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload question' }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Submit answer' }),
+      ).toBeEnabled(),
+    );
+    expect(await screen.findByRole('textbox')).toHaveValue('Firestore');
+    change('r2');
+    expect(screen.queryByDisplayValue('Firestore')).toBeNull();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Reload question' }),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Answer question' }),
+    );
+    expect(await screen.findByRole('textbox')).toHaveValue('');
+    assertReads(5);
   });
 });

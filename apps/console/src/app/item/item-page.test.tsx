@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ActionItem } from '../../lib/action-items';
 import type { LogicalWork } from '../../lib/logical-work';
@@ -104,6 +104,14 @@ const sectionOrder = () =>
   screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 describe('native item page', () => {
+  beforeEach(({ onTestFinished }) => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ id: parkedItem.id, runId: 'work:x/r1', state: 'parked' }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+  });
   it('formats the native task description in read-only Source', () => {
     const item = {
       ...parkedItem,
@@ -179,7 +187,7 @@ describe('native item page', () => {
           />
         </MantineProvider>,
       );
-      const followUp = screen.getByRole('button', {
+      const followUp = await screen.findByRole('button', {
         name: 'Follow up',
         exact: true,
       });
@@ -261,7 +269,7 @@ describe('native item page', () => {
       'href',
       '#item-actions',
     );
-    const reply = screen.getByRole('button', { name: /Reply/i });
+    const reply = await screen.findByRole('button', { name: /Reply/i });
     expect(document.getElementById('item-actions')).toContainElement(reply);
     fireEvent.click(reply);
     expect(
@@ -272,13 +280,15 @@ describe('native item page', () => {
     expect(screen.queryByRole('link', { name: 'Go to Actions' })).toBeNull();
   });
 
-  it('renders the conversation view and a reply box for a parked item', () => {
+  it('renders the conversation view and a reply box for a parked item', async () => {
     renderDetail(parkedItem);
     // The conversation view (Task 5) replaced the raw description block --
     // round 1's human turn is the item's own description.
     expect(screen.getByText('d')).toBeInTheDocument();
     // `replyToWorkItem` is wired through, so a parked item offers a reply.
-    expect(screen.getByRole('button', { name: /Reply/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /Reply/i }),
+    ).toBeInTheDocument();
   });
 
   it('puts the conversation next to actions and deliverables before execution history', () => {

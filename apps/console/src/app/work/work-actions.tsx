@@ -140,13 +140,19 @@ export function WorkActions({
     steered: boolean;
   }>();
 
-  const question = useAgentQuestion(
+  const {
+    view: question,
+    unknown,
+    asked,
+    notice,
+  } = useAgentQuestion(
     id,
     (showInteraction || Boolean(reply)) && !recipe ? latestRunId : undefined,
   );
   const canCancel = state !== 'done' && state !== 'canceled';
   const canRedispatch =
-    (!question?.form || !!question.answeredBy) &&
+    !unknown &&
+    !asked &&
     !recipe &&
     !retryBlocked &&
     redispatch !== undefined &&
@@ -157,7 +163,8 @@ export function WorkActions({
   // its run can be steered.
   const live = state === 'running' && takesReplies;
   const canReply =
-    (!question?.form || !!question.answeredBy) &&
+    !unknown &&
+    !asked &&
     !recipe &&
     retryBlocked !== 'job' &&
     (state === 'parked' || state === 'failed' || state === 'done' || live) &&
@@ -169,7 +176,12 @@ export function WorkActions({
 
   // Canceled items have no controls or admission feedback; read-only or
   // canceled items with a persisted update or form still render it.
-  if (!hasControls && !blockedNote && !hasInteractionContent(question))
+  if (
+    !unknown &&
+    !hasControls &&
+    !blockedNote &&
+    !hasInteractionContent(question)
+  )
     return null;
 
   const named = (action: string) => (label ? `${action} ${label}` : undefined);
@@ -258,7 +270,15 @@ export function WorkActions({
   );
   return (
     <Stack gap="xs">
-      {question && <AgentForm view={question} disabled={reply === undefined} />}
+      {question ? (
+        <AgentForm
+          notice={notice}
+          view={question}
+          disabled={unknown || reply === undefined}
+        />
+      ) : (
+        notice
+      )}
       {blockedNote === 'job' && (
         <Text size="sm">
           This is a run of a repository job, so it can’t be retried or replied

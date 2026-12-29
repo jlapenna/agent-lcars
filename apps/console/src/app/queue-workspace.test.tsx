@@ -7,7 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ActionItem } from '../lib/action-items';
 import type { BoardCard } from './board-card';
@@ -289,6 +289,19 @@ const nativeCard: NativeDecisionCard = {
 };
 
 describe('QueueWorkspace native Reply refresh', () => {
+  beforeEach(({ onTestFinished }) => {
+    const read = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        id: nativeCard.work.anchor.workId,
+        runId: 'r1',
+        state: 'parked',
+      }),
+    );
+    onTestFinished(() => {
+      read.mockRestore();
+    });
+  });
+
   it('does not offer snooze on a bookmarked item after its decision was answered', () => {
     const selected: NativeDecisionCard = {
       ...nativeCard,
@@ -317,7 +330,7 @@ describe('QueueWorkspace native Reply refresh', () => {
       );
       const view = render(workspace([nativeCard]));
       fireEvent.change(
-        screen.getByRole('textbox', { name: 'Reply to the agent' }),
+        await screen.findByRole('textbox', { name: 'Reply to the agent' }),
         { target: { value: 'Use Firestore.' } },
       );
       fireEvent.click(
@@ -364,7 +377,7 @@ describe('QueueWorkspace native Reply refresh', () => {
     );
 
     fireEvent.change(
-      screen.getByRole('textbox', { name: 'Reply to the agent' }),
+      await screen.findByRole('textbox', { name: 'Reply to the agent' }),
       { target: { value: 'Continue without waiting.' } },
     );
     const submit = screen.getByRole('button', { name: 'Reply', exact: true });
@@ -383,7 +396,7 @@ describe('QueueWorkspace native Reply refresh', () => {
     ).toBeVisible();
   });
 
-  it('retains a draft and focus when live props remove or reorder the default decision', () => {
+  it('retains a draft and focus when live props remove or reorder the default decision', async () => {
     const workspace = (cards: InboxCard[]) => (
       <MantineProvider>
         <QueueWorkspace
@@ -394,7 +407,9 @@ describe('QueueWorkspace native Reply refresh', () => {
       </MantineProvider>
     );
     const view = render(workspace([nativeCard]));
-    const input = screen.getByRole('textbox', { name: 'Reply to the agent' });
+    const input = await screen.findByRole('textbox', {
+      name: 'Reply to the agent',
+    });
     input.focus();
     fireEvent.change(input, { target: { value: 'Keep my draft here' } });
     view.rerender(workspace([makeCard()]));
@@ -429,7 +444,7 @@ describe('QueueWorkspace native Reply refresh', () => {
       </MantineProvider>,
     );
     fireEvent.change(
-      screen.getByRole('textbox', { name: 'Reply to the agent' }),
+      await screen.findByRole('textbox', { name: 'Reply to the agent' }),
       { target: { value: 'Keep this draft' } },
     );
     fireEvent.click(screen.getByRole('button', { name: 'Reply', exact: true }));
