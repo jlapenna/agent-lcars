@@ -36,19 +36,19 @@ the caller's own pipeline grants. A cookie caller must send the Console's
 Schedules, Workflows, Jobs and Issue sources already have their own resources;
 the list points to them.
 
-| Path                                  | Page                           | Filters                                                  |
-| ------------------------------------- | ------------------------------ | -------------------------------------------------------- |
-| `/views/bridge`                       | `/`                            | `repo`, `agent`, `q`                                     |
-| `/views/agents`                       | `/agents`                      | `agent`, `q`                                             |
-| `/views/sessions`                     | `/sessions`                    | `days`, `source`, `repo`, `agent`, `issue`, `q`, `limit` |
-| `/views/sessions/{id}`                | `/sessions/<id>`               |                                                          |
-| `/views/sessions/{id}/files`          | none                           |                                                          |
-| `/views/sessions/{id}/files/{name}`   | none                           |                                                          |
-| `/views/shuttlebay`                   | `/shuttlebay`                  | `repo`, `agent`, `q`                                     |
-| `/views/costs`                        | `/costs`                       | `days`, `source`, `repo`, `agent`, `issue`, `q`          |
-| `/views/performance`                  | `/work/performance`            |                                                          |
-| `/views/settings`                     | `/settings`                    |                                                          |
-| `/views/tasks/{owner}/{repo}/{issue}` | `/task/<owner>/<repo>/<issue>` |                                                          |
+| Path                                  | Page                           | Filters                                                                    |
+| ------------------------------------- | ------------------------------ | -------------------------------------------------------------------------- |
+| `/views/bridge`                       | `/`                            | `repo`, `agent`, `q`                                                       |
+| `/views/agents`                       | `/agents`                      | `agent`, `q`                                                               |
+| `/views/sessions`                     | `/sessions`                    | `days`, `source`, `repo`, `agent`, `issue`, `q`, `host`, `limit`, `cursor` |
+| `/views/sessions/{id}`                | `/sessions/<id>`               |                                                                            |
+| `/views/sessions/{id}/files`          | none                           |                                                                            |
+| `/views/sessions/{id}/files/{name}`   | none                           |                                                                            |
+| `/views/shuttlebay`                   | `/shuttlebay`                  | `repo`, `agent`, `q`                                                       |
+| `/views/costs`                        | `/costs`                       | `days`, `source`, `repo`, `agent`, `issue`, `q`                            |
+| `/views/performance`                  | `/work/performance`            |                                                                            |
+| `/views/settings`                     | `/settings`                    |                                                                            |
+| `/views/tasks/{owner}/{repo}/{issue}` | `/task/<owner>/<repo>/<issue>` |                                                                            |
 
 Each answers `{ view, observedAt, warnings, data }`. `data` is the page's view
 model: it follows the page and is not a versioned schema. `warnings` holds the
@@ -59,7 +59,14 @@ A filter value the page would ignore is refused with 400 here. A script that
 misspells a repository must not receive every repository.
 
 `/views/sessions` returns the newest 100 sessions by default and 500 at most,
-with `total` for the whole match. `/views/sessions/{id}` returns the latest
+with `total` for the whole match. When there are more, `next` holds the `cursor`
+for the following page; send the same filters with it. `repo` takes any
+repository here, because hosts archive sessions from repositories LCARS does not
+watch, and `host` takes a host's name. A session's `transcript` says whether the
+session archive holds it: `available` with `expiresAt`, `expired` or `deleted`.
+It is absent for a session that was never archived there.
+
+`/views/sessions/{id}` returns the latest
 transcript page. Views are read-only, except for deleting a transcript.
 
 `/views/sessions/{id}/files` lists the files the

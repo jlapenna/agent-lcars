@@ -679,7 +679,10 @@ describe('views', () => {
 
   it('bounds the session list and says how many matched', async () => {
     mocks.getSessionArchive.mockResolvedValue({
-      rows: Array.from({ length: 150 }, (_, i) => ({ sessionId: String(i) })),
+      rows: Array.from({ length: 150 }, (_, i) => ({
+        sessionId: String(i),
+        lastActivityAt: NOW,
+      })),
       warnings: [],
     });
     const { body } = await call('/views/sessions');
@@ -687,10 +690,40 @@ describe('views', () => {
     expect(body.data.sessions).toHaveLength(100);
   });
 
-  it('refuses unknown filters and reports an unreadable archive', async () => {
-    expect((await call('/views/sessions?repo=nobody/nothing')).status).toBe(
-      400,
+  it('pages through every session once, also when their times are equal', async () => {
+    const rows = ['a', 'c', 'b', 'd', 'e'].map((sessionId) => ({
+      sessionId,
+      lastActivityAt: sessionId === 'e' ? '2026-12-24T00:00:00.000Z' : NOW,
+    }));
+    mocks.getSessionArchive.mockResolvedValue({ rows, warnings: [] });
+    const seen: string[][] = [];
+    let cursor = '';
+    do {
+      const { body } = await call(`/views/sessions?limit=2${cursor}`);
+      expect(body.data.total).toBe(5);
+      seen.push(
+        body.data.sessions.map((row: { sessionId: string }) => row.sessionId),
+      );
+      cursor = body.data.next ? `&cursor=${body.data.next}` : '';
+    } while (cursor);
+    expect(seen).toEqual([['d', 'c'], ['b', 'a'], ['e']]);
+    expect((await call('/views/sessions?cursor=nonsense')).status).toBe(400);
+  });
+
+  it('filters sessions by host and by a repository nobody watches', async () => {
+    mocks.getSessionArchive.mockResolvedValue({ rows: [], warnings: [] });
+    const path = '/views/sessions?repo=some/where&host=pike';
+    expect((await call(path)).status).toBe(200);
+    expect(mocks.getSessionArchive).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        repo: { owner: 'some', name: 'where' },
+        host: 'pike',
+      }),
     );
+  });
+
+  it('refuses unknown filters and reports an unreadable archive', async () => {
+    expect((await call('/views/costs?repo=nobody/nothing')).status).toBe(400);
     expect((await call('/views/costs?agent=hal')).status).toBe(400);
     mocks.getSessionArchive.mockResolvedValue({
       rows: [],

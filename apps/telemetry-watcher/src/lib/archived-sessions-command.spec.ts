@@ -6,7 +6,10 @@ import { Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MarkResult } from './archive/mark-deleted';
-import { executeArchivedSessionsCommand } from './archived-sessions-command';
+import {
+  executeArchivedSessionsCommand,
+  executeSessionListCommand,
+} from './archived-sessions-command';
 
 const FILES = '/api/work/v1/views/sessions/s1/files';
 const TRANSCRIPT = '/api/work/v1/views/sessions/s1/transcript';
@@ -70,6 +73,76 @@ beforeEach(() => {
   };
 });
 afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+describe('lcars session list', () => {
+  const list = async (args: string[], answer: Response) => {
+    const urls: string[] = [];
+    const code = await executeSessionListCommand(args, {
+      origin: 'https://lcars.test',
+      token: async () => 'token',
+      fetchImpl: async (url) => {
+        urls.push(String(url));
+        return answer;
+      },
+      output: new Writable({
+        write(chunk, _, done) {
+          printed += String(chunk);
+          done();
+        },
+      }),
+      err: (line) => errors.push(line),
+    });
+    return { code, urls };
+  };
+  const row = {
+    sessionId: 's1',
+    lastActivityAt: '2026-12-30T01:00:00.000Z',
+    agent: 'codex',
+    source: 'cli',
+    host: 'pike',
+    title: 'Two\nlines\u001b[31m',
+    transcript: {
+      status: 'available',
+      expiresAt: '2027-03-30T01:00:00.000Z',
+    },
+  };
+
+  it('prints one line for each session and how to continue', async () => {
+    const { code, urls } = await list(
+      ['--host', 'pike', '--limit', '1'],
+      Response.json({
+        warnings: ['partial'],
+        data: { total: 2, next: 'abc', sessions: [row] },
+      }),
+    );
+    expect(code).toBe(0);
+    expect(urls).toEqual([
+      'https://lcars.test/api/work/v1/views/sessions?host=pike&limit=1',
+    ]);
+    expect(printed).toBe(
+      's1\t2026-12-30T01:00:00.000Z\tcodex\tpike\t-\tuntil 2027-03-30\tTwo lines [31m\n',
+    );
+    expect(errors).toEqual([
+      'partial',
+      '1 of 2 session(s); next page: --cursor abc',
+    ]);
+  });
+
+  it('repeats why the Console refused a filter', async () => {
+    const { code } = await list(
+      ['--agent', 'hal'],
+      Response.json({ message: 'Agent must be one of' }, { status: 400 }),
+    );
+    expect(code).toBe(1);
+    expect(errors).toEqual(['Agent must be one of']);
+  });
+
+  it('refuses an unknown option', async () => {
+    const { code, urls } = await list(['--hots', 'pike'], new Response());
+    expect(code).toBe(2);
+    expect(urls).toEqual([]);
+  });
+});
 
 describe('lcars session show', () => {
   it('prints the transcript', async () => {
