@@ -24,8 +24,11 @@ const RUN = 'gs://p-session-archive/runs/r/claude-code/';
 
 let stored: Record<string, string>;
 
-function archive(folder: string, mainFile: string) {
+function archive(folder: string, mainFile: string, resumeGcsUri?: string) {
   mocks.readSessionDoc.mockResolvedValue({
+    source: resumeGcsUri ? 'issue-agent' : 'cli',
+    transcriptGcsUri: mainFile,
+    resumeGcsUri,
     transcriptArchive: {
       status: 'available',
       folder,
@@ -115,6 +118,24 @@ describe('session files', () => {
     expect((await get(id, `${id}.jsonl`)).status).toBe(200);
   });
 
+  it("includes a runner's resumable copy, only from its own address", async () => {
+    const main = `${RUN}s1.jsonl`;
+    const resume = `${RUN}s1.export.json`;
+    stored = {
+      [main]: 'main',
+      [resume]: 'resume',
+      [`${RUN}s2.export.json`]: '2',
+    };
+    archive(`${RUN}s1/`, main, resume);
+    expect(
+      (await listSessionFiles('s1')).files.map(({ name }) => name),
+    ).toEqual(['s1.jsonl', 's1.export.json']);
+    expect(await (await get('s1', 's1.export.json')).text()).toBe('resume');
+    archive(`${RUN}s1/`, main, `${RUN}s2.export.json`);
+    expect((await listSessionFiles('s1')).files).toHaveLength(1);
+    expect((await get('s1', 's2.export.json')).status).toBe(404);
+  });
+
   const CHILD = 's1--subagent--a1';
   it.each([
     ['another bucket', 's1', 'gs://other/x/s1/', 'gs://other/x/s1/s1.jsonl'],
@@ -127,6 +148,16 @@ describe('session files', () => {
       `${RUN}s1/`,
       'gs://p-session-transcripts/s1.jsonl',
     ],
+    ['every run', 'runs', 'gs://p-session-archive/runs/', `${RUN}s1.jsonl`],
+    ['a whole run', 'r', 'gs://p-session-archive/runs/r/', `${RUN}s1.jsonl`],
+    ["an agent's sessions", 'claude-code', RUN, `${RUN}s1.jsonl`],
+    [
+      "a run's subagents",
+      'subagents',
+      `${RUN}subagents/`,
+      `${RUN}subagents.jsonl`,
+    ],
+    ['a folder below its own', 's1', `${HOST}s1/`, `${HOST}s1/a.jsonl`],
     ["a subagent's parent", CHILD, HOST, `${HOST}s1.jsonl`],
     ['another subagent', CHILD, HOST, `${HOST}subagents/agent-a2.jsonl`],
   ])('refuses an entry that points at %s', async (_, id, folder, main) => {

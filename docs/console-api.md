@@ -65,9 +65,10 @@ transcript page. Views are read-only.
 `/views/sessions/{id}/files` lists the files the
 [session archive](../apps/telemetry-watcher/README.md#session-archive) keeps for
 a session: `{ main, expiresAt, files: [{ name, bytes }] }`, where `main` names
-the transcript. A Claude Code subagent lists only its own transcript, because
-its other files belong to its parent. The answer is 404 for a session that was
-never archived or whose files expired, and 410 for a deleted one.
+the transcript. A runner session's resumable copy is listed too. A Claude Code
+subagent lists only its own transcript, because its other files belong to its
+parent. The answer is 404 for a session that was never archived or whose files
+expired, and 410 for a deleted one.
 
 `/views/sessions/{id}/files/{name}` answers with that file itself, streamed, as
 an attachment. `X-LCARS-File-Bytes` holds its size, because a response this

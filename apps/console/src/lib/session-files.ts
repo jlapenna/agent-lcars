@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { logger } from '@agent-lcars/logging';
 import {
   type AvailableTranscriptArchive,
+  isSessionAgent,
   parseClaudeSubagentPath,
   sessionArchiveBucketName,
 } from '@agent-lcars/telemetry';
@@ -29,54 +30,75 @@ interface SessionFolder extends AvailableTranscriptArchive {
   mainName: string;
   /** False for a subagent stored with its parent. */
   ownsFolder: boolean;
+  /** The resumable copy a runner stores beside the transcript. */
+  resumeFile?: string;
 }
 
-/** Where a session's files are. Any host can write an entry, so an address
- * counts only if it is one the archive's writers use for this very session. */
+/** Where a session's files are. Any host can write an entry, so its addresses
+ * count only if they have the exact form the archive's writers use for this
+ * very session (libs/telemetry/README.md). */
 async function sessionFolder(sessionId: string): Promise<SessionFolder> {
-  const archive = (await readSessionDoc(sessionId))?.transcriptArchive;
+  const session = await readSessionDoc(sessionId);
+  const archive = session?.transcriptArchive;
   if (archive?.status !== 'available')
     throw new SessionFilesError(archive?.status === 'deleted');
   const { mainFile, folder } = archive;
-  const ownsFolder = folder.endsWith(`/${sessionId}/`);
-  const inFolder = mainFile.startsWith(folder);
-  // A runner stores the main file beside the folder.
-  const beside = folder.slice(0, -`${sessionId}/`.length);
-  const isOwnMainFile = ownsFolder
-    ? inFolder ||
-      [
-        `${beside}${sessionId}.jsonl`,
-        `${beside}${sessionId}.export.json`,
-        `${beside}subagents/${sessionId}.jsonl`,
-      ].includes(mainFile)
-    : inFolder &&
-      folder.endsWith('/') &&
-      parseClaudeSubagentPath(mainFile)?.sessionId === sessionId;
-  if (
-    !folder.startsWith(`gs://${sessionArchiveBucketName(getProjectId())}/`) ||
-    !isOwnMainFile
-  )
-    throw new SessionFilesError(false);
+  const root = `gs://${sessionArchiveBucketName(getProjectId())}/`;
+  const [kind, place, agent, owner, end, ...rest] = folder.startsWith(root)
+    ? folder.slice(root.length).split('/')
+    : [];
+  const ownsFolder = owner === sessionId;
+  const beside = `${root}runs/${place}/${agent}/`;
+  const resumeFile = `${beside}${sessionId}.export.json`;
+  const isWriterLayout =
+    !!place &&
+    isSessionAgent(agent) &&
+    !!owner &&
+    end === '' &&
+    rest.length === 0;
+  const isOwnMainFile =
+    kind === 'hosts'
+      ? mainFile.startsWith(folder) &&
+        (ownsFolder ||
+          parseClaudeSubagentPath(mainFile)?.sessionId === sessionId)
+      : kind === 'runs' &&
+        ownsFolder &&
+        // The folder that holds every subagent of the run.
+        sessionId !== 'subagents' &&
+        [
+          `${beside}${sessionId}.jsonl`,
+          `${beside}subagents/${sessionId}.jsonl`,
+          resumeFile,
+        ].includes(mainFile);
+  if (!isWriterLayout || !isOwnMainFile) throw new SessionFilesError(false);
   return {
     ...archive,
     ownsFolder,
-    mainName: inFolder ? mainFile.slice(folder.length) : baseName(mainFile),
+    mainName:
+      kind === 'hosts' ? mainFile.slice(folder.length) : baseName(mainFile),
+    ...(kind === 'runs' &&
+      session?.source === 'issue-agent' &&
+      session.transcriptGcsUri !== undefined &&
+      session.resumeGcsUri === resumeFile &&
+      mainFile !== resumeFile && { resumeFile }),
   };
 }
 
 export async function listSessionFiles(sessionId: string) {
   const session = await sessionFolder(sessionId);
-  const { mainFile, mainName, folder } = session;
+  const { mainFile, mainName, folder, resumeFile } = session;
   const stored = session.ownsFolder ? await listTranscriptFolder(folder) : [];
   const main =
     stored.find(({ uri }) => uri === mainFile) ??
     (await openTranscriptFile(mainFile));
   if (!main) throw new SessionFilesError(false);
+  const resume = resumeFile && (await openTranscriptFile(resumeFile));
   return {
     main: mainName,
     expiresAt: session.expiresAt,
     files: [
       { name: mainName, bytes: main.bytes },
+      ...(resume ? [{ name: baseName(resume.uri), bytes: resume.bytes }] : []),
       ...stored
         .filter(({ uri }) => uri !== mainFile)
         .map(({ uri, bytes }) => ({ name: uri.slice(folder.length), bytes })),
@@ -115,7 +137,11 @@ export async function sessionFileResponse(options: {
     if (name !== session.mainName && !session.ownsFolder)
       return refused(404, 'No such file');
     const file = await openTranscriptFile(
-      name === session.mainName ? session.mainFile : `${session.folder}${name}`,
+      name === session.mainName
+        ? session.mainFile
+        : session.resumeFile && name === baseName(session.resumeFile)
+          ? session.resumeFile
+          : `${session.folder}${name}`,
     );
     if (!file) return refused(404, 'No such file');
     return new Response(Readable.toWeb(file.open()) as ReadableStream, {
