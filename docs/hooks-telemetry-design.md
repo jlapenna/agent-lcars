@@ -10,7 +10,7 @@ in [deployment-boundary.md](deployment-boundary.md));
 `apps/telemetry-watcher/bin/install-session-title-cli.sh` is the development
 installer.
 
-The same release carries the host events agent (`lcars-events-agent`), which
+The same release carries the host events agent (`lcars events agent`), which
 types routed event notices into the subscribing session's herdr-core terminal
 and, for Claude Code and Codex, hands them to the `PostToolUse` `notice`
 handler (section 5.1). Hook telemetry supplies what it checks before
@@ -520,8 +520,8 @@ trusted_hash = "..."`, so a new entry, a changed entry and an entry whose
   straight from a sparse clone by homegit's
   `homegit-repo-tools-bootstrap.sh`, so built esbuild bundles do not fit
   there. Instead `.github/workflows/publish-workstation-cli.yml` builds the
-  four workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
-  `lcars-session-title.cjs`, `lcars-events-agent.cjs`, packaged by
+  three workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
+  `lcars-session-title.cjs`, packaged by
   `apps/telemetry-watcher/bin/package-workstation-cli.sh`) and their launcher
   from each `main` revision that passes CI and publishes them as one archive on
   the `workstation-cli` release. Homegit unpacks it at

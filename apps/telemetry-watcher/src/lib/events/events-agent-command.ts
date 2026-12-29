@@ -249,8 +249,8 @@ export type OpenPullSubscriber = (
 ) => PullSubscriber;
 
 /** Holds a streaming pull of the host's subscription with
- * `@google-cloud/pubsub`. The client lives only in the events agent's own
- * bundle, so other `lcars` commands never load it. */
+ * `@google-cloud/pubsub`. The `lcars` bundle imports this module
+ * only for `lcars events`, so other commands never evaluate the client. */
 export const openPubSubSubscriber: OpenPullSubscriber = (config, handlers) => {
   const pubsub = new PubSub({
     projectId: config.projectId,

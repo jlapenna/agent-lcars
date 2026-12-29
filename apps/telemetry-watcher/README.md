@@ -11,13 +11,12 @@ This app ships:
 
 - the `lcars` operator CLI bundle (`session-title-cli` target,
   `lcars-session-title.cjs`): session titles/status, Work, watches,
-  integrations, and investigation commands, installed on workstations and baked
-  into the runner image;
+  integrations, investigation commands and the
+  [event delivery agent](#event-delivery-agent-lcars-events-agent), installed on
+  workstations and baked into the runner image;
 - the hook client (`hook-cli` target, `lcars-hook.cjs`), installed on
   workstations and baked into the runner image;
 - the hook spool flusher (`hook-flush-cli` target);
-- the event delivery agent (`events-agent-cli` target, `lcars events agent`),
-  workstations only; see [Event delivery agent](#event-delivery-agent-lcars-events-agent);
 - the runner bundle (`bundle` target, `sidecar.cjs`): QueueExecutor's
   `runner finalize` and `runner resume` passes.
 
@@ -30,9 +29,15 @@ including the retired `runner sidecar`, is a usage error.
 
 Both installed launchers (the workstation one from `bin/lcars-launcher.sh` and the runner
 image's `lcars.sh`) send `lcars hook ...` to a separate bundle built from
-`src/hook-cli.ts`; the workstation launcher also routes `lcars events ...` to
-`lcars-events-agent.cjs` (`src/events-agent-cli.ts`), and every remaining
-command goes to the operator CLI dispatched by `src/session-title-cli.ts`. The hook bundle prints usage to stderr for a
+`src/hook-cli.ts`, and every other command to the operator CLI dispatched by
+`src/session-title-cli.ts`. That bundle holds the Pub/Sub client and React for
+one command each, so both are imported only when that command runs, and the
+bundle is minified: Node parses the whole file on every start.
+The launchers also turn on Node's compile cache
+(`~/.cache/agent-lcars/node-compile`). Agents wait for the hook bundle on
+every tool call, so `bin/verify-workstation-cli.sh` caps its size. Measured on
+laforge on 2026-12-28 (medians, bare Node 31 ms): a `PostToolUse` hook 57 ms, an
+operator command 156 ms. The hook bundle prints usage to stderr for a
 missing or unknown hook subcommand and always exits 0, even then; its other
 decisions go to `hook.log`. Other commands report errors their own way: for
 example, a bare `lcars investigate` reports `invalid-input`, and its usage is
@@ -512,7 +517,7 @@ telemetry-tool runtime path.
 The `lcars session title "..."` and `lcars hook` commands depend on a
 `lcars` launcher existing on the workstation. Homegit installs it on the
 hosts it enrolls for telemetry: `.github/workflows/publish-workstation-cli.yml`
-packs the four bundles and the launcher from each `main` revision that
+packs the three bundles and the launcher from each `main` revision that
 passes CI (`bin/package-workstation-cli.sh`, checked by
 `bin/verify-workstation-cli.sh`) and publishes them as
 `lcars-workstation-cli.tar.gz` on the `workstation-cli` release. Homegit
@@ -555,9 +560,11 @@ source in its own `telemetry-watcher-build` stage.
 ## Event delivery agent (`lcars events agent`)
 
 A long-running user service on each workstation (#3538, #3568) that
-delivers event notices to the sessions that subscribed to them. The workstation
-launcher sends `lcars events ...` to its own bundle
-(`src/events-agent-cli.ts`), so no other command loads the Pub/Sub client.
+delivers event notices to the sessions that subscribed to them. It is a command
+of the operator CLI bundle (`src/lib/events/run-events-agent.ts`), run as its
+own process; no other command evaluates the Pub/Sub client. The service must
+restart when homegit replaces `lcars-session-title.cjs`; Homelab's path unit
+does that.
 
 - **Scope:** besides delivering Pub/Sub notices, the agent runs `gh event`
   PR streams, runs Outline API jobs on pike (`LCARS_OUTLINE_API_KEY`,

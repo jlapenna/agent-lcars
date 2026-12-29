@@ -9,7 +9,6 @@ import {
   MAX_ARTIFACT_FILES,
 } from '@agent-lcars/work';
 
-import { renderPublicPage } from './public-page';
 import { type ProgramResult, runProgram } from './run-program';
 import type { ArtifactTransport } from './transport';
 
@@ -168,11 +167,11 @@ function collectPublicFiles(sources: readonly string[]): Map<string, string> {
 }
 
 /** Picks what the folder's URL shows, rendering Markdown to a page. */
-function stagePublicFiles(
+async function stagePublicFiles(
   files: Map<string, string>,
   title: string,
   stageDir: string,
-): { readonly names: string[]; readonly hasPage: boolean } {
+): Promise<{ readonly names: string[]; readonly hasPage: boolean }> {
   const markdown = [...files.keys()].filter((f) =>
     /\.(md|markdown)$/iu.test(f),
   );
@@ -201,6 +200,8 @@ function stagePublicFiles(
   };
   for (const [relName, fullPath] of files) {
     if (relName === markdown[0]) {
+      // eslint-disable-next-line no-restricted-syntax -- loaded on demand: other `lcars` commands must not evaluate React.
+      const { renderPublicPage } = await import('./public-page');
       const page = renderPublicPage(fs.readFileSync(fullPath, 'utf8'), title);
       const missing = page.localImages.filter(
         (image) => !files.has(path.posix.normalize(image)),
@@ -233,7 +234,7 @@ export async function publishPublic(
 
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-public-'));
   try {
-    const { names, hasPage } = stagePublicFiles(files, title, stageDir);
+    const { names, hasPage } = await stagePublicFiles(files, title, stageDir);
     const remote = `${REMOTE}/${name}`;
     if (
       !options.replace &&

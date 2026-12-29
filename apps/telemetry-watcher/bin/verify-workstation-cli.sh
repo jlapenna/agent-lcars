@@ -26,13 +26,18 @@ fail() {
   exit 1
 }
 
-expected='REVISION SHA256SUMS lcars lcars-events-agent.cjs lcars-hook-flush.cjs lcars-hook.cjs lcars-session-title.cjs'
+expected='REVISION SHA256SUMS lcars lcars-hook-flush.cjs lcars-hook.cjs lcars-session-title.cjs'
 actual="$(cd "$lib" && find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort | tr '\n' ' ')"
 [ "${actual% }" = "$expected" ] || fail "holds '${actual% }', expected '$expected'"
 
 (cd "$lib" && sha256sum --check --quiet SHA256SUMS) || fail 'SHA256SUMS does not match its contents'
 [[ "$(cat "$lib/REVISION")" =~ ^[0-9a-f]{40}$ ]] || fail 'REVISION is not a commit'
 [ -x "$lib/lcars" ] || fail 'the launcher is not executable'
+
+# Agents wait for the hook bundle on every tool call, and Node parses all of it
+# each time. A jump in size means a heavy dependency reached it.
+[ "$(stat -c %s "$lib/lcars-hook.cjs")" -le 700000 ] ||
+  fail 'the hook bundle is over 700 kB, which slows every agent tool call'
 
 # A workstation's own state and credentials must not reach these runs.
 run() {
@@ -46,12 +51,12 @@ grep -q 'session title' <<<"$help" ||
 hook_usage="$(run hook)" || fail 'the hook bundle exited non-zero'
 grep -q 'usage: lcars hook claude' <<<"$hook_usage" ||
   fail 'the launcher did not reach the hook bundle'
-# `events agent --help` loads the whole events-agent bundle, Pub/Sub client
-# included, and prints its usage without starting the agent.
+# `events agent --help` evaluates the lazily imported events agent, Pub/Sub
+# client included, and prints its usage without starting the agent.
 events_usage="$(run events agent --help)" ||
-  fail 'the events-agent bundle exited non-zero for --help'
+  fail 'the events agent exited non-zero for --help'
 grep -q 'Usage: lcars events agent' <<<"$events_usage" ||
-  fail 'the launcher did not reach the events-agent bundle'
+  fail 'the launcher did not reach the events agent'
 # The flusher holds the Firestore client and is only ever started by the
 # other bundles, from the file beside them. `session archive --help` starts
 # it that way and prints its usage without touching the network, which
