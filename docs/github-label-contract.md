@@ -45,6 +45,8 @@ respective artifact facts.
   On issues, profile labels and coding labels share the single `agent`
   routing choice. A snapshot mixing them or naming two profiles refuses
   either trigger. A profile cannot use `agent-option:cross-repo`.
+  While a profile label is present, automatic GitHub bug triage must
+  neither start nor publish a pending result that could request coding.
   Profile labels have no effect on pull requests or tagged replies.
 - `review:*` and `review` / `/review` (pull requests only; declared fleet-wide
   since #1312 -- #567 introduced it on Agent LCARS alone, while the native
