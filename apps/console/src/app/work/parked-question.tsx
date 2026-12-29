@@ -38,7 +38,7 @@ export function QuestionProvider({
   children,
 }: {
   id: string;
-  runId: string;
+  runId?: string;
   children: ReactNode;
 }) {
   const read = useAgentQuestion(id, runId);

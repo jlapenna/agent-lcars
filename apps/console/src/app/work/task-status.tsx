@@ -40,11 +40,9 @@ export function TaskStatus({
       data-sticky={fits}
       id="task-status"
     >
-      {question ? (
-        <QuestionProvider {...question}>{children}</QuestionProvider>
-      ) : (
-        children
-      )}
+      <QuestionProvider id={question?.id ?? ''} runId={question?.runId}>
+        {children}
+      </QuestionProvider>
     </aside>
   );
 }
