@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getSessionArchive: vi.fn(),
   readEffectiveReviewPolicy: vi.fn(),
   readAgentDispatchSetting: vi.fn(),
+  deleteSessionFiles: vi.fn(),
 }));
 
 vi.mock('./inbox-view', () => ({ loadInbox: mocks.loadInbox }));
@@ -34,6 +35,10 @@ vi.mock('./task-detail', () => ({ getTaskDetail: mocks.getTaskDetail }));
 vi.mock('./session-archive', async (original) => ({
   ...(await original<typeof import('./session-archive')>()),
   getSessionArchive: mocks.getSessionArchive,
+}));
+vi.mock('./session-files', async (original) => ({
+  ...(await original<typeof import('./session-files')>()),
+  deleteSessionFiles: mocks.deleteSessionFiles,
 }));
 
 import { type ConsoleContext, createConsoleHandler } from './console-router';
@@ -225,6 +230,41 @@ describe('access', () => {
     );
     expect(status).toBe(403);
     expect(snoozes).toEqual({});
+  });
+});
+
+describe('DELETE /views/sessions/{id}/transcript', () => {
+  const remove = async (ctx: ConsoleContext) => {
+    const { response } = await createConsoleHandler().handle(
+      new Request(
+        'https://lcars.test/api/work/v1/views/sessions/s1/transcript',
+        { method: 'DELETE' },
+      ),
+      { prefix: '/api/work/v1', context: ctx },
+    );
+    return { status: response?.status, body: await response?.json() };
+  };
+
+  it('needs a Work grant and Console access', async () => {
+    const ungranted = context();
+    ungranted.work = { ...ungranted.work, principal: undefined };
+    expect((await remove(ungranted)).status).toBe(403);
+    expect((await remove({ ...context(), viewer: undefined })).status).toBe(
+      403,
+    );
+    expect(mocks.deleteSessionFiles).not.toHaveBeenCalled();
+  });
+
+  it('answers what was deleted, or why nothing was', async () => {
+    mocks.deleteSessionFiles.mockResolvedValueOnce(3);
+    expect(await remove(context())).toEqual({
+      status: 200,
+      body: { files: 3 },
+    });
+    mocks.deleteSessionFiles.mockResolvedValueOnce(undefined);
+    expect((await remove(context())).status).toBe(409);
+    mocks.deleteSessionFiles.mockRejectedValueOnce(new Error('down'));
+    expect((await remove(context())).status).toBe(503);
   });
 });
 

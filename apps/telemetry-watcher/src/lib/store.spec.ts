@@ -41,6 +41,44 @@ function sessionWrite(
   return { doc: sessionDoc(overrides), clearFields };
 }
 
+describe('a deleted transcript', () => {
+  beforeEach(() => {
+    fakeFirestore = new FakeFirestore(
+      {
+        sessions: [
+          { id: 'gone', transcriptArchive: { status: 'deleted' }, turns: 9 },
+          { id: 'kept', turns: 9 },
+        ],
+      },
+      { mutable: true },
+    );
+  });
+
+  it('covers the subagents of its session', async () => {
+    const store = createFirestoreStore({ projectId: 'p' });
+    expect(await store.isTranscriptDeleted('gone')).toBe(true);
+    expect(await store.isTranscriptDeleted('gone--subagent--a1')).toBe(true);
+    expect(await store.isTranscriptDeleted('kept')).toBe(false);
+    expect(await store.isTranscriptDeleted('new')).toBe(false);
+  });
+
+  it('keeps its entry from being written again', async () => {
+    const store = createFirestoreStore({ projectId: 'p' });
+    await store.upsertSession(sessionWrite({ sessionId: 'gone' }));
+    await store.upsertSession(sessionWrite({ sessionId: 'kept' }));
+    await store.upsertSession(
+      sessionWrite({ sessionId: 'gone--subagent--new' }),
+    );
+    const turns = async (id: string) =>
+      (await fakeFirestore.collection('sessions').doc(id).get()).data()?.[
+        'turns'
+      ];
+    expect(await turns('gone')).toBe(9);
+    expect(await turns('kept')).toBe(1);
+    expect(await turns('gone--subagent--new')).toBeUndefined();
+  });
+});
+
 describe('createFirestoreStore', () => {
   beforeEach(() => {
     fakeFirestore = new FakeFirestore({}, { mutable: true });

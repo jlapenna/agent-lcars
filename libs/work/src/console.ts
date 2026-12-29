@@ -417,6 +417,21 @@ export const consoleContract = {
           ),
         }),
       ),
+    deleteTranscript: consoleBase
+      .meta(
+        openapi({
+          method: 'DELETE',
+          path: '/views/sessions/{id}/transcript',
+          operationId: 'deleteSessionTranscript',
+          summary: 'Delete the archived files of a session marked as deleted',
+        }),
+      )
+      .errors({
+        CONFLICT: { message: 'The session is not marked as deleted' },
+        SERVICE_UNAVAILABLE: { message: 'The archive could not be changed' },
+      })
+      .input(z.strictObject({ id: z.string().min(1).max(256) }))
+      .output(z.strictObject({ files: z.number().int() })),
     shuttlebay: view('Shuttlebay', '/views/shuttlebay', 'Read Shuttlebay')
       .input(
         z.strictObject({ repo: repositorySchema.optional(), ...runFilters }),

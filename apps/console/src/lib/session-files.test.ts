@@ -4,11 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   readSessionDoc: vi.fn(),
+  deleteArchivedSession: vi.fn(),
   listTranscriptFolder: vi.fn(),
   openTranscriptFile: vi.fn(),
 }));
 vi.mock('./work-sessions', () => ({ readSessionDoc: mocks.readSessionDoc }));
 vi.mock('@agent-lcars/telemetry/server', () => ({
+  deleteArchivedSession: mocks.deleteArchivedSession,
   listTranscriptFolder: mocks.listTranscriptFolder,
   openTranscriptFile: mocks.openTranscriptFile,
 }));
@@ -17,7 +19,11 @@ vi.mock('@agent-lcars/util-server', async (original) => ({
   getProjectId: () => 'p',
 }));
 
-import { listSessionFiles, sessionFileResponse } from './session-files';
+import {
+  deleteSessionFiles,
+  listSessionFiles,
+  sessionFileResponse,
+} from './session-files';
 
 const HOST = 'gs://p-session-archive/hosts/laforge/claude-code/s1/';
 const RUN = 'gs://p-session-archive/runs/r/claude-code/';
@@ -41,8 +47,8 @@ function archive(folder: string, mainFile: string, resumeGcsUri?: string) {
   });
 }
 
-const get = (id: string, name: string) =>
-  sessionFileResponse({ admin: true, authenticated: true, id, name });
+const get = (id: string, name: string, range?: string) =>
+  sessionFileResponse({ admin: true, authenticated: true, id, name, range });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -59,12 +65,38 @@ beforeEach(() => {
   );
   mocks.openTranscriptFile.mockImplementation(async (uri: string) =>
     uri in stored
-      ? { ...file(uri), open: () => Readable.from([Buffer.from(stored[uri]!)]) }
+      ? {
+          ...file(uri),
+          version: '7',
+          open: (range?: { start: number; end: number }) =>
+            Readable.from([
+              Buffer.from(
+                range
+                  ? stored[uri]!.slice(range.start, range.end + 1)
+                  : stored[uri]!,
+              ),
+            ]),
+        }
       : undefined,
   );
 });
 
 describe('session files', () => {
+  it('deletes files only once the entry is marked as deleted', async () => {
+    mocks.deleteArchivedSession.mockResolvedValue(2);
+    mocks.readSessionDoc.mockResolvedValue(undefined);
+    expect(await deleteSessionFiles('s1')).toBeUndefined();
+    archive(HOST, `${HOST}s1.jsonl`);
+    expect(await deleteSessionFiles('s1')).toBeUndefined();
+    expect(mocks.deleteArchivedSession).not.toHaveBeenCalled();
+
+    mocks.readSessionDoc.mockResolvedValue({
+      transcriptArchive: { status: 'deleted' },
+    });
+    expect(await deleteSessionFiles('s1')).toBe(2);
+    expect(mocks.deleteArchivedSession).toHaveBeenCalledWith('s1');
+  });
+
   it('lists and streams a host session with its companions', async () => {
     archive(HOST, `${HOST}s1.jsonl`);
     stored = {
@@ -86,6 +118,20 @@ describe('session files', () => {
     expect(response.headers.get('x-lcars-file-bytes')).toBe('4');
     expect(response.headers.get('content-length')).toBeNull();
     expect((await get('s1', 'missing.txt')).status).toBe(404);
+  });
+
+  it('answers a range of a file', async () => {
+    archive(HOST, `${HOST}s1.jsonl`);
+    stored = { [`${HOST}s1.jsonl`]: 'transcript' };
+    const part = await get('s1', 's1.jsonl', 'bytes=5-99');
+    expect(part.status).toBe(206);
+    expect(await part.text()).toBe('cript');
+    expect(part.headers.get('content-range')).toBe('bytes 5-9/10');
+    expect(part.headers.get('x-lcars-file-bytes')).toBe('10');
+    expect(part.headers.get('etag')).toBe('"7"');
+    expect((await get('s1', 's1.jsonl', 'bytes=10-12')).status).toBe(416);
+    for (const ignored of ['bytes=3-1', 'bytes=-4', 'lines=0-1'])
+      expect((await get('s1', 's1.jsonl', ignored)).status).toBe(200);
   });
 
   it("finds a runner's main file beside its folder", async () => {

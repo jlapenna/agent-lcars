@@ -10,6 +10,7 @@ import {
   sessionArchiveBucketName,
 } from '@agent-lcars/telemetry';
 import {
+  deleteArchivedSession,
   listTranscriptFolder,
   openTranscriptFile,
 } from '@agent-lcars/telemetry/server';
@@ -112,8 +113,32 @@ export async function listSessionFiles(sessionId: string) {
   };
 }
 
+/** Deletes a session's archived files, or `undefined` unless its entry already
+ * says so: without that, a host would upload them again. */
+export async function deleteSessionFiles(
+  sessionId: string,
+): Promise<number | undefined> {
+  const entry = await readSessionDoc(sessionId);
+  return entry?.transcriptArchive?.status === 'deleted'
+    ? deleteArchivedSession(sessionId)
+    : undefined;
+}
+
 const refused = (status: number, error: string) =>
   Response.json({ error }, { status });
+
+/** The bytes a `Range` header asks for. Any form but `bytes=<start>-<end>` is
+ * ignored, which HTTP allows. */
+function requestedRange(header: string | null | undefined, bytes: number) {
+  const [, first, last] = /^bytes=(\d+)-(\d+)$/u.exec(header ?? '') ?? [];
+  if (first === undefined || last === undefined || bytes === 0)
+    return undefined;
+  const start = Number(first);
+  if (start > Number(last)) return undefined;
+  return start < bytes
+    ? { start, end: Math.min(Number(last), bytes - 1) }
+    : 'unsatisfiable';
+}
 
 /** `GET /views/sessions/{id}/files/{name}` (docs/console-api.md#views): the
  * file itself, streamed, which the JSON API cannot do. */
@@ -123,6 +148,8 @@ export async function sessionFileResponse(options: {
   /** Path segments as received. */
   id: string;
   name: string;
+  /** The `Range` header. */
+  range?: string | null;
 }): Promise<Response> {
   if (!options.admin)
     return refused(
@@ -150,13 +177,26 @@ export async function sessionFileResponse(options: {
           : `${session.folder}${name}`,
     );
     if (!file) return refused(404, 'No such file');
-    return new Response(Readable.toWeb(file.open()) as ReadableStream, {
+    const range = requestedRange(options.range, file.bytes);
+    if (range === 'unsatisfiable')
+      return new Response(null, {
+        status: 416,
+        headers: { 'Content-Range': `bytes */${file.bytes}` },
+      });
+    return new Response(Readable.toWeb(file.open(range)) as ReadableStream, {
+      status: range ? 206 : 200,
       headers: {
+        ETag: `"${file.version}"`,
+        'Accept-Ranges': 'bytes',
+        ...(range && {
+          'Content-Range': `bytes ${range.start}-${range.end}/${file.bytes}`,
+        }),
         'Content-Type': file.contentType,
         // Agent output, which a browser must never render as a page.
         'Content-Disposition': 'attachment',
         'X-Content-Type-Options': 'nosniff',
-        // Cloud Run refuses a response over 32 MiB that states its length.
+        // The host cuts any response off at about 32 MiB, so a reader compares
+        // this and asks for a larger file in ranges.
         'X-LCARS-File-Bytes': String(file.bytes),
       },
     });

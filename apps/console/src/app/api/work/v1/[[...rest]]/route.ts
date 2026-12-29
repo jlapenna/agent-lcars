@@ -363,6 +363,7 @@ async function handle(request: Request): Promise<Response> {
           authenticated: principal !== undefined,
           id: file[1],
           name: file[2],
+          range: request.headers.get('range'),
         }),
       );
     const result = await consoleHandler.handle(request, {

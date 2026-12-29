@@ -441,6 +441,29 @@ date there. The events agent publishes, all prefixed `lcars_events_agent_archive
 
 Logs and metrics never contain transcript text, titles or file contents.
 
+### Reading and deleting
+
+Both commands read through the Console and need a Console admin's sign-in, the
+one `lcars work` uses.
+
+`lcars session show <id>` prints the archived transcript.
+`--output <directory>` saves all of the session's files in that new directory
+instead, once every one is complete. Treat them as private.
+
+`lcars session delete <id>` deletes a session's archived transcript for good,
+with its Claude Code subagents'. Sessions it started that have their own IDs, as
+Codex's do, are kept, and the command lists them. It needs a host with the telemetry key and a sign-in with
+`work.operator`. It first marks the session's entry as deleted, then asks the
+Console to delete every file stored under that ID. If the second part fails, run
+it again. The archiver and runners never upload a session marked as deleted, and
+a finished run leaves its entry alone. If the session is still running or is
+resumed, hooks keep reporting its live status, which holds no transcript.
+
+The entry stays, with its title, status, working directory and to-do list. So do
+the agent's own files on its host. A runner transcript from before the session
+archive cannot be deleted this way. The command says so when a copy shared with
+`lcars session share` is still there for its seven days.
+
 ## OpenClaw sessions
 
 `lcars session openclaw list` prints one JSON record per stored session,

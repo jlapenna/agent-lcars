@@ -60,7 +60,7 @@ misspells a repository must not receive every repository.
 
 `/views/sessions` returns the newest 100 sessions by default and 500 at most,
 with `total` for the whole match. `/views/sessions/{id}` returns the latest
-transcript page. Views are read-only.
+transcript page. Views are read-only, except for deleting a transcript.
 
 `/views/sessions/{id}/files` lists the files the
 [session archive](../apps/telemetry-watcher/README.md#session-archive) keeps for
@@ -71,10 +71,19 @@ parent. The answer is 404 for a session that was never archived or whose files
 expired, and 410 for a deleted one.
 
 `/views/sessions/{id}/files/{name}` answers with that file itself, streamed, as
-an attachment. `X-LCARS-File-Bytes` holds its size, because a response this
-large carries no `Content-Length`; a shorter body is an incomplete download.
+an attachment. `X-LCARS-File-Bytes` holds the file's size. The Console's host
+cuts a response off at about 32 MiB, so fetch a larger file in parts with
+`Range: bytes=<start>-<end>`, both included. A part is a 206, and its `ETag`
+changes when the file is replaced. Other forms of `Range` are ignored.
 Transcripts are private: the archive removes known secrets, not everything
 sensitive.
+
+`DELETE /views/sessions/{id}/transcript` deletes every archived file of a
+session and its Claude Code subagents, and answers `{ files }`, how many there were. It also
+needs `work.operator`. The Console cannot change session entries, so it answers
+409 unless the entry is already marked as deleted, which
+[`lcars session delete`](../apps/telemetry-watcher/README.md#reading-and-deleting)
+does first. Repeating it is safe.
 
 ## Inbox
 

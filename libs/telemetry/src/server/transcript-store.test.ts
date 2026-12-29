@@ -10,8 +10,10 @@ const mockFile = vi.fn().mockImplementation(() => ({
   download: mockDownload,
   createReadStream: mockCreateReadStream,
 }));
+const mockGetFiles = vi.fn();
 const mockBucket = vi.fn().mockImplementation(() => ({
   file: mockFile,
+  getFiles: mockGetFiles,
 }));
 
 vi.mock('@google-cloud/storage', () => ({
@@ -32,6 +34,7 @@ vi.mock('@agent-lcars/util-server', async () => ({
 import {
   _resetTranscriptStoreForTesting,
   DEFAULT_TRANSCRIPT_PAGE_BYTES,
+  deleteArchivedSession,
   fetchSessionTranscript,
   fetchSessionTranscriptByteRange,
   getAgentSessionTranscriptsBucketName,
@@ -45,6 +48,35 @@ describe('getAgentSessionTranscriptsBucketName', () => {
     expect(getAgentSessionTranscriptsBucketName()).toBe(
       'test-project-session-transcripts',
     );
+  });
+});
+
+describe('deleteArchivedSession', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    _resetTranscriptStoreForTesting();
+  });
+
+  it('deletes each match in the archive bucket once', async () => {
+    const files = [
+      'runs/1/codex/s1.jsonl',
+      'runs/2/codex/s1.jsonl',
+      'hosts/laforge/codex/s1/s1.jsonl',
+      'hosts/laforge/codex/s10/s10.jsonl',
+    ].map((name) => ({ name, delete: vi.fn().mockResolvedValue([]) }));
+    mockGetFiles.mockResolvedValue([files]);
+    expect(await deleteArchivedSession('s1')).toBe(3);
+    expect(mockBucket).toHaveBeenCalledExactlyOnceWith(
+      'test-project-session-archive',
+    );
+    expect(files.map((file) => file.delete.mock.calls.length)).toEqual([
+      1, 1, 1, 0,
+    ]);
+  });
+
+  it('searches for nothing that could be a pattern', async () => {
+    expect(await deleteArchivedSession('*')).toBe(0);
+    expect(mockGetFiles).not.toHaveBeenCalled();
   });
 });
 

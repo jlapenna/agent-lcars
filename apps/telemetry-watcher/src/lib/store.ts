@@ -1,10 +1,16 @@
 import { logger } from '@agent-lcars/logging';
 import {
+  parentSessionIdOf,
+  parseTranscriptArchive,
   SESSION_WRITTEN_AT_FIELD,
   sessionSpendForWrite,
   type SessionWrite,
 } from '@agent-lcars/telemetry';
-import { FieldValue, Firestore } from '@google-cloud/firestore';
+import {
+  type DocumentSnapshot,
+  FieldValue,
+  Firestore,
+} from '@google-cloud/firestore';
 
 const AGENT_TELEMETRY_DATABASE_ID =
   process.env['AGENT_TELEMETRY_DATABASE_ID'] ?? '(default)';
@@ -15,7 +21,14 @@ export interface SessionStore {
    * see that type's doc comment (`@agent-lcars/telemetry`'s `types.ts`) for
    * why a caller cannot describe a write this value doesn't already carry. */
   upsertSession(write: SessionWrite): Promise<void>;
+  /** Whether the operator deleted the transcript of this session or of the one
+   * it is a subagent of, so that it must not be archived again. */
+  isTranscriptDeleted(sessionId: string): Promise<boolean>;
 }
+
+const isDeleted = (entry: DocumentSnapshot) =>
+  parseTranscriptArchive(entry.data()?.['transcriptArchive'])?.status ===
+  'deleted';
 
 export interface FirestoreStoreOptions {
   projectId: string;
@@ -44,7 +57,19 @@ export function createFirestoreStore(
     }),
   });
 
+  /** The session's entry, then that of the session it is a subagent of. */
+  const owners = (sessionId: string) => {
+    const parent = parentSessionIdOf({ sessionId });
+    return [sessionId, ...(parent ? [parent] : [])].map((id) =>
+      firestore.collection(SESSIONS_COLLECTION).doc(id),
+    );
+  };
+
   return {
+    isTranscriptDeleted: async (sessionId) =>
+      (await Promise.all(owners(sessionId).map((ref) => ref.get()))).some(
+        isDeleted,
+      ),
     async upsertSession(write: SessionWrite): Promise<void> {
       const { doc, clearFields, transcriptOnly } = write;
       // `clearFields` (issue #1257) maps to this SDK's own `FieldValue
@@ -57,7 +82,11 @@ export function createFirestoreStore(
       // `FieldValue` throughout.
       const ref = firestore.collection(SESSIONS_COLLECTION).doc(doc.sessionId);
       await firestore.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(ref);
+        const [snapshot, parent] = await Promise.all(
+          owners(doc.sessionId).map((owner) => transaction.get(owner)),
+        );
+        if (!snapshot || isDeleted(snapshot) || (parent && isDeleted(parent)))
+          return;
         if (transcriptOnly && snapshot.exists) {
           const { liveness, transcriptArchive } = doc;
           const gone = FieldValue.delete();
@@ -111,6 +140,7 @@ export function createFirestoreStore(
  */
 export function createLogOnlyStore(): SessionStore {
   return {
+    isTranscriptDeleted: async () => false,
     async upsertSession(write: SessionWrite): Promise<void> {
       logger.warn(
         `[log-only store] no writer credentials configured; would upsert sessions/${write.doc.sessionId}`,
