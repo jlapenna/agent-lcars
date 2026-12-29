@@ -78,7 +78,11 @@ distinct pull requests. Retain older links. Match the exact repository and merge
 commit from a completed delivery or a merged PR's stored projection. Keep
 missing observations distinct from unavailable data. Omit deploy information
 for work without merge evidence. A workflow result alone does not confirm
-a production rollout. These observations never change the item's state.
+a production rollout. Show “Workflow failed” for a completed console workflow
+failure, including on a fresh lookup. This does not establish an outage.
+A green workflow without a successful serving check remains unverified.
+A fresh lookup takes precedence in the stage while history retains the exact
+recorded attempt link. These observations never change the item's state.
 See [deploy observations](../github-app-webhook-events.md#deploy-observations).
 
 **Cross-repository queue.** Open on a scannable list with no automatic

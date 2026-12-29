@@ -11,6 +11,8 @@ const descriptions = {
   Verified: 'Console serving check passed after rollout.',
   Reported:
     'GitHub reports a successful production deployment. No serving check verified.',
+  'Workflow failed':
+    'The console deployment workflow failed. Production availability is unknown.',
   Failed: 'Deployment or verification failed.',
   'In progress': 'Deployment in progress.',
   Inactive: 'This deployment is no longer active.',
