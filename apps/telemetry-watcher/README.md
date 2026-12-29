@@ -76,6 +76,8 @@ printed only for `--help`.
   installed integration always passes it.
 - `lcars events agent`: the workstation event delivery agent
   ([Event delivery agent](#event-delivery-agent-lcars-events-agent)).
+- `lcars events ensure`: start this host's events agent service if it is
+  installed, enabled and stopped ([Starting it](#starting-the-events-agent)).
 - `lcars integration <install|uninstall|status> <claude|codex|opencode|agy|pi|all>`:
   installs or removes the runtime hook entries ([Host setup](#host-setup)).
 - `lcars work ...`: the Work API client (`create`, `status`, `list`,
@@ -564,8 +566,11 @@ A long-running user service on each workstation (#3538, #3568) that
 delivers event notices to the sessions that subscribed to them. It is a command
 of the operator CLI bundle (`src/lib/events/run-events-agent.ts`), run as its
 own process; no other command evaluates the Pub/Sub client. The service must
-restart when homegit replaces `lcars-session-title.cjs`; Homelab's path unit
-does that.
+restart when homegit replaces `lcars-session-title.cjs`, and the agent does that
+itself: on its 30-second check it compares the bundle's size and modification
+time with those at start, and once a change has held for one more check it stops
+normally and exits 0, so the service's `Restart=always` runs the new version.
+Pub/Sub holds deliveries meanwhile.
 
 - **Scope:** besides delivering Pub/Sub notices, the agent runs `gh event`
   PR streams, runs Outline API jobs on pike (`LCARS_OUTLINE_API_KEY`,
@@ -641,3 +646,20 @@ does that.
   never carry notice text. A delivery's `channel`, in its log line and in
   `lcars_events_agent_deliveries_total`, says how it arrived
   ([values](../../docs/lifecycle/events.md#host-delivery-outcomes)).
+
+### Starting the events agent
+
+When nothing answers on the agent's socket, `lcars watch`, `watches`, `unwatch`
+and `lcars events ensure` ask systemd for the user service
+`lcars-events-agent.service`:
+
+| Service                | Result                                                       |
+| ---------------------- | ------------------------------------------------------------ |
+| Installed and enabled  | Started; the command waits up to 10 seconds, then carries on |
+| Installed but disabled | Error naming the command that turns it on                    |
+| Masked                 | Error naming the command that turns it on                    |
+| Missing, or no systemd | Error: the agent is not running on this host                 |
+
+`lcars events ensure` exits 0 only when the agent answers. Nothing is started for
+a socket named by `LCARS_EVENTS_SOCKET` or inside a dispatched run. Hooks and
+other commands never start it.
