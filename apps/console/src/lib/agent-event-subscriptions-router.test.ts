@@ -1318,27 +1318,23 @@ describe('host GitHub preview admission', () => {
     expect(await ctx.store.countForSession('session-a')).toBe(1);
   });
 
-  it.each([
-    'comment',
-    'thread',
-    'threads-resolved',
-    'pushed',
-    'auto-merge',
-    'behind',
-  ])('refuses unsupported preview kind %s', async (kind) => {
-    const ctx = context();
-    expect(
-      (
-        await subscribe(ctx, {
-          sessionId: 'session-a',
-          key: 'github:pr:outside/upstream#1',
-          kinds: [kind],
-          githubStream: true,
-        })
-      ).status,
-    ).toBe(403);
-    expect(await ctx.store.countForSession('session-a')).toBe(0);
-  });
+  it.each(['thread', 'threads-resolved', 'pushed', 'auto-merge', 'behind'])(
+    'refuses unsupported preview kind %s',
+    async (kind) => {
+      const ctx = context();
+      expect(
+        (
+          await subscribe(ctx, {
+            sessionId: 'session-a',
+            key: 'github:pr:outside/upstream#1',
+            kinds: [kind],
+            githubStream: true,
+          })
+        ).status,
+      ).toBe(403);
+      expect(await ctx.store.countForSession('session-a')).toBe(0);
+    },
+  );
 
   it('fits the attention preset to the kinds a preview stream supports', async () => {
     const ctx = context();
@@ -1356,6 +1352,7 @@ describe('host GitHub preview admission', () => {
       kinds: [
         'review:changes_requested',
         'review:commented',
+        'comment',
         'checks-finished:failed',
         'conflict',
         'ready-to-merge',

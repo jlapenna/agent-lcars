@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 export const GITHUB_PREVIEW_EVENTS = [
   'review.submitted',
+  'comment.created',
   'state.changed',
   'head.changed',
   'merge_conflict',
@@ -43,6 +44,12 @@ const review = z.object({
   author_association: z.string(),
   submitted_at: z.string().nullable(),
   state: z.string(),
+});
+const comment = z.object({
+  id: z.number().int().positive(),
+  user: user.nullable(),
+  author_association: z.string(),
+  created_at: z.string(),
 });
 const timeline = z.object({
   id: z.number().int().positive(),
@@ -91,12 +98,19 @@ export function validGithubPreviewNotice(
     url.hash
   )
     return false;
-  const prefix = `/repos/${repository}/`;
-  if (!url.pathname.toLowerCase().startsWith(prefix.toLowerCase()))
-    return false;
+  // GitHub names the repository by its numeric ID here. The stream is already
+  // bound to one pull request and this URL is never fetched, so the ID needs
+  // no lookup.
+  const named = `/repos/${repository}/`;
+  const prefix = url.pathname.toLowerCase().startsWith(named.toLowerCase())
+    ? named
+    : /^\/repositories\/[1-9][0-9]*\//u.exec(url.pathname)?.[0];
+  if (prefix === undefined) return false;
   const rest = url.pathname.slice(prefix.length);
   if (parsed.data.type.includes('review.submitted'))
     return new RegExp(`^pulls/${number}/reviews/[1-9][0-9]*$`, 'u').test(rest);
+  if (parsed.data.type.includes('comment.created'))
+    return /^issues\/comments\/[1-9][0-9]*$/u.test(rest);
   if (parsed.data.type.includes('check_suite.'))
     return /^check-suites\/[1-9][0-9]*$/u.test(rest);
   return rest === `pulls/${number}`;
@@ -169,6 +183,24 @@ export async function readGithubPreviewEvents(
         r.user?.login,
         state.replaceAll('_', ' '),
       );
+  }
+  // `since` here filters on the edit time, so an old edited comment still
+  // comes back and is dropped by its creation time.
+  const comments = (
+    await api.pages(
+      `${root}/issues/${number}/comments?per_page=100&since=${encodeURIComponent(since)}`,
+    )
+  ).flat();
+  for (const raw of comments) {
+    const c = comment.parse(raw);
+    if (
+      Date.parse(c.created_at) >= Date.parse(since) &&
+      isTrustedGitHubActor({
+        login: c.user?.login,
+        association: c.author_association,
+      })
+    )
+      add('comment', `comment:${c.id}`, c.created_at, c.user?.login);
   }
   if (pr.merged && pr.merged_by && pr.merged_at) {
     const actor = pr.merged_by.login;

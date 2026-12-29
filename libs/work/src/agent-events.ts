@@ -51,6 +51,7 @@ export const MAX_AGENT_EVENT_CLOCK_SKEW_MS = 5 * 60_000;
  * Head changes trigger a state reread, but do not name the pusher. */
 export const GITHUB_STREAM_KINDS = [
   'review',
+  'comment',
   'merged',
   'closed',
   'reopened',
