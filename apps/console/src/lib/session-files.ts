@@ -26,7 +26,10 @@ export class SessionFilesError extends Error {
 
 const baseName = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);
 
-interface SessionFolder extends AvailableTranscriptArchive {
+interface SessionFolder extends Pick<
+  AvailableTranscriptArchive,
+  'folder' | 'mainFile' | 'expiresAt'
+> {
   mainName: string;
   /** False for a subagent stored with its parent. */
   ownsFolder: boolean;
@@ -71,8 +74,11 @@ async function sessionFolder(sessionId: string): Promise<SessionFolder> {
           resumeFile,
         ].includes(mainFile);
   if (!isWriterLayout || !isOwnMainFile) throw new SessionFilesError(false);
+  // Named one by one, because a stored record can hold other fields.
   return {
-    ...archive,
+    folder,
+    mainFile,
+    expiresAt: archive.expiresAt,
     ownsFolder,
     mainName:
       kind === 'hosts' ? mainFile.slice(folder.length) : baseName(mainFile),

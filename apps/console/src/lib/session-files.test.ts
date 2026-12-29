@@ -134,6 +134,11 @@ describe('session files', () => {
     archive(`${RUN}s1/`, main, `${RUN}s2.export.json`);
     expect((await listSessionFiles('s1')).files).toHaveLength(1);
     expect((await get('s1', 's2.export.json')).status).toBe(404);
+    const doc = await mocks.readSessionDoc();
+    doc.transcriptArchive.resumeFile = `${RUN}s2.export.json`;
+    mocks.readSessionDoc.mockResolvedValue(doc);
+    expect((await listSessionFiles('s1')).files).toHaveLength(1);
+    expect((await get('s1', 's2.export.json')).status).toBe(404);
   });
 
   const CHILD = 's1--subagent--a1';
