@@ -805,7 +805,8 @@ export const workRouter = os.router({
       throw errors.CONFLICT({ message: outcome.reason });
     }
     if (live === undefined) {
-      if (!expected) await refreshSlackWork(task.task.work);
+      if (!expected || principal.via !== 'slack')
+        await refreshSlackWork(task.task.work);
       // Closing a parked item settles no run, so no outbox outcome carries
       // the close; start its sessions' expiry here. Best effort: the item is
       // already canceled, and a failed dispatch only keeps its sessions
