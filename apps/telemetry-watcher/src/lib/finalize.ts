@@ -46,6 +46,7 @@ import {
   sessionIdFromTranscriptPath,
 } from './transcript-file';
 import {
+  removeTranscript as defaultRemoveTranscript,
   uploadTranscript as defaultUploadTranscript,
   UploadTranscriptOptions,
 } from './transcript-upload';
@@ -90,6 +91,7 @@ export interface FinalizeSidecarOptions {
     cwd: string,
   ) => Promise<{ owner: string; name: string } | undefined>;
   uploadTranscript?: (options: UploadTranscriptOptions) => Promise<void>;
+  removeTranscript?: typeof defaultRemoveTranscript;
   /** Test-only injection point; production reads the Pod's own credentials
    * with `loadRunnerSecrets`. */
   secrets?: readonly string[];
@@ -256,7 +258,9 @@ export async function finalizeSidecar(
 
     const archiveDeps: ArchiveDeps = {
       config,
+      store,
       uploadTranscript,
+      removeTranscript: options.removeTranscript ?? defaultRemoveTranscript,
       file,
       sourceBytes: read.sourceBytes,
       fullExport: captures.get(file),
@@ -289,7 +293,6 @@ export async function finalizeSidecar(
           read.content,
           root.adapter,
           archiveDeps,
-          store,
         );
         if (shipped) shippedCount++;
       } catch (error) {
@@ -317,7 +320,6 @@ export async function finalizeSidecar(
           root.adapter,
           {
             ...archiveDeps,
-            store,
             resolveGitBranch,
             resolveGitRepo,
             statusAnnotations,
@@ -362,7 +364,9 @@ interface ReadTranscript {
 
 interface ArchiveDeps {
   config: RunnerConfig;
+  store: SessionStore;
   uploadTranscript: (options: UploadTranscriptOptions) => Promise<void>;
+  removeTranscript: typeof defaultRemoveTranscript;
   file: string;
   sourceBytes: number;
   fullExport: string | undefined;
@@ -379,8 +383,9 @@ interface ArchivedTranscript {
   transcriptArchive?: TranscriptArchive;
 }
 
-/** Uploads every file of one session. A failure is reported and leaves out
- * what it affects; it never throws. */
+/** Uploads every file of one session. A failed upload is reported and leaves
+ * out what it affects. `deleted` when the operator deleted the transcript, also
+ * while it was uploading: nothing stays stored. */
 async function archiveTranscript(
   session: Pick<
     SessionSummary,
@@ -389,10 +394,12 @@ async function archiveTranscript(
   content: string,
   adapter: SessionAgent,
   deps: ArchiveDeps,
-): Promise<ArchivedTranscript> {
-  const { config } = deps;
+): Promise<ArchivedTranscript | 'deleted'> {
+  const { config, store } = deps;
+  if (await store.isTranscriptDeleted(session.sessionId)) return 'deleted';
   const bucket = config.archiveBucket;
   if (!bucket) return {};
+  const objects: string[] = [];
   const key = { runId: config.runId, adapter, sessionId: session.sessionId };
   const customTime = transcriptArchiveTime(session.lastActivityAt, deps.now);
   let bytes = 0;
@@ -410,6 +417,7 @@ async function archiveTranscript(
       customTime,
       ...(contentType && { contentType }),
     });
+    objects.push(object);
     bytes += Buffer.byteLength(contents);
     return `gs://${bucket}/${object}`;
   };
@@ -487,6 +495,15 @@ async function archiveTranscript(
       );
     }
   }
+  if (await store.isTranscriptDeleted(session.sessionId)) {
+    for (const object of objects)
+      await deps.removeTranscript({
+        projectId: config.firestoreProjectId,
+        bucket,
+        object,
+      });
+    return 'deleted';
+  }
   return {
     transcriptGcsUri,
     ...(resumeGcsUri && { resumeGcsUri }),
@@ -510,9 +527,8 @@ async function finalizeUnreduced(
   content: string,
   adapter: SessionAgent,
   deps: ArchiveDeps,
-  store: SessionStore,
 ): Promise<boolean> {
-  const { config, now } = deps;
+  const { config, store, now } = deps;
   if (!config.repo) {
     logger.warn(
       `agent-lcars-telemetry-watcher: no repository is known for session ${sessionId}; not archiving it`,
@@ -531,7 +547,7 @@ async function finalizeUnreduced(
     adapter,
     deps,
   );
-  if (!archived.transcriptGcsUri) return false;
+  if (archived === 'deleted' || !archived.transcriptGcsUri) return false;
   const write = buildSessionWrite(
     {
       sessionId,
@@ -574,7 +590,6 @@ async function finalizeSummary(
   rawContent: string,
   adapter: SessionAgent,
   deps: ArchiveDeps & {
-    store: SessionStore;
     resolveGitBranch: (cwd: string) => Promise<string | undefined>;
     resolveGitRepo: (
       cwd: string,
@@ -587,8 +602,9 @@ async function finalizeSummary(
   },
 ): Promise<boolean> {
   const { config, store } = deps;
-  const { transcriptGcsUri, resumeGcsUri, transcriptArchive } =
-    await archiveTranscript(summary, rawContent, adapter, deps);
+  const archived = await archiveTranscript(summary, rawContent, adapter, deps);
+  if (archived === 'deleted') return false;
+  const { transcriptGcsUri, resumeGcsUri, transcriptArchive } = archived;
 
   if (adapter === 'codex' && summary.parentSessionId) {
     const owned = reduceCodexChildTranscript(

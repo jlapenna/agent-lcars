@@ -10,6 +10,7 @@ import {
   sessionArchiveBucketName,
 } from '@agent-lcars/telemetry';
 import {
+  deleteArchivedSession,
   listTranscriptFolder,
   openTranscriptFile,
 } from '@agent-lcars/telemetry/server';
@@ -110,6 +111,17 @@ export async function listSessionFiles(sessionId: string) {
         .map(({ uri, bytes }) => ({ name: uri.slice(folder.length), bytes })),
     ],
   };
+}
+
+/** Deletes a session's archived files, or `undefined` unless its entry already
+ * says so: without that, a host would upload them again. */
+export async function deleteSessionFiles(
+  sessionId: string,
+): Promise<number | undefined> {
+  const entry = await readSessionDoc(sessionId);
+  return entry?.transcriptArchive?.status === 'deleted'
+    ? deleteArchivedSession(sessionId)
+    : undefined;
 }
 
 const refused = (status: number, error: string) =>

@@ -38,7 +38,11 @@ import { parseRepoFilterParam, repoKey } from './github-client';
 import { answerGithubItem, answerWorkItem } from './inbox-answer';
 import { inboxItem } from './inbox-item';
 import { loadInbox } from './inbox-view';
-import { listSessionFiles, SessionFilesError } from './session-files';
+import {
+  deleteSessionFiles,
+  listSessionFiles,
+  SessionFilesError,
+} from './session-files';
 import { isWorkOperatorPrincipal, type WorkContext } from './work-mint';
 
 /** Who sees the Console, and whose snoozes they act on. */
@@ -389,6 +393,22 @@ const views = {
       throw error.deleted ? errors.GONE() : errors.NOT_FOUND();
     }
   }),
+  deleteTranscript: operator.views.deleteTranscript.handler(
+    async ({ input, errors }) => {
+      let files: number | undefined;
+      try {
+        files = await deleteSessionFiles(input.id);
+      } catch (error) {
+        logger.error(
+          'agent-lcars: session files delete failed: %s',
+          String(error),
+        );
+        throw errors.SERVICE_UNAVAILABLE();
+      }
+      if (files === undefined) throw errors.CONFLICT();
+      return { files };
+    },
+  ),
   shuttlebay: admin.views.shuttlebay.handler(({ input }) =>
     served(shuttlebayView(input)),
   ),

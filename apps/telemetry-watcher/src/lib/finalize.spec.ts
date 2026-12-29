@@ -85,6 +85,7 @@ const ISSUE_AGENT_TRANSCRIPT = (sessionId: string, timestamp: string) =>
 function createFakeStore() {
   const upserts: SessionDoc[] = [];
   const store: SessionStore = {
+    isTranscriptDeleted: async () => false,
     async upsertSession(write: SessionWrite) {
       upserts.push(write.doc);
     },
@@ -285,6 +286,39 @@ describe('finalizeSidecar', () => {
     });
   });
 
+  it.each([
+    ['before', [true], 0],
+    ['during', [false, true], 1],
+  ])(
+    'stores nothing when the transcript is deleted %s the upload',
+    async (_, answers, uploaded) => {
+      const { store, upserts } = createFakeStore();
+      const { uploadTranscript, uploads } = createFakeUploader();
+      const removeTranscript = vi.fn(async () => undefined);
+      const isTranscriptDeleted = vi.fn(async () => answers.shift() ?? true);
+      const file = '/home/runner/.claude/projects/proj/session-a.jsonl';
+      await finalizeSidecar({
+        config: baseConfig({ runId: '42', archiveBucket: 'b' }),
+        store: { ...store, isTranscriptDeleted },
+        discover: (root) => (file.startsWith(root) ? [file] : []),
+        readFile: () =>
+          ISSUE_AGENT_TRANSCRIPT('session-a', '2026-07-19T10:00:00.000Z'),
+        secrets: [],
+        resolveGitBranch: async () => undefined,
+        resolveGitRepo: async () => undefined,
+        uploadTranscript,
+        removeTranscript,
+      });
+      expect(upserts).toEqual([]);
+      expect(uploads).toHaveLength(uploaded);
+      expect(removeTranscript.mock.calls).toEqual(
+        uploads.map(({ object }) => [
+          expect.objectContaining({ bucket: 'b', object }),
+        ]),
+      );
+    },
+  );
+
   it('archives a transcript it cannot reduce under the ID in its file name', async () => {
     const writes: SessionWrite[] = [];
     const { uploadTranscript, uploads } = createFakeUploader();
@@ -298,6 +332,7 @@ describe('finalizeSidecar', () => {
     await finalizeSidecar({
       config: baseConfig({ runId: '42', archiveBucket: 'b' }),
       store: {
+        isTranscriptDeleted: async () => false,
         async upsertSession(write) {
           writes.push(write);
         },
@@ -1205,6 +1240,7 @@ describe('finalizeSidecar', () => {
     const uploadTranscript = vi.fn(async () => undefined);
     const upserts: SessionDoc[] = [];
     const store: SessionStore = {
+      isTranscriptDeleted: async () => false,
       async upsertSession(write: SessionWrite) {
         if (write.doc.sessionId === 'session-fail') {
           throw new Error('unavailable');

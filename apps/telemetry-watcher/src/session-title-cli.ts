@@ -6,6 +6,8 @@ import {
   archiveExclusionsPath,
   executeExclusionCommand,
 } from './lib/archive/exclusions';
+import type { MarkResult } from './lib/archive/mark-deleted';
+import { executeArchivedSessionsCommand } from './lib/archived-sessions-command';
 import {
   defaultArtifactCommandDeps,
   executeArtifactCommand,
@@ -109,6 +111,30 @@ void (async () => {
       out: (line) => process.stdout.write(`${line}\n`),
       err: (line) => process.stderr.write(`${line}\n`),
     });
+    return;
+  }
+  if (argv[0] === 'session' && (argv[1] === 'show' || argv[1] === 'delete')) {
+    process.exitCode = await executeArchivedSessionsCommand(
+      argv[1],
+      argv.slice(2),
+      {
+        ...defaultWorkCommandDeps(process.env),
+        mark: (sessionId) => {
+          const { status, stdout } = spawnSync(
+            process.execPath,
+            [flusherBundlePath(), 'mark-deleted', sessionId],
+            { encoding: 'utf8', timeout: 60_000 },
+          );
+          if (status !== 0)
+            throw new Error(
+              'The session could not be marked as deleted. This needs a host with the LCARS telemetry key.',
+            );
+          return JSON.parse(stdout) as MarkResult;
+        },
+        output: process.stdout,
+        err: (line) => process.stderr.write(`${line}\n`),
+      },
+    );
     return;
   }
   if (argv[0] === 'session' && argv[1] === 'messages') {

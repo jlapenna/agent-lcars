@@ -47,6 +47,16 @@ export async function uploadTranscript(
     });
 }
 
+/** Removes an uploaded file again. */
+export async function removeTranscript(
+  options: Pick<UploadTranscriptOptions, 'projectId' | 'bucket' | 'object'>,
+): Promise<void> {
+  await getStorageClient(options.projectId)
+    .bucket(options.bucket)
+    .file(options.object)
+    .delete({ ignoreNotFound: true });
+}
+
 /** @internal Reset the cached client for testing only. */
 export function _resetTranscriptUploadForTesting(): void {
   cachedStorage = undefined;

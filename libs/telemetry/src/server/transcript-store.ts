@@ -4,11 +4,13 @@ import { assertNotBrowser } from '@agent-lcars/util';
 import { getProjectId } from '@agent-lcars/util-server';
 import { type File, Storage } from '@google-cloud/storage';
 
+import { isArchivedFileOf } from '../lib/archived-file';
 import {
   CLI_TRANSCRIPT_SAFETY_MAX_BYTES,
   MAX_TRANSCRIPT_LINE_BYTES,
 } from '../lib/cli-transcript-archive';
 import { sessionArchiveBucketName } from '../lib/transcript-archive';
+import { isSafeIdentifier } from '../lib/unknown-value';
 
 assertNotBrowser();
 
@@ -31,6 +33,8 @@ const MAX_CONTINUATION_READ_BYTES = 8 * 1024 * 1024;
 /** Maximum bytes read for single-envelope OpenCode export JSON transcripts
  * (matches the runner capture side's 32 MiB RLIMIT_FSIZE bound). */
 export const OPENCODE_EXPORT_MAX_BYTES = 32 * 1024 * 1024;
+
+const DELETE_CONCURRENCY = 20;
 
 const MAX_OVERSIZED_LINE_SCAN_BYTES = CLI_TRANSCRIPT_SAFETY_MAX_BYTES;
 
@@ -436,6 +440,38 @@ export async function openTranscriptFile(
     throw error;
   }
   return { ...storedFile(file), open: () => file.createReadStream() };
+}
+
+/** Deletes every archived file of a session and its subagents, wherever a host
+ * or a run stored it. Returns how many there were. */
+export async function deleteArchivedSession(
+  sessionId: string,
+): Promise<number> {
+  // An identifier holds no glob characters.
+  if (!isSafeIdentifier(sessionId)) return 0;
+  const owner = sessionId.split('--subagent--')[0];
+  const bucket = getTranscriptStorageClient().bucket(
+    sessionArchiveBucketName(getProjectId()),
+  );
+  const found = new Map<string, File>();
+  // Wider than needed; the exact match is below.
+  for (const matchGlob of [
+    `*/*/*/${owner}*`,
+    `*/*/*/${owner}*/**`,
+    `*/*/*/subagents/${owner}*`,
+  ]) {
+    const [files] = await bucket.getFiles({ matchGlob });
+    for (const file of files)
+      if (isArchivedFileOf(sessionId, file.name)) found.set(file.name, file);
+  }
+  const files = [...found.values()];
+  for (let start = 0; start < files.length; start += DELETE_CONCURRENCY)
+    await Promise.all(
+      files
+        .slice(start, start + DELETE_CONCURRENCY)
+        .map((file) => file.delete({ ignoreNotFound: true })),
+    );
+  return files.length;
 }
 
 /** @internal Reset the cached client for testing only. */

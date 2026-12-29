@@ -4,11 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   readSessionDoc: vi.fn(),
+  deleteArchivedSession: vi.fn(),
   listTranscriptFolder: vi.fn(),
   openTranscriptFile: vi.fn(),
 }));
 vi.mock('./work-sessions', () => ({ readSessionDoc: mocks.readSessionDoc }));
 vi.mock('@agent-lcars/telemetry/server', () => ({
+  deleteArchivedSession: mocks.deleteArchivedSession,
   listTranscriptFolder: mocks.listTranscriptFolder,
   openTranscriptFile: mocks.openTranscriptFile,
 }));
@@ -17,7 +19,11 @@ vi.mock('@agent-lcars/util-server', async (original) => ({
   getProjectId: () => 'p',
 }));
 
-import { listSessionFiles, sessionFileResponse } from './session-files';
+import {
+  deleteSessionFiles,
+  listSessionFiles,
+  sessionFileResponse,
+} from './session-files';
 
 const HOST = 'gs://p-session-archive/hosts/laforge/claude-code/s1/';
 const RUN = 'gs://p-session-archive/runs/r/claude-code/';
@@ -65,6 +71,21 @@ beforeEach(() => {
 });
 
 describe('session files', () => {
+  it('deletes files only once the entry is marked as deleted', async () => {
+    mocks.deleteArchivedSession.mockResolvedValue(2);
+    mocks.readSessionDoc.mockResolvedValue(undefined);
+    expect(await deleteSessionFiles('s1')).toBeUndefined();
+    archive(HOST, `${HOST}s1.jsonl`);
+    expect(await deleteSessionFiles('s1')).toBeUndefined();
+    expect(mocks.deleteArchivedSession).not.toHaveBeenCalled();
+
+    mocks.readSessionDoc.mockResolvedValue({
+      transcriptArchive: { status: 'deleted' },
+    });
+    expect(await deleteSessionFiles('s1')).toBe(2);
+    expect(mocks.deleteArchivedSession).toHaveBeenCalledWith('s1');
+  });
+
   it('lists and streams a host session with its companions', async () => {
     archive(HOST, `${HOST}s1.jsonl`);
     stored = {

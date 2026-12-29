@@ -1,4 +1,5 @@
 export * from './lib/antigravity-transcript-adapter';
+export * from './lib/archived-file';
 export * from './lib/cli-transcript-archive';
 export * from './lib/codex-transcript-adapter';
 export * from './lib/harness';

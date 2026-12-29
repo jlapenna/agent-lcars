@@ -1,0 +1,151 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { Writable } from 'node:stream';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { MarkResult } from './archive/mark-deleted';
+import { executeArchivedSessionsCommand } from './archived-sessions-command';
+
+const FILES = '/api/work/v1/views/sessions/s1/files';
+const TRANSCRIPT = '/api/work/v1/views/sessions/s1/transcript';
+
+let directory: string;
+let printed: string;
+let errors: string[];
+let requests: string[];
+let answers: Record<string, () => Response>;
+const mark = vi.fn<(id: string) => MarkResult>();
+
+const file = (text: string, bytes = text.length) =>
+  new Response(text, { headers: { 'x-lcars-file-bytes': String(bytes) } });
+
+const run = (
+  verb: 'show' | 'delete',
+  args: string[],
+  token = async () => 'token',
+) =>
+  executeArchivedSessionsCommand(verb, args, {
+    origin: 'https://lcars.test',
+    token,
+    fetchImpl: async (url, init) => {
+      const { pathname } = new URL(String(url));
+      requests.push(`${init?.method} ${pathname}`);
+      return answers[pathname]?.() ?? new Response(null, { status: 404 });
+    },
+    mark,
+    output: new Writable({
+      write(chunk, _, done) {
+        printed += String(chunk);
+        done();
+      },
+    }),
+    err: (line) => errors.push(line),
+  });
+
+beforeEach(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archived-sessions-'));
+  printed = '';
+  errors = [];
+  requests = [];
+  mark.mockReset().mockReturnValue({ outcome: 'marked' });
+  answers = {
+    [FILES]: () =>
+      Response.json({
+        main: 's1.jsonl',
+        expiresAt: '2027-03-30T00:00:00.000Z',
+        files: [
+          { name: 's1.jsonl', bytes: 4 },
+          { name: 'tool-results/a b.txt', bytes: 4 },
+        ],
+      }),
+    [`${FILES}/s1.jsonl`]: () => file('main'),
+    [`${FILES}/tool-results/a%20b.txt`]: () => file('tool'),
+    [TRANSCRIPT]: () => Response.json({ files: 3 }),
+  };
+});
+afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+describe('lcars session show', () => {
+  it('prints the transcript', async () => {
+    expect(await run('show', ['s1'])).toBe(0);
+    expect(printed).toBe('main');
+  });
+
+  it('saves every file privately and replaces none', async () => {
+    const output = path.join(directory, 'out');
+    expect(await run('show', ['s1', '--output', output])).toBe(0);
+    const saved = path.join(output, 'tool-results/a b.txt');
+    expect(fs.readFileSync(saved, 'utf8')).toBe('tool');
+    expect(fs.statSync(saved).mode & 0o777).toBe(0o600);
+    expect(await run('show', ['s1', '--output', output])).toBe(1);
+    expect(errors.at(-1)).toContain('Already exists');
+  });
+
+  it('writes nothing outside the directory', async () => {
+    answers[FILES] = () =>
+      Response.json({ main: 'x', files: [{ name: '../escape', bytes: 1 }] });
+    expect(await run('show', ['s1', '--output', directory])).toBe(1);
+    expect(requests).toEqual([`GET ${FILES}`]);
+  });
+
+  it('fails on a download that was cut short', async () => {
+    answers[`${FILES}/s1.jsonl`] = () => file('mai', 4);
+    expect(await run('show', ['s1'])).toBe(1);
+    expect(errors).toEqual(['Incomplete download of s1.jsonl: 3 of 4 bytes.']);
+  });
+
+  it.each([
+    [404, 'never archived, or it expired'],
+    [410, 'was deleted'],
+    [403, 'sign in as a Console admin'],
+  ])('explains HTTP %i', async (status, message) => {
+    answers[FILES] = () => new Response(null, { status });
+    expect(await run('show', ['s1'])).toBe(1);
+    expect(errors[0]).toContain(message);
+  });
+});
+
+describe('lcars session delete', () => {
+  it('marks the entry, then deletes the files', async () => {
+    mark.mockImplementation(() => {
+      expect(requests).toEqual([]);
+      return { outcome: 'marked', sharedCopy: true };
+    });
+    expect(await run('delete', ['s1'])).toBe(0);
+    expect(requests).toEqual([`DELETE ${TRANSCRIPT}`]);
+    expect(errors[0]).toContain('Deleted 3 archived file(s)');
+    expect(errors[1]).toContain('seven days');
+  });
+
+  it.each(['unknown', 'not_archived'] as const)(
+    'deletes nothing when the outcome is %s',
+    async (outcome) => {
+      mark.mockReturnValue({ outcome });
+      expect(await run('delete', ['s1'])).toBe(1);
+      expect(requests).toEqual([]);
+      expect(errors[0]).toContain('nothing was changed');
+    },
+  );
+
+  it('changes nothing without a sign-in', async () => {
+    const token = async () => Promise.reject(new Error('set LCARS_TOKEN'));
+    expect(await run('delete', ['s1'], token)).toBe(1);
+    expect(mark).not.toHaveBeenCalled();
+  });
+
+  it('says to run it again when the files remain', async () => {
+    answers[TRANSCRIPT] = () => new Response(null, { status: 503 });
+    expect(await run('delete', ['s1'])).toBe(1);
+    expect(errors[0]).toContain('Run the command again');
+  });
+
+  it.each([[[]], [['s1', 's2']], [['../x']], [['s1', '--output', 'd']]])(
+    'refuses %j',
+    async (args) => {
+      expect(await run('delete', args)).toBe(2);
+      expect(mark).not.toHaveBeenCalled();
+    },
+  );
+});

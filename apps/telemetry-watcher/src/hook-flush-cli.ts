@@ -1,6 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { markDeletedWith } from './lib/archive/mark-deleted';
 import {
   CLI_ARCHIVE_USAGE,
   defaultCliArchiveDependencies,
@@ -101,6 +102,19 @@ void (async () => {
       process.exitCode = 0;
     } catch {
       process.stderr.write('Session archiver unavailable.\n');
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (process.argv[2] === 'mark-deleted') {
+    try {
+      const { writer } = loadHookClientConfig({ homeDirectory: os.homedir() });
+      const sessionId = process.argv[3];
+      if (!writer || !sessionId) throw new Error('no telemetry key');
+      const result = await markDeletedWith(writer, sessionId);
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+      process.exitCode = 0;
+    } catch {
       process.exitCode = 1;
     }
     return;
