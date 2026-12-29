@@ -59,7 +59,12 @@ export function ProposalReview({
   const [drafts, setDrafts] = useState<
     Awaited<ReturnType<typeof listWorkflowAgents>>['drafts']
   >([]);
-  const [saved, setSaved] = useState<{ id: string; version: number }>();
+  // A server refresh can replace the Work item's latest round while the
+  // controller is editing. Keep the source that produced this preview.
+  const [review, setReview] = useState<{
+    source: ProposalCommand['source'];
+    version: number;
+  }>();
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -86,12 +91,12 @@ export function ProposalReview({
         const item = response.draft;
         setDestination(item.repo);
         setDraft(readProposal(item.report));
-        setSaved({ id: item.id, version: item.version });
+        setReview({ source: { id: item.id }, version: item.version });
         setNotice(
           'Saved draft loaded. Review coding permissions before approval.',
         );
       } else {
-        setSaved(undefined);
+        setReview({ source: input, version: 0 });
         setDraft(readProposal(original));
       }
     } catch (error) {
@@ -121,13 +126,17 @@ export function ProposalReview({
   let invalid = '';
   if (draft && selected) {
     try {
-      preview = proposedWorkflow(draft, selected, implement);
+      preview = proposedWorkflow(
+        readProposal(JSON.stringify(draft)),
+        selected,
+        implement,
+      );
     } catch (error) {
       invalid = problem(error);
     }
   }
   async function submit(action: 'save' | 'approve') {
-    if (!draft || busy || (action === 'approve' && !preview)) return;
+    if (!draft || !review || busy || (action === 'approve' && !preview)) return;
     setBusy(true);
     resetApproval();
     try {
@@ -136,11 +145,11 @@ export function ProposalReview({
         workflowId,
         draft: item,
       } = await handleProposal({
-        source: saved ? { id: saved.id } : locator(),
+        source: review.source,
         change: {
           repo: destination,
           report: JSON.stringify(draft),
-          version: saved?.version ?? 0,
+          version: review.version,
           ...(action === 'approve'
             ? { action, implement: [...implement] }
             : { action }),
@@ -152,7 +161,7 @@ export function ProposalReview({
         router.push('/work/workflows?id=' + workflowId);
         router.refresh();
       } else if (item) {
-        setSaved({ id: item.id, version: item.version });
+        setReview({ source: { id: item.id }, version: item.version });
         setNotice('Draft saved. Implementation permissions are never saved.');
         setDrafts([
           {

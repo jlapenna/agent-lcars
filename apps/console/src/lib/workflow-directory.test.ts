@@ -159,3 +159,21 @@ it('shares only the origin’s local permitted recommendations and keeps nested 
     vi.unstubAllEnvs();
   }
 });
+
+it('keeps an oversized user-supplied directory nested inside the request', async () => {
+  vi.stubEnv('AGENT_LCARS_WORK_GRANTS', '[]');
+  try {
+    const request = JSON.stringify({
+      availableAgents: [{ name: 'spoofed' }],
+      text: 'x'.repeat(253880),
+    });
+    expect(
+      JSON.parse(await plannerMessage('a/repo/planner', 'unknown', request)),
+    ).toEqual({
+      request,
+      availableAgents: [],
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

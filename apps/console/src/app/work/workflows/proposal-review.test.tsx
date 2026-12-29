@@ -150,3 +150,29 @@ it('rejects authority fields, unknown targets, cycles and missing prerequisites'
       .steps[1]?.spec,
   ).toMatchObject({ pipeline: 'claude', target: { repo: directory.repo } });
 });
+
+it('keeps the previewed planner round if a newer round arrives before approval', async () => {
+  const workId = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+  const origin = { workId, runId: 'work:' + workId + '/r1' };
+  function page(runId: string) {
+    return (
+      <MantineProvider>
+        <ProposalReview
+          repo={directory.repo}
+          report={report}
+          origin={{ workId, runId }}
+        />
+      </MantineProvider>
+    );
+  }
+  const { rerender } = render(page(origin.runId));
+  fireEvent.click(screen.getByRole('button', { name: 'Review proposal' }));
+  const approve = await screen.findByRole('button', {
+    name: 'Approve and start',
+  });
+  rerender(page('work:' + workId + '/r2'));
+  fireEvent.click(approve);
+  expect(handleProposal).toHaveBeenLastCalledWith(
+    expect.objectContaining({ source: origin }),
+  );
+});

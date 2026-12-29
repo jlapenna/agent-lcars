@@ -2,7 +2,6 @@ import 'server-only';
 
 import {
   DISPATCH_PIPELINES,
-  fitsWorkDescription,
   isDispatchPipeline,
   pipelineContract,
   serializedJsonBytes,
@@ -123,6 +122,7 @@ export async function plannerMessage(
       choices.push(choice);
     }
   }
-  const brief = JSON.stringify({ availableAgents: choices, request: message });
-  return fitsWorkDescription(brief) ? brief : message;
+  // This response is assembled after reading the bounded Work document.
+  // Even a maximal request must remain inside the untrusted request field.
+  return JSON.stringify({ availableAgents: choices, request: message });
 }
