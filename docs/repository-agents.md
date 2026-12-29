@@ -381,7 +381,7 @@ that runtime.
 
 ## GitHub issue agent profiles
 
-Apply `agent-profile:planner` to an open issue in `jlapenna/agent-lcars`.
+Apply `agent:planner` to an open issue in `jlapenna/agent-lcars`.
 Find the resulting Work item by its agent and `owner/repo#number`. The
 planner has no tools. Its report proposes tasks with stable keys, dependencies,
 acceptance criteria and open questions. A controller reviews the proposal
@@ -393,9 +393,11 @@ To bind another agent, review its definition on the repository's default
 branch. In its `AGENT_LCARS_WATCHED_REPOS` entry in
 [apphosting.yaml](../apps/console/apphosting.yaml), set `issueProfiles` to a
 map from exact lowercase labels to local agent directory names, for example
-`{"agent-profile:planner":"planner"}`. Omission disables profile routing.
-Keys must start with `agent-profile:` followed by a lowercase letter and
-up to 35 more lowercase letters, digits or hyphens. Declare the label in
+`{"agent:planner":"planner"}`. Omission disables profile routing.
+Keys must start with `agent:` followed by a lowercase letter and
+up to 43 more lowercase letters, digits or hyphens. Built-in coding labels
+are reserved. The Console rejects a profile that reuses one at startup.
+Declare the label in
 that repository's [canonical label list](../config/github-labels.json)
 with label metadata for provisioning. Neither GitHub label creation nor
 the agent definition alone enables the binding.
