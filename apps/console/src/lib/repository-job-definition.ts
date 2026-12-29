@@ -139,13 +139,15 @@ const agentJobExecutionSchema = z.union([
       agent: z.enum(PIPELINES),
       fallbackAgents: z.array(z.enum(PIPELINES)).optional(),
     })
-    .transform(({ agent, fallbackAgents, ...execution }) => ({
-      ...execution,
-      harness: agent,
-      ...(fallbackAgents === undefined
-        ? {}
-        : { fallbackHarnesses: fallbackAgents }),
-    }))
+    .transform<z.input<typeof harnessJobExecutionSchema>>(
+      ({ agent, fallbackAgents, ...execution }) => ({
+        ...execution,
+        harness: agent,
+        ...(fallbackAgents === undefined
+          ? {}
+          : { fallbackHarnesses: fallbackAgents }),
+      }),
+    )
     .pipe(harnessJobExecutionSchema),
   promptExecution.extend({
     agent: agentNameSchema.refine((agent) => !isDispatchPipeline(agent)),
