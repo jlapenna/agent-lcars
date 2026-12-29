@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
-import { zstdDecompressSync } from 'node:zlib';
+import { brotliDecompressSync, zstdDecompressSync } from 'node:zlib';
 
 import { OPENCLAW_SESSION_RECORD } from '@agent-lcars/telemetry';
 import { z } from 'zod';
@@ -96,6 +96,10 @@ const coldRecord = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum(['identity', 'active', 'index', 'fts']) }),
 ]);
 
+/** Throws, unlike `existsSync`, when this account may not look. */
+const isPresent = (file: string) =>
+  fs.statSync(file, { throwIfNoEntry: false }) !== undefined;
+
 function agentsDirectory(stateDirectory: string): string {
   return path.join(stateDirectory, 'agents');
 }
@@ -112,7 +116,7 @@ function databasePath(stateDirectory: string, agentId: string): string {
 function agentIds(stateDirectory: string, agent?: string): string[] {
   const all = fs
     .readdirSync(agentsDirectory(stateDirectory))
-    .filter((id) => fs.existsSync(databasePath(stateDirectory, id)))
+    .filter((id) => isPresent(databasePath(stateDirectory, id)))
     .sort();
   if (agent === undefined) return all;
   if (!all.includes(agent))
@@ -236,60 +240,218 @@ function archivedEvents(
   return events;
 }
 
-/** The session as the JSONL `openclawAdapter` reads. Throws rather than
- * return part of it. */
+/** Hands `line` the session as the JSONL `openclawAdapter` reads, one line at
+ * a time. False if this agent has no such session. Throws rather than leave
+ * out an event. */
+function eachLine(
+  stateDirectory: string,
+  agentId: string,
+  sessionId: string,
+  line: (text: string) => void,
+): boolean {
+  return withDatabase(stateDirectory, agentId, (database) => {
+    const row = database
+      .prepare(`${SESSIONS} AND w.session_id = ?`)
+      .get(sessionId);
+    if (!row) return false;
+    const session = { agentId, ...sessionRow.parse(row) };
+    line(
+      JSON.stringify({ type: OPENCLAW_SESSION_RECORD, version: 1, ...session }),
+    );
+    let archived: Map<number, string> | undefined;
+    const stored = database
+      .prepare(
+        `SELECT seq, event_json AS json, event_zstd AS zstd
+         FROM transcript_events WHERE session_id = ? ORDER BY seq`,
+      )
+      .iterate(sessionId);
+    for (const event of stored) {
+      const { seq, json, zstd } = eventRow.parse(event);
+      if (!json && !zstd)
+        archived ??= archivedEvents(
+          database,
+          path.join(
+            agentsDirectory(stateDirectory),
+            agentId,
+            'sessions',
+            'cold',
+          ),
+          sessionId,
+        );
+      const contents =
+        json ??
+        (zstd
+          ? zstdDecompressSync(zstd, {
+              maxOutputLength: MAX_EVENT_BYTES,
+            }).toString('utf8')
+          : archived?.get(seq));
+      if (contents === undefined)
+        throw new Error(`OpenClaw event ${seq} is not in its archive`);
+      line(contents);
+    }
+    return true;
+  });
+}
+
 export function readOpenclawSession(
   stateDirectory: string,
   sessionId: string,
   agent?: string,
 ): string {
-  const found = agentIds(stateDirectory, agent).flatMap((agentId) =>
-    withDatabase(stateDirectory, agentId, (database) => {
-      const row = database
-        .prepare(`${SESSIONS} AND w.session_id = ?`)
-        .get(sessionId);
-      if (!row) return [];
-      const session = { agentId, ...sessionRow.parse(row) };
-      const stored = database
-        .prepare(
-          `SELECT seq, event_json AS json, event_zstd AS zstd
-           FROM transcript_events WHERE session_id = ? ORDER BY seq`,
-        )
-        .all(sessionId)
-        .map((event) => eventRow.parse(event));
-      const archived = stored.some((event) => !event.json && !event.zstd)
-        ? archivedEvents(
-            database,
-            path.join(
-              agentsDirectory(stateDirectory),
-              agentId,
-              'sessions',
-              'cold',
-            ),
-            sessionId,
-          )
-        : undefined;
-      const events = stored.map(({ seq, json, zstd }) => {
-        const event =
-          json ??
-          (zstd
-            ? zstdDecompressSync(zstd, {
-                maxOutputLength: MAX_EVENT_BYTES,
-              }).toString('utf8')
-            : archived?.get(seq));
-        if (event === undefined)
-          throw new Error(`OpenClaw event ${seq} is not in its archive`);
-        return event;
-      });
-      const record = { type: OPENCLAW_SESSION_RECORD, version: 1, ...session };
-      return [[JSON.stringify(record), ...events, ''].join('\n')];
-    }),
-  );
+  const found = agentIds(stateDirectory, agent).flatMap((agentId) => {
+    const lines: string[] = [];
+    return eachLine(stateDirectory, agentId, sessionId, (text) =>
+      lines.push(text),
+    )
+      ? [`${lines.join('\n')}\n`]
+      : [];
+  });
   if (found.length > 1)
     throw new Error('Several OpenClaw agents hold this session; add --agent');
   if (found[0] === undefined)
     throw new Error('OpenClaw has no such session here');
   return found[0];
+}
+
+const activityRow = z.object({
+  sessionId: z.string(),
+  startedAt: z.number(),
+  lastEvent: z.number(),
+  eventAt: z.number(),
+  lastTrace: z.number().nullable(),
+  traceAt: z.number().nullable(),
+});
+
+/** The sign-in records every OpenClaw agent here keeps in its database, as
+ * JSON. */
+export function openclawSignIns(stateDirectory: string): string[] {
+  if (!isPresent(agentsDirectory(stateDirectory))) return [];
+  return agentIds(stateDirectory).flatMap((agentId) =>
+    withDatabase(stateDirectory, agentId, (database) =>
+      database
+        .prepare('SELECT store_json AS json FROM auth_profile_store')
+        .all()
+        .map(({ json }) => String(json)),
+    ),
+  );
+}
+
+export interface OpenclawActivity {
+  agentId: string;
+  sessionId: string;
+  startedAt: number;
+  changedAt: number;
+  /** Differs whenever an event or a trace record was added. */
+  version: string;
+  hasTrace: boolean;
+}
+
+/** When each stored session last changed. Empty without OpenClaw. */
+export function listOpenclawActivity(
+  stateDirectory: string,
+): OpenclawActivity[] {
+  if (!isPresent(agentsDirectory(stateDirectory))) return [];
+  const last = (column: string, table: string) =>
+    `(SELECT ${column} FROM ${table} e WHERE e.session_id = w.session_id
+      ORDER BY seq DESC LIMIT 1)`;
+  return agentIds(stateDirectory).flatMap((agentId) =>
+    withDatabase(stateDirectory, agentId, (database) =>
+      database
+        .prepare(
+          `SELECT * FROM (
+             SELECT w.session_id AS sessionId,
+                    coalesce(w.started_at, w.created_at) AS startedAt,
+                    ${last('seq', 'transcript_events')} AS lastEvent,
+                    ${last('created_at', 'transcript_events')} AS eventAt,
+                    ${last('seq', 'trajectory_runtime_events')} AS lastTrace,
+                    ${last('created_at', 'trajectory_runtime_events')} AS traceAt
+             FROM session_windows w)
+           WHERE lastEvent IS NOT NULL`,
+        )
+        .all()
+        .map((row) => {
+          const { sessionId, startedAt, ...at } = activityRow.parse(row);
+          return {
+            agentId,
+            sessionId,
+            startedAt,
+            changedAt: Math.max(at.eventAt, at.traceAt ?? 0),
+            version: Object.values(at).join('-'),
+            hasTrace: at.lastTrace !== null,
+          };
+        }),
+    ),
+  );
+}
+
+export class OpenclawTooLarge extends Error {}
+
+/** Writes lines to a new private file, up to `maxBytes`. */
+function writeLines(
+  file: string,
+  maxBytes: number,
+  write: (line: (text: string) => void) => void,
+): void {
+  const output = fs.openSync(file, 'wx', 0o600);
+  let bytes = 0;
+  try {
+    write((text) => {
+      const contents = Buffer.from(`${text}\n`);
+      bytes += contents.length;
+      if (bytes > maxBytes) throw new OpenclawTooLarge();
+      fs.writeFileSync(output, contents);
+    });
+  } finally {
+    fs.closeSync(output);
+  }
+}
+
+export function writeOpenclawSession(
+  stateDirectory: string,
+  agentId: string,
+  sessionId: string,
+  file: string,
+  maxBytes: number,
+): void {
+  writeLines(file, maxBytes, (line) => {
+    if (!eachLine(stateDirectory, agentId, sessionId, line))
+      throw new Error('OpenClaw has no such session here');
+  });
+}
+
+const traceRow = z.discriminatedUnion('codec', [
+  z.object({ codec: z.null(), json: z.string().min(1) }),
+  z.object({ codec: z.literal('br'), payload: z.instanceof(Uint8Array) }),
+]);
+
+/** The runtime trace: what each run sent to the model and got back. */
+export function writeOpenclawTrace(
+  stateDirectory: string,
+  agentId: string,
+  sessionId: string,
+  file: string,
+  maxBytes: number,
+): void {
+  writeLines(file, maxBytes, (line) =>
+    withDatabase(stateDirectory, agentId, (database) => {
+      for (const stored of database
+        .prepare(
+          `SELECT event_codec AS codec, event_json AS json,
+                  event_payload AS payload
+           FROM trajectory_runtime_events WHERE session_id = ? ORDER BY seq`,
+        )
+        .iterate(sessionId)) {
+        const row = traceRow.parse(stored);
+        line(
+          row.codec === null
+            ? row.json
+            : brotliDecompressSync(row.payload, {
+                maxOutputLength: maxBytes,
+              }).toString('utf8'),
+        );
+      }
+    }),
+  );
 }
 
 export function executeOpenclawCommand(

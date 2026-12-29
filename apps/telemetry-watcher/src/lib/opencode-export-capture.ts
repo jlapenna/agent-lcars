@@ -1,9 +1,12 @@
+import { DatabaseSync } from 'node:sqlite';
+
 import { logger } from '@agent-lcars/logging';
 import { asRecord, isSafeIdentifier } from '@agent-lcars/telemetry';
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import { tmpdir } from 'os';
 import * as path from 'path';
+import { z } from 'zod';
 
 import { extractLastAssistantText } from './opencode-last-message';
 
@@ -173,6 +176,10 @@ async function withArchiveConfig<T>(
   } finally {
     fs.rmSync(configHome, { recursive: true, force: true });
   }
+}
+
+export function isOpenCodeOutputLimit(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'OUTPUT_LIMIT';
 }
 
 function killCommand(child: {
@@ -757,3 +764,113 @@ export const OPENCODE_CAPTURE_LIMITS = {
   exportBytes: EXPORT_MAX_BYTES,
   timeoutMs: COMMAND_TIMEOUT_MS,
 } as const;
+
+const HOST_EXPORT_TIMEOUT_MS = 60_000;
+
+export function hostOpenCodeDatabase(
+  env: NodeJS.ProcessEnv,
+  home: string,
+): string {
+  return path.join(
+    env['XDG_DATA_HOME'] || path.join(home, '.local/share'),
+    'opencode/opencode.db',
+  );
+}
+
+const SIGN_IN_COLUMNS = [
+  ['credential', 'value'],
+  ['env_secret', 'value'],
+  ['account', 'access_token'],
+  ['account', 'refresh_token'],
+  ['control_account', 'access_token'],
+  ['control_account', 'refresh_token'],
+] as const;
+
+/** The sign-ins and secrets OpenCode keeps in its database, as stored. */
+export function openCodeSignIns(databasePath: string): string[] {
+  // Throws, unlike `existsSync`, when this account may not look.
+  if (!fs.statSync(databasePath, { throwIfNoEntry: false })) return [];
+  const database = new DatabaseSync(databasePath, {
+    readOnly: true,
+    timeout: 5000,
+  });
+  try {
+    const tables = new Set(
+      database
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map(({ name }) => name),
+    );
+    return SIGN_IN_COLUMNS.filter(([table]) => tables.has(table)).flatMap(
+      ([table, column]) =>
+        database
+          .prepare(
+            `SELECT ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`,
+          )
+          .all()
+          .map(({ value }) => String(value)),
+    );
+  } finally {
+    database.close();
+  }
+}
+
+const hostSession = z.object({
+  id: z.string().refine(isSafeIdentifier),
+  directory: z.string(),
+  startedAt: z.number(),
+  changedAt: z.number(),
+  lastSeq: z.number().nullable(),
+});
+
+/** Every session of this account, in any directory. `session list` shows one
+ * project's. */
+export function listHostOpenCodeSessions(
+  databasePath: string,
+): z.infer<typeof hostSession>[] {
+  if (!fs.existsSync(databasePath)) return [];
+  const database = new DatabaseSync(databasePath, {
+    readOnly: true,
+    timeout: 5000,
+  });
+  try {
+    return database
+      .prepare(
+        `SELECT s.id, s.directory, s.time_created AS startedAt,
+                max(s.time_updated, coalesce(max(m.time_updated), 0)) AS changedAt,
+                max(m.seq) AS lastSeq
+         FROM session_v2 s LEFT JOIN session_message m ON m.session_id = s.id
+         GROUP BY s.id`,
+      )
+      .all()
+      .map((row) => hostSession.parse(row));
+  } finally {
+    database.close();
+  }
+}
+
+/** Writes a session's complete export with this account's own OpenCode. */
+export function exportHostOpenCodeSession(options: {
+  home: string;
+  sessionId: string;
+  directory: string;
+  outputPath: string;
+  maxBytes: number;
+}): Promise<void> {
+  const executable = [
+    path.join(options.home, '.opencode/bin/opencode'),
+    '/usr/local/bin/opencode',
+  ].find((candidate) => fs.existsSync(candidate));
+  if (!executable)
+    return Promise.reject(commandUnavailable('OpenCode is not installed'));
+  return defaultRunOpenCodeToFile(
+    executable,
+    ['session', 'export', '--standalone', options.sessionId],
+    options.outputPath,
+    {
+      timeout: HOST_EXPORT_TIMEOUT_MS,
+      maxBytes: options.maxBytes,
+      cwd: options.directory,
+    },
+  );
+}

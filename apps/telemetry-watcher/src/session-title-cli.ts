@@ -1,6 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import * as os from 'node:os';
 
+import { executeCoverageCommand } from './lib/archive/coverage';
+import {
+  archiveExclusionsPath,
+  executeExclusionCommand,
+} from './lib/archive/exclusions';
 import {
   defaultArtifactCommandDeps,
   executeArtifactCommand,
@@ -77,6 +82,30 @@ void (async () => {
       filePath: transcriptSharingPath(home),
       allowlist: loadHookClientConfig({ homeDirectory: home }).repos,
       now: () => new Date(),
+      out: (line) => process.stdout.write(`${line}\n`),
+      err: (line) => process.stderr.write(`${line}\n`),
+    });
+    return;
+  }
+  if (
+    argv[0] === 'session' &&
+    (argv[1] === 'exclude' || argv[1] === 'include')
+  ) {
+    const home = os.homedir();
+    process.exitCode = executeExclusionCommand(argv[1], argv.slice(2), {
+      filePath: archiveExclusionsPath(home),
+      home,
+      cwd: process.cwd(),
+      out: (line) => process.stdout.write(`${line}\n`),
+      err: (line) => process.stderr.write(`${line}\n`),
+    });
+    return;
+  }
+  if (argv[0] === 'session' && argv[1] === 'coverage') {
+    process.exitCode = await executeCoverageCommand(argv.slice(2), {
+      env: process.env,
+      home: os.homedir(),
+      now: Date.now,
       out: (line) => process.stdout.write(`${line}\n`),
       err: (line) => process.stderr.write(`${line}\n`),
     });

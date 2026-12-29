@@ -9,6 +9,7 @@ import {
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
 
 import type { PaneChange } from '../hook/pane-event';
+import { ArchiveMetrics } from './archive-metrics';
 import type { SessionReportKind } from './subscribe-forwarder';
 import {
   UNDELIVERABLE_REASONS,
@@ -144,6 +145,9 @@ export class DeliveryMetrics {
   /** The operator's standing transcript consent and its sharer process. */
   transcriptSharing: TranscriptSharingState = 'off';
   transcriptSharingSessions = { following: 0, retrying: 0 };
+
+  /** The session archiver process. */
+  readonly archive: ArchiveMetrics;
 
   /** Waits LCARS holds for this host's sessions, as last reported. */
   sessionAttentionWaiting = { blocked: 0 };
@@ -361,6 +365,7 @@ export class DeliveryMetrics {
       }
     }
 
+    this.archive = new ArchiveMetrics(this.registry, PREFIX);
     const sharingState = () => this.transcriptSharing;
     const sharingSessions = () => this.transcriptSharingSessions;
     new Gauge({
