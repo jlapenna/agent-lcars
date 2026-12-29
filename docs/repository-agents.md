@@ -416,8 +416,10 @@ default profile is eligible through labels, even for callers with wider grants.
   Oversized input is refused whole. Comments, commands and issue text
   cannot select a runtime or change the definition.
 - One native agent Work item per agent, principal and issue coalesces
-  requests separately from manual runs. Delivery replay returns the same
-  item. Only a newer issue update time can supersede a round. Removing a
+  requests separately from manual runs. The first authorized request binds
+  its issue, label and signed update time to that item. Replay returns the
+  same item or refuses a changed agent or principal, even if the delivery
+  header changes. Only a newer issue update time can supersede a round. Removing a
   label or closing the issue does not cancel a report. Use Work cancellation
   for that. To request a new proposal after editing, reapply the label.
 
