@@ -57,7 +57,7 @@ const sessionsPage = z.object({
 class CommandError extends Error {}
 
 async function request(
-  deps: ArchivedSessionsDeps,
+  deps: Omit<ArchivedSessionsDeps, 'mark'>,
   route: string,
   method: 'GET' | 'DELETE' = 'GET',
 ): Promise<Response> {
