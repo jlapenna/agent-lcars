@@ -29,7 +29,11 @@ import {
   CaptureOpenCodeExportsResult,
 } from './opencode-export-capture';
 import { RunnerConfig } from './runner-config';
-import { loadRunnerSecrets, redactSecrets } from './runner-secrets';
+import {
+  loadRunnerSecrets,
+  redactSecretBytes,
+  redactSecrets,
+} from './runner-secrets';
 import {
   readSessionStatusOverlay as defaultReadSessionStatusOverlay,
   readSessionTitleOverlay as defaultReadSessionTitleOverlay,
@@ -261,13 +265,7 @@ export async function finalizeSidecar(
         root.adapter === 'claude-code'
           ? (options.discoverToolResults ?? defaultDiscoverToolResults)(file)
           : [],
-      // latin1 maps every byte to one character and back, so a file that is
-      // not text survives, and a secret, which is ASCII, is still found.
-      readCompanion: (p) =>
-        Buffer.from(
-          redactSecrets(readCompanion(p).toString('latin1'), secrets),
-          'latin1',
-        ),
+      readCompanion: (p) => redactSecretBytes(readCompanion(p), secrets),
       secrets,
       now: options.now?.() ?? new Date(),
     };

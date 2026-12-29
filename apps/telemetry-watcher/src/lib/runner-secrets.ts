@@ -124,3 +124,20 @@ export function redactSecrets(
   }
   return redacted.replace(GITHUB_TOKEN_PATTERN, (match) => mask(match));
 }
+
+/** {@link redactSecrets} for bytes of any encoding, which it leaves intact:
+ * one character stands for one byte, in the contents and the secrets alike. */
+export function redactSecretBytes(
+  contents: Uint8Array,
+  secrets: readonly string[],
+  mask?: (match: string) => string,
+): Buffer {
+  return Buffer.from(
+    redactSecrets(
+      Buffer.from(contents).toString('latin1'),
+      secrets.map((secret) => Buffer.from(secret).toString('latin1')),
+      mask,
+    ),
+    'latin1',
+  );
+}
