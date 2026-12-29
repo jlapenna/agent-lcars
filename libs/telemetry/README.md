@@ -114,6 +114,41 @@ when available, without resume capability. Never reuse a previous full
 export for a failed capture. Clear stale archive references at finalization.
 Personal CLI archive consent and retention are unchanged.
 
+## Transcript archive
+
+`transcriptArchive` on a session entry describes the transcript kept in the
+session archive bucket (`<project>-session-archive`). It is separate from
+`cliTranscriptArchive`, which describes a seven-day shared copy, so neither
+writer can overwrite the other's field.
+
+| Field                     | Meaning                                      |
+| ------------------------- | -------------------------------------------- |
+| `status`                  | `available` or `deleted`                     |
+| `mainFile`                | Address of the main transcript file          |
+| `folder`                  | Folder holding the session's other files     |
+| `bytes`                   | Total size stored                            |
+| `sourceBytes`             | Main file's size before secrets were removed |
+| `uploadedAt`, `expiresAt` | Times                                        |
+
+A `deleted` entry carries only its status. Each stored file's custom time is the session's
+last activity, or the upload time when the transcript gives no usable time or
+one in the future. The bucket deletes a file 90 days after that time, which is
+what `expiresAt` states. Entries themselves are permanent.
+
+A runner session's main file is `runs/<run>/<agent>/<session>.jsonl`, and its
+other files, such as Claude Code's `tool-results`, are under
+`runs/<run>/<agent>/<session>/`. A host session keeps everything under
+`hosts/<host>/<agent>/<session>/`. Runner transcripts captured before this
+bucket existed stay in `<project>-session-transcripts` and do not expire;
+their entries have no `transcriptArchive`.
+
+A runner transcript that cannot be reduced is still archived. Its session ID
+comes from the file name, and the entry gets only the transcript fields if
+hooks already created it.
+
+The Console treats a transcript as `missing-archive` from one day before it
+expires, so a resumed run never starts from a file that is about to go.
+
 Antigravity keeps each conversation in its own SQLite database,
 `conversations/<id>.db`, and cannot resume from the transcript alone. After
 the provider exits, finalization stores a second object beside the
