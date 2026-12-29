@@ -21,16 +21,26 @@ import {
   ovisPanelNote,
   type OvisPanelOutcome,
 } from './ovis-panel';
+import {
+  listPublic,
+  type PublicAdapterDeps,
+  publishPublic,
+  unpublishPublic,
+} from './public-adapter';
 import { type ArtifactTransport, createArtifactTransport } from './transport';
 
 export const ARTIFACT_CLI_USAGE = [
   'usage:',
   '  lcars artifact publish outline (--title "<text>" | --doc <id-or-url>) [--replace [--force-replace] | --append] [--summary "<text>" | --summary-file <path>] [--collection <name>] [--viewer <slug>] [--watch | --no-watch] [--no-open] [--json] [FILE...]',
   '  lcars artifact publish garage --prefix <prefix> [--bucket <name>] [--rclone-config <path>] [--title "<text>"] [--json] <FILE_OR_DIR...>',
+  '  lcars artifact publish public (--title "<text>" | --name <name>) [--replace] [--rclone-config <path>] [--json] <FILE_OR_DIR...>',
+  '  lcars artifact unpublish <name-or-url> [--rclone-config <path>]',
   '  lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]',
   '  lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open] [--json]',
   '  lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--limit <n>] [--json]',
+  '  lcars artifact list --public [--rclone-config <path>] [--json]',
   '  lcars artifact get <id> [--json]',
+  'publish public puts files on the internet for anyone to read; use it only when your user asked for that item to be public.',
   'Inside a dispatched run, register and list always work. publish outline and feedback need OUTLINE_AGENT_API_KEY, and publish garage needs the garage-rclone file; a job has them only if its recipe grants them.',
 ].join('\n');
 
@@ -82,6 +92,7 @@ function parseFlags(
   const positional: string[] = [];
   const valueFlags = new Set([
     '--title',
+    '--name',
     '--doc',
     '--summary',
     '--summary-file',
@@ -219,6 +230,13 @@ export async function executeArtifactCommand(
     deps.transport ??
     createArtifactTransport({ env: deps.env, fetchImpl: deps.fetchImpl });
 
+  const publicDeps: PublicAdapterDeps = {
+    env: deps.env,
+    homeDir: deps.homeDir,
+    transport,
+    runRclone: deps.runRclone,
+  };
+
   try {
     if (sub === 'publish') {
       const provider = argv[1];
@@ -295,10 +313,46 @@ export async function executeArtifactCommand(
         return 0;
       }
 
+      if (provider === 'public') {
+        const result = await publishPublic(
+          {
+            title: strFlag(flags, '--title'),
+            name: strFlag(flags, '--name'),
+            replace: flags.get('--replace') === true,
+            rcloneConfig: strFlag(flags, '--rclone-config'),
+            sources: positional,
+          },
+          publicDeps,
+        );
+        if (result.warning) deps.stderr(result.warning);
+        if (asJson) {
+          deps.stdout(JSON.stringify(result));
+        } else {
+          for (const url of result.urls) deps.stdout(url);
+        }
+        return 0;
+      }
+
       deps.stderr(
-        `Unknown artifact provider "${provider}". Built-in providers: outline, garage. Use \`lcars artifact register\` for external services.`,
+        `Unknown artifact provider "${provider}". Built-in providers: outline, garage, public. Use \`lcars artifact register\` for external services.`,
       );
       return 2;
+    }
+
+    if (sub === 'unpublish') {
+      const { flags, positional } = parseFlags(argv.slice(1));
+      const target = positional[0];
+      if (!target) {
+        deps.stderr(ARTIFACT_CLI_USAGE);
+        return 2;
+      }
+      const name = await unpublishPublic(
+        target,
+        strFlag(flags, '--rclone-config'),
+        publicDeps,
+      );
+      deps.stdout(`Unpublished ${name}`);
+      return 0;
     }
 
     if (sub === 'feedback') {
@@ -397,6 +451,18 @@ export async function executeArtifactCommand(
 
     if (sub === 'list') {
       const { flags } = parseFlags(argv.slice(1));
+      if (flags.get('--public') === true) {
+        const urls = await listPublic(
+          strFlag(flags, '--rclone-config'),
+          publicDeps,
+        );
+        if (flags.get('--json') === true) {
+          deps.stdout(JSON.stringify({ urls }));
+        } else {
+          deps.stdout(urls.join('\n') || 'Nothing is public.');
+        }
+        return 0;
+      }
       const rawLimit = strFlag(flags, '--limit');
       const limit = rawLimit ? Number(rawLimit) : DEFAULT_ARTIFACT_LIST_LIMIT;
       if (!Number.isInteger(limit) || limit < 1) {
