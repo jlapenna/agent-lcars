@@ -38,6 +38,7 @@ import { parseRepoFilterParam, repoKey } from './github-client';
 import { answerGithubItem, answerWorkItem } from './inbox-answer';
 import { inboxItem } from './inbox-item';
 import { loadInbox } from './inbox-view';
+import { listSessionFiles, SessionFilesError } from './session-files';
 import { isWorkOperatorPrincipal, type WorkContext } from './work-mint';
 
 /** Who sees the Console, and whose snoozes they act on. */
@@ -374,6 +375,20 @@ const views = {
   session: admin.views.session.handler(({ input }) =>
     served(sessionView(input.id)),
   ),
+  sessionFiles: admin.views.sessionFiles.handler(async ({ input, errors }) => {
+    try {
+      return await listSessionFiles(input.id);
+    } catch (error) {
+      if (!(error instanceof SessionFilesError)) {
+        logger.error(
+          'agent-lcars: session files read failed: %s',
+          String(error),
+        );
+        throw errors.SERVICE_UNAVAILABLE();
+      }
+      throw error.deleted ? errors.GONE() : errors.NOT_FOUND();
+    }
+  }),
   shuttlebay: admin.views.shuttlebay.handler(({ input }) =>
     served(shuttlebayView(input)),
   ),

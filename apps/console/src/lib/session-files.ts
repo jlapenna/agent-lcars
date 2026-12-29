@@ -1,0 +1,169 @@
+import 'server-only';
+
+import { Readable } from 'node:stream';
+
+import { logger } from '@agent-lcars/logging';
+import {
+  type AvailableTranscriptArchive,
+  isSessionAgent,
+  parseClaudeSubagentPath,
+  sessionArchiveBucketName,
+} from '@agent-lcars/telemetry';
+import {
+  listTranscriptFolder,
+  openTranscriptFile,
+} from '@agent-lcars/telemetry/server';
+import { getProjectId } from '@agent-lcars/util-server';
+
+import { readSessionDoc } from './work-sessions';
+
+/** The session has no archived files to read. */
+export class SessionFilesError extends Error {
+  constructor(readonly deleted: boolean) {
+    super(deleted ? 'The transcript was deleted' : 'No archived files');
+  }
+}
+
+const baseName = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);
+
+interface SessionFolder extends Pick<
+  AvailableTranscriptArchive,
+  'folder' | 'mainFile' | 'expiresAt'
+> {
+  mainName: string;
+  /** False for a subagent stored with its parent. */
+  ownsFolder: boolean;
+  /** The resumable copy a runner stores beside the transcript. */
+  resumeFile?: string;
+}
+
+/** Where a session's files are. Any host can write an entry, so its addresses
+ * count only if they have the exact form the archive's writers use for this
+ * very session (libs/telemetry/README.md). */
+async function sessionFolder(sessionId: string): Promise<SessionFolder> {
+  const session = await readSessionDoc(sessionId);
+  const archive = session?.transcriptArchive;
+  if (archive?.status !== 'available')
+    throw new SessionFilesError(archive?.status === 'deleted');
+  const { mainFile, folder } = archive;
+  const root = `gs://${sessionArchiveBucketName(getProjectId())}/`;
+  const [kind, place, agent, owner, end, ...rest] = folder.startsWith(root)
+    ? folder.slice(root.length).split('/')
+    : [];
+  const ownsFolder = owner === sessionId;
+  const beside = `${root}runs/${place}/${agent}/`;
+  const resumeFile = `${beside}${sessionId}.export.json`;
+  const isWriterLayout =
+    !!place &&
+    isSessionAgent(agent) &&
+    !!owner &&
+    end === '' &&
+    rest.length === 0;
+  const isOwnMainFile =
+    kind === 'hosts'
+      ? mainFile.startsWith(folder) &&
+        (ownsFolder ||
+          parseClaudeSubagentPath(mainFile)?.sessionId === sessionId)
+      : kind === 'runs' &&
+        ownsFolder &&
+        // The folder that holds every subagent of the run.
+        sessionId !== 'subagents' &&
+        [
+          `${beside}${sessionId}.jsonl`,
+          `${beside}subagents/${sessionId}.jsonl`,
+          resumeFile,
+        ].includes(mainFile);
+  if (!isWriterLayout || !isOwnMainFile) throw new SessionFilesError(false);
+  // Named one by one, because a stored record can hold other fields.
+  return {
+    folder,
+    mainFile,
+    expiresAt: archive.expiresAt,
+    ownsFolder,
+    mainName:
+      kind === 'hosts' ? mainFile.slice(folder.length) : baseName(mainFile),
+    ...(kind === 'runs' &&
+      session?.source === 'issue-agent' &&
+      session.transcriptGcsUri !== undefined &&
+      session.resumeGcsUri === resumeFile &&
+      mainFile !== resumeFile && { resumeFile }),
+  };
+}
+
+export async function listSessionFiles(sessionId: string) {
+  const session = await sessionFolder(sessionId);
+  const { mainFile, mainName, folder, resumeFile } = session;
+  const stored = session.ownsFolder ? await listTranscriptFolder(folder) : [];
+  const main =
+    stored.find(({ uri }) => uri === mainFile) ??
+    (await openTranscriptFile(mainFile));
+  if (!main) throw new SessionFilesError(false);
+  const resume = resumeFile && (await openTranscriptFile(resumeFile));
+  return {
+    main: mainName,
+    expiresAt: session.expiresAt,
+    files: [
+      { name: mainName, bytes: main.bytes },
+      ...(resume ? [{ name: baseName(resume.uri), bytes: resume.bytes }] : []),
+      ...stored
+        .filter(({ uri }) => uri !== mainFile)
+        .map(({ uri, bytes }) => ({ name: uri.slice(folder.length), bytes })),
+    ],
+  };
+}
+
+const refused = (status: number, error: string) =>
+  Response.json({ error }, { status });
+
+/** `GET /views/sessions/{id}/files/{name}` (docs/console-api.md#views): the
+ * file itself, streamed, which the JSON API cannot do. */
+export async function sessionFileResponse(options: {
+  admin: boolean;
+  authenticated: boolean;
+  /** Path segments as received. */
+  id: string;
+  name: string;
+}): Promise<Response> {
+  if (!options.admin)
+    return refused(
+      options.authenticated ? 403 : 401,
+      'Console admin access required',
+    );
+  let id: string;
+  let name: string;
+  try {
+    id = decodeURIComponent(options.id);
+    name = decodeURIComponent(options.name);
+  } catch {
+    return refused(400, 'Malformed path');
+  }
+  if (id.length > 256 || id.includes('/')) return refused(404, 'No such file');
+  try {
+    const session = await sessionFolder(id);
+    if (name !== session.mainName && !session.ownsFolder)
+      return refused(404, 'No such file');
+    const file = await openTranscriptFile(
+      name === session.mainName
+        ? session.mainFile
+        : session.resumeFile && name === baseName(session.resumeFile)
+          ? session.resumeFile
+          : `${session.folder}${name}`,
+    );
+    if (!file) return refused(404, 'No such file');
+    return new Response(Readable.toWeb(file.open()) as ReadableStream, {
+      headers: {
+        'Content-Type': file.contentType,
+        // Agent output, which a browser must never render as a page.
+        'Content-Disposition': 'attachment',
+        'X-Content-Type-Options': 'nosniff',
+        // Cloud Run refuses a response over 32 MiB that states its length.
+        'X-LCARS-File-Bytes': String(file.bytes),
+      },
+    });
+  } catch (error) {
+    if (error instanceof SessionFilesError)
+      return refused(error.deleted ? 410 : 404, error.message);
+    logger.error('agent-lcars: session file read failed: %s', String(error));
+    return refused(503, 'The archive could not be read');
+  }
+}

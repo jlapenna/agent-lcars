@@ -393,6 +393,30 @@ export const consoleContract = {
     )
       .input(z.strictObject({ id: z.string().min(1).max(256) }))
       .output(viewSchema),
+    sessionFiles: consoleBase
+      .meta(
+        openapi({
+          method: 'GET',
+          path: '/views/sessions/{id}/files',
+          operationId: 'listSessionFiles',
+          summary: 'List the files the session archive keeps for one session',
+        }),
+      )
+      .errors({
+        NOT_FOUND: { message: 'No archived files' },
+        GONE: { message: 'The transcript was deleted' },
+        SERVICE_UNAVAILABLE: { message: 'The archive could not be read' },
+      })
+      .input(z.strictObject({ id: z.string().min(1).max(256) }))
+      .output(
+        z.strictObject({
+          main: z.string(),
+          expiresAt: z.string(),
+          files: z.array(
+            z.strictObject({ name: z.string(), bytes: z.number().int() }),
+          ),
+        }),
+      ),
     shuttlebay: view('Shuttlebay', '/views/shuttlebay', 'Read Shuttlebay')
       .input(
         z.strictObject({ repo: repositorySchema.optional(), ...runFilters }),

@@ -47,6 +47,7 @@ import { repositoryJobs } from '@/lib/repository-jobs-runtime';
 import { runControlStream } from '@/lib/run-control-stream';
 import { createRunsHandler } from '@/lib/runs-router';
 import { sessionAttentionStore } from '@/lib/session-attention-store';
+import { sessionFileResponse } from '@/lib/session-files';
 import { sessionMessageStore } from '@/lib/session-message-store';
 import {
   authenticateWorkRequest,
@@ -351,6 +352,19 @@ async function handle(request: Request): Promise<Response> {
 
   if (/^\/api\/work\/v1\/(?:inbox|views)(?:\/|$)/u.test(pathname)) {
     const viewer = consoleViewer(principal, session);
+    const file =
+      /^\/api\/work\/v1\/views\/sessions\/([^/]+)\/files\/(.+)$/u.exec(
+        pathname,
+      );
+    if (file?.[1] && file[2] && request.method === 'GET')
+      return withNoStore(
+        await sessionFileResponse({
+          admin: viewer !== undefined,
+          authenticated: principal !== undefined,
+          id: file[1],
+          name: file[2],
+        }),
+      );
     const result = await consoleHandler.handle(request, {
       prefix: PREFIX,
       context: {

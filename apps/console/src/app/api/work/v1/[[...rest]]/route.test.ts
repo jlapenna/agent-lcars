@@ -275,6 +275,19 @@ describe('a work.reader-only principal (#2502)', () => {
     );
   });
 
+  it('cannot download a session file', async () => {
+    authenticateWorkRequest.mockResolvedValue(readerPrincipal);
+    const response = await GET(
+      new Request(
+        'https://lcars.test/api/work/v1/views/sessions/s1/files/subagents/a.jsonl',
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: 'Console admin access required',
+    });
+  });
+
   it('answers the owner query', async () => {
     authenticateWorkRequest.mockResolvedValue(readerPrincipal);
     const response = await GET(

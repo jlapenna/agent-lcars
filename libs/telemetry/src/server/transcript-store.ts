@@ -1,11 +1,14 @@
+import type { Readable } from 'node:stream';
+
 import { assertNotBrowser } from '@agent-lcars/util';
 import { getProjectId } from '@agent-lcars/util-server';
-import { Storage } from '@google-cloud/storage';
+import { type File, Storage } from '@google-cloud/storage';
 
 import {
   CLI_TRANSCRIPT_SAFETY_MAX_BYTES,
   MAX_TRANSCRIPT_LINE_BYTES,
 } from '../lib/cli-transcript-archive';
+import { sessionArchiveBucketName } from '../lib/transcript-archive';
 
 assertNotBrowser();
 
@@ -80,6 +83,19 @@ function parseGcsUri(uri: string): ParsedGcsUri | undefined {
     return undefined;
   }
   return { bucket: match[1], object: match[2] };
+}
+
+/** An entry names its own transcript's address, and any host can write one, so
+ * only the two transcript buckets are ever read. */
+function transcriptFile(uri: string): File {
+  const parsed = parseGcsUri(uri);
+  if (!parsed) throw new Error(`Malformed transcript GCS URI: ${uri}`);
+  if (
+    parsed.bucket !== getAgentSessionTranscriptsBucketName() &&
+    parsed.bucket !== sessionArchiveBucketName(getProjectId())
+  )
+    throw new Error('Transcript address is not in a transcript bucket');
+  return getTranscriptStorageClient().bucket(parsed.bucket).file(parsed.object);
 }
 
 function isRangeNotSatisfiableError(error: unknown): boolean {
@@ -286,12 +302,7 @@ export async function fetchSessionTranscriptByteRange(
   gcsUri: string,
   options: FetchTranscriptByteRangeOptions,
 ): Promise<FetchedTranscriptByteRange> {
-  const parsed = parseGcsUri(gcsUri);
-  if (!parsed) {
-    throw new Error(`Malformed transcript GCS URI: ${gcsUri}`);
-  }
-  const storage = getTranscriptStorageClient();
-  const file = storage.bucket(parsed.bucket).file(parsed.object);
+  const file = transcriptFile(gcsUri);
 
   return readBoundedRange(async (start, endInclusive) => {
     const maxExpected = endInclusive - start + 1;
@@ -331,12 +342,10 @@ export async function fetchSessionTranscriptTail(
   gcsUri: string,
   maxBytes: number,
 ): Promise<Buffer> {
-  const parsed = parseGcsUri(gcsUri);
-  if (!parsed) throw new Error('Malformed transcript GCS URI');
-  const stream = getTranscriptStorageClient()
-    .bucket(parsed.bucket)
-    .file(parsed.object)
-    .createReadStream({ end: -maxBytes, decompress: false });
+  const stream = transcriptFile(gcsUri).createReadStream({
+    end: -maxBytes,
+    decompress: false,
+  });
   const chunks: Buffer[] = [];
   let size = 0;
   try {
@@ -372,16 +381,9 @@ export async function fetchSessionTranscript(
   gcsUri: string,
   maxBytes?: number,
 ): Promise<string> {
-  const parsed = parseGcsUri(gcsUri);
-  if (!parsed) {
-    throw new Error(`Malformed transcript GCS URI: ${gcsUri}`);
-  }
-  const storage = getTranscriptStorageClient();
+  const file = transcriptFile(gcsUri);
   if (maxBytes !== undefined) {
-    const stream = storage
-      .bucket(parsed.bucket)
-      .file(parsed.object)
-      .createReadStream();
+    const stream = file.createReadStream();
     const chunks: Buffer[] = [];
     let size = 0;
     try {
@@ -396,11 +398,44 @@ export async function fetchSessionTranscript(
       stream.destroy();
     }
   }
-  const [contents] = await storage
-    .bucket(parsed.bucket)
-    .file(parsed.object)
-    .download();
+  const [contents] = await file.download();
   return contents.toString('utf-8');
+}
+
+export interface StoredFile {
+  /** `gs://` address. */
+  uri: string;
+  bytes: number;
+  contentType: string;
+}
+
+/** Every file below an archive folder's address, which ends in `/`. */
+export async function listTranscriptFolder(
+  folderUri: string,
+): Promise<StoredFile[]> {
+  const { bucket, name: prefix } = transcriptFile(folderUri);
+  const [files] = await bucket.getFiles({ prefix });
+  return files.map((file) => storedFile(file));
+}
+
+const storedFile = ({ bucket, name, metadata }: File): StoredFile => ({
+  uri: `gs://${bucket.name}/${name}`,
+  bytes: Number(metadata.size ?? 0),
+  contentType: metadata.contentType ?? 'application/octet-stream',
+});
+
+/** One stored file and its contents, or `undefined` when it is not there. */
+export async function openTranscriptFile(
+  uri: string,
+): Promise<(StoredFile & { open: () => Readable }) | undefined> {
+  const file = transcriptFile(uri);
+  try {
+    await file.getMetadata();
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 404) return undefined;
+    throw error;
+  }
+  return { ...storedFile(file), open: () => file.createReadStream() };
 }
 
 /** @internal Reset the cached client for testing only. */
