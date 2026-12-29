@@ -146,6 +146,7 @@ async function identify(
 }
 
 export async function reviewProposal(ctx: Context, input: ProposalCommand) {
+  let saved: ProposalDocument | undefined;
   try {
     const owner = operator(ctx).principal;
     const { source, change } = commandSchema.parse(input);
@@ -199,6 +200,9 @@ export async function reviewProposal(ctx: Context, input: ProposalCommand) {
     });
     if (next.approved) return { workflowId: next.workflowId };
     if (!plan) return { draft: present(next) };
+    // The draft commit survives a refused start. Return its revision so a
+    // controller can keep editing without overwriting a concurrent change.
+    saved = next;
     const result = await runWorkflow(store, {
       id: next.workflowId,
       owner,
@@ -209,6 +213,7 @@ export async function reviewProposal(ctx: Context, input: ProposalCommand) {
       proposal: { id: next.id, version: next.version },
       plan,
     });
+    saved = undefined;
     await ctx.runtime.drain();
     return { workflowId: result.id };
   } catch (error) {
@@ -217,6 +222,12 @@ export async function reviewProposal(ctx: Context, input: ProposalCommand) {
       return {
         error:
           'Proposal changed. Reopen it to see the saved version or existing workflow.',
+      };
+    if (saved)
+      return {
+        draft: present(saved),
+        error:
+          'Draft saved. Workflow start was not confirmed. Check access, edit or retry.',
       };
     return {
       error:

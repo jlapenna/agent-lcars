@@ -124,3 +124,28 @@ it('rejects forged origin and approval fields and non-controller access without 
   expect(await store.listLiveRuns()).toEqual([]);
   expect(drain).not.toHaveBeenCalled();
 });
+
+it('allows another edit at the saved revision after admission refuses an approval', async () => {
+  const { ctx, store } = setup();
+  const response = await reviewProposal(
+    { ...ctx, grants: () => [] },
+    {
+      source: { report },
+      change: { action: 'approve', version: 0, repo, report, implement: [] },
+    },
+  );
+  expect(response.error).toMatch(/Draft saved/);
+  expect(response.draft?.version).toBe(1);
+  const edited = await reviewProposal(ctx, {
+    source: { id: response.draft!.id },
+    change: {
+      action: 'save',
+      repo,
+      version: response.draft!.version,
+      report: report.replace('Inspect', 'Review'),
+    },
+  });
+  expect(edited.draft?.version).toBe(2);
+  expect(edited.draft?.report).toContain('Review the output');
+  expect(await store.listLiveRuns()).toEqual([]);
+});

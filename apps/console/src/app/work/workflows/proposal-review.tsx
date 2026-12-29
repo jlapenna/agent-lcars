@@ -156,13 +156,14 @@ export function ProposalReview({
         },
       });
       if (error) setError(error);
-      else if (workflowId) {
+      if (workflowId) {
         setOpened(false);
         router.push('/work/workflows?id=' + workflowId);
         router.refresh();
       } else if (item) {
         setReview({ source: { id: item.id }, version: item.version });
-        setNotice('Draft saved. Implementation permissions are never saved.');
+        if (!error)
+          setNotice('Draft saved. Implementation permissions are never saved.');
         setDrafts([
           {
             id: item.id,

@@ -176,3 +176,40 @@ it('keeps the previewed planner round if a newer round arrives before approval',
     expect.objectContaining({ source: origin }),
   );
 });
+
+it('keeps the draft version saved by a refused start for the next edit', async () => {
+  const draft = {
+    id: 'b'.repeat(64),
+    version: 1,
+    report,
+    repo: directory.repo,
+    updatedAt: 'now',
+    source: undefined,
+  };
+  vi.mocked(handleProposal)
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ draft, error: 'Start refused' });
+  render(
+    <MantineProvider>
+      <ProposalReview repo={directory.repo} report={report} />
+    </MantineProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Review proposal' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Approve and start' }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Start refused');
+  fireEvent.change(screen.getByLabelText('Instructions · plan'), {
+    target: { value: 'Revised after refusal' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  expect(handleProposal).toHaveBeenLastCalledWith({
+    source: { id: draft.id },
+    change: {
+      action: 'save',
+      version: 1,
+      repo: directory.repo,
+      report: expect.stringContaining('Revised after refusal'),
+    },
+  });
+});
