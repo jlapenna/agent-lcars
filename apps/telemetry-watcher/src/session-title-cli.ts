@@ -7,7 +7,10 @@ import {
   executeExclusionCommand,
 } from './lib/archive/exclusions';
 import type { MarkResult } from './lib/archive/mark-deleted';
-import { executeArchivedSessionsCommand } from './lib/archived-sessions-command';
+import {
+  executeArchivedSessionsCommand,
+  executeSessionListCommand,
+} from './lib/archived-sessions-command';
 import {
   defaultArtifactCommandDeps,
   executeArtifactCommand,
@@ -109,6 +112,14 @@ void (async () => {
       home: os.homedir(),
       now: Date.now,
       out: (line) => process.stdout.write(`${line}\n`),
+      err: (line) => process.stderr.write(`${line}\n`),
+    });
+    return;
+  }
+  if (argv[0] === 'session' && argv[1] === 'list') {
+    process.exitCode = await executeSessionListCommand(argv.slice(2), {
+      ...defaultWorkCommandDeps(process.env),
+      output: process.stdout,
       err: (line) => process.stderr.write(`${line}\n`),
     });
     return;

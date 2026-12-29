@@ -382,6 +382,9 @@ export const consoleContract = {
       .input(
         z.strictObject({
           ...archiveFilters,
+          host: z.string().min(1).max(253).optional(),
+          /** `next` from the previous page. */
+          cursor: z.string().min(1).max(512).optional(),
           limit: z.coerce.number().int().min(1).max(500).default(100),
         }),
       )

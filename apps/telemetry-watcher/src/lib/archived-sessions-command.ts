@@ -11,7 +11,7 @@ import type { MarkResult } from './archive/mark-deleted';
 import { operatorHeaders, type WorkCommandDeps } from './work-command-deps';
 
 export const ARCHIVED_SESSIONS_USAGE =
-  'usage: lcars session show <id> [--output <directory>]\n       lcars session delete <id>';
+  'usage: lcars session list [--days <1-90>] [--host <name>] [--agent <agent>] [--repo <owner/name>] [--limit <1-500>] [--cursor <cursor>] [--json]\n       lcars session show <id> [--output <directory>]\n       lcars session delete <id>';
 
 const DOWNLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -32,6 +32,28 @@ export interface ArchivedSessionsDeps extends Pick<
   err(line: string): void;
 }
 
+const sessionsPage = z.object({
+  warnings: z.array(z.string()),
+  data: z.object({
+    total: z.number(),
+    next: z.string().optional(),
+    sessions: z.array(
+      z.object({
+        sessionId: z.string(),
+        lastActivityAt: z.string(),
+        agent: z.string(),
+        source: z.string(),
+        host: z.string().optional(),
+        repo: z.object({ owner: z.string(), name: z.string() }).optional(),
+        title: z.string(),
+        transcript: z
+          .object({ status: z.string(), expiresAt: z.string().optional() })
+          .optional(),
+      }),
+    ),
+  }),
+});
+
 class CommandError extends Error {}
 
 async function request(
@@ -40,7 +62,7 @@ async function request(
   method: 'GET' | 'DELETE' = 'GET',
 ): Promise<Response> {
   const response = await deps.fetchImpl(
-    `${deps.origin}/api/work/v1/views/sessions/${route}`,
+    `${deps.origin}/api/work/v1/views/sessions${route}`,
     {
       method,
       headers: await operatorHeaders(deps),
@@ -49,8 +71,16 @@ async function request(
     },
   );
   if (response.ok) return response;
-  await response.body?.cancel();
   const { status } = response;
+  if (status === 400) {
+    const { message } = (await response.json().catch(() => ({}))) as {
+      message?: unknown;
+    };
+    throw new CommandError(
+      typeof message === 'string' ? message : 'The Console refused a filter.',
+    );
+  }
+  await response.body?.cancel();
   throw new CommandError(
     status === 404
       ? 'No archived transcript: it was never archived, or it expired.'
@@ -72,7 +102,7 @@ async function download(
   const route = name.split('/').map(encodeURIComponent).join('/');
   const response = await request(
     deps,
-    `${encodeURIComponent(sessionId)}/files/${route}`,
+    `/${encodeURIComponent(sessionId)}/files/${route}`,
   );
   const expected = Number(response.headers.get('x-lcars-file-bytes') ?? NaN);
   let received = 0;
@@ -93,6 +123,79 @@ async function download(
     );
 }
 
+const LIST_FILTERS = [
+  'days',
+  'host',
+  'agent',
+  'repo',
+  'limit',
+  'cursor',
+] as const;
+
+/** `lcars session list`. */
+export async function executeSessionListCommand(
+  args: readonly string[],
+  deps: Omit<ArchivedSessionsDeps, 'mark'>,
+): Promise<number> {
+  const query = new URLSearchParams();
+  let json: boolean | undefined;
+  try {
+    const { values } = parseArgs({
+      args: [...args],
+      options: {
+        days: { type: 'string' },
+        host: { type: 'string' },
+        agent: { type: 'string' },
+        repo: { type: 'string' },
+        limit: { type: 'string' },
+        cursor: { type: 'string' },
+        json: { type: 'boolean' },
+      },
+    });
+    for (const name of LIST_FILTERS)
+      if (values[name] !== undefined) query.set(name, values[name]);
+    json = values.json;
+  } catch {
+    deps.err(ARCHIVED_SESSIONS_USAGE);
+    return 2;
+  }
+  try {
+    const body: unknown = await (await request(deps, `?${query}`)).json();
+    if (json) {
+      deps.output.write(`${JSON.stringify(body)}\n`);
+      return 0;
+    }
+    const { warnings, data } = sessionsPage.parse(body);
+    for (const session of data.sessions) {
+      const { repo, transcript, source, host } = session;
+      deps.output.write(
+        `${[
+          session.sessionId,
+          session.lastActivityAt,
+          session.agent,
+          source === 'cli' ? (host ?? '-') : 'runner',
+          repo ? `${repo.owner}/${repo.name}` : '-',
+          transcript?.expiresAt
+            ? `until ${transcript.expiresAt.slice(0, 10)}`
+            : (transcript?.status ?? 'not archived'),
+          session.title,
+        ]
+          // A title must not break the row or drive the terminal.
+          .map((cell) => cell.replaceAll(/\p{Cc}+/gu, ' '))
+          .join('\t')}\n`,
+      );
+    }
+    for (const warning of warnings) deps.err(warning);
+    deps.err(
+      `${data.sessions.length} of ${data.total} session(s)${data.next ? `; next page: --cursor ${data.next}` : ''}`,
+    );
+    return 0;
+  } catch (error) {
+    deps.err(error instanceof Error ? error.message : 'The command failed.');
+    return 1;
+  }
+}
+
 async function show(
   deps: ArchivedSessionsDeps,
   sessionId: string,
@@ -100,7 +203,7 @@ async function show(
 ): Promise<void> {
   const { main, files } = listing.parse(
     await (
-      await request(deps, `${encodeURIComponent(sessionId)}/files`)
+      await request(deps, `/${encodeURIComponent(sessionId)}/files`)
     ).json(),
   );
   if (output === undefined)
@@ -145,7 +248,7 @@ async function remove(
   try {
     const response = await request(
       deps,
-      `${encodeURIComponent(sessionId)}/transcript`,
+      `/${encodeURIComponent(sessionId)}/transcript`,
       'DELETE',
     );
     ({ files } = z.object({ files: z.number() }).parse(await response.json()));
