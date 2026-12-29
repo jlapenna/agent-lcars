@@ -339,6 +339,33 @@ describe('GitHub issue agent profiles', () => {
     ]);
   });
 
+  it('never replays a signed label event against a replacement agent', async () => {
+    const { deps, store, catalog } = setup();
+    const original = await handleWebhookDelivery(deps, delivery());
+    const replay = { ...delivery(), deliveryId: 'changed-header' };
+    expect(await handleWebhookDelivery(deps, replay)).toMatchObject({
+      body: { workId: original.body['workId'], duplicate: true },
+    });
+    vi.stubEnv(
+      'AGENT_LCARS_WATCHED_REPOS',
+      JSON.stringify([
+        {
+          owner: 'jlapenna',
+          name: 'agent-lcars',
+          issueProfiles: { [label.name]: 'replacement' },
+        },
+      ]),
+    );
+    catalog.name = 'replacement';
+    catalog.id = agentKey(REPO, catalog.name);
+    catalog.definition = { ...definition, name: catalog.name };
+    expect(await handleWebhookDelivery(deps, replay)).toMatchObject({
+      status: 200,
+      body: { refused: 'issue-profile-admission', code: 'CONFLICT' },
+    });
+    expect(await store.listNativeTasks()).toHaveLength(1);
+  });
+
   it('requires a human administrator with both the claw scope and runtime', async () => {
     const { deps, store } = setup();
     for (const [login, type, grants] of [

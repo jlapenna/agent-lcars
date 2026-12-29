@@ -212,8 +212,8 @@ export async function admitAgentRun(
     requestId?: string;
     sourceKey?: string;
     principal: string;
-    /** Only the signed issue adapter sets this source clock. */
-    githubIssueUpdatedAt?: string;
+    /** Only the signed issue adapter supplies this event identity. */
+    githubIssue?: { number: number; label: string; updatedAt: string };
   },
 ): Promise<{ workId: string; duplicate: boolean }> {
   const id = agentId(request.repository, request.name);
@@ -239,7 +239,7 @@ export async function admitAgentRun(
         : `No enabled agent ${id}`,
     );
   const definition = agent.definition;
-  const issue = request.githubIssueUpdatedAt !== undefined;
+  const issue = request.githubIssue;
   if (
     issue &&
     (definition.manifest.profile ?? DEFAULT_AGENT_PROFILE) !==
@@ -260,7 +260,9 @@ export async function admitAgentRun(
       'FORBIDDEN',
       `${request.principal} may not run agents on ${pipeline}`,
     );
-  const sourceKey = request.sourceKey ?? `adhoc:${request.requestId ?? ulid()}`;
+  const sourceKey = issue
+    ? `${request.repository}#${issue.number}`
+    : (request.sourceKey ?? `adhoc:${request.requestId ?? ulid()}`);
   // Keys are scoped to the agent and the caller: one caller's key never
   // resolves to, supersedes or reads another caller's work.
   const channel = issue ? 'github' : 'console';
@@ -280,6 +282,20 @@ export async function admitAgentRun(
   const workId =
     existingWorkId ??
     (await deps.store.resolveSourceWorkId(sourceWorkKey, ulid()));
+  // The delivery header is outside GitHub's signed body. Fence replay by
+  // the signed event even after an operator rebinds the label or caller.
+  const requestId = issue
+    ? `github-issue-event:${sourceKey}:${issue.label}:${issue.updatedAt}`
+    : request.requestId;
+  if (
+    issue &&
+    requestId &&
+    (await deps.store.resolveSourceWorkId(requestId, workId)) !== workId
+  )
+    throw new AgentAdmissionError(
+      'CONFLICT',
+      'Issue event already bound to other Work',
+    );
   const round: AgentRound = agentRoundSchema.parse({
     agent: id,
     revision: definition.revision,
@@ -295,9 +311,7 @@ export async function admitAgentRun(
     requireToolEvidence: definition.manifest.requireToolEvidence ?? false,
     retry: definition.manifest.retry ?? 'finite',
     message: request.message,
-    ...(request.requestId === undefined
-      ? {}
-      : { requestId: request.requestId }),
+    ...(requestId === undefined ? {} : { requestId }),
   });
   // A request id is an idempotency key: it alone names the round, so a
   // replay returns the round it first admitted (even after the definition
@@ -317,7 +331,7 @@ export async function admitAgentRun(
   const revision = workRevisionSchema.parse({
     key,
     input: round,
-    ...(issue ? { observedAt: { issue: request.githubIssueUpdatedAt } } : {}),
+    ...(issue ? { observedAt: { issue: issue.updatedAt } } : {}),
   });
   const title = `${id}: ${request.message.split('\n')[0]}`;
   const spec = agentWorkSpecSchema.parse({

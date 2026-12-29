@@ -761,7 +761,7 @@ async function decideDelivery(
   interpreted: Exclude<IngestResult, { kind: 'ignore' }>,
 ): Promise<RouteResult> {
   if (interpreted.kind === 'issue-profile') {
-    const body = await admitIssueProfile(deps, interpreted, input.deliveryId);
+    const body = await admitIssueProfile(deps, interpreted);
     if ('workId' in body) await deps.drain();
     return { status: 200, body };
   }

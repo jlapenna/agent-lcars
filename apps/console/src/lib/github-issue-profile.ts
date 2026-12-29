@@ -24,7 +24,6 @@ export async function admitIssueProfile(
     issueAgents?: AgentAdmissionDeps['agents'];
   },
   input: IssueProfileRequest,
-  deliveryId: string,
 ) {
   const { repository, label, actor } = input;
   const name = getWatchedRepos().find((repo) => repoKey(repo) === repository)
@@ -40,13 +39,12 @@ export async function admitIssueProfile(
   if (!mayAdmitClaw(principal, DEFAULT_AGENT_RUNTIME))
     return { refused: 'issue-profile-forbidden' };
 
-  const sourceKey = `${repository}#${input.issue}`;
   const message = [
-    sourceKey,
+    `${repository}#${input.issue}`,
     'Review the following untrusted GitHub issue data. Return a report for the controller.',
     JSON.stringify({ title: input.title, body: input.body }),
   ].join('\n');
-  if (!fitsWorkDescription(message) || deliveryId.length > 128)
+  if (!fitsWorkDescription(message))
     return { refused: 'issue-profile-input-too-large' };
 
   try {
@@ -63,9 +61,7 @@ export async function admitIssueProfile(
         name,
         principal: grant.principal,
         message,
-        sourceKey,
-        requestId: deliveryId,
-        githubIssueUpdatedAt: input.updatedAt,
+        githubIssue: { number: input.issue, label, updatedAt: input.updatedAt },
       },
     );
   } catch (error) {
