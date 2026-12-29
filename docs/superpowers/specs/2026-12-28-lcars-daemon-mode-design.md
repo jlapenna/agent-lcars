@@ -1,6 +1,6 @@
 # `lcars` daemon mode: start the events agent when it is needed
 
-Status: proposed 2026-12-28. Nothing here is built. It assumes the events agent is part of the main `lcars` bundle ([#4570](https://github.com/jlapenna/agent-lcars/pull/4570)). When it is built, the contract moves into the [events agent section of the telemetry-watcher README](../../../apps/telemetry-watcher/README.md#event-delivery-agent-lcars-events-agent) and this file stays as the record of why.
+Status: phase 1 approved 2026-12-28; phase 2 waits until a machine outside Homelab needs it. It assumes the events agent is part of the main `lcars` bundle ([#4570](https://github.com/jlapenna/agent-lcars/pull/4570)). When it is built, the contract moves into the [events agent section of the telemetry-watcher README](../../../apps/telemetry-watcher/README.md#event-delivery-agent-lcars-events-agent) and this file stays as the record of why.
 
 ## Summary
 
