@@ -194,6 +194,22 @@ panel; an interactive exchange may span the workspace before its history.
 Reserve accent color for the next action and status. Keep long conversations
 readable and actions within reach.
 
+Below 48em, fold Work's secondary pages and its queue/repository controls
+behind separate labeled disclosures. Their closed labels name the current
+page and scope. Retain the shared header's New work control. Desktop keeps
+the navigation and selectors directly visible.
+
+Human form replies show the question, chosen action and readable field
+values, never the serialized answer envelope. Keep unrecognized payloads
+as authored and retain the original data in Full details. Long tasks first
+open at their latest round; explicit links and a saved per-task reading
+position take precedence. Refreshes and new rounds never force a reader to
+leave earlier history. The messages remain one chronological column.
+
+The three-line current-update preview has **Show full update** and **Show
+less** controls. Expand the text in place, including qualifications and
+missing verification. A taller expanded status panel scrolls with the page.
+
 **Work forms belong in dialogs.** Open creation, reply, follow-up and edit
 fields only on request. Keep the action that opens each dialog visible,
 focus its first field and return focus to the action on dismissal. An agent's

@@ -62,6 +62,16 @@ retain the main column's width and may expand the exchange across the workspace
 before its history. The prototype demonstrates running, decision,
 completed and failed tasks with the same responsive structure.
 
+Work pages and queue/repository controls collapse into labeled disclosures
+below 48em, keeping the shared header and New work available. Form answers
+read as a question, action and field values; their stored envelope remains
+available in Full details. Long tasks enter at the latest round on a first
+visit and preserve the reader's per-task position on return and refresh,
+without changing chronological order. Current-update previews expand in
+place through Show full update and Show less, and tall expanded panels use
+document scrolling. The developer prototype owns these content behaviors;
+the shared fleet prototype owns Work's compact navigation treatment.
+
 Completed tasks have one **Follow up** action. Its dialog keeps one instruction
 draft while choosing **Continue this task** (the default) or **Create a separate
 task**, shows the latest agent response, and names the submission **Continue
