@@ -39,8 +39,8 @@ respective artifact facts.
   explicit maintainer resolution guidance. Immutable Work admission remains
   a second fence; neither gate self-heals intent by rewriting labels.
 - `agent-profile:<name>` requests a [repository agent report](repository-agents.md#github-issue-agent-profiles)
-  on an open issue. The repository's label list in the canonical manifest
-  binds the label to its own `.lcars/agents/<name>/`. Only
+  on an open issue. The watched repository's `issueProfiles` map
+  binds the label to one of its own `.lcars/agents/` definitions. Only
   `jlapenna/agent-lcars` declares `agent-profile:planner` initially.
   On issues, profile labels and coding labels share the single `agent`
   routing choice. A snapshot mixing them or naming two profiles refuses

@@ -390,11 +390,17 @@ the report as executable input. There is no issue assignment, GitHub write,
 child dispatch or change to the issue's coding task.
 
 To bind another agent, review its definition on the repository's default
-branch and declare `agent-profile:<agent-directory-name>` in that repository's
-[canonical label list](../config/github-labels.json) with label metadata.
-The Console ships this allowlist. Label sync provisions the GitHub label.
-Creating a label by hand or writing a matching agent alone grants nothing.
-Use the exact lowercase spelling. The binding selects behavior. The
+branch. In its `AGENT_LCARS_WATCHED_REPOS` entry in
+[apphosting.yaml](../apps/console/apphosting.yaml), set `issueProfiles` to a
+map from exact lowercase labels to local agent directory names, for example
+`{"agent-profile:planner":"planner"}`. Omission disables profile routing.
+Keys must start with `agent-profile:` followed by a lowercase letter and
+up to 35 more lowercase letters, digits or hyphens. Declare the label in
+that repository's [canonical label list](../config/github-labels.json)
+with label metadata for provisioning. Neither GitHub label creation nor
+the agent definition alone enables the binding.
+
+The binding selects behavior. The
 [operator profile](#profiles) still controls credentials. Only the built-in
 default profile is eligible through labels, even for callers with wider grants.
 
