@@ -701,7 +701,8 @@ describe('host GitHub stream lifecycle', () => {
                 id: 7,
                 user: { login: 'maintainer' },
                 author_association: 'MEMBER',
-                created_at: new Date(now - 60_000).toISOString(),
+                // Older than the overlap a finished read keeps.
+                created_at: new Date(now - 6 * 60_000).toISOString(),
               },
             ],
           ]
@@ -716,6 +717,7 @@ describe('host GitHub stream lifecycle', () => {
     await vi.waitFor(() => expect(t.base.reportGithub).toHaveBeenCalled());
     expect(t.metrics.githubStreamsWanted).toBe(1);
     const reports = vi.mocked(t.base.reportGithub).mock.calls.length;
+    expect(t.checkpoints.set).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(3_000);
     expect(vi.mocked(t.base.reportGithub).mock.calls.length).toBeGreaterThan(
       reports,
@@ -723,6 +725,7 @@ describe('host GitHub stream lifecycle', () => {
     expect(t.base.reportGithub).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: 'comment', createdCommentId: '7' }),
     );
+    expect(t.checkpoints.set).toHaveBeenCalled();
     expect(t.metrics.githubErrors).toBe(0);
   });
   it('restores only marked native sources after agent restart', async () => {

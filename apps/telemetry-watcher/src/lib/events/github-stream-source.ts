@@ -195,17 +195,19 @@ export async function readGithubPreviewEvents(
         state.replaceAll('_', ' '),
       );
   }
+  // GitHub reports whole seconds, so the cutoff drops its fraction too.
   // `since` here filters on the edit time, so an old edited comment still
   // comes back and is dropped by its creation time.
+  const commentsFrom = Math.floor(Date.parse(since) / 1000) * 1000;
   const comments = (
     await api.pages(
-      `${root}/issues/${number}/comments?per_page=100&since=${encodeURIComponent(since)}`,
+      `${root}/issues/${number}/comments?per_page=100&since=${encodeURIComponent(new Date(commentsFrom - 1000).toISOString())}`,
     )
   ).flat();
   for (const raw of comments) {
     const c = comment.parse(raw);
     if (
-      Date.parse(c.created_at) >= Date.parse(since) &&
+      Date.parse(c.created_at) >= commentsFrom &&
       isTrustedGitHubActor({
         login: c.user?.login,
         association: c.author_association,

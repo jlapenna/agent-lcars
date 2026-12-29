@@ -486,15 +486,18 @@ export class GithubStreams {
             now - MAX_AGENT_EVENT_CLOCK_SKEW_MS - 1000,
           ),
         ).toISOString();
-        this.deps.checkpoints?.set(stream.key, watermark);
-        stream.since = watermark;
+        // A deferred comment has to be in the next read, however old it is.
+        if (!receiptPending) {
+          this.deps.checkpoints?.set(stream.key, watermark);
+          stream.since = watermark;
+        }
         stream.lastSnapshot = now;
         stream.failed = false;
         stream.failures = 0;
         this.deps.metrics.githubSnapshots++;
         this.updateMetrics();
-        // The overlap reads the comment again. The Console stops waiting for
-        // the writer after a minute, so this ends.
+        // The Console stops waiting for the writer after a minute, so this
+        // ends.
         if (receiptPending) this.readAgain(stream, RECEIPT_RECHECK_MS);
       }
     })().finally(() => {
