@@ -60,7 +60,7 @@ misspells a repository must not receive every repository.
 
 `/views/sessions` returns the newest 100 sessions by default and 500 at most,
 with `total` for the whole match. `/views/sessions/{id}` returns the latest
-transcript page. Views are read-only.
+transcript page. Views are read-only, except for deleting a transcript.
 
 `/views/sessions/{id}/files` lists the files the
 [session archive](../apps/telemetry-watcher/README.md#session-archive) keeps for
@@ -75,6 +75,13 @@ an attachment. `X-LCARS-File-Bytes` holds its size, because a response this
 large carries no `Content-Length`; a shorter body is an incomplete download.
 Transcripts are private: the archive removes known secrets, not everything
 sensitive.
+
+`DELETE /views/sessions/{id}/transcript` deletes every archived file of a
+session and its subagents, and answers `{ files }`, how many there were. It also
+needs `work.operator`. The Console cannot change session entries, so it answers
+409 unless the entry is already marked as deleted, which
+[`lcars session delete`](../apps/telemetry-watcher/README.md#reading-and-deleting)
+does first. Repeating it is safe.
 
 ## Inbox
 
