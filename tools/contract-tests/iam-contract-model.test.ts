@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 
 // This repo owns the MODEL of the fleet's identity state. Comparing it to
 // live GitHub and GCP is drift detection, which is monitoring, and monitoring
@@ -117,6 +117,53 @@ describe('IAM contract model', () => {
         expect(entry.reason).not.toHaveLength(0);
       }
     }
+  });
+
+  it('maps the allowlisted telemetry keys to distinct sources and privileges in the rotation guide', () => {
+    const keys = model.gcpProjects['agent-lcars'].userManagedKeyAllowlist ?? [];
+    const inventory = fs.readFileSync(
+      path.join(repoRoot, 'docs/fleet-credentials.md'),
+      'utf8',
+    );
+    // Keep evidence in the same inventory entry. Other credentials also use
+    // homegit and the same key administration role.
+    const section = inventory
+      .split(/^## /m)
+      .find((entry) => entry.split('\n', 1)[0].includes('host-telemetry'));
+    assert.isDefined(section, 'Missing workstation telemetry key inventory');
+    const rows = section
+      .split('\n')
+      .filter((line) => line.startsWith('|'))
+      .map((line) =>
+        line
+          .split('|')
+          .slice(1, -1)
+          .map((cell) => cell.trim()),
+      );
+    const column = (account: string) => {
+      expect(keys.map((key) => key.serviceAccount)).toContain(
+        account + '@agent-lcars.iam.gserviceaccount.com',
+      );
+      const index = rows[0].indexOf('`' + account + '`');
+      expect(index, account).toBeGreaterThan(0);
+      return Object.fromEntries<string>(
+        rows.map((row) => [row[0], row[index]]),
+      );
+    };
+
+    const host = column('host-telemetry');
+    expect(host['Canonical source']).toContain(
+      'AGENT_TELEMETRY_WRITER_KEY_JSON_B64',
+    );
+    expect(host.Delivery).toContain('homegit publish');
+    expect(host.Delivery).toContain('~/.config/agent-lcars/writer-key.json');
+    expect(host.Authority).toMatch(/no Work grant/i);
+    const runner = column('telemetry-writer');
+    expect(runner['Canonical source']).toContain('agent_lcars_writer_key_json');
+    expect(runner.Authority).toContain('work.executor');
+    expect(section).toContain('roles/iam.serviceAccountKeyAdmin');
+    expect(section).toContain('maintainer');
+    expect(section).toContain('gcloud iam service-accounts keys delete');
   });
 
   it("pins the work-reader's impersonation set to the binding Terraform declares", () => {
