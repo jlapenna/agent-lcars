@@ -1318,27 +1318,23 @@ describe('host GitHub preview admission', () => {
     expect(await ctx.store.countForSession('session-a')).toBe(1);
   });
 
-  it.each([
-    'comment',
-    'thread',
-    'threads-resolved',
-    'pushed',
-    'auto-merge',
-    'behind',
-  ])('refuses unsupported preview kind %s', async (kind) => {
-    const ctx = context();
-    expect(
-      (
-        await subscribe(ctx, {
-          sessionId: 'session-a',
-          key: 'github:pr:outside/upstream#1',
-          kinds: [kind],
-          githubStream: true,
-        })
-      ).status,
-    ).toBe(403);
-    expect(await ctx.store.countForSession('session-a')).toBe(0);
-  });
+  it.each(['thread', 'threads-resolved', 'pushed', 'auto-merge', 'behind'])(
+    'refuses unsupported preview kind %s',
+    async (kind) => {
+      const ctx = context();
+      expect(
+        (
+          await subscribe(ctx, {
+            sessionId: 'session-a',
+            key: 'github:pr:outside/upstream#1',
+            kinds: [kind],
+            githubStream: true,
+          })
+        ).status,
+      ).toBe(403);
+      expect(await ctx.store.countForSession('session-a')).toBe(0);
+    },
+  );
 
   it('fits the attention preset to the kinds a preview stream supports', async () => {
     const ctx = context();
@@ -1356,6 +1352,7 @@ describe('host GitHub preview admission', () => {
       kinds: [
         'review:changes_requested',
         'review:commented',
+        'comment',
         'checks-finished:failed',
         'conflict',
         'ready-to-merge',
@@ -1422,6 +1419,7 @@ describe('host GitHub preview admission', () => {
     expect(routeGithubEvent).toHaveBeenCalledWith(
       { ...event, link: 'https://github.com/outside/upstream/pull/1' },
       'pike',
+      undefined,
     );
     for (const key of [
       'github:pr:jlapenna/homelab#1',
@@ -1442,6 +1440,39 @@ describe('host GitHub preview admission', () => {
       ).toBe(403);
     }
     expect(routeGithubEvent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('comment receipts on host GitHub events', () => {
+  it('passes the comment ID to routing and asks for another report while a write is pending', async () => {
+    const routeGithubEvent = vi.fn(async () => ({
+      eventId: 'preview1',
+      deliveries: [{ outcome: 'published' }, { outcome: 'receipt-pending' }],
+    }));
+    const response = await call(
+      context({ routeGithubEvent }),
+      'POST',
+      '/events/github',
+      {
+        event: {
+          id: 'preview1',
+          key: 'github:pr:outside/upstream#1',
+          kind: 'comment',
+          occurredAt: NOW.toISOString(),
+        },
+        createdCommentId: '7',
+      },
+    );
+    expect(response?.json).toEqual({
+      eventId: 'preview1',
+      delivered: 1,
+      receiptPending: true,
+    });
+    expect(routeGithubEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'comment' }),
+      'pike',
+      '7',
+    );
   });
 });
 

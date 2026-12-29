@@ -722,6 +722,7 @@ describe('the attention preset and watch keys', () => {
         kinds: [
           'review:changes_requested',
           'review:commented',
+          'comment',
           'checks-finished:failed',
           'conflict',
           'ready-to-merge',

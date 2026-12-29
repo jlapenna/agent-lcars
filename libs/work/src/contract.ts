@@ -2628,11 +2628,22 @@ export const agentEventsContract = {
       BAD_REQUEST: { message: 'Malformed GitHub stream event' },
       FORBIDDEN: { message: 'Host-only non-App GitHub PR source required' },
     })
-    .input(z.strictObject({ event: agentEventSchema }))
+    .input(
+      z.strictObject({
+        event: agentEventSchema,
+        /** GitHub's ID of a new comment, compared with writers' receipts. */
+        createdCommentId: z
+          .string()
+          .regex(/^[1-9][0-9]{0,19}$/u)
+          .optional(),
+      }),
+    )
     .output(
       z.strictObject({
         eventId: z.string(),
         delivered: z.number().int().nonnegative(),
+        /** A subscriber's own comment write is unconfirmed: report again. */
+        receiptPending: z.literal(true).optional(),
       }),
     ),
   reportSession: eventsBase
