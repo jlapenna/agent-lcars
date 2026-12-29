@@ -138,7 +138,8 @@ what `expiresAt` states. Entries themselves are permanent.
 A runner session's main file is `runs/<run>/<agent>/<session>.jsonl`, and its
 other files, such as Claude Code's `tool-results`, are under
 `runs/<run>/<agent>/<session>/`. A host session keeps everything under
-`hosts/<host>/<agent>/<session>/`. Runner transcripts captured before this
+`hosts/<host>/<agent>/<session>/`. A run ID holds slashes, as in
+`owner/repo#12/r1`. Runner transcripts captured before this
 bucket existed stay in `<project>-session-transcripts` and do not expire;
 their entries have no `transcriptArchive`.
 
