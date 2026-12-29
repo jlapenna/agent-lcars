@@ -270,6 +270,43 @@ LCARS_SERVICE_ACCOUNT=claw-operator@agent-lcars.iam.gserviceaccount.com \
     --audiences=agent-lcars-work --include-email)
 ```
 
+## `host-telemetry` and `telemetry-writer` (session telemetry)
+
+Two accounts write session telemetry, each with one user-managed key
+(allowlisted in
+[`tools/iam-contract/model.json`](../tools/iam-contract/model.json)):
+
+|                  | `host-telemetry`                                                                         | `telemetry-writer`                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Used by          | Hooks and transcript sharing on enrolled workstations                                    | The Homelab QueueExecutor and its runner pods                                       |
+| Canonical source | Homegit secret `AGENT_TELEMETRY_WRITER_KEY_JSON_B64` (base64 of the key JSON)            | Homelab vault `agent_lcars_writer_key_json`                                         |
+| Delivery         | `homegit publish`, which installs `~/.config/agent-lcars/writer-key.json` on every host  | Homelab's fleet reconciler                                                          |
+| Other copies     | None                                                                                     | Secret Manager `AGENT_TELEMETRY_WRITER_KEY_JSON`                                    |
+| Authority        | Session entries and consented seven-day copies. No Work grant and no runner transcripts. | Session entries, runner transcripts, and the `svc:telemetry-writer` `work.executor` |
+
+Never install the `telemetry-writer` key on a workstation: it can claim and
+finish jobs. Minting either key needs permission to create keys on the account
+(`roles/iam.serviceAccountKeyAdmin` or project owner), which only the
+maintainer holds.
+
+To rotate the workstation key, mint a new one and store it without writing it
+to a file, then commit and publish as homegit describes:
+
+```bash
+gcloud iam service-accounts keys create /dev/stdout \
+  --iam-account=host-telemetry@agent-lcars.iam.gserviceaccount.com \
+  | base64 -w0 | secrets set --capture AGENT_TELEMETRY_WRITER_KEY_JSON_B64
+```
+
+To rotate the runner key, pipe a new `telemetry-writer` key into
+`./bin/manage-secrets.sh set agent_lcars_writer_key_json` in a Homelab feature
+worktree, and add it as a new Secret Manager version. Runner pods keep the key
+they started with.
+
+For both, delete the old key with `gcloud iam service-accounts keys delete`
+only after every host or pod has moved. A compromised key is the exception:
+delete it at once and accept the gap in telemetry.
+
 ## `claw-homelab-ops` (claw zone executor)
 
 The homelab-ops claw zone runs its own QueueExecutor instance on the homelab
