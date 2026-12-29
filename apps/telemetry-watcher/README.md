@@ -364,9 +364,10 @@ time:
 4. The session's entry gets the transcript's address, in a transaction that
    refuses if the transcript was deleted meanwhile. The upload is then removed.
    A session hooks never reported gets an entry, which later uploads refresh.
-   An entry made by hooks or a runner keeps its own facts.
+   An entry made by hooks or a runner keeps its own facts. A subagent whose own
+   transcript was deleted is left out.
 
-Secrets removed are GitHub token shapes, the private keys in the two LCARS key
+Secrets removed are GitHub token shapes, the private keys in the LCARS key
 files, and the values in the sign-in files of Claude Code, Codex, OpenCode,
 Antigravity, Pi and the GitHub CLI. This is best effort. If one of those files
 exists but cannot be read, nothing is uploaded.

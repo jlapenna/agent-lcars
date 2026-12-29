@@ -7,6 +7,7 @@ import * as readline from 'node:readline';
 import { HARNESS_TRANSCRIPT } from '@agent-lcars/telemetry';
 import { Duration, PubSub } from '@google-cloud/pubsub';
 
+import { archiveMode } from '../archive/archive-host';
 import {
   callHerdrCore,
   herdrCoreSocketPath,
@@ -34,6 +35,7 @@ import {
   transcriptSharingPath,
 } from '../transcript-sharing-consent';
 import { bundleReplaced } from './bundle-watch';
+import type { ChildAgent } from './child-supervisor';
 import {
   codexDaemonSocket,
   sendCodexNotice,
@@ -83,6 +85,7 @@ import { outlineJobHandler } from './outline-job-handler';
 import { openOutlineJobInbox } from './outline-job-inbox';
 import { OutlineSource } from './outline-source';
 import { fileOutlineTextHashes } from './outline-source-state';
+import { SessionArchiveSupervisor } from './session-archive-supervisor';
 import {
   fileSessionAttentionStore,
   SESSION_ATTENTION_FILE,
@@ -103,10 +106,7 @@ import { fileSubscriptionLedger } from './subscription-ledger';
 import { terminalStatusRecorder } from './terminal-status';
 import { checkTerminalTarget } from './terminal-target';
 import { openTimedJsonMap } from './timed-json-map';
-import {
-  type SharerProcess,
-  TranscriptSharingSupervisor,
-} from './transcript-sharing-supervisor';
+import { TranscriptSharingSupervisor } from './transcript-sharing-supervisor';
 
 export const EVENTS_AGENT_USAGE = `Usage: lcars events agent
        lcars events ensure   (start this host's agent service if it is stopped)
@@ -417,14 +417,22 @@ export interface EventsAgentProcess {
   ) => SubscriptionForwarder;
   /** Starts the transcript sharer; the flusher bundle beside this one by
    * default. */
-  readonly startSharer?: () => SharerProcess;
+  readonly startSharer?: () => ChildAgent;
+  readonly startArchiver?: () => ChildAgent;
 }
 
 /** `lcars-hook-flush.cjs share` as a child that stops with this agent. */
-export function spawnTranscriptSharer(): SharerProcess {
-  const child = spawn(process.execPath, [flusherBundlePath(), 'share'], {
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+/** Caps the archiver's heap: it shares the service's memory limit. */
+const ARCHIVER_HEAP = '--max-old-space-size=256';
+
+function spawnFlusherMode(mode: string, ...nodeArgs: string[]): ChildAgent {
+  const child = spawn(
+    process.execPath,
+    [...nodeArgs, flusherBundlePath(), mode],
+    {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    },
+  );
   const lines = readline.createInterface({ input: child.stdout });
   return {
     onLine: (listener) => lines.on('line', listener),
@@ -436,6 +444,10 @@ export function spawnTranscriptSharer(): SharerProcess {
     stop: () => child.kill('SIGTERM'),
   };
 }
+
+export const spawnTranscriptSharer = () => spawnFlusherMode('share');
+export const spawnSessionArchiver = () =>
+  spawnFlusherMode('archive-sessions', ARCHIVER_HEAP);
 
 export const workApiForwarderFor = (
   config: EventsAgentConfig & { readonly credentialsFile: string },
@@ -908,8 +920,19 @@ export async function executeEventsAgentCommand(
     log,
     now: Date.now,
   });
-  sharing.tick();
-  const sharingTimer = setInterval(() => sharing.tick(), SHARER_TICK_MS);
+  const archiving = new SessionArchiveSupervisor({
+    mode: () => archiveMode(proc.env, proc.home),
+    start: proc.startArchiver ?? spawnSessionArchiver,
+    metrics,
+    log,
+    now: Date.now,
+  });
+  const tickChildren = () => {
+    sharing.tick();
+    archiving.tick();
+  };
+  tickChildren();
+  const childTimer = setInterval(tickChildren, SHARER_TICK_MS);
 
   let upgradeTimer: NodeJS.Timeout | undefined;
   const upgraded = new Promise<'upgraded'>((resolve) => {
@@ -924,8 +947,9 @@ export async function executeEventsAgentCommand(
   ]);
   clearInterval(upgradeTimer);
   log({ level: 'info', msg: 'events agent stopping', reason });
-  clearInterval(sharingTimer);
+  clearInterval(childTimer);
   sharing.stop();
+  archiving.stop();
   stopReporting?.();
   await githubStreams?.stop();
   await stop?.();

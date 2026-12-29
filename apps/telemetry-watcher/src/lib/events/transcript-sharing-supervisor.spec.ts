@@ -6,11 +6,9 @@ import {
   SHARER_SNAPSHOT_MSG,
   SHARER_STATUS_MSG,
 } from '../transcript-sharer';
+import type { ChildAgent } from './child-supervisor';
 import { DeliveryMetrics } from './metrics';
-import {
-  type SharerProcess,
-  TranscriptSharingSupervisor,
-} from './transcript-sharing-supervisor';
+import { TranscriptSharingSupervisor } from './transcript-sharing-supervisor';
 
 function harness() {
   let now = 1_000_000;
@@ -24,7 +22,7 @@ function harness() {
   const logs: Record<string, unknown>[] = [];
   const supervisor = new TranscriptSharingSupervisor({
     consentStands: () => consent,
-    start: (): SharerProcess => {
+    start: (): ChildAgent => {
       const process: (typeof started)[number] = {
         line: () => undefined,
         exit: () => undefined,
