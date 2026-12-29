@@ -2,13 +2,15 @@
 
 import { createServerFunctionable } from '@orpc/next';
 
-import { repositoryAgentStore } from '@/lib/repository-agents-runtime';
-import { getWatchedRepos } from '@/lib/watched-repos-config';
 import { workflowRouter } from '@/lib/workflow-router';
 
 import { context } from '../context';
 import type { ServerFunctionInput } from '../server-function-input';
-import { agentDirectory } from './directory';
+import {
+  type ProposalCommand,
+  proposalDirectory,
+  reviewProposal,
+} from './proposal-service';
 
 const functionable = createServerFunctionable({ context });
 
@@ -38,15 +40,9 @@ export async function cancelWorkflow(
 }
 
 export async function listWorkflowAgents() {
-  const ctx = await context();
-  const principal = ctx.principal;
-  if (
-    !principal?.scopes.has('work.operator') ||
-    principal.sourceRepository !== undefined
-  )
-    throw new Error('Workflow operator required');
-  const catalog = principal.scopes.has('work.claw.admit')
-    ? await (ctx.agents ?? repositoryAgentStore()).list()
-    : [];
-  return agentDirectory(principal, getWatchedRepos(), catalog);
+  return proposalDirectory(await context());
+}
+
+export async function handleProposal(input: ProposalCommand) {
+  return reviewProposal(await context(), input);
 }

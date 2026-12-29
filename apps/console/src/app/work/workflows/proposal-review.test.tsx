@@ -2,7 +2,7 @@ import { MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
-import { createWorkflow } from './actions';
+import { handleProposal } from './actions';
 import { proposedWorkflow, readProposal } from './proposal';
 import { ProposalReview } from './proposal-review';
 
@@ -14,8 +14,8 @@ const directory = {
   ],
 };
 vi.mock('./actions', () => ({
-  createWorkflow: vi.fn(async () => [null, { id: 'example' }]),
-  listWorkflowAgents: async () => [directory],
+  handleProposal: vi.fn(async () => ({})),
+  listWorkflowAgents: async () => ({ agents: [directory], drafts: [] }),
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
@@ -35,7 +35,7 @@ const proposal = {
   questions: ['Which release?'],
   tasks: [task, { ...task, key: 'next', needs: ['plan'], agent: 'claude' }],
 };
-const report = JSON.stringify(proposal);
+const report = JSON.stringify(readProposal(JSON.stringify(proposal)));
 
 it('only starts the edited graph on explicit approval and clears implementation when reassigned', async () => {
   render(
@@ -57,18 +57,67 @@ it('only starts the edited graph on explicit approval and clears implementation 
   fireEvent.change(screen.getByLabelText('Instructions · plan'), {
     target: { value: 'Check gates' },
   });
-  expect(createWorkflow).not.toHaveBeenCalled();
+  expect(handleProposal).toHaveBeenCalledExactlyOnceWith({
+    source: { report },
+  });
   fireEvent.click(approval);
-  expect(createWorkflow).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(createWorkflow).mock.calls[0]?.[0].plan.steps).toMatchObject(
-    [
-      {
-        key: 'plan',
-        prompt: { description: expect.stringContaining('Check gates') },
-      },
-      { key: 'next', needs: ['plan'], agent: 'planner' },
-    ],
+  expect(handleProposal).toHaveBeenLastCalledWith({
+    source: { report },
+    change: {
+      action: 'approve',
+      repo: directory.repo,
+      version: 0,
+      implement: [],
+      report: JSON.stringify(
+        readProposal(
+          JSON.stringify({
+            ...proposal,
+            tasks: [
+              { ...task, description: 'Check gates' },
+              { ...proposal.tasks[1], agent: 'planner' },
+            ],
+          }),
+        ),
+      ),
+    },
+  });
+});
+
+it('resumes a saved revision without carrying implementation consent', async () => {
+  const draft = {
+    id: 'a'.repeat(64),
+    repo: directory.repo,
+    version: 3,
+    report,
+    updatedAt: 'now',
+    source: undefined,
+  };
+  vi.mocked(handleProposal)
+    .mockResolvedValueOnce({ draft })
+    .mockResolvedValueOnce({ draft })
+    .mockResolvedValueOnce({ draft });
+  render(
+    <MantineProvider>
+      <ProposalReview repo={directory.repo} report={report} />
+    </MantineProvider>,
   );
+  fireEvent.click(screen.getByRole('button', { name: 'Review proposal' }));
+  fireEvent.click(
+    await screen.findByLabelText('Authorize implementation · next'),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  expect(handleProposal).toHaveBeenLastCalledWith({
+    source: { id: draft.id },
+    change: { action: 'save', repo: directory.repo, report, version: 3 },
+  });
+  await screen.findByText(/Draft saved/);
+  fireEvent.click(screen.getByRole('button', { name: 'Back to report' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Resume Release/ }),
+  );
+  expect(
+    await screen.findByLabelText('Authorize implementation · next'),
+  ).not.toBeChecked();
 });
 
 it('rejects authority fields, unknown targets, cycles and missing prerequisites', () => {

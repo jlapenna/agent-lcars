@@ -51,6 +51,7 @@ import { safeEvidence } from './workflow-evidence';
 
 type Step = WorkflowPlan['steps'][number];
 interface Command {
+  proposal?: { id: string; version: number };
   id: string;
   owner?: string;
   session?: boolean;
@@ -523,9 +524,31 @@ export async function runWorkflow(store: OrchestratorStore, cmd: Command) {
   const resolved = await workflowTargets(store, cmd);
   const document = await store.transactWorkflow({
     id: cmd.id,
+    proposalId: cmd.proposal?.id,
     linkedIds:
       cmd.plan?.steps.flatMap((s) => (s.workId ? [s.workId] : [])) ?? [],
-    decide(current, children) {
+    decide(current, children, draft) {
+      if (cmd.proposal) {
+        if (
+          !draft ||
+          draft.owner !== cmd.owner ||
+          draft.workflowId !== cmd.id ||
+          draft.version !== cmd.proposal.version ||
+          draft.approved !== Boolean(current) ||
+          (current && current.proposalId !== draft.id)
+        )
+          throw new ORPCError('CONFLICT');
+        if (current) {
+          if (
+            !isDeepStrictEqual(
+              cmd.plan,
+              workflowViewSchema.parse(current.view).plan,
+            )
+          )
+            throw new ORPCError('CONFLICT');
+          return;
+        }
+      }
       if (
         cmd.owner &&
         current &&
@@ -595,7 +618,9 @@ export async function runWorkflow(store: OrchestratorStore, cmd: Command) {
       const pins =
         current?.agentPins ??
         Array.from(targets, ([key, target]) => ({ key, ...agentPin(target) }));
+      const proposalId = current?.proposalId ?? cmd.proposal?.id;
       const doc: WorkflowDocument = {
+        ...(proposalId ? { proposalId } : {}),
         ...(pins.length ? { agentPins: pins } : {}),
         id: cmd.id,
         owner,

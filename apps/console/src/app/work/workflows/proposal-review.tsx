@@ -1,7 +1,7 @@
 'use client';
 
 import { isDispatchPipeline } from '@agent-lcars/dispatch-contracts';
-import { ulid, type WorkflowPlan } from '@agent-lcars/work';
+import type { WorkflowPlan } from '@agent-lcars/work';
 import {
   Button,
   Checkbox,
@@ -18,7 +18,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { z } from 'zod';
 
-import { createWorkflow, listWorkflowAgents } from './actions';
+import { handleProposal, listWorkflowAgents } from './actions';
 import { DependencyGraph } from './dependency-graph';
 import {
   type DirectoryEntry,
@@ -26,6 +26,7 @@ import {
   proposedWorkflow,
   readProposal,
 } from './proposal';
+import type { ProposalCommand } from './proposal-service';
 
 function problem(error: unknown) {
   if (error instanceof z.ZodError) {
@@ -42,9 +43,11 @@ function problem(error: unknown) {
 export function ProposalReview({
   repo,
   report,
+  origin,
 }: {
   repo: string;
   report?: string;
+  origin?: { workId: string; runId: string };
 }) {
   const router = useRouter();
   const [opened, setOpened] = useState(false);
@@ -53,21 +56,48 @@ export function ProposalReview({
   const [source, setSource] = useState(report ?? '');
   const [draft, setDraft] = useState<Proposal>();
   const [implement, setImplement] = useState(new Set<string>());
-  const [id, setId] = useState('');
+  const [drafts, setDrafts] = useState<
+    Awaited<ReturnType<typeof listWorkflowAgents>>['drafts']
+  >([]);
+  const [saved, setSaved] = useState<{ id: string; version: number }>();
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const selected = directory?.find((entry) => entry.repo === destination);
   function resetApproval() {
     setError('');
-    setId(ulid());
+    setNotice('');
   }
-  function load() {
+  function locator() {
+    return origin && report === source ? origin : { report: source };
+  }
+  async function load(input: ProposalCommand['source'] = locator()) {
     resetApproval();
+    setBusy(true);
+    setImplement(new Set());
     try {
-      setDraft(readProposal(source));
-      setImplement(new Set());
+      const original = 'report' in input ? input.report : (report ?? '');
+      if (!('id' in input)) readProposal(original);
+      const response = await handleProposal({ source: input });
+      if (response.error) setError(response.error);
+      else if (response.workflowId)
+        router.push('/work/workflows?id=' + response.workflowId);
+      else if (response.draft) {
+        const item = response.draft;
+        setDestination(item.repo);
+        setDraft(readProposal(item.report));
+        setSaved({ id: item.id, version: item.version });
+        setNotice(
+          'Saved draft loaded. Review coding permissions before approval.',
+        );
+      } else {
+        setSaved(undefined);
+        setDraft(readProposal(original));
+      }
     } catch (error) {
       setError(problem(error));
+    } finally {
+      setBusy(false);
     }
   }
   function change(key: string, fields: Partial<Proposal['tasks'][number]>) {
@@ -96,39 +126,70 @@ export function ProposalReview({
       invalid = problem(error);
     }
   }
-  async function approve() {
-    if (!preview || busy) return;
+  async function submit(action: 'save' | 'approve') {
+    if (!draft || busy || (action === 'approve' && !preview)) return;
     setBusy(true);
-    setError('');
+    resetApproval();
     try {
-      const [err, view] = await createWorkflow({ id, plan: preview });
-      if (err) {
-        setError(err.message);
-        return;
+      const {
+        error,
+        workflowId,
+        draft: item,
+      } = await handleProposal({
+        source: saved ? { id: saved.id } : locator(),
+        change: {
+          repo: destination,
+          report: JSON.stringify(draft),
+          version: saved?.version ?? 0,
+          ...(action === 'approve'
+            ? { action, implement: [...implement] }
+            : { action }),
+        },
+      });
+      if (error) setError(error);
+      else if (workflowId) {
+        setOpened(false);
+        router.push('/work/workflows?id=' + workflowId);
+        router.refresh();
+      } else if (item) {
+        setSaved({ id: item.id, version: item.version });
+        setNotice('Draft saved. Implementation permissions are never saved.');
+        setDrafts([
+          {
+            id: item.id,
+            repo: item.repo,
+            title: draft.title,
+            updatedAt: item.updatedAt,
+          },
+          ...drafts.filter((d) => d.id !== item.id),
+        ]);
       }
-      setOpened(false);
-      setDraft(undefined);
-      setSource('');
-      setImplement(new Set());
-      router.push('/work/workflows?id=' + view.id);
-      router.refresh();
     } catch {
       setError(
-        'Submission was not confirmed. Retry unchanged to reuse the same workflow id.',
+        'Submission was not confirmed. Reopen or retry to recover the saved proposal.',
       );
     } finally {
       setBusy(false);
     }
   }
   async function open() {
+    resetApproval();
     setDirectory(undefined);
     setOpened(true);
-    if (!draft && report && source === report) load();
+    setDraft(undefined);
+    setDestination(repo);
+    setSource(report ?? '');
+    setBusy(true);
     try {
-      setDirectory(await listWorkflowAgents());
+      const result = await listWorkflowAgents();
+      setDirectory(result.agents);
+      setDrafts(result.drafts);
+      if (report) await load(origin ?? { report });
     } catch {
       setDirectory([]);
       setError('Could not read available agents. Close and reopen to retry.');
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -188,7 +249,23 @@ export function ProposalReview({
               )}
               {!draft ? (
                 <>
+                  {drafts.length > 0 && (
+                    <>
+                      <Text fw={600}>Saved drafts</Text>
+                      {drafts.map((item) => (
+                        <Button
+                          key={item.id}
+                          variant="subtle"
+                          disabled={busy}
+                          onClick={() => void load({ id: item.id })}
+                        >
+                          Resume {item.title} · {item.repo}
+                        </Button>
+                      ))}
+                    </>
+                  )}
                   <Textarea
+                    disabled={busy}
                     label="Planner report (JSON)"
                     description="Paste a version 1 proposal. Loading it starts no work."
                     autosize
@@ -197,7 +274,10 @@ export function ProposalReview({
                     value={source}
                     onChange={(e) => setSource(e.currentTarget.value)}
                   />
-                  <Button disabled={!source.trim()} onClick={load}>
+                  <Button
+                    disabled={busy || !source.trim()}
+                    onClick={() => void load()}
+                  >
                     Preview proposal
                   </Button>
                 </>
@@ -338,6 +418,7 @@ export function ProposalReview({
                   })}
                   {preview && <DependencyGraph plan={preview} />}
                   {invalid && <Text role="alert">{invalid}</Text>}
+                  {notice && <Text role="status">{notice}</Text>}
                   <Group justify="space-between">
                     <Button
                       variant="outline"
@@ -350,9 +431,16 @@ export function ProposalReview({
                       Back to report
                     </Button>
                     <Button
-                      disabled={!preview}
+                      disabled={busy || !selected}
+                      variant="outline"
+                      onClick={() => void submit('save')}
+                    >
+                      Save draft
+                    </Button>
+                    <Button
+                      disabled={busy || !preview}
                       loading={busy}
-                      onClick={() => void approve()}
+                      onClick={() => void submit('approve')}
                     >
                       Approve and start
                     </Button>
