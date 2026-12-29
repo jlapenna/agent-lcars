@@ -82,6 +82,8 @@ const GITHUB_MAX_BODY = 'x'.repeat(65_536);
 describe('interpretDelivery', () => {
   it.each([
     ['issues', 'agent', 'agent:claude', 'agent:codex'],
+    ['issues', 'agent', 'agent:codex', 'agent-profile:planner'],
+    ['issues', 'agent', 'agent-profile:planner', 'agent-profile:other'],
     ['pull_request', 'agent', 'agent:claude', 'agent:opencode'],
     ['pull_request', 'review', 'review:codex', 'review:opencode'],
   ])(

@@ -1,10 +1,19 @@
 import 'server-only';
 
 import { required } from '@agent-lcars/util-server';
+import { z } from 'zod';
 
+import { agentNameSchema } from './repository-agent-name';
 import { type WatchedRepo } from './watched-repo';
 
 export const WATCHED_REPOS_ENV = 'AGENT_LCARS_WATCHED_REPOS';
+
+const issueProfilesSchema = z
+  .record(
+    z.string().regex(/^agent-profile:[a-z][a-z0-9-]{0,35}$/u),
+    agentNameSchema,
+  )
+  .optional();
 
 function validateWatchedRepo(entry: unknown, index: number): WatchedRepo {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
@@ -41,8 +50,14 @@ function validateWatchedRepo(entry: unknown, index: number): WatchedRepo {
     );
   }
 
+  const issueProfiles = issueProfilesSchema.safeParse(record['issueProfiles']);
+  if (!issueProfiles.success || (agents === false && issueProfiles.data))
+    throw new Error(
+      `${WATCHED_REPOS_ENV}[${index}].issueProfiles requires enabled agents and a map of agent-profile:<slug> labels to local agent names`,
+    );
   return {
     owner,
+    ...(issueProfiles.data && { issueProfiles: issueProfiles.data }),
     name,
     ...(alias !== undefined && { alias: alias as string }),
     ...(agents === false ? { agents } : {}),
@@ -64,7 +79,7 @@ export function getWatchedRepos(): WatchedRepo[] {
   }
   if (!Array.isArray(parsed) || parsed.length === 0) {
     throw new Error(
-      `${WATCHED_REPOS_ENV} must be a non-empty JSON array of {owner, name, alias?, agents?} objects`,
+      `${WATCHED_REPOS_ENV} must be a non-empty JSON array of {owner, name, alias?, agents?, issueProfiles?} objects`,
     );
   }
   return parsed.map((entry, index) => validateWatchedRepo(entry, index));

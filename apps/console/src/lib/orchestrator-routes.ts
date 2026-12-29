@@ -61,6 +61,8 @@ import { selectCrossModelReviewer } from '@/lib/pr-review-routing';
 import { attemptTaggedReplyResume } from '@/lib/tagged-reply-resume';
 import { workPayloadFromGithub } from '@/lib/work-from-github';
 
+import { admitIssueProfile } from './github-issue-profile';
+import type { AgentStore } from './repository-agent-store';
 import type { WorkEventResumeDeps } from './work-event-resume';
 
 /**
@@ -76,6 +78,7 @@ import type { WorkEventResumeDeps } from './work-event-resume';
  */
 
 export interface OrchestratorRouteDeps {
+  issueAgents?: Pick<AgentStore, 'read'>;
   registerFactoryMerge?: (payload: unknown) => Promise<void>;
   executeFactory?: (deadline: number) => Promise<void>;
   reconcileWorkflows?: (deadline: number) => Promise<void>;
@@ -757,6 +760,11 @@ async function decideDelivery(
   input: { event: string; deliveryId: string; payload: unknown },
   interpreted: Exclude<IngestResult, { kind: 'ignore' }>,
 ): Promise<RouteResult> {
+  if (interpreted.kind === 'issue-profile') {
+    const body = await admitIssueProfile(deps, interpreted, input.deliveryId);
+    if ('workId' in body) await deps.drain();
+    return { status: 200, body };
+  }
   if (interpreted.kind === 'conflict') {
     // Permanent intent conflicts are acknowledged, not retried by Cloud
     // Tasks. No Work, run, label rewrite, or assignment change is requested.

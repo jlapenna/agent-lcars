@@ -209,6 +209,20 @@ describe('deployment config', () => {
       );
     });
 
+    it.each([
+      { 'agent:codex': 'planner' },
+      { 'agent-profile:planner': 'other/repo/agent' },
+      { 'agent-profile:': 'planner' },
+      ['agent-profile:planner'],
+    ])('rejects invalid issue profile bindings %j', (issueProfiles) => {
+      process.env['AGENT_LCARS_CONTROL_PLANE_REPOSITORIES'] =
+        'jlapenna/agent-lcars';
+      process.env['AGENT_LCARS_WATCHED_REPOS'] = JSON.stringify([
+        { owner: 'jlapenna', name: 'agent-lcars', issueProfiles },
+      ]);
+      expect(() => controlPlaneRepositories()).toThrow('issueProfiles');
+    });
+
     it('rejects a control-plane list that differs from watched repositories', () => {
       process.env['AGENT_LCARS_CONTROL_PLANE_REPOSITORIES'] =
         'jlapenna/agent-lcars,other-org/other-repo';

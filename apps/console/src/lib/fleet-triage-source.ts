@@ -14,6 +14,7 @@ import type {
 import { readAnchorOwner } from './anchor-owner';
 import { anchorSessionReads } from './anchor-sessions';
 import { getGithubClient } from './github-client';
+import { ISSUE_PROFILE_PREFIX } from './github-routing-labels';
 import { loadLinearTriageSource } from './linear-triage-source';
 import { getWatchedRepos } from './watched-repos-config';
 import { sessionsForRuns } from './work-sessions';
@@ -30,6 +31,13 @@ export const triageDigest = (value: unknown) =>
 export type { TriageSource } from './triage-source-types';
 import type { TriageSource } from './triage-source-types';
 
+function isRoutingLabel(source: TriageSource, label: string): boolean {
+  return (
+    /^(agent|review):/u.test(label) ||
+    (!('source' in source.anchor) && label.startsWith(ISSUE_PROFILE_PREFIX))
+  );
+}
+
 export function triageEligible(source: TriageSource): boolean {
   return (
     source.enabled &&
@@ -41,7 +49,7 @@ export function triageEligible(source: TriageSource): boolean {
     !source.openFixPr &&
     !source.owned &&
     !source.parked &&
-    !source.labels.some((label) => /^(agent|review):/u.test(label)) &&
+    !source.labels.some((label) => isRoutingLabel(source, label)) &&
     // An oversized snapshot carries no description, so the fingerprint could
     // not notice an edit and a stale report could publish. Refuse it.
     !source.issue?.oversized
@@ -66,7 +74,7 @@ export function triageFingerprint(
         (label) =>
           label === 'bug' ||
           label === 'type:bug' ||
-          /^(agent|review):/u.test(label),
+          isRoutingLabel(source, label),
       )
       .sort(),
     assignees: [...source.assignees].sort(),

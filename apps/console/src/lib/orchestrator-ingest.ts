@@ -23,6 +23,7 @@ import { isConsoleReply } from './console-reply-marker';
 import {
   checkGithubLabelRouting,
   type GithubLabelRouting,
+  ISSUE_PROFILE_PREFIX,
   type RoutingLabelConflict,
 } from './github-routing-labels';
 import {
@@ -82,7 +83,20 @@ export interface IngestIgnore {
   reason: string;
 }
 
-export type IngestResult = IngestDecision | IngestIgnore | RoutingLabelConflict;
+export interface IssueProfileRequest {
+  kind: 'issue-profile';
+  repository: string;
+  label: string;
+  actor: string;
+  human: boolean;
+  issue: number;
+  updatedAt: string;
+  title: string;
+  body: string | null;
+}
+
+export type IngestResult =
+  IngestDecision | IngestIgnore | RoutingLabelConflict | IssueProfileRequest;
 
 export interface GithubAnchorClosure {
   taskId: TaskId;
@@ -151,7 +165,7 @@ const issuesEventSchema = z.object({
   repository: repositorySchema,
   issue: labelAnchorSchema,
   label: labelSchema.optional(),
-  sender: senderSchema,
+  sender: senderSchema.extend({ type: z.string().optional() }),
 });
 
 const pullRequestEventSchema = z.object({
@@ -360,8 +374,10 @@ function interpretIssuesEvent(
 
   if (!label) return ignore('no-trigger-label');
   const pipeline = AGENT_LABELS.get(label.name);
-  if (!pipeline) return ignore('no-trigger-label');
+  const profile = label.name.startsWith(ISSUE_PROFILE_PREFIX);
+  if (!pipeline && !profile) return ignore('no-trigger-label');
   const labelRouting: GithubLabelRouting = {
+    issue: true,
     mode: 'implement',
     trigger: label.name,
     labels: issue.labels,
@@ -370,6 +386,24 @@ function interpretIssuesEvent(
   };
   const conflict = checkGithubLabelRouting(labelRouting);
   if (conflict) return conflict;
+
+  if (!pipeline) {
+    if (issue.pull_request || !issue.updated_at)
+      return ignore('malformed-payload');
+    if (hasCrossRepoOption((issue.labels ?? []).map(({ name }) => name)))
+      return ignore('issue-profile-cross-repo');
+    return {
+      kind: 'issue-profile',
+      repository: repository.full_name,
+      label: label.name,
+      actor: sender.login,
+      human: sender.type === 'User',
+      issue: issue.number,
+      updatedAt: new Date(issue.updated_at).toISOString(),
+      title: issue.title,
+      body: issue.body ?? null,
+    };
+  }
 
   const work = workPayloadFromGithub({
     title: issue.title,

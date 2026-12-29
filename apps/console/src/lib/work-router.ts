@@ -53,6 +53,7 @@ import {
   admitAgentRun,
   AgentAdmissionError,
   agentProfiles,
+  mayAdmitClaw,
 } from './repository-agent-runs';
 import { repositoryAgentStore } from './repository-agents-runtime';
 import { scheduleRouter } from './schedule-router';
@@ -280,16 +281,6 @@ function ownsClawWork(
     spec !== undefined &&
     origin?.principal === principal.principal &&
     mayAdmitClaw(principal, spec.pipeline)
-  );
-}
-
-function mayAdmitClaw(
-  principal: { scopes: ReadonlySet<string>; pipelines: readonly string[] },
-  pipeline: string,
-): boolean {
-  return (
-    principal.scopes.has('work.claw.admit') &&
-    principal.pipelines.includes(pipeline)
   );
 }
 

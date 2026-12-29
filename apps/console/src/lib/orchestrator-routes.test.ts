@@ -6,7 +6,7 @@ import {
   Orchestrator,
   type TaskId,
 } from '@agent-lcars/orchestrator';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DispatchTokenProvider } from './github-app-tokens';
 import { admitGithubWork } from './github-work-admission';
@@ -18,6 +18,7 @@ import {
   type OrchestratorRouteDeps,
   ProjectionRefreshError,
 } from './orchestrator-routes';
+import { type AgentDefinition, agentKey } from './repository-agent-definition';
 import { workPayloadFromGithub } from './work-from-github';
 import { providerFallbackAuthority } from './work-provider-fallback';
 
@@ -181,6 +182,237 @@ async function claimDispatchedRun(
   expect(claimed?.runId).toBe(runId);
   return runId;
 }
+
+describe('GitHub issue agent profiles', () => {
+  const label = { name: 'agent-profile:planner' };
+  const grant = {
+    principal: 'user:admin',
+    scopes: ['work.claw.admit'],
+    subjects: ['github:jlapenna'],
+    pipelines: ['claw-default'],
+  };
+  const definition: AgentDefinition = {
+    name: 'planner',
+    repository: REPO,
+    manifest: { description: 'Plan' },
+    revision: 'e'.repeat(40),
+    digest: 'd'.repeat(64),
+    fileCount: 4,
+  };
+  const delivery = (overrides: Record<string, unknown> = {}) => ({
+    event: 'issues',
+    deliveryId: 'delivery-1',
+    payload: {
+      ...completeIssuePayload(),
+      label,
+      sender: { login: 'jlapenna', type: 'User' },
+      issue: {
+        ...completeIssuePayload().issue,
+        user: { login: 'outside' },
+        labels: [label],
+        body: '/codex do this now',
+      },
+      ...overrides,
+    },
+  });
+  function setup() {
+    vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', REPO);
+    vi.stubEnv(
+      'AGENT_LCARS_WATCHED_REPOS',
+      JSON.stringify([
+        {
+          owner: 'jlapenna',
+          name: 'agent-lcars',
+          issueProfiles: {
+            [label.name]: 'planner',
+            'agent-profile:breakdown': 'planner',
+          },
+        },
+      ]),
+    );
+    vi.stubEnv('AGENT_LCARS_WORK_GRANTS', JSON.stringify([grant]));
+    const catalog = {
+      id: agentKey(REPO, 'planner'),
+      repository: REPO,
+      name: 'planner',
+      enabled: true,
+      definition,
+      refreshedAt: T0,
+    };
+    const read = async (id: string) =>
+      id === catalog.id ? catalog : undefined;
+    const context = fixture();
+    context.deps.issueAgents = { read };
+    return { ...context, catalog };
+  }
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('queues one pinned report, isolates issue text and coalesces only newer requests', async () => {
+    const { deps, store, calls } = setup();
+    const input = delivery();
+    const first = await handleWebhookDelivery(deps, input);
+    expect(first).toMatchObject({
+      status: 200,
+      body: { workId: expect.any(String), duplicate: false },
+    });
+    const workId = String(first.body['workId']);
+    expect(await handleWebhookDelivery(deps, input)).toMatchObject({
+      body: { workId, duplicate: true },
+    });
+    const task = async () => (await store.readTask({ workId }))!.task;
+    expect(await task()).toMatchObject({
+      runCount: 1,
+      work: {
+        origin: { channel: 'github', principal: grant.principal },
+        spec: {
+          agent: REPO + '/planner',
+          pipeline: 'claw-default',
+          title: expect.stringContaining(REPO + '#42'),
+        },
+      },
+    });
+    const firstRun = await store.readRun('work:' + workId + '/r1');
+    expect(firstRun).toMatchObject({
+      params: { mode: 'claw' },
+      sourceRevision: {
+        input: {
+          digest: definition.digest,
+          revision: definition.revision,
+          message: expect.stringContaining('/codex do this now'),
+        },
+      },
+    });
+    const revise = (updated_at: string, body: string) =>
+      handleWebhookDelivery(deps, {
+        ...delivery({ issue: { ...input.payload.issue, updated_at, body } }),
+        deliveryId: body,
+      });
+    await revise('2026-08-15T12:01:00Z', 'newer');
+    await revise('2026-08-15T12:00:01Z', 'late');
+    await revise('2026-08-15T12:01:00Z', 'equal');
+    expect(await task()).toMatchObject({
+      runCount: 2,
+      desiredRevision: { input: { message: expect.stringContaining('newer') } },
+    });
+    const claimed = await store.claimQueuedRun({
+      pipelines: ['claw-default'],
+      now: T0,
+      claimedBy: 'executor',
+      claimedBySubject: 'executor@example.com',
+      tokenHash: 'hash',
+    });
+    expect(claimed?.runId).toBe('work:' + workId + '/r2');
+    expect(await store.readTask(ISSUE)).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
+  it('binds by configured label and repository, independent of the agent name', async () => {
+    const { deps, store } = setup();
+    const alias = { name: 'agent-profile:breakdown' };
+    const input = delivery({
+      label: alias,
+      issue: { ...delivery().payload.issue, labels: [alias] },
+    });
+    vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', REPO + ',other/repo');
+    vi.stubEnv(
+      'AGENT_LCARS_WATCHED_REPOS',
+      JSON.stringify([
+        {
+          owner: 'jlapenna',
+          name: 'agent-lcars',
+          issueProfiles: { [alias.name]: 'planner' },
+        },
+        { owner: 'other', name: 'repo' },
+      ]),
+    );
+    expect(
+      await handleWebhookDelivery(deps, {
+        ...input,
+        payload: { ...input.payload, repository: { full_name: 'other/repo' } },
+      }),
+    ).toMatchObject({ body: { refused: 'issue-profile-unbound' } });
+    expect(await handleWebhookDelivery(deps, input)).toMatchObject({
+      body: { workId: expect.any(String) },
+    });
+    expect(await store.listNativeTasks()).toMatchObject([
+      { task: { work: { spec: { agent: REPO + '/planner' } } } },
+    ]);
+  });
+
+  it('requires a human administrator with both the claw scope and runtime', async () => {
+    const { deps, store } = setup();
+    for (const [login, type, grants] of [
+      ['outside', 'User', [{ ...grant, subjects: ['github:outside'] }]],
+      ['jlapenna', 'Bot', [grant]],
+      ['jlapenna', undefined, [grant]],
+      ['jlapenna', 'User', []],
+      ['jlapenna', 'User', [{ ...grant, scopes: ['work.operator'] }]],
+      ['jlapenna', 'User', [{ ...grant, pipelines: ['claw-other'] }]],
+    ] as const) {
+      vi.stubEnv('AGENT_LCARS_WORK_GRANTS', JSON.stringify(grants));
+      expect(
+        await handleWebhookDelivery(
+          deps,
+          delivery({ sender: { login, type } }),
+        ),
+      ).toMatchObject({ status: 200, body: { refused: expect.any(String) } });
+    }
+    expect(await store.listNativeTasks()).toEqual([]);
+  });
+
+  it('refuses disabled agents and named profiles even when they point to the default runtime', async () => {
+    const { deps, catalog, store } = setup();
+    catalog.enabled = false;
+    expect((await handleWebhookDelivery(deps, delivery())).body).toHaveProperty(
+      'refused',
+    );
+    catalog.enabled = true;
+    vi.stubEnv(
+      'AGENT_LCARS_AGENT_PROFILES',
+      JSON.stringify([
+        { name: 'ops', runtime: 'claw-default', repositories: [REPO] },
+      ]),
+    );
+    catalog.definition = {
+      ...definition,
+      manifest: { ...definition.manifest, profile: 'ops' },
+    };
+    expect((await handleWebhookDelivery(deps, delivery())).body).toHaveProperty(
+      'refused',
+    );
+    expect(await store.listNativeTasks()).toEqual([]);
+  });
+
+  it('requires the exact binding, open issue, complete snapshot and bounded input', async () => {
+    const { deps, store, calls } = setup();
+    const { issue } = delivery().payload;
+    const smoke = { name: 'agent-profile:smoke' };
+    for (const override of [
+      { label: smoke, issue: { ...issue, labels: [smoke] } },
+      { action: 'opened' },
+      { action: 'unlabeled' },
+      { issue: { ...issue, labels: undefined } },
+      { issue: { ...issue, labels: [smoke] } },
+      {
+        issue: {
+          ...issue,
+          labels: [label, { name: 'agent-option:cross-repo' }],
+        },
+      },
+      { issue: { ...issue, updated_at: undefined } },
+      { issue: { ...issue, state: 'closed' } },
+      { issue: { ...issue, pull_request: {} } },
+      { issue: { ...issue, body: '😀'.repeat(65536) } },
+    ]) {
+      const result = await handleWebhookDelivery(deps, delivery(override));
+      expect(result.status).toBe(200);
+      expect(result.body['refused'] ?? result.body['ignored']).toBeTruthy();
+    }
+    expect(await store.listNativeTasks()).toEqual([]);
+    expect(await store.readTask(ISSUE)).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+});
 
 describe('handleWebhookDelivery', () => {
   it.each(['issues', 'pull_request'])(

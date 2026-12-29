@@ -347,6 +347,19 @@ describe('event-driven triage effects', () => {
     expect(await f.state()).toBe('done');
   });
 
+  it('leaves a profiled GitHub bug to its agent even with a ready triage result', async () => {
+    const f = await fixture();
+    const entry = await f.settle(true);
+    f.source.labels.push('agent-profile:planner');
+    expect(triageEligible(f.source)).toBe(false);
+    await publishFleetTriage(f.store, entry, f.load);
+    expect(github.issues.createComment).not.toHaveBeenCalled();
+    expect(github.issues.addLabels).not.toHaveBeenCalled();
+    expect((await f.store.readRun(f.run.runId))?.triagePublication?.state).toBe(
+      'superseded',
+    );
+  });
+
   it('supersedes a pending report once its Linear source grows past the tracker bounds', async () => {
     const f = await fixture();
     const entry = await f.settle(true);
