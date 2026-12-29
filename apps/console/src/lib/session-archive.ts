@@ -75,7 +75,7 @@ export interface SessionArchiveQuery {
   repo?: WatchedRepo;
   /** Narrows to one agent after the fetch, like `repo`. */
   agent?: SessionAgent;
-  /** Narrows to the sessions of one host, after the fetch. */
+  /** Narrows to the sessions of one host, or of `runner`, after the fetch. */
   host?: string;
   /** FIND (matchesSessionFind), after the fetch. /costs sets it so its ledger
    * sums only the matching sessions; /sessions narrows its rows itself. */
@@ -240,7 +240,7 @@ function historicalWorkflowRunUrl(
   return /^[1-9][0-9]*$/u.test(runId) ? runUrl(repo, runId) : undefined;
 }
 
-function transcriptStatus(
+export function transcriptStatus(
   archive: TranscriptArchive,
   now: string,
 ): NonNullable<SessionRow['transcript']> {
@@ -536,7 +536,9 @@ export async function getSessionArchive(
 
   if (query.host) {
     const { host } = query;
-    docs = docs.filter((doc) => doc.source === 'cli' && doc.host === host);
+    docs = docs.filter((doc) =>
+      doc.source === 'cli' ? doc.host === host : host === 'runner',
+    );
   }
 
   if (query.q) {

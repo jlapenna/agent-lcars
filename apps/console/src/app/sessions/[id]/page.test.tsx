@@ -134,6 +134,17 @@ describe('ArchivedSessionTranscript', () => {
     expect(screen.getByTestId('transcript-load-more')).toBeInTheDocument();
   });
 
+  it('says that the transcript was deleted', () => {
+    renderWithProvider(
+      <ArchivedSessionTranscript
+        doc={agentDoc({ transcriptArchive: { status: 'deleted' } })}
+      />,
+    );
+    expect(screen.getByTestId('archived-transcript-state')).toHaveTextContent(
+      'The transcript was deleted.',
+    );
+  });
+
   it('remounts PaginatedTranscriptView when Console Refresh delivers a replacement snapshotId', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(

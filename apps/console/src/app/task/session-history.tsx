@@ -96,7 +96,9 @@ function Attempt({
               ? 'Session recorded'
               : run.state === 'running'
                 ? 'No session recorded yet'
-                : 'Session history unknown')}
+                : run.pipeline.startsWith('claw-')
+                  ? 'Sessions on this runtime are not recorded'
+                  : 'Session history unknown')}
         </Text>
       </Group>
       {detail && (
@@ -182,7 +184,11 @@ export function SessionHistory({
               {count > 1 && ' + ' + (count - 1)} ·{' '}
               {first.evidence?.label ??
                 sessions.values().next().value?.title ??
-                (sessions.size ? 'Session recorded' : 'Unknown history')}
+                (sessions.size
+                  ? 'Session recorded'
+                  : provider.startsWith('claw-')
+                    ? 'Not recorded'
+                    : 'Unknown history')}
             </summary>
             {content}
           </details>

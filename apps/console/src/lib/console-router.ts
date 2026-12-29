@@ -18,6 +18,7 @@ import {
   sessionCardAsk,
 } from '../app/inbox-card';
 import { filterInboxCards, windowMs } from '../app/inbox-filter';
+import { SessionFilesError } from './archived-session-files';
 import { clearNeedsHumanLabel } from './backend-actions';
 import {
   agentsView,
@@ -38,11 +39,7 @@ import { parseRepoFilterParam, repoKey } from './github-client';
 import { answerGithubItem, answerWorkItem } from './inbox-answer';
 import { inboxItem } from './inbox-item';
 import { loadInbox } from './inbox-view';
-import {
-  deleteSessionFiles,
-  listSessionFiles,
-  SessionFilesError,
-} from './session-files';
+import { deleteSessionFiles, listSessionFiles } from './session-files';
 import { isWorkOperatorPrincipal, type WorkContext } from './work-mint';
 
 /** Who sees the Console, and whose snoozes they act on. */

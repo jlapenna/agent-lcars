@@ -176,6 +176,23 @@ describe('Session history', () => {
       screen.getByText('Session history unknown').closest('details'),
     ).not.toHaveAttribute('open');
   });
+  it('says that a claw runtime records no sessions', () => {
+    render(
+      <MantineProvider>
+        <TaskDetailHistory
+          item={{
+            ...item,
+            sessions: [],
+            runs: [{ ...item.runs[0], pipeline: 'claw-default' }],
+          }}
+          canViewSessions
+        />
+      </MantineProvider>,
+    );
+    expect(
+      screen.getByText('Sessions on this runtime are not recorded'),
+    ).toBeVisible();
+  });
   it('keeps an older unknown run explicit alongside a recorded fresh start', () => {
     const reason = 'The previous session had no usable archive.';
     render(

@@ -448,7 +448,7 @@ one `lcars work` uses.
 
 `lcars session list` lists sessions, newest first: ID, last activity, agent, host
 or `runner`, repository, transcript status and title. `--days <1-90>` (default
-14), `--host`, `--agent` and `--repo <owner/name>` narrow it. `--limit` sets the
+14), `--host` (a host's name or `runner`), `--agent` and `--repo <owner/name>` narrow it. `--limit` sets the
 page size, up to 500, and `--cursor` continues from the value printed at the end.
 `--json` prints the Console's answer instead.
 

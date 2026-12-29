@@ -24,7 +24,7 @@ function SessionHeader({
     <>
       <SessionStanding doc={doc} now={now} />
       <SessionResults doc={doc} />
-      <SessionDetails doc={doc} />
+      <SessionDetails doc={doc} now={NOW} />
     </>
   );
 }
@@ -208,6 +208,29 @@ describe('SessionHeader', () => {
     renderHeader(cliDoc({ model: 'claude-opus-4-1' }));
     expect(screen.getByText('Model')).toBeTruthy();
     expect(screen.getByText('claude-opus-4-1')).toBeTruthy();
+  });
+
+  it('says how long the archive keeps the transcript', () => {
+    renderHeader(
+      cliDoc({
+        transcriptArchive: {
+          status: 'available',
+          mainFile: 'gs://b/m',
+          folder: 'gs://b/f/',
+          bytes: 1,
+          sourceBytes: 1,
+          uploadedAt: '2098-12-30T00:00:00.000Z',
+          expiresAt: '2099-03-30T20:00:00.000Z',
+        },
+      }),
+    );
+    expect(screen.getByText('Kept until Mar 30, 2099')).toBeTruthy();
+    expect(screen.queryByTestId('cli-summary-note')).toBeNull();
+  });
+
+  it('says that a transcript was deleted', () => {
+    renderHeader(cliDoc({ transcriptArchive: { status: 'deleted' } }));
+    expect(screen.getByText('Deleted')).toBeTruthy();
   });
 
   it('renders the CLI-only summary-only note', () => {
