@@ -442,7 +442,7 @@ export async function openTranscriptFile(
   return { ...storedFile(file), open: () => file.createReadStream() };
 }
 
-/** Deletes every archived file of a session and its subagents, wherever a host
+/** Deletes every archived file of a session and its Claude Code subagents, wherever a host
  * or a run stored it. Returns how many there were. */
 export async function deleteArchivedSession(
   sessionId: string,

@@ -19,6 +19,7 @@ const available = {
 function database(entries: Record<string, Data>) {
   const updates: Record<string, Data> = {};
   const snapshot = (id: string) => ({
+    id,
     ref: id,
     data: () => entries[id],
     get: (field: string) => entries[id]?.[field],
@@ -27,8 +28,16 @@ function database(entries: Record<string, Data>) {
     updates[ref] = data;
   };
   const range = (ids: string[]) => ({
-    where: (_: unknown, operator: string, bound: string) =>
-      range(ids.filter((id) => (operator === '<' ? id < bound : id >= bound))),
+    where: (field: unknown, operator: string, bound: string) =>
+      range(
+        ids.filter((id) =>
+          operator === '=='
+            ? entries[id]?.[String(field)] === bound
+            : operator === '<'
+              ? id < bound
+              : id >= bound,
+        ),
+      ),
     select: () => ({ get: async () => ({ docs: ids.map(snapshot) }) }),
   });
   const firestore = {
@@ -62,6 +71,23 @@ describe('markTranscriptDeleted', () => {
       's1--subagent--a': change,
       's1--subagent--b': change,
     });
+  });
+
+  it('names the sessions it started that have IDs of their own', async () => {
+    const { firestore, updates } = database({
+      s1: { source: 'cli' },
+      's1--subagent--a': { source: 'cli', parentSessionId: 's1' },
+      child: { source: 'cli', parentSessionId: 's1' },
+      gone: {
+        source: 'cli',
+        parentSessionId: 's1',
+        transcriptArchive: DELETED,
+      },
+    });
+    expect((await markTranscriptDeleted(firestore, 's1')).children).toEqual([
+      'child',
+    ]);
+    expect(Object.keys(updates)).toEqual(['s1', 's1--subagent--a']);
   });
 
   it('clears every address of a runner session together', async () => {

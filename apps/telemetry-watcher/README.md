@@ -457,7 +457,8 @@ page size, up to 500, and `--cursor` continues from the value printed at the end
 replaces one. Treat them as private.
 
 `lcars session delete <id>` deletes a session's archived transcript for good,
-with its subagents'. It needs a host with the telemetry key and a sign-in with
+with its Claude Code subagents'. Sessions it started that have their own IDs, as
+Codex's do, are kept, and the command lists them. It needs a host with the telemetry key and a sign-in with
 `work.operator`. It first marks the session's entry as deleted, then asks the
 Console to delete every file stored under that ID. If the second part fails, run
 it again. The archiver and runners never upload a session marked as deleted, and
