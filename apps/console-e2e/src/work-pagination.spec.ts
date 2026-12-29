@@ -42,18 +42,18 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await page.goto('/work?view=items');
   // Open the compact Work navigation before using its page links on a phone.
   const workPages = page.getByRole('navigation', { name: 'Work pages' });
-  const pagesToggle = workPages.getByRole('button', {
+  const workPagesToggle = workPages.getByRole('button', {
     name: 'Work pages · Items',
   });
-  await expect(pagesToggle).toHaveAttribute('aria-expanded', 'false');
-  await pagesToggle.click();
+  await expect(workPagesToggle).toHaveAttribute('aria-expanded', 'false');
+  await workPagesToggle.click();
   await expect(
     page
       .getByRole('navigation', { name: 'Work pages' })
       .getByRole('link', { name: 'Schedules', exact: true }),
   ).toBeVisible();
-  await pagesToggle.click();
-  await expect(pagesToggle).toHaveAttribute('aria-expanded', 'false');
+  await workPagesToggle.click();
+  await expect(workPagesToggle).toHaveAttribute('aria-expanded', 'false');
   // Toolbar selects submit on change and carry the typed principal with them;
   // principal sits behind More filters so the band stays one row.
   // Phones fold the selects and More filters behind the Filters toggle.
