@@ -100,10 +100,20 @@ export class AgentAdmissionError extends Error {
   }
 }
 
+export function mayAdmitClaw(
+  principal: { scopes: ReadonlySet<string>; pipelines: readonly string[] },
+  pipeline: string,
+): boolean {
+  return (
+    principal.scopes.has('work.claw.admit') &&
+    principal.pipelines.includes(pipeline)
+  );
+}
+
 export interface AgentAdmissionDeps {
   store: OrchestratorStore;
   orchestrator: Orchestrator;
-  agents: AgentStore;
+  agents: Pick<AgentStore, 'read'>;
   profiles: () => AgentProfile[];
   /** Whether the caller may admit work on the resolved runtime: a principal's
    * grant must list the pipeline; a dispatched run needs a profile that opts
@@ -202,6 +212,8 @@ export async function admitAgentRun(
     requestId?: string;
     sourceKey?: string;
     principal: string;
+    /** Only the signed issue adapter supplies this event identity. */
+    githubIssue?: { number: number; label: string; updatedAt: string };
   },
 ): Promise<{ workId: string; duplicate: boolean }> {
   const id = agentId(request.repository, request.name);
@@ -227,6 +239,16 @@ export async function admitAgentRun(
         : `No enabled agent ${id}`,
     );
   const definition = agent.definition;
+  const issue = request.githubIssue;
+  if (
+    issue &&
+    (definition.manifest.profile ?? DEFAULT_AGENT_PROFILE) !==
+      DEFAULT_AGENT_PROFILE
+  )
+    throw new AgentAdmissionError(
+      'FORBIDDEN',
+      'Issue labels require the default agent profile',
+    );
   const { unsupported, ...runtime } = agentRuntime(
     definition,
     request.principal,
@@ -238,10 +260,14 @@ export async function admitAgentRun(
       'FORBIDDEN',
       `${request.principal} may not run agents on ${pipeline}`,
     );
-  const sourceKey = request.sourceKey ?? `adhoc:${request.requestId ?? ulid()}`;
+  const sourceKey = issue
+    ? `${request.repository}#${issue.number}`
+    : (request.sourceKey ?? `adhoc:${request.requestId ?? ulid()}`);
   // Keys are scoped to the agent and the caller: one caller's key never
   // resolves to, supersedes or reads another caller's work.
-  const sourceWorkKey = `agent:${id}:${request.principal}:${sourceKey}`;
+  const channel = issue ? 'github' : 'console';
+  const namespace = issue ? 'github-issue-agent' : 'agent';
+  const sourceWorkKey = `${namespace}:${id}:${request.principal}:${sourceKey}`;
   // The harness check guards a new round. A caller that lost the response
   // to a round it admitted must still get that round back, even when the
   // definition has since moved to a harness this profile does not carry:
@@ -256,6 +282,20 @@ export async function admitAgentRun(
   const workId =
     existingWorkId ??
     (await deps.store.resolveSourceWorkId(sourceWorkKey, ulid()));
+  // The delivery header is outside GitHub's signed body. Fence replay by
+  // the signed event even after an operator rebinds the label or caller.
+  const requestId = issue
+    ? `github-issue-event:${sourceKey}:${issue.label}:${issue.updatedAt}`
+    : request.requestId;
+  if (
+    issue &&
+    requestId &&
+    (await deps.store.resolveSourceWorkId(requestId, workId)) !== workId
+  )
+    throw new AgentAdmissionError(
+      'CONFLICT',
+      'Issue event already bound to other Work',
+    );
   const round: AgentRound = agentRoundSchema.parse({
     agent: id,
     revision: definition.revision,
@@ -271,9 +311,7 @@ export async function admitAgentRun(
     requireToolEvidence: definition.manifest.requireToolEvidence ?? false,
     retry: definition.manifest.retry ?? 'finite',
     message: request.message,
-    ...(request.requestId === undefined
-      ? {}
-      : { requestId: request.requestId }),
+    ...(requestId === undefined ? {} : { requestId }),
   });
   // A request id is an idempotency key: it alone names the round, so a
   // replay returns the round it first admitted (even after the definition
@@ -290,7 +328,11 @@ export async function admitAgentRun(
       ),
     )
     .digest('hex');
-  const revision = workRevisionSchema.parse({ key, input: round });
+  const revision = workRevisionSchema.parse({
+    key,
+    input: round,
+    ...(issue ? { observedAt: { issue: issue.updatedAt } } : {}),
+  });
   const title = `${id}: ${request.message.split('\n')[0]}`;
   const spec = agentWorkSpecSchema.parse({
     title:
@@ -310,7 +352,7 @@ export async function admitAgentRun(
     priority: spec.priority,
     params: { mode: 'claw' },
     work: {
-      origin: { principal: request.principal, channel: 'console' },
+      origin: { principal: request.principal, channel },
       spec,
     },
     sourceRevision: revision,

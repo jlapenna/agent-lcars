@@ -379,6 +379,58 @@ another's credentials, or a harness login that only some agents may use,
 gets its own runtime with its own Secret items, and a profile that names
 that runtime.
 
+## GitHub issue agent profiles
+
+Every agent-enabled repository starts with the [five fixed default agents](github-label-contract.md).
+Their labels select the existing coding pipelines. The optional `issueProfiles`
+map adds custom agents for issue reports. Omitting it leaves all defaults
+available. Setting `agents: false` disables both kinds of agent.
+
+To request a report, apply `agent:planner` to an open issue in `jlapenna/agent-lcars`.
+Find the resulting Work item by its agent and `owner/repo#number`. The
+planner has no tools. Its report proposes tasks with stable keys, dependencies,
+acceptance criteria and open questions. A controller reviews the proposal
+and separately authorizes any [workflow](workflows.md). LCARS never treats
+the report as executable input. There is no issue assignment, GitHub write,
+child dispatch or change to the issue's coding task.
+
+To bind another agent, review its definition on the repository's default
+branch. In its `AGENT_LCARS_WATCHED_REPOS` entry in
+[apphosting.yaml](../apps/console/apphosting.yaml), set `issueProfiles` to a
+map from exact lowercase labels to local agent directory names, for example
+`{"agent:planner":"planner"}`.
+Keys must start with `agent:` followed by a lowercase letter and
+up to 43 more lowercase letters, digits or hyphens. Built-in coding labels
+are reserved. The Console rejects a profile that reuses one at startup.
+Declare the label in
+that repository's [canonical label list](../config/github-labels.json)
+with label metadata for provisioning. Neither GitHub label creation nor
+the agent definition alone enables the binding.
+
+A custom binding selects behavior. The [operator profile](#profiles) still controls
+credentials. Custom issue agents must use the built-in `default` profile, which
+runs on `claw-default`. Admission rejects named profiles even when they use
+the same runtime or the caller holds wider grants.
+
+- Only a signed `issues.labeled` delivery for an enabled repository with an
+  open issue, a source timestamp and an unambiguous [label snapshot](github-label-contract.md)
+  can request a report. The sender must be a human Console administrator
+  whose `github:<login>` grant includes `work.claw.admit` and `claw-default`.
+  The issue author has no role in this check. Catalog disablement and vetoes
+  still apply. Unknown bindings and permanent refusals are acknowledged
+  without falling back to implementation.
+- The GitHub origin records that grant's principal. The pinned round includes
+  the issue identity and the delivered title and body as untrusted data.
+  Oversized input is refused whole. Comments, commands and issue text
+  cannot select a runtime or change the definition.
+- One native agent Work item per agent, principal and issue coalesces
+  requests separately from manual runs. The first authorized request binds
+  its issue, label and signed update time to that item. Replay returns the
+  same item or refuses a changed agent or principal, even if the delivery
+  header changes. Only a newer issue update time can supersede a round. Removing a
+  label or closing the issue does not cancel a report. Use Work cancellation
+  for that. To request a new proposal after editing, reapply the label.
+
 ## Admission and delivery
 
 - **Admission:** `POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`

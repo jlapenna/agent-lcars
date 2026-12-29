@@ -1,3 +1,4 @@
+import { AGENT_LABELS } from '@agent-lcars/dispatch-contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -207,6 +208,20 @@ describe('deployment config', () => {
       expect(() => controlPlaneRepositories()).toThrow(
         /must list at least one owner\/name repository/,
       );
+    });
+
+    it.each([
+      ...Array.from(AGENT_LABELS.keys(), (label) => ({ [label]: 'planner' })),
+      { 'agent:planner': 'other/repo/agent' },
+      { 'agent:': 'planner' },
+      ['agent:planner'],
+    ])('rejects invalid issue profile bindings %j', (issueProfiles) => {
+      process.env['AGENT_LCARS_CONTROL_PLANE_REPOSITORIES'] =
+        'jlapenna/agent-lcars';
+      process.env['AGENT_LCARS_WATCHED_REPOS'] = JSON.stringify([
+        { owner: 'jlapenna', name: 'agent-lcars', issueProfiles },
+      ]);
+      expect(() => controlPlaneRepositories()).toThrow('issueProfiles');
     });
 
     it('rejects a control-plane list that differs from watched repositories', () => {

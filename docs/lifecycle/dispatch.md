@@ -28,6 +28,12 @@ Part of [Agent dispatch](../lifecycle-systems.md). How Work is admitted, starts,
    drain. Expiry alone is not deletion authority. Both perform bounded retry; an exhausted retry budget parks the
    task for manual action.
 
+The five default issue agents use the coding pipelines. Custom
+[GitHub issue agent profiles](../repository-agents.md#github-issue-agent-profiles)
+use native repository-agent admission and report completion. They share the
+issue label conflict check with implementation, then use their own Work
+identity and the existing revision and queue rules.
+
 ## Claim order
 
 A free slot finishes open pull requests before it starts new work. Among the
@@ -113,7 +119,7 @@ requires an explicit operator choice.
 
 ## Authorized label provider handoff
 
-A sole `agent:*` replacement from the Console administrator allowlist uses
+A sole default coding label replacement from the Console administrator allowlist uses
 `github-work-admission.ts` and the authoritative request transaction. Its signed
 source clock must advance past the latest label request. The transaction reads
 the active attempt, latest attempt and retained physical claims before deciding.
