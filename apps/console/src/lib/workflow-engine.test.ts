@@ -253,15 +253,12 @@ it('parks without freeing a slot and rejects unauthorized plans atomically', asy
   await expect(
     runWorkflow(store, { ...cmd, owner: 'other', cancel: true }),
   ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-  const expireItemSessions = vi.fn(async () => undefined);
   await expect(
     runWorkflow(store, { ...cmd, cancel: true, grants: [] }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-  expect(
-    (await runWorkflow(store, { ...cmd, cancel: true, expireItemSessions }))
-      .state,
-  ).toBe('canceled');
-  expect(expireItemSessions).toHaveBeenCalledWith(first.steps[0]?.workId);
+  expect((await runWorkflow(store, { ...cmd, cancel: true })).state).toBe(
+    'canceled',
+  );
 });
 
 it('rejects malformed plans before admission', () => {

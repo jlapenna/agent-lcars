@@ -146,8 +146,8 @@ const metricsReader = os.use(async ({ context, next }) => {
   return next({ context });
 });
 
-/** Issue reads additionally accept `work.reaper` (the session-expiry
- *  workflow, a read-only caller) -- mutations stay `operator`-only; a
+/** Issue reads additionally accept `work.reaper` (a
+ *  read-only caller) -- mutations stay `operator`-only; a
  *  reaper-scoped principal must never mint or settle a run. */
 const reader = os.use(async ({ context, next }) => {
   const { principal } = context;
@@ -200,8 +200,8 @@ function handoffContext(context: WorkContext): HandoffContext {
 
 /** The issue-owner query alone also accepts `work.reader` (#2502): the
  *  an ownership-only scope that grants no other Work operation.
- *  Deliberately not `work.reaper` -- that caller needs item reads for
- *  session expiry, never CLI session telemetry. */
+ *  Deliberately not `work.reaper` -- it reads items, never CLI session
+ *  telemetry. */
 const ownerReader = os.use(async ({ context, next }) => {
   const { principal } = context;
   if (
@@ -801,11 +801,6 @@ export const workRouter = os.router({
     if (live === undefined) {
       if (!expected || principal.via !== 'slack')
         await refreshSlackWork(task.task.work);
-      // Closing a parked item settles no run, so no outbox outcome carries
-      // the close; start its sessions' expiry here. Best effort: the item is
-      // already canceled, and a failed dispatch only keeps its sessions
-      // longer (the workflow can be re-run by item id).
-      await context.runtime.expireItemSessions?.(input.id);
     }
     await context.runtime.drain();
     return view(context, input.id, outcome.task);
@@ -1000,10 +995,6 @@ export const workRouter = os.router({
       // Invariant, not decoration: a granted request always mints a run.
       decidedRun(outcome);
       if (!context.expectedWork) await refreshSlackWork(task.task.work);
-      if (state === 'failed') {
-        // Reopening a closed item clears the expiry its close stamped.
-        await context.runtime.expireItemSessions?.(input.id);
-      }
       await context.runtime.drain();
       return view(context, input.id, outcome.task);
     },

@@ -1,9 +1,5 @@
 import type { RunListCursor } from '@agent-lcars/orchestrator';
-import {
-  CLI_SESSION_RETENTION_DAYS,
-  ISSUE_AGENT_SESSION_RETENTION_DAYS,
-  SESSION_AGENTS,
-} from '@agent-lcars/telemetry';
+import { SESSION_AGENTS } from '@agent-lcars/telemetry';
 import { Anchor } from '@mantine/core';
 import { redirect } from 'next/navigation';
 import { cache, Suspense } from 'react';
@@ -165,7 +161,6 @@ async function SessionsBody({
         meta={[
           view === 'by-issue' ? 'grouped by issue' : 'flat',
           ...describeArchiveFilters(query),
-          `retained ${ISSUE_AGENT_SESSION_RETENTION_DAYS} days · CLI ${CLI_SESSION_RETENTION_DAYS}`,
         ].join(' · ')}
         // The panel's own layout control, beside the meta it names.
         actions={

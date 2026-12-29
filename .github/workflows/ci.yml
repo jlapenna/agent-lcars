@@ -110,9 +110,6 @@ jobs:
       - name: Test revision-checked schedule mutation workflow
         run: bash tools/work-schedule-disable.test.sh
 
-      - name: Test the work-session-expiry workflow
-        run: bash tools/workflow-session-expiry.test.sh
-
       - name: Test OpenCode configuration
         run: bash tools/opencode-config.test.sh
 

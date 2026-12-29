@@ -150,7 +150,6 @@ describe('console OAuth admission and authority', () => {
       session: async () => session('operator'),
       grants: workGrants,
       verifyGoogleIdToken: vi.fn(),
-      verifySessionExpiryOidcToken: vi.fn(),
       verifyGithubActionsWorkOidcToken: vi.fn(),
       jobRunSubject: vi.fn(),
     };

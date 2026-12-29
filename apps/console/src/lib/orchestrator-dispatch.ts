@@ -63,7 +63,6 @@ import {
   readGithubIntakePermission,
 } from './ready-delivery';
 import { admitWaitingReply, type ReplyResumeDeps } from './reply-resume';
-import { dispatchSessionExpiry, isClosedItemState } from './session-expiry';
 import {
   admitWorkEventResume,
   queueWorkEventResume,
@@ -207,8 +206,6 @@ export interface DispatchDeps {
   /** Session telemetry for an event-resume run to continue its Work's own
    *  conversation (`admitWorkEventResume`); absent, it starts fresh. */
   sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
-  /** Clears session expiry when an event-resume reopens a closed item. */
-  expireItemSessions?: WorkEventResumeDeps['expireItemSessions'];
   /** Whether a parked run still waits for its form to be answered. */
   awaitingForm?: ReplyResumeDeps['awaitingForm'];
 }
@@ -401,7 +398,11 @@ async function handleAgentEvent(
     await settleClaim(deps, entry, 'failed');
     return;
   }
-  if (isClosedItemState(entry.itemState)) {
+  if (
+    entry.itemState === 'done' ||
+    entry.itemState === 'failed' ||
+    entry.itemState === 'canceled'
+  ) {
     const child = (await deps.store.readTask(entry.task))?.task;
     const principal = storedWorkPayloadSchema.safeParse(child?.work).data
       ?.origin.principal;
@@ -601,9 +602,6 @@ async function handleEventResume(
       ...(deps.sessionDocsForRuns === undefined
         ? {}
         : { sessionDocsForRuns: deps.sessionDocsForRuns }),
-      ...(deps.expireItemSessions === undefined
-        ? {}
-        : { expireItemSessions: deps.expireItemSessions }),
     },
     entry.task,
   );
@@ -1036,30 +1034,6 @@ async function deliverNativeOutcome(
   ) {
     await settleClaim(deps, entry, 'done');
     return;
-  }
-
-  // A settle that closes the item (done, failed, or canceled -- not a park,
-  // and not a lost run that will be retried) is when its telemetry sessions
-  // start to expire. Best effort and deliberately not retried through this
-  // entry: a retry would re-deliver the outcome webhook below, and a failed
-  // dispatch only keeps the sessions longer (no expiry). The error log names
-  // the item so the workflow can be re-run for it. Idempotent if a webhook
-  // retry dispatches it again.
-  const itemState = deriveItemState(task, await deps.store.listRuns(run.task));
-  const boundCompleteExecution =
-    !finalDelivery &&
-    run.delivery?.runId === run.runId &&
-    run.delivery.state === 'complete';
-  if (isClosedItemState(itemState) && !boundCompleteExecution) {
-    try {
-      await dispatchSessionExpiry(deps, workId);
-    } catch (error) {
-      logger.error(
-        'agent-lcars: session expiry dispatch failed for work item %s; its sessions keep no expiry until work-session-expiry.yml runs for it:',
-        workId,
-        error,
-      );
-    }
   }
 
   // Any stored Work shape (coding, summary, repository-owned recipe) can

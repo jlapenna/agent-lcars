@@ -27,7 +27,6 @@ export const workflowRouter = os.router({
       ...input,
       owner: context.owner,
       session: context.session,
-      expireItemSessions: context.runtime.expireItemSessions,
       now: context.now(),
       grants: context.grants(),
     });
@@ -39,7 +38,6 @@ export const workflowRouter = os.router({
       ...input,
       owner: context.owner,
       session: context.session,
-      expireItemSessions: context.runtime.expireItemSessions,
       cancel: true,
       manageScheduled: context.manageScheduled,
       now: context.now(),

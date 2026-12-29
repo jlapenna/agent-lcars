@@ -1,6 +1,5 @@
 import { logger } from '@agent-lcars/logging';
 import {
-  CLI_SESSION_RETENTION_DAYS,
   type CliSessionDoc,
   type IssueAgentSessionDoc,
   type SessionWrite,
@@ -70,12 +69,6 @@ const minutesAgo = (minutes: number) =>
 
   new Date(Date.now() - minutes * 60 * 1000).toISOString();
 
-const expireAtFor = (lastActivityAt: string) => {
-  const expireAt = new Date(lastActivityAt);
-  expireAt.setUTCDate(expireAt.getUTCDate() + CLI_SESSION_RETENTION_DAYS);
-  return expireAt.toISOString();
-};
-
 function fixtureSessions(): CliSessionDoc[] {
   const liveLastActivityAt = minutesAgo(1);
   const idleLastActivityAt = minutesAgo(20);
@@ -90,7 +83,6 @@ function fixtureSessions(): CliSessionDoc[] {
       liveness: 'live',
       startedAt: minutesAgo(15),
       lastActivityAt: liveLastActivityAt,
-      expireAt: expireAtFor(liveLastActivityAt),
       turns: 12,
       toolCallCounts: { Read: 5, Edit: 3, Bash: 4 },
       tokens: {
@@ -167,7 +159,6 @@ function fixtureSessions(): CliSessionDoc[] {
       liveness: 'idle',
       startedAt: minutesAgo(120),
       lastActivityAt: idleLastActivityAt,
-      expireAt: expireAtFor(idleLastActivityAt),
       turns: 3,
       toolCallCounts: { Read: 2 },
       tokens: {
@@ -189,7 +180,6 @@ function fixtureSessions(): CliSessionDoc[] {
       liveness: 'ended',
       startedAt: minutesAgo(240),
       lastActivityAt: endedLastActivityAt,
-      expireAt: expireAtFor(endedLastActivityAt),
       turns: 1,
       toolCallCounts: {},
       tokens: {
@@ -209,7 +199,6 @@ function fixtureSessions(): CliSessionDoc[] {
       liveness: 'stale',
       startedAt: minutesAgo(360),
       lastActivityAt: staleLastActivityAt,
-      expireAt: expireAtFor(staleLastActivityAt),
       turns: 2,
       toolCallCounts: {},
       tokens: {
@@ -244,7 +233,6 @@ function fixtureIssueAgentSession(): IssueAgentSessionDoc {
     issueNumber: E2E_ITEM_NUMBERS.silentError,
     startedAt: minutesAgo(56),
     lastActivityAt,
-    expireAt: expireAtFor(lastActivityAt),
     turns: 0,
     toolCallCounts: {},
     tokens: {
@@ -288,7 +276,6 @@ function fixtureArchiveIssueSessions(): IssueAgentSessionDoc[] {
       issueNumber,
       startedAt: minutesAgo(66 + index),
       lastActivityAt,
-      expireAt: expireAtFor(lastActivityAt),
       turns: 2,
       toolCallCounts: {},
       tokens: {
