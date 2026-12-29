@@ -97,6 +97,13 @@ source activity), Timeline, Runs, Session history and External artifacts. A sect
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
+On a stopped native item, Escape, Close and outside clicks dismiss **Edit work
+item** locally. Reopening on the same page restores that item's unsaved fields.
+**Cancel edit** discards them. Save clears them only on success. Clean fields
+follow refreshed data. If a field changes both locally and remotely, show the
+saved value alongside the draft and require a choice before saving. Save checks
+the displayed prose against current storage and refuses stale writes.
+
 Timeline tells the story of the work, oldest first on a connected time axis
 by UTC day. Lead with the request, what interrupted it, how it resumed and
 what the agent reported or still needs. Use the item's title and concise,
