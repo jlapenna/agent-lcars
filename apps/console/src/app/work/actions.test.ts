@@ -123,6 +123,32 @@ beforeEach(() => {
 });
 
 describe('createItemWithEvidence', () => {
+  it('passes through the explicit start refusal for both creation paths', async () => {
+    const startAt = '2030-01-15T10:00:00.000Z';
+    const error = {
+      code: 'BAD_REQUEST',
+      data: { reason: 'START_PASSED' },
+      message: 'Expired',
+    };
+    mocks.create.mockResolvedValue([error, undefined]);
+    expect(
+      (await createItemWithEvidence(form({ ...intent, startAt })))[0],
+    ).toEqual(error);
+    const [input] = mocks.create.mock.calls[0];
+    expect(input.startAt).toBe(startAt);
+    expect((await createItem(input))[0]).toEqual(error);
+  });
+
+  it('refuses unavailable visibility before uploading or minting', async () => {
+    mocks.githubGet.mockResolvedValue({ data: { id: 42 } });
+    expect((await createItemWithEvidence(form()))[0]).toEqual({
+      code: 'BAD_REQUEST',
+      message: 'Repository visibility is unavailable',
+    });
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
   it.each(['urgent', 'background', undefined])(
     'preserves evidence priority %s with a normal default',
     async (priority) => {

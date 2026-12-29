@@ -1631,8 +1631,13 @@ describe('items routes', () => {
 
     it('refuses a passed or ambiguous time without creating the item', async () => {
       const ctx = context();
+      const expired = await call(ctx, 'PUT', `/items/${ID}`, {
+        spec,
+        startAt: '2020-01-01T00:00:00Z',
+      });
+      expect(expired.status).toBe(400);
+      expect(expired.json.data).toEqual({ reason: 'START_PASSED' });
       for (const bad of [
-        '2020-01-01T00:00:00Z',
         '2099-12-28T09:47:00',
         // Year 10000, in UTC or once its lease is added, cannot be stored.
         '9999-12-31T23:59:59-08:00',
