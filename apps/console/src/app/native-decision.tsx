@@ -49,7 +49,7 @@ export function NativeDecisionDetail({
       ? humanDecisionFromHandoff(nativeCardText(card))
       : undefined;
   const parkedRunId = parked ? work.runs.at(-1)?.runId : undefined;
-  const { asked, unknown, notice } = useAgentQuestion(
+  const { view, asked, unknown, notice } = useAgentQuestion(
     work.anchor.workId,
     card.waitingOnEvent ? undefined : parkedRunId,
   );
@@ -59,6 +59,9 @@ export function NativeDecisionDetail({
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState<string>();
   const [pending, startTransition] = useTransition();
+  // A previous read for this round keeps the editor mounted during live
+  // refreshes. Only a successful current read permits submission.
+  const showEditor = replyToWorkItem && (canReply || text || pending);
   const notifyDraft = useEffectEvent((hasDraft: boolean) =>
     onReplyDraftChange?.(hasDraft),
   );
@@ -178,8 +181,7 @@ export function NativeDecisionDetail({
           )}
         </div>
       )}
-      {unknown || asked ? null : replyToWorkItem &&
-        (canReply || text || pending) ? (
+      {asked || (showEditor && unknown && !view) ? null : showEditor ? (
         <>
           <Textarea
             style={{ width: '100%' }}
@@ -199,12 +201,12 @@ export function NativeDecisionDetail({
           <NewSessionCheckbox
             checked={fresh}
             onChange={setFresh}
-            disabled={!canReply || pending}
+            disabled={unknown || !canReply || pending}
           />
           <Button
             onClick={() => reply(text)}
             loading={pending}
-            disabled={!canReply || pending || !text.trim()}
+            disabled={unknown || !canReply || pending || !text.trim()}
           >
             Reply
           </Button>

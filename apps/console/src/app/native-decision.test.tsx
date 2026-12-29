@@ -426,13 +426,47 @@ describe('native decision Reply', () => {
     expect(screen.getByRole('textbox')).toHaveValue('Use Firestore.');
   });
 
-  it('withholds Reply for an ungranted principal while preserving the question and history', () => {
+  it('keeps the reply editor focused but blocks submission through a failed live refresh', async () => {
+    const reply = vi.fn();
+    render(
+      <MantineProvider>
+        <NativeDecisionDetail card={card} replyToWorkItem={reply} />
+      </MantineProvider>,
+    );
+    const draft = await screen.findByRole('textbox', {
+      name: 'Reply to the agent',
+    });
+    draft.focus();
+    fireEvent.change(draft, { target: { value: 'Keep this draft' } });
+    const submit = screen.getByRole('button', { name: 'Reply' });
+    expect(submit).toBeEnabled();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await act(async () => {
+      window.dispatchEvent(new Event('lcars:work-refresh'));
+    });
+    expect(draft).toHaveFocus();
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload question' }));
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(draft).toHaveFocus();
+    expect(draft).toHaveValue('Keep this draft');
+    expect(reply).not.toHaveBeenCalled();
+  });
+
+  it('withholds Reply for an ungranted principal while preserving the question and history', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
     render(
       <MantineProvider>
         <NativeDecisionDetail card={{ ...card, canReply: false }} />
       </MantineProvider>,
     );
     expect(screen.getByText('Which storage should I use?')).toBeVisible();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t load the question',
+    );
+    expect(
+      screen.getByText(/Reply requires a Work operator grant/),
+    ).toBeVisible();
     // The item summary's title is the pane's one link to the item page.
     expect(
       screen.getByRole('link', { name: 'Choose storage' }),
