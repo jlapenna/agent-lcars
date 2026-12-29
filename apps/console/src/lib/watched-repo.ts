@@ -87,11 +87,9 @@ export interface TaskRef {
 }
 
 export interface WatchedRepo extends RepositoryRef {
-  /** Omit for the canonical Claude, Codex, OpenCode, and Antigravity
-   * integrations. Set explicitly to false only for a watched repository with no
-   * agents. */
+  /** Omit for the fixed coding defaults. Set to false to disable all agents. */
   agents?: false;
-  /** Exact GitHub issue labels mapped to local repository agent names. */
+  /** Additional issue labels mapped to local agents. Defaults are reserved. */
   issueProfiles?: Readonly<Record<string, string>>;
   /** Display name shown in the UI instead of `owner/name` (repoKey's
    * format) wherever a repo badge/title is rendered - e.g. a shorter label

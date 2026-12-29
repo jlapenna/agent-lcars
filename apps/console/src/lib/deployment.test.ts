@@ -1,3 +1,4 @@
+import { AGENT_LABELS } from '@agent-lcars/dispatch-contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -210,7 +211,7 @@ describe('deployment config', () => {
     });
 
     it.each([
-      { 'agent:codex': 'planner' },
+      ...Array.from(AGENT_LABELS.keys(), (label) => ({ [label]: 'planner' })),
       { 'agent:planner': 'other/repo/agent' },
       { 'agent:': 'planner' },
       ['agent:planner'],

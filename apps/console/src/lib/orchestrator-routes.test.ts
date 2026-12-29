@@ -1,4 +1,7 @@
-import { formatQuickTaskMarker } from '@agent-lcars/dispatch-contracts';
+import {
+  AGENT_LABELS,
+  formatQuickTaskMarker,
+} from '@agent-lcars/dispatch-contracts';
 import {
   decidedRun,
   isRefusal,
@@ -246,6 +249,27 @@ describe('GitHub issue agent profiles', () => {
     return { ...context, catalog };
   }
   afterEach(() => vi.unstubAllEnvs());
+
+  it.each([...AGENT_LABELS])(
+    'keeps %s on the %s coding pipeline alongside custom agents',
+    async (name, pipeline) => {
+      const { deps, store } = setup();
+      vi.stubEnv('AGENT_LCARS_WORK_GRANTS', '[]');
+      const trigger = { name };
+      const input = delivery({
+        label: trigger,
+        issue: { ...completeIssuePayload().issue, labels: [trigger] },
+      });
+      const result = await handleWebhookDelivery(deps, input);
+      expect(result.body).toMatchObject({
+        dispatched: true,
+        runId: `${REPO}#42/r1`,
+      });
+      expect((await store.readTask(ISSUE))?.task.work.spec).toMatchObject({
+        pipeline,
+      });
+    },
+  );
 
   it('queues one pinned report, isolates issue text and coalesces only newer requests', async () => {
     const { deps, store, calls } = setup();
