@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { parseEnv } from 'node:util';
 
 import { asRecord } from '@agent-lcars/telemetry';
 
@@ -7,6 +8,11 @@ import {
   HOOK_CONFIG_DIRECTORY,
   HOOK_WRITER_KEY_FILE,
 } from '../hook/hook-config';
+import { openclawSignIns, openclawStateDirectory } from '../openclaw-sessions';
+import {
+  hostOpenCodeDatabase,
+  openCodeSignIns,
+} from '../opencode-export-capture';
 import { secretsInFile } from '../runner-secrets';
 
 /** Where the events key is unless the environment names another file. */
@@ -26,6 +32,23 @@ function privateKeys(contents: string): string[] {
 
 const signIn = (contents: string) =>
   secretsInFile(contents).filter((value) => !NOT_A_SECRET.test(value));
+
+/** Values in a dotenv file. */
+const dotenvValues = (contents: string) =>
+  Object.values(parseEnv(contents)).filter(
+    (value): value is string => !!value && !NOT_A_SECRET.test(value),
+  );
+
+/** Values OpenClaw's configuration, which allows comments, holds in place of a
+ * reference to `.env`. */
+const configuredKeys = (contents: string) =>
+  [
+    ...contents.matchAll(
+      /(?:token|secret|password|api_?key)["']?\s*:\s*(?:"([^"\n]+)"|'([^'\n]+)')/giu,
+    ),
+  ]
+    .flatMap((match) => match[1] ?? match[2] ?? [])
+    .filter((value) => !value.startsWith('${'));
 
 const ghTokens = (contents: string) =>
   [...contents.matchAll(/^\s*oauth_token:\s*["']?([^\s"']+)/gmu)].flatMap(
@@ -52,6 +75,7 @@ export function loadHostSecrets(
   env: NodeJS.ProcessEnv,
   home: string,
 ): string[] {
+  const openclaw = openclawStateDirectory(env, home);
   const files: [string, (contents: string) => string[]][] = [
     ...[
       path.join(home, HOOK_CONFIG_DIRECTORY, HOOK_WRITER_KEY_FILE),
@@ -81,6 +105,12 @@ export function loadHostSecrets(
     [path.join(home, '.gemini/oauth_creds.json'), signIn],
     [path.join(home, '.pi/agent/auth.json'), signIn],
     [path.join(home, '.config/gh/hosts.yml'), ghTokens],
+    [path.join(openclaw, '.env'), dotenvValues],
+    [path.join(openclaw, 'openclaw.json'), configuredKeys],
+    [
+      path.join(openclaw, 'credentials/browser-extension-relay.secret'),
+      secretsInFile,
+    ],
   ];
   const secrets = new Set<string>();
   const inlineKey = env['AGENT_TELEMETRY_WRITER_KEY_JSON'];
@@ -90,6 +120,22 @@ export function loadHostSecrets(
     if (!values)
       throw new Error(`sign-in file cannot be read: ${path.basename(file)}`);
     for (const value of values) if (value.length >= 8) secrets.add(value);
+  }
+  for (const [name, read] of [
+    ['OpenClaw', () => openclawSignIns(openclaw)],
+    [
+      'OpenCode',
+      () => openCodeSignIns(hostOpenCodeDatabase(env, home)).flatMap(signIn),
+    ],
+  ] as const) {
+    let values: string[];
+    try {
+      values = read();
+    } catch {
+      throw new Error(`sign-in file cannot be read: ${name} database`);
+    }
+    for (const value of values)
+      if (value.length >= 8 && !NOT_A_SECRET.test(value)) secrets.add(value);
   }
   return [...secrets];
 }

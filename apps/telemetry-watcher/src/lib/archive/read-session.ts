@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -15,18 +16,17 @@ import {
 
 import { reduceCodexChildTranscript } from '../codex-child-transcript';
 import { readTranscriptLines } from '../read-transcript-lines';
-import type { GapReason } from './ledger';
+import { SessionGap } from './session-gap';
 import { isCompressed, type SourceFile, type SourceSession } from './sources';
 
 /** A file that is not JSON lines is redacted whole, because a key can span
  * its lines. */
 const MAX_WHOLE_FILE_BYTES = 32 * 1024 * 1024;
 
-export class SessionGap extends Error {
-  constructor(readonly reason: GapReason) {
-    super(reason);
-  }
-}
+/** An OpenCode export is one document, held whole to summarize it. */
+const MAX_REDUCED_EXPORT_BYTES = 32 * 1024 * 1024;
+const MAX_DATABASE_BYTES = 128 * 1024 * 1024;
+
 export class StartedTooEarly extends Error {}
 
 export interface StagedFile {
@@ -51,6 +51,8 @@ export interface ReadSession {
 
 export interface ReadSessionOptions {
   redact: (contents: Uint8Array) => Buffer;
+  /** Overwrites the secrets in a SQLite file that is already a copy. */
+  redactDatabase: (file: string) => void;
   /** Where the redacted copy goes; absent only looks. */
   stageDirectory?: string;
   startedAfter: Date;
@@ -88,8 +90,8 @@ async function* rawLines(
 
 /** The unescaped key, so only the record's own fields and never text that
  * quotes one. */
-const CWD = /"cwd":("(?:[^"\\]|\\.)*")/gu;
-const TIMESTAMP = /"timestamp":"(\d{4}-[^"]+)"/u;
+const CWD = /"(?:cwd|workspaceDir)":\s*("(?:[^"\\]|\\.)*")/gu;
+const TIMESTAMP = /"(?:timestamp|created_at)":\s*"(\d{4}-[^"]+)"/u;
 
 function recordedCwd(agent: SessionAgent, line: string): unknown {
   let record: Record<string, unknown> | undefined;
@@ -98,9 +100,9 @@ function recordedCwd(agent: SessionAgent, line: string): unknown {
   } catch {
     return undefined;
   }
-  return agent === 'codex'
-    ? asRecord(record?.['payload'])?.['cwd']
-    : record?.['cwd'];
+  if (agent === 'codex') return asRecord(record?.['payload'])?.['cwd'];
+  // OpenClaw's trace names it differently.
+  return record?.['cwd'] ?? record?.['workspaceDir'];
 }
 
 function cwdCollector(agent: SessionAgent) {
@@ -121,17 +123,20 @@ function cwdCollector(agent: SessionAgent) {
   };
 }
 
+const isDatabase = ({ name }: SourceFile) => name === 'conversation.db';
+
 function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
 function fallbackSummary(session: SourceSession): SessionSummary {
   const at = new Date(session.changedAt).toISOString();
+  const { startedAt } = session;
   return {
     sessionId: session.sessionId,
     source: 'cli',
     agent: session.agent,
-    startedAt: at,
+    startedAt: startedAt ? new Date(startedAt).toISOString() : at,
     lastActivityAt: at,
     turns: 0,
     toolCallCounts: {},
@@ -152,10 +157,39 @@ export async function readSession(
   session: SourceSession,
   options: ReadSessionOptions,
 ): Promise<ReadSession> {
+  if (
+    session.startedAt !== undefined &&
+    session.startedAt < options.startedAfter.getTime()
+  )
+    throw new StartedTooEarly();
+  if (!session.capture) return readFiles(session, options);
+  const { stageDirectory } = options;
+  if (stageDirectory)
+    fs.mkdirSync(stageDirectory, { recursive: true, mode: 0o700 });
+  const scratch = fs.mkdtempSync(
+    path.join(stageDirectory ?? os.tmpdir(), 'capture-'),
+  );
+  try {
+    return await readFiles(
+      { ...session, ...(await session.capture(scratch)) },
+      options,
+    );
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+async function readFiles(
+  session: SourceSession,
+  options: ReadSessionOptions,
+): Promise<ReadSession> {
   const { redact, stageDirectory } = options;
   const collector = cwdCollector(session.agent);
-  const reduction = getTranscriptAdapter(session.agent)?.open(
-    session.main.path.replace(/\.zst$/u, ''),
+  let reduction = getTranscriptAdapter(session.agent)?.open(
+    session.main.path
+      .replace(/\.zst$/u, '')
+      // Holds the same steps, but the adapter takes only the other's name.
+      .replace(/transcript_full\.jsonl$/u, 'transcript.jsonl'),
   );
   let sourceBytes = 0;
   let startedAt: string | undefined;
@@ -209,6 +243,11 @@ export async function readSession(
             )
               throw new StartedTooEarly();
           }
+          if (
+            session.agent === 'opencode' &&
+            sourceBytes > MAX_REDUCED_EXPORT_BYTES
+          )
+            reduction = undefined;
           reduction?.push(text.trimEnd());
         }
         yield clean;
@@ -219,15 +258,35 @@ export async function readSession(
     }
   };
 
-  try {
-    const main = await stage(
-      session.main,
-      redactedLines(session.main),
-      'application/x-ndjson',
+  const database = (file: SourceFile) => {
+    const { size } = fs.statSync(file.path);
+    if (size > MAX_DATABASE_BYTES) throw new SessionGap('too_large');
+    if (file === session.main) sourceBytes = size;
+    options.redactDatabase(file.path);
+    return stage(
+      file,
+      fs.createReadStream(file.path),
+      'application/vnd.sqlite3',
     );
+  };
+
+  try {
+    const main = await (isDatabase(session.main)
+      ? database(session.main)
+      : stage(
+          session.main,
+          redactedLines(session.main),
+          session.main.name.endsWith('.json')
+            ? 'application/json'
+            : 'application/x-ndjson',
+        ));
     const files = [main];
     const subagents: ReadSession['subagents'] = [];
     for (const companion of session.companions) {
+      if (isDatabase(companion)) {
+        files.push(await database(companion));
+        continue;
+      }
       if (/\.jsonl(?:\.record)?$/u.test(companion.name)) {
         const file = await stage(
           companion,
@@ -270,9 +329,11 @@ export async function readSession(
         ...(cwd && { cwd }),
       };
     }
+    const cwds = [...new Set([...(session.cwds ?? []), ...collector.cwds])];
+    summary ??= fallbackSummary(session);
     return {
-      summary: summary ?? fallbackSummary(session),
-      cwds: [...collector.cwds],
+      summary: { ...(cwds[0] && { cwd: cwds[0] }), ...summary },
+      cwds,
       sourceBytes,
       files,
       subagents,

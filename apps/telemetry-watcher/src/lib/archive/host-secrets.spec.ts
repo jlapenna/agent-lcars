@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
@@ -75,4 +76,51 @@ it('covers every LCARS key, not only the one that uploads', () => {
 it('stops on a file it cannot understand, without quoting it', () => {
   write('events.json', '{"private_key": "PEM-PRIVATE');
   expect(() => load()).toThrow(/^sign-in file cannot be read: events\.json$/u);
+});
+
+it('covers what OpenClaw and OpenCode keep in their settings and databases', () => {
+  write(
+    '.openclaw/.env',
+    'LITELLM_KEY="ENV-VALUE"\n# note\nBASE_URL=https://example.test\n',
+  );
+  write(
+    '.openclaw/openclaw.json',
+    `{ // comments are allowed
+      hooks: { token: 'HOOK-TOKEN' },
+      "apiKey": "LITERAL-KEY", "botToken": { "source": "env", "id": "BOT_TOKEN" },
+      "password": "\${FROM_ENV}", "maxTokens": 8192 }`,
+  );
+  const database = (file: string, statements: string) => {
+    write(file, '');
+    const opened = new DatabaseSync(path.join(home, file));
+    opened.exec(statements);
+    opened.close();
+  };
+  database(
+    '.openclaw/agents/main/agent/openclaw-agent.sqlite',
+    `CREATE TABLE auth_profile_store (store_json TEXT);
+     INSERT INTO auth_profile_store VALUES ('${JSON.stringify({
+       profiles: {
+         a: { type: 'api_key', provider: 'provider-name', key: 'PROFILE-KEY' },
+         b: { keyRef: { source: 'env', id: 'LITELLM_KEY_NAME' } },
+       },
+     })}');`,
+  );
+  database(
+    '.local/share/opencode/opencode.db',
+    `CREATE TABLE credential (value TEXT);
+     INSERT INTO credential VALUES ('{"type":"api","key":"OPENCODE-KEY-0123456789"}');`,
+  );
+  expect(load().sort()).toEqual([
+    'ENV-VALUE',
+    'HOOK-TOKEN',
+    'LITERAL-KEY',
+    'OPENCODE-KEY-0123456789',
+    'PROFILE-KEY',
+  ]);
+
+  write('.local/share/opencode/opencode.db', 'damaged '.repeat(200));
+  expect(() => load()).toThrow(
+    'sign-in file cannot be read: OpenCode database',
+  );
 });

@@ -14,7 +14,7 @@ import {
   readArchiveExclusions,
 } from './exclusions';
 import { ArchiveLedger } from './ledger';
-import { sessionSources } from './sources';
+import { type SessionSource, sessionSources } from './sources';
 
 const HOUR = 60 * 60 * 1000;
 const START = Date.parse('2026-12-30T08:00:00.000Z');
@@ -63,13 +63,14 @@ function archiver(
   options: {
     agents?: SessionAgent[];
     readExclusions?: () => ArchiveExclusions;
+    sources?: SessionSource[];
   } = {},
 ) {
   return new SessionArchiver({
     host: 'laforge',
     bucket: 'b',
     agents: options.agents ?? ['claude-code', 'codex', 'pi'],
-    sources: sessionSources({}, home),
+    sources: [...sessionSources({}, home), ...(options.sources ?? [])],
     startedAfter: new Date(START),
     stagingDirectory: path.join(home, 'staging'),
     ledger,
@@ -388,6 +389,56 @@ describe('SessionArchiver', () => {
       }),
     ]);
     expect(status.gaps.codex).toEqual({ unreadable: 1 });
+  });
+
+  it('lets a session written out again shrink to half, and no further', async () => {
+    let body = line(now).repeat(10);
+    const file = path.join(home, 'store');
+    const main = { path: file, name: 's1.jsonl', modifiedAt: 0 };
+    const pass = () => {
+      const changedAt = now - 8 * HOUR;
+      return archiver({
+        agents: ['openclaw'],
+        sources: [
+          {
+            agent: 'openclaw',
+            list: () => [
+              {
+                agent: 'openclaw',
+                sessionId: 's1',
+                main,
+                companions: [],
+                changedAt,
+                version: String(body.length),
+                capture: async (directory) => {
+                  const written = path.join(directory, 's1.jsonl');
+                  fs.writeFileSync(written, body);
+                  return { main: { ...main, path: written }, companions: [] };
+                },
+              },
+            ],
+          },
+        ],
+      }).pass();
+    };
+    await pass();
+    body = line(now).repeat(6);
+    await pass();
+    expect(recorded).toHaveLength(2);
+    body = line(now).repeat(2);
+    expect((await pass()).gaps['openclaw']).toEqual({ shrunk: 1 });
+    expect(recorded).toHaveLength(2);
+  });
+
+  it('uploads the other agents when one list cannot be read, and says so', async () => {
+    write(claudeMain, line(now - 8 * HOUR), now - 8 * HOUR);
+    write('.openclaw/agents/main/agent/openclaw-agent.sqlite', 'damaged');
+    const status = await archiver({
+      agents: ['openclaw', 'claude-code'],
+    }).pass();
+    expect(status.state).toBe('failed');
+    expect(uploads.size).toBe(1);
+    expect(logs[0]).toMatchObject({ agent: 'openclaw', level: 'error' });
   });
 
   it('looks only at agents that may upload', async () => {

@@ -10,6 +10,7 @@ import {
   transcriptArchiveTime,
 } from '@agent-lcars/telemetry';
 
+import { redactDatabase } from '../antigravity-conversation';
 import { secretByteRedactor } from '../runner-secrets';
 import { ARCHIVE_SESSION_MSG, type ArchiveStatus } from './archive-status';
 import type { ArchiveEntries } from './entry';
@@ -19,10 +20,11 @@ import type { ArchiveLedger, GapReason } from './ledger';
 import {
   type ReadSession,
   readSession,
-  SessionGap,
+  type ReadSessionOptions,
   type StagedFile,
   StartedTooEarly,
 } from './read-session';
+import { SessionGap } from './session-gap';
 import {
   type SessionSource,
   type SourceSession,
@@ -66,6 +68,8 @@ type Outcome =
   /** Moved or changed while it was read; the next pass sees it again. */
   | { kind: 'moved' };
 
+type Redactor = Pick<ReadSessionOptions, 'redact' | 'redactDatabase'>;
+
 /** A failure outside this host, whose message holds no transcript text. */
 class RemoteError extends Error {}
 const remote = async <T>(step: string, call: Promise<T>): Promise<T> => {
@@ -101,12 +105,30 @@ export class SessionArchiver {
   }
 
   private exclusionsKey = '';
+  /** Whether every agent's sessions could be listed in this pass. */
+  private listed = true;
+
+  /** One agent's unreadable list must not hold up the others. */
+  private list(source: SessionSource): SourceSession[] {
+    try {
+      return source.list();
+    } catch (error) {
+      this.listed = false;
+      this.deps.log({
+        level: 'error',
+        msg: 'session list cannot be read',
+        agent: source.agent,
+        reason: reasonOf(error),
+      });
+      return [];
+    }
+  }
 
   private due(): { session: SourceSession; since: number }[] {
     const { deps } = this;
     return deps.sources
       .filter(({ agent }) => deps.agents.includes(agent))
-      .flatMap((source) => source.list())
+      .flatMap((source) => this.list(source))
       .filter(({ changedAt }) => changedAt >= deps.startedAfter.getTime())
       .flatMap((session) => {
         const standing = deps.ledger.look(
@@ -167,9 +189,14 @@ export class SessionArchiver {
   /** False when uploads do not work. */
   private async uploadDue(): Promise<boolean> {
     const { deps } = this;
+    this.listed = true;
     fs.rmSync(deps.stagingDirectory, { recursive: true, force: true });
     this.exclusionsKey = JSON.stringify(deps.readExclusions());
-    const redact = secretByteRedactor(deps.loadSecrets());
+    const secrets = deps.loadSecrets();
+    const redactor: Redactor = {
+      redact: secretByteRedactor(secrets),
+      redactDatabase: (file) => redactDatabase(file, secrets),
+    };
     let consecutive = 0;
     let failed = 0;
     let worked = 0;
@@ -182,7 +209,7 @@ export class SessionArchiver {
         sessionId: session.sessionId,
       };
       try {
-        const outcome = await this.archive(session, redact);
+        const outcome = await this.archive(session, redactor);
         const now = deps.now();
         if (outcome.kind === 'uploaded') {
           deps.ledger.uploaded(session, now);
@@ -222,12 +249,12 @@ export class SessionArchiver {
         fs.rmSync(deps.stagingDirectory, { recursive: true, force: true });
       }
     }
-    return failed === 0 || worked > 0;
+    return this.listed && (failed === 0 || worked > 0);
   }
 
   private async archive(
     listed: SourceSession,
-    redact: (contents: Uint8Array) => Buffer,
+    redactor: Redactor,
   ): Promise<Outcome> {
     const { deps } = this;
     const { agent, sessionId } = listed;
@@ -253,7 +280,7 @@ export class SessionArchiver {
     let read: ReadSession;
     try {
       read = await readSession(session, {
-        redact,
+        ...redactor,
         stageDirectory: deps.stagingDirectory,
         startedAfter: deps.startedAfter,
       });
@@ -269,8 +296,8 @@ export class SessionArchiver {
 
     // A copy another host or a runner made is not this file's earlier self.
     if (
-      existing?.folder === address('') &&
-      read.sourceBytes < existing.sourceBytes
+      existing?.mainFile === address(session.main.name) &&
+      read.sourceBytes < existing.sourceBytes * (session.capture ? 0.5 : 1)
     )
       return { kind: 'gap', reason: 'shrunk' };
 

@@ -8,6 +8,7 @@ import {
 } from '@agent-lcars/telemetry';
 
 import { sessionIdFromTranscriptPath } from '../transcript-file';
+import { databaseSources } from './database-sources';
 
 export interface SourceFile {
   path: string;
@@ -26,7 +27,16 @@ export interface SourceSession {
   changedAt: number;
   /** Differs whenever a file was added or changed. */
   version: string;
+  /** What the agent's database says, beside what the files record. */
+  startedAt?: number;
+  cwds?: string[];
+  /** Set for a session kept in a database: writes it out below `directory`,
+   * unredacted, and returns the files to read instead. They are made again each
+   * time, so they may shrink a little. */
+  capture?: (directory: string) => Promise<SessionFiles>;
 }
+
+export type SessionFiles = Pick<SourceSession, 'main' | 'companions'>;
 
 export interface SessionSource {
   agent: SessionAgent;
@@ -178,5 +188,6 @@ export function sessionSources(
       ),
     ),
     source('pi', () => filesUnder(path.join(home, '.pi/agent/sessions'))),
+    ...databaseSources(env, home),
   ];
 }

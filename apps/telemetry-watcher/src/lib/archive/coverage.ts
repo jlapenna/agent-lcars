@@ -10,8 +10,9 @@ import {
   readArchiveExclusions,
 } from './exclusions';
 import { ArchiveLedger, archiveLedgerPath } from './ledger';
-import { readSession, SessionGap, StartedTooEarly } from './read-session';
+import { readSession, StartedTooEarly } from './read-session';
 import { ARCHIVE_START, uploadingAgents } from './rollout';
+import { SessionGap } from './session-gap';
 import { sessionSources, type SourceSession } from './sources';
 
 export const SESSION_COVERAGE_USAGE =
@@ -97,6 +98,7 @@ export async function executeCoverageCommand(
       try {
         const { cwds } = await readSession(session, {
           redact: (contents) => Buffer.from(contents),
+          redactDatabase: () => undefined,
           startedAfter: start,
         });
         const verdict = await checkExclusions(cwds, exclusions);
