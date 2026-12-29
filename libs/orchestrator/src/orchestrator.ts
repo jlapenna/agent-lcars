@@ -1223,15 +1223,23 @@ export class Orchestrator {
   async updateWork(
     taskId: TaskId,
     work: WorkPayload,
+    expectedRevision?: number,
   ): Promise<Decision | Refusal> {
-    return this.transact(taskId, async (task, activeRun) =>
-      updateTaskWork({
+    return this.transact(taskId, (task, activeRun) => {
+      // The caller validated and merged the payload at this revision.
+      if (
+        task &&
+        expectedRevision !== undefined &&
+        task.revision !== expectedRevision
+      )
+        return refused('work-spec-mismatch');
+      return updateTaskWork({
         now: this.clock.now(),
         task: task?.task,
         activeRun,
         work,
-      }),
-    );
+      });
+    });
   }
 
   /** Refresh source facts without changing any admitted execution intent. */

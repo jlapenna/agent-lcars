@@ -914,6 +914,26 @@ describe('claw work read and cancel rules', () => {
 });
 
 describe('items routes', () => {
+  it('refuses a stale editor even when both writes share a timestamp', async () => {
+    const ctx = context({
+      expectedProse: { title: spec.title, description: spec.description },
+    });
+    await call(ctx, 'PUT', `/items/${ID}`, { spec });
+    await ctx.runtime.orchestrator.report(`work:${ID}/r1`, { ok: false });
+    const path = `/items/${ID}`;
+    const first = { title: 'Concurrent edit', description: spec.description };
+    expect((await call(ctx, 'PATCH', path, first)).status).toBe(200);
+    expect(
+      (
+        await call(ctx, 'PATCH', path, {
+          title: spec.title,
+          description: 'Local edit',
+        })
+      ).status,
+    ).toBe(409);
+    expect((await call(ctx, 'GET', path)).json.spec).toMatchObject(first);
+  });
+
   it.each(['inbox-summary', 'handoff-summary'])(
     'exposes %s history while rejecting coding mutations',
     async (pipeline) => {
