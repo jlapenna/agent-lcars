@@ -43,6 +43,7 @@ describe('uploadTranscript', () => {
       bucket: 'agent-lcars-session-transcripts',
       object: 'runs/123/claude-code/session-abc.jsonl',
       contents: '{"line":"one"}\n',
+      customTime: new Date('2026-12-28T00:00:00Z'),
     });
 
     expect(mockBucket).toHaveBeenCalledWith('agent-lcars-session-transcripts');
@@ -50,7 +51,10 @@ describe('uploadTranscript', () => {
       'runs/123/claude-code/session-abc.jsonl',
     );
     expect(mockSave).toHaveBeenCalledWith('{"line":"one"}\n', {
-      contentType: 'application/x-ndjson',
+      metadata: {
+        contentType: 'application/x-ndjson',
+        customTime: '2026-12-28T00:00:00.000Z',
+      },
     });
   });
 
