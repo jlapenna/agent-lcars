@@ -70,8 +70,9 @@ SQLite database per agent,
 An event is stored as JSON, as zstd, or in a cold archive under that agent's
 `sessions/cold/`. LCARS reads them on request with
 [`lcars session openclaw`](../apps/telemetry-watcher/README.md#openclaw-sessions).
-The read is local and read-only. It reports nothing to LCARS and uploads
-nothing.
+That read is local and read-only. It reports nothing to LCARS and uploads
+nothing. The [session archive](../apps/telemetry-watcher/README.md#session-archive)
+uses the same reader and adds the runtime trace.
 
 The reader writes JSONL: one `openclaw_session` record naming the agent and
 session, then the session's events, byte for byte and in stored order. It

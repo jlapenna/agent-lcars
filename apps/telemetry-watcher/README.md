@@ -343,13 +343,27 @@ is not listed uploads nothing and reports the state `dry_run`.
 Every ten minutes the archiver looks at each enabled agent's own storage. It
 does not depend on hooks.
 
-| Agent       | Read from                                                            | Uploaded                                     |
-| ----------- | -------------------------------------------------------------------- | -------------------------------------------- |
-| Claude Code | `$CLAUDE_CONFIG_DIR` (default `~/.claude`) `/projects`               | Transcript, `subagents/` and `tool-results/` |
-| Codex       | `$CODEX_HOME` (default `~/.codex`) `/sessions`, `/archived_sessions` | Session file, uncompressed                   |
-| Pi          | `~/.pi/agent/sessions`                                               | Session file                                 |
+| Agent       | Read from                                                            | Uploaded                                                     |
+| ----------- | -------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Claude Code | `$CLAUDE_CONFIG_DIR` (default `~/.claude`) `/projects`               | Transcript, `subagents/` and `tool-results/`                 |
+| Codex       | `$CODEX_HOME` (default `~/.codex`) `/sessions`, `/archived_sessions` | Session file, uncompressed                                   |
+| Pi          | `~/.pi/agent/sessions`                                               | Session file                                                 |
+| OpenCode    | `$XDG_DATA_HOME` (default `~/.local/share`) `/opencode/opencode.db`  | `opencode session export`, complete                          |
+| Antigravity | `~/.gemini/antigravity-cli` `/brain`, `/conversations`               | Full transcript when present, and `conversation.db`          |
+| OpenClaw    | `$OPENCLAW_STATE_DIR` (default `~/.openclaw`) `/agents`              | [The reader's output](#openclaw-sessions), and `trace.jsonl` |
 
-Antigravity, OpenCode and OpenClaw are not read yet.
+The last three keep sessions in databases, so each session is first written out
+to private scratch space, which is deleted afterwards:
+
+- **OpenCode:** sessions and their directories are listed from its database,
+  read-only. Each is exported with this account's own `opencode`, up to 128 MiB
+  and 60 seconds. An export over 32 MiB is archived with less detail in its
+  entry. The runners' restricted export is never used here.
+- **Antigravity:** `conversation.db` is a snapshot in which secrets are
+  overwritten in place, so it still opens. It is up to 128 MiB. A conversation
+  without a transcript is archived as its database alone.
+- **OpenClaw:** the transcript and the runtime trace (prompts as sent, model
+  results) are each up to 128 MiB.
 
 A session is uploaded when it changed since its last upload and has been quiet
 for six hours, or when its oldest change has waited 24 hours. All its files are
@@ -369,7 +383,7 @@ time:
 
 Secrets removed are GitHub token shapes, the private keys in the LCARS key
 files, and the values in the sign-in files of Claude Code, Codex, OpenCode,
-Antigravity, Pi and the GitHub CLI. This is best effort. If one of those files
+Antigravity, Pi, OpenClaw and the GitHub CLI. This is best effort. If one of those files
 exists but cannot be read, nothing is uploaded.
 
 A session that is not uploaded is a gap, with one of these reasons:
@@ -377,10 +391,12 @@ A session that is not uploaded is a gap, with one of these reasons:
 - `excluded`: a working directory or repository is excluded.
 - `held_back`: something is excluded, and the session's directories or
   repository cannot be worked out, for example because its worktree is gone.
-- `too_large`: a line is over 32 MiB, or a file that is not JSON lines is.
-- `shrunk`: the main file is smaller than the one already archived. These files
-  only grow, so the archived copy is kept.
-- `unreadable`: a file could not be read.
+- `too_large`: over a limit above, a line over 32 MiB, or a file that is not
+  JSON lines over 32 MiB.
+- `shrunk`: the main file is smaller than the one already archived, so the
+  archived copy is kept. Files that are written out again each time may shrink
+  to half.
+- `unreadable`: a file could not be read, or a session could not be written out.
 
 A gap is looked at again when the session or the exclusions change, and once a
 day.
@@ -412,8 +428,9 @@ would be uploaded, so it can take a minute. `--since <date>` replaces the start
 date there. The events agent publishes, all prefixed `lcars_events_agent_archive_`:
 
 - `state{state}`: 1 for the current state: `off` (a key is missing), `dry_run`,
-  `running`, or `failed` (the exclusions or a sign-in file cannot be read, no
-  upload worked in the last pass, or the archiver exited).
+  `running`, or `failed` (the exclusions, a sign-in file or an agent's session
+  list cannot be read, no upload worked in the last pass, or the archiver
+  exited). An agent whose list cannot be read does not hold up the others.
 - `oldest_waiting_seconds{agent}`: age of the oldest change due for upload, 0
   if none.
 - `last_success_timestamp_seconds`: the last completed pass.
