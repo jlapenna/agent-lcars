@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 
 import { writeJsonAtomic } from '../atomic-file';
-import type { SourceSession } from './sources';
+import type { SourceSession } from './source-session';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Upload once a session has been quiet this long… */

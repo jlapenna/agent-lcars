@@ -25,11 +25,8 @@ import {
   StartedTooEarly,
 } from './read-session';
 import { SessionGap } from './session-gap';
-import {
-  type SessionSource,
-  type SourceSession,
-  withoutSubagents,
-} from './sources';
+import type { SessionSource, SourceSession } from './source-session';
+import { withoutSubagents } from './sources';
 
 export const ARCHIVE_PASS_MS = 10 * 60 * 1000;
 const MAX_CONSECUTIVE_FAILURES = 3;

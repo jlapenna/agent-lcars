@@ -13,7 +13,8 @@ import { ArchiveLedger, archiveLedgerPath } from './ledger';
 import { readSession, StartedTooEarly } from './read-session';
 import { ARCHIVE_START, uploadingAgents } from './rollout';
 import { SessionGap } from './session-gap';
-import { sessionSources, type SourceSession } from './sources';
+import type { SourceSession } from './source-session';
+import { sessionSources } from './sources';
 
 export const SESSION_COVERAGE_USAGE =
   'usage: lcars session coverage [--since <date>]';

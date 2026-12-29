@@ -10,7 +10,8 @@ import { redactDatabase } from '../antigravity-conversation';
 import { secretByteRedactor } from '../runner-secrets';
 import { readSession, StartedTooEarly } from './read-session';
 import { SessionGap } from './session-gap';
-import { sessionSources, type SourceSession } from './sources';
+import type { SourceSession } from './source-session';
+import { sessionSources } from './sources';
 
 const SECRET = 'sk-secret-value-0123456789';
 const AT = Date.parse('2027-01-03T00:00:00.000Z');

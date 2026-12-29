@@ -17,7 +17,8 @@ import {
 import { reduceCodexChildTranscript } from '../codex-child-transcript';
 import { readTranscriptLines } from '../read-transcript-lines';
 import { SessionGap } from './session-gap';
-import { isCompressed, type SourceFile, type SourceSession } from './sources';
+import type { SourceFile, SourceSession } from './source-session';
+import { isCompressed } from './sources';
 
 /** A file that is not JSON lines is redacted whole, because a key can span
  * its lines. */

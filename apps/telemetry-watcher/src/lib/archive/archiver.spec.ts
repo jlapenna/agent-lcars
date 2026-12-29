@@ -14,7 +14,8 @@ import {
   readArchiveExclusions,
 } from './exclusions';
 import { ArchiveLedger } from './ledger';
-import { type SessionSource, sessionSources } from './sources';
+import type { SessionSource } from './source-session';
+import { sessionSources } from './sources';
 
 const HOUR = 60 * 60 * 1000;
 const START = Date.parse('2026-12-30T08:00:00.000Z');

@@ -21,7 +21,11 @@ import {
   listHostOpenCodeSessions,
 } from '../opencode-export-capture';
 import { SessionGap } from './session-gap';
-import type { SessionSource, SourceFile, SourceSession } from './sources';
+import type {
+  SessionSource,
+  SourceFile,
+  SourceSession,
+} from './source-session';
 
 const MAX_CAPTURED_BYTES = 128 * 1024 * 1024;
 
