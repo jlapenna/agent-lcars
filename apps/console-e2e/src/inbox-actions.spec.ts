@@ -279,7 +279,10 @@ test('Work sends a parked agent the reviewed comment without reposting it on Git
     });
   await expect(question).toHaveCount(0);
   await expect(
-    page.getByText(/Reply accepted. Waiting for the agent/),
+    page
+      .getByRole('complementary', { name: 'Current status and actions' })
+      .locator('summary')
+      .filter({ hasText: /Reply accepted. Waiting for the agent/ }),
   ).toBeVisible();
   await expect(page.getByText(reply, { exact: true })).toBeVisible();
   expect(

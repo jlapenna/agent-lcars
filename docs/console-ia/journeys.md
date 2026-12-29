@@ -156,6 +156,37 @@ and actions precede the conversation in document order. Every action and
 piece of evidence remains reachable at short heights and browser zoom;
 neither layout pins a tall summary over the thread.
 
+**Readable replies and reading position.** Work conversations, Full details,
+Inbox Recent messages and Sessions Latest use the same form-answer projection.
+Render a stored form answer as
+its question, optional selected action and labeled values, with readable
+boolean and multiple-choice values. Recognize only the published
+`question`/`action`/`values` envelope; ordinary text, unrelated JSON and
+malformed payloads retain their original text. This is a display projection:
+stored replies and original session transcripts do not change. Full details
+keeps a recognized envelope available in an **Original reply** disclosure;
+ordinary replies remain directly readable without an extra disclosure.
+On a first visit to a task with multiple rounds, enter at the latest round;
+an outstanding decision stays at its current question and actions.
+Keep earlier rounds above it in the same chronological column. An explicit
+fragment takes precedence. Remember each task's reading position within the
+browser tab and restore it on return, reload and live refresh. New rounds
+must not pull a reader away from an earlier message. Missing or unavailable
+browser storage must not prevent opening or reading a task.
+
+**Phone navigation.** Below 48em, collapse Work's secondary pages behind
+**Work pages**, labeled with the current page, and collapse the queue and
+repository controls behind a scope control that names both current values.
+Opening either reveals the existing links and selectors with keyboard access.
+Keep the shared header and **New work** control, task heading, return link
+and task action accessible. Wider screens show the same controls directly.
+
+**Complete status updates.** A current-update summary may start at three
+lines, but must have an explicit **Show full update** control. Expand the
+same text in place, including any verification limits, and offer **Show
+less**. Expansion must remain keyboard operable and must let a panel that
+outgrows the viewport return to ordinary document scrolling.
+
 **Repository overview.** Choosing a repository (`?repo=owner/name`)
 brings its questions, open pull requests, active work and recent results
 together, in that order. Pull requests linked from its tasks' results are

@@ -34,20 +34,38 @@ test('compares acceptance coverage and traces a regression to its Work', async (
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 720 });
       const tabs = page.getByRole('navigation', { name: 'Work pages' });
-      const [home, items, workflows, schedules, jobs, sources, performance] =
-        await tabs.getByRole('link').evaluateAll((links) =>
-          links.map((link) => {
-            const { top, left, right } = link.getBoundingClientRect();
-            return { top, left, right };
-          }),
-        );
-      expect(jobs.top).toBeGreaterThan(home.top);
-      expect(jobs.left).toBe(home.left);
-      expect(jobs.right).toBe(home.right);
-      expect(sources.left).toBe(items.left);
-      expect(sources.right).toBe(workflows.right);
-      expect(performance.left).toBe(schedules.left);
-      expect(performance.right).toBe(schedules.right);
+      const toggle = tabs.getByRole('button', {
+        name: 'Work pages · Performance',
+      });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await toggle.click();
+      const links = tabs.getByRole('link');
+      await expect(links).toHaveText([
+        'Home',
+        'Items',
+        'Workflows',
+        'Schedules',
+        'Jobs',
+        'Issue sources',
+        'Performance',
+      ]);
+      await expect(tabs.locator('[aria-current="page"]')).toHaveText(
+        'Performance',
+      );
+      const boxes = await links.evaluateAll((links) =>
+        links.map((link) => {
+          const { top, left, right, height } = link.getBoundingClientRect();
+          return { top, left, right, height };
+        }),
+      );
+      for (const box of boxes) {
+        expect(box.left).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(width);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      expect(boxes.at(-1)!.top).toBeGreaterThan(boxes[0]!.top);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
       await coverage.scrollIntoViewIfNeeded();
       await expect(coverage).toBeInViewport({ ratio: 1 });

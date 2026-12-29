@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DecisionRow } from './decision-row';
@@ -450,6 +451,56 @@ describe('native decision Reply', () => {
     await waitFor(() => expect(submit).toBeEnabled());
     expect(draft).toHaveFocus();
     expect(draft).toHaveValue('Keep this draft');
+    expect(reply).not.toHaveBeenCalled();
+  });
+
+  it('retains the draft when an old question refresh overlaps the decision leaving the queue', async () => {
+    const reply = vi.fn();
+    function Detail({ answered }: { answered: boolean }) {
+      useLayoutEffect(() => {
+        if (answered) window.dispatchEvent(new Event('lcars:work-refresh'));
+      }, [answered]);
+      return (
+        <NativeDecisionDetail
+          card={
+            answered
+              ? {
+                  ...card,
+                  canReply: false,
+                  work: { ...card.work, state: 'running' },
+                }
+              : card
+          }
+          replyToWorkItem={reply}
+        />
+      );
+    }
+    const view = render(
+      <MantineProvider>
+        <Detail answered={false} />
+      </MantineProvider>,
+    );
+    const draft = await screen.findByRole('textbox', {
+      name: 'Reply to the agent',
+    });
+    draft.focus();
+    fireEvent.change(draft, { target: { value: 'Keep my unsent reply' } });
+    view.rerender(
+      <MantineProvider>
+        <Detail answered />
+      </MantineProvider>,
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole('textbox', { name: 'Reply to the agent' }),
+      ).toHaveValue('Keep my unsent reply');
+      expect(draft).toHaveFocus();
+    });
+    expect(
+      screen.getByRole('button', { name: 'Reply', exact: true }),
+    ).toBeDisabled();
+    expect(screen.queryByText('Loading question…')).toBeNull();
+    expect(screen.queryByText('Couldn’t load the question')).toBeNull();
     expect(reply).not.toHaveBeenCalled();
   });
 

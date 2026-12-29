@@ -52,10 +52,18 @@ export function useAgentQuestion(id: string, runId?: string) {
   useEffect(() => {
     if (!runId) return;
     let request: AbortController | undefined;
+    // A refresh from the previous round can overlap the current commit.
+    function update(next: (previous: Read) => Read) {
+      setRead((previous) =>
+        previous.id === id && previous.runId === runId
+          ? next(previous)
+          : previous,
+      );
+    }
     function load() {
       request?.abort();
       if (request)
-        setRead((previous) => ({
+        update((previous) => ({
           ...previous,
           status: 'loading',
           reload: undefined,
@@ -67,11 +75,11 @@ export function useAgentQuestion(id: string, runId?: string) {
           if (controller.signal.aborted) return;
           if (result.id !== id || result.runId !== runId)
             throw new Error('Question changed');
-          setRead({ id, runId, status: 'ready', view: result });
+          update(() => ({ id, runId, status: 'ready', view: result }));
         })
         .catch(() => {
           if (!controller.signal.aborted)
-            setRead((previous) => ({
+            update((previous) => ({
               ...previous,
               status: 'error',
               reload: load,

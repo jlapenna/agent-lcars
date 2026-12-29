@@ -1913,6 +1913,28 @@ a.lcars-readout .lcars-readout__detail {
   }
 }
 
+/* Keep every window inside the frame on a narrow phone. */
+@media (max-width: 24em) {
+  .console-toolbar__segmented:has(> label:nth-child(6)) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    min-width: 0;
+  }
+  .console-toolbar__segmented:has(> label:nth-child(6)) > label {
+    justify-content: center;
+    padding-inline: var(--lcars-space-2);
+  }
+  .console-toolbar__segmented:has(> label:nth-child(6))
+    > label:nth-child(3n + 1) {
+    border-left: 0;
+  }
+  .console-toolbar__segmented:has(> label:nth-child(6))
+    > label:nth-child(n + 4) {
+    border-top: 1px solid var(--lcars-control-border);
+  }
+}
+
 /* Desktops: the toolbar band keeps the mockup's single row. Native selects size to their widest option, so they are capped, and
    segments and the find field tighten. (The Inbox's own search is narrowed
    beside its base rule below.) */
@@ -2249,32 +2271,6 @@ a.lcars-readout .lcars-readout__detail {
     flex: 1 1 auto;
     justify-content: center;
     padding: 0 var(--lcars-space-3);
-  }
-}
-
-/* Share tracks across the two rows above the workspace. The Work tools
-   menu and in-panel filters use the same links outside this position. */
-@media (max-width: 40em) {
-  .console-page-content > .console-subnav {
-    display: grid;
-    grid-template-columns: repeat(4, auto);
-  }
-
-  .console-page-content > .console-subnav > .console-subnav__option {
-    padding-inline: 2px;
-    line-height: 1.25;
-    text-align: center;
-    overflow-wrap: anywhere;
-  }
-
-  .console-page-content > .console-subnav > [data-wide] {
-    grid-column: span 2;
-  }
-}
-
-@media (max-width: 21.99em) {
-  .console-page-content > .console-subnav > .console-subnav__option {
-    letter-spacing: normal;
   }
 }
 
@@ -3025,12 +3021,6 @@ a.lcars-readout .lcars-readout__detail {
 
 .decision-turn dl {
   margin: var(--lcars-space-2) 0 0;
-}
-
-.decision-turn dl > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--lcars-space-2);
 }
 
 .decision-turn dt {
@@ -5680,6 +5670,45 @@ a.lcars-readout .lcars-readout__detail {
 .console-workspace__toolbar .console-subnav {
   margin: 0;
 }
+.compact-disclosure,
+.compact-disclosure__content {
+  display: contents;
+}
+.compact-disclosure__toggle {
+  display: none;
+}
+@media (max-width: 47.99em) {
+  .compact-disclosure {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .compact-disclosure__toggle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--lcars-space-3);
+    width: 100%;
+    min-height: 44px;
+    padding: var(--lcars-space-2) var(--lcars-space-3);
+    font: inherit;
+    color: var(--lcars-ink);
+    background: var(--lcars-surface);
+    border: 1px solid var(--lcars-hairline);
+    text-align: start;
+    cursor: pointer;
+  }
+  .compact-disclosure__content {
+    display: none;
+    min-width: 0;
+  }
+  .compact-disclosure[data-expanded='true'] > .compact-disclosure__content {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lcars-space-2);
+    padding-top: var(--lcars-space-2);
+  }
+}
 /* On a phone the queues take their own row, two by two. */
 @media (max-width: 40em) {
   .console-workspace__toolbar .console-subnav {
@@ -6208,6 +6237,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 .desk-change {
   flex: 1 1 18rem;
+  min-width: 0;
 }
 .desk-question small,
 .desk-change small {
@@ -6237,11 +6267,51 @@ a.lcars-readout .lcars-readout__detail {
   margin: var(--lcars-space-1) 0 0;
   color: var(--lcars-ink-dim);
 }
-.desk-change span {
+.desk-summary > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.desk-summary > summary::-webkit-details-marker {
+  display: none;
+}
+.desk-summary__text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
+}
+.desk-summary[open] .desk-summary__text {
+  display: none;
+}
+.desk-summary__body {
+  margin-top: var(--lcars-space-2);
+}
+.desk-summary__more,
+.desk-summary__less {
+  color: var(--lcars-ink-dim);
+  text-decoration: underline;
+}
+.desk-summary__less,
+.desk-summary[open] .desk-summary__more {
+  display: none;
+}
+.desk-summary[open] .desk-summary__less {
+  display: inline;
+}
+.form-answer dl {
+  margin: var(--lcars-space-2) 0;
+}
+.form-answer dt {
+  font-weight: 600;
+}
+.form-answer dd {
+  margin: 0 0 var(--lcars-space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.form-answer__original pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .desk-stages {
   margin: 8px 0;
