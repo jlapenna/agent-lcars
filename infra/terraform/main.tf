@@ -729,12 +729,6 @@ resource "google_service_account_iam_member" "github_app_webhook_configurator_im
   member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github_app_webhook_configurator.name}/attribute.repository/${var.github_owner}/${var.github_repository}"
 }
 
-resource "google_service_account_iam_member" "agent_lcars_writer_impersonation" {
-  service_account_id = google_service_account.telemetry_writer.name
-  role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_owner}/${var.github_repository}"
-}
-
 resource "google_secret_manager_secret" "runtime" {
   # #1284: AGENT_LCARS_GITHUB_TOKEN's container is retired here (the console
   # runtime no longer references it - see apps/console/apphosting.yaml and

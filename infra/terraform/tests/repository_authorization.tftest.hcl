@@ -100,11 +100,6 @@ run "renders_exact_repository_authorization" {
   }
 
   assert {
-    condition     = google_service_account_iam_member.agent_lcars_writer_impersonation.service_account_id == google_service_account.telemetry_writer.name && google_service_account_iam_member.agent_lcars_writer_impersonation.member == "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/jlapenna/agent-lcars" && google_service_account_iam_member.agent_lcars_writer_impersonation.role == "roles/iam.workloadIdentityUser"
-    error_message = "Only jlapenna/agent-lcars may impersonate telemetry_writer over GitHub WIF (for work-session-expiry.yml)."
-  }
-
-  assert {
     condition     = google_service_account_iam_member.codex_agent_impersonation.member == "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/jlapenna/agent-lcars"
     error_message = "The Agent LCARS Codex grant must remain intact."
   }

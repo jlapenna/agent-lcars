@@ -40,7 +40,6 @@ interface Command {
   id: string;
   owner?: string;
   session?: boolean;
-  expireItemSessions?: ((workId: string) => Promise<void>) | undefined;
   plan?: WorkflowPlan;
   cancel?: boolean;
   manageScheduled?: boolean;
@@ -409,13 +408,11 @@ function advance(
 
 export async function runWorkflow(store: OrchestratorStore, cmd: Command) {
   // Firestore can re-run decide. Only expire sessions from the committed pass.
-  let closed: string[] = [];
   const document = await store.transactWorkflow({
     id: cmd.id,
     linkedIds:
       cmd.plan?.steps.flatMap((s) => (s.workId ? [s.workId] : [])) ?? [],
     decide(current, children) {
-      closed = [];
       if (
         cmd.owner &&
         current &&
@@ -458,10 +455,6 @@ export async function runWorkflow(store: OrchestratorStore, cmd: Command) {
       const { next, decisions } = advance(view, children, grant, cmd);
       if (current && isDeepStrictEqual(next, view)) return;
       const active = next.steps.some(pending);
-      for (const action of decisions) {
-        if (!action.run && action.task.closedAt && 'workId' in action.task.task)
-          closed.push(action.task.task.workId);
-      }
       const doc: WorkflowDocument = {
         id: cmd.id,
         owner,
@@ -479,7 +472,6 @@ export async function runWorkflow(store: OrchestratorStore, cmd: Command) {
     },
   });
   if (!document) throw new ORPCError('NOT_FOUND');
-  await Promise.all(closed.map((id) => cmd.expireItemSessions?.(id)));
   return workflowViewSchema.parse(document.view);
 }
 
@@ -488,7 +480,6 @@ export async function reconcileWorkflows(
   grants: WorkGrant[],
   workId?: string,
   deadline = Date.now() + 3000,
-  expireItemSessions?: Command['expireItemSessions'],
 ) {
   try {
     const ids = await store.activeWorkflowIds(workId);
@@ -507,7 +498,6 @@ export async function reconcileWorkflows(
           id,
           grants,
           now: new Date(),
-          expireItemSessions,
         });
       } catch (error) {
         logger.error(

@@ -13,10 +13,6 @@ vi.mock('react', async (importOriginal) => ({
 }));
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/anchor-sessions', () => ({ anchorSessionReads: {} }));
-vi.mock('@/lib/deployment', () => ({ controlPlaneRepository: vi.fn() }));
-vi.mock('@/lib/github-actions-oidc', () => ({
-  verifySessionExpiryOidcToken: vi.fn(),
-}));
 vi.mock('@/lib/orchestrator-runtime', () => ({
   createOrchestratorRuntime: vi.fn(() => ({})),
   createScheduleStore: vi.fn(() => ({})),

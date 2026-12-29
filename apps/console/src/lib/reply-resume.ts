@@ -4,7 +4,6 @@ import { logger } from '@agent-lcars/logging';
 import {
   isLive,
   isRefusal,
-  isWorkAnchor,
   type Orchestrator,
   type OrchestratorStore,
   type Run,
@@ -16,7 +15,6 @@ import { interactionId } from '@agent-lcars/work';
 import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
 import { issueReferenceForTask } from './issue-trackers';
-import { isClosedItemState } from './session-expiry';
 import type { AdmitOutcome, WorkEventResumeDeps } from './work-event-resume';
 import {
   issueContinuation,
@@ -72,7 +70,6 @@ export interface ReplyResumeDeps {
   readonly store: Pick<OrchestratorStore, 'readTask' | 'listRuns'>;
   readonly orchestrator: Pick<Orchestrator, 'request'>;
   readonly sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
-  readonly expireItemSessions?: WorkEventResumeDeps['expireItemSessions'];
   readonly awaitingForm?: (id: string, runId: string) => Promise<boolean>;
 }
 
@@ -120,11 +117,7 @@ export async function admitWaitingReply(
     sessionDecision: native?.sessionDecision,
     params: { ...reply.params, ...native?.params },
   });
-  if (!isRefusal(outcome)) {
-    if (isWorkAnchor(taskId) && isClosedItemState(before))
-      await deps.expireItemSessions?.(taskId.workId);
-    return 'admitted';
-  }
+  if (!isRefusal(outcome)) return 'admitted';
   // Another run took the task first; it may take the reply, or its settlement
   // hands it on.
   if (outcome.reason === 'task-busy') return 'busy';
