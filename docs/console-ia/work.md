@@ -9,8 +9,10 @@ Work Home and item detail. A parked human decision offers the same controls
 in Inbox. Keep field labels visible, retain drafts on invalid input and show
 the accepted reply on resolution. A competing Slack answer closes the form.
 
-In Work and Inbox, wait for the current item and round’s question read before
-offering a fallback reply, handoff choices or retry. Show loading, then on
+In item detail, the Work conversation and Inbox, wait for the current item
+and round’s question read before offering a fallback reply, handoff choices
+or retry. Only a parked GitHub run prompts a question read in Inbox. A failure
+diagnosis can point to an older run. Show loading, then on
 failure show “Couldn’t load the question” and “Reload question”. Reload only
 reads the interaction. Keep an existing form draft across a failed refresh
 with submission disabled until recovery. A successful read restores the
