@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { parseArgs } from 'node:util';
 
 import {
   type ArtifactSource,
@@ -149,22 +150,16 @@ function parseFlags(
   return { flags, positional };
 }
 
-/** An ignored flag would leave its value in the file list, and these commands
- * change what the internet can read. */
-function rejectUnknownFlags(
-  flags: Map<string, string | boolean>,
-  allowed: readonly string[],
-): void {
-  const unknown = [...flags.keys()].filter((flag) => !allowed.includes(flag));
-  if (unknown.length > 0) {
-    throw new Error(`Unsupported option: ${unknown.join(', ')}`);
-  }
-  for (const [flag, value] of flags) {
-    if (typeof value === 'string' && value.startsWith('--')) {
-      throw new Error(`Missing value for ${flag}`);
-    }
-  }
-}
+/** These commands change what the internet can read, so they parse strictly:
+ * a skipped or misread option must never turn into a file to publish. */
+const PUBLIC_PUBLISH_OPTIONS = {
+  title: { type: 'string' },
+  name: { type: 'string' },
+  replace: { type: 'boolean' },
+  'rclone-config': { type: 'string' },
+  json: { type: 'boolean' },
+} as const;
+const UNPUBLISH_OPTIONS = { 'rclone-config': { type: 'string' } } as const;
 
 function strFlag(
   flags: Map<string, string | boolean>,
@@ -331,25 +326,23 @@ export async function executeArtifactCommand(
       }
 
       if (provider === 'public') {
-        rejectUnknownFlags(flags, [
-          '--title',
-          '--name',
-          '--replace',
-          '--rclone-config',
-          '--json',
-        ]);
+        const { values, positionals } = parseArgs({
+          args: argv.slice(2),
+          options: PUBLIC_PUBLISH_OPTIONS,
+          allowPositionals: true,
+        });
         const result = await publishPublic(
           {
-            title: strFlag(flags, '--title'),
-            name: strFlag(flags, '--name'),
-            replace: flags.get('--replace') === true,
-            rcloneConfig: strFlag(flags, '--rclone-config'),
-            sources: positional,
+            title: values.title,
+            name: values.name,
+            replace: values.replace === true,
+            rcloneConfig: values['rclone-config'],
+            sources: positionals,
           },
           publicDeps,
         );
         if (result.warning) deps.stderr(result.warning);
-        if (asJson) {
+        if (values.json) {
           deps.stdout(JSON.stringify(result));
         } else {
           for (const url of result.urls) deps.stdout(url);
@@ -364,16 +357,19 @@ export async function executeArtifactCommand(
     }
 
     if (sub === 'unpublish') {
-      const { flags, positional } = parseFlags(argv.slice(1));
-      rejectUnknownFlags(flags, ['--rclone-config']);
-      const target = positional[0];
-      if (!target || positional.length > 1) {
+      const { values, positionals } = parseArgs({
+        args: argv.slice(1),
+        options: UNPUBLISH_OPTIONS,
+        allowPositionals: true,
+      });
+      const target = positionals[0];
+      if (!target || positionals.length > 1) {
         deps.stderr(ARTIFACT_CLI_USAGE);
         return 2;
       }
       const name = await unpublishPublic(
         target,
-        strFlag(flags, '--rclone-config'),
+        values['rclone-config'],
         publicDeps,
       );
       deps.stdout(`Unpublished ${name}`);
