@@ -14,6 +14,7 @@ import { parse as parseYaml, stringify } from 'yaml';
 import { GcsCodexAuthStore } from './codex-auth-store';
 import { releaseCodexCredentialLease } from './codex-credential-operations';
 import { deliveryCorrectionAuthorized } from './ready-delivery';
+import { REMOVED, SOURCE_FAILED } from './repository-agent-definition';
 import {
   gooseJobExecutionSchema,
   harnessJobExecutionSchema,
@@ -2204,32 +2205,66 @@ describe('named agent jobs', () => {
       vi.unstubAllEnvs();
     }
   });
-  it('retires stale unminted reservations without dispatch or a permanent overlap lock', async () => {
-    vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
-    vi.stubEnv('AGENT_LCARS_WATCHED_REPOS', '[{"owner":"octo","name":"repo"}]');
-    try {
-      const f = prepare();
-      const mint = vi
-        .spyOn(f.jobs, 'mint')
-        .mockRejectedValueOnce(new Error('interrupted'));
-      await expect(f.admit()).rejects.toThrow('interrupted');
-      mint.mockRestore();
-      f.entry.definition.digest = 'b'.repeat(64);
-      const job = f.store.jobs.get(f.id)!;
-      const saved = await f.store.readOccurrence(job.active!);
-      await f.jobs.reconcile(job);
-      expect(f.store.jobs.get(f.id)?.active).toBeUndefined();
-      expect((await f.store.readOccurrence(saved!.id))?.successful).toBe(false);
-      expect(await f.native.listRuns({ workId: saved!.workId })).toHaveLength(
-        0,
+  it.each(['changed', 'removed'])(
+    'retires a %s agent reservation without dispatch or a permanent overlap lock',
+    async (change) => {
+      vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
+      vi.stubEnv(
+        'AGENT_LCARS_WATCHED_REPOS',
+        '[{"owner":"octo","name":"repo"}]',
       );
-      expect(
-        (await f.native.readTask({ workId: saved!.workId }))?.task.closedAt,
-      ).toBeDefined();
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
+      try {
+        const f = prepare();
+        const mint = vi
+          .spyOn(f.jobs, 'mint')
+          .mockRejectedValueOnce(new Error('interrupted'));
+        await expect(f.admit()).rejects.toThrow('interrupted');
+        mint.mockRestore();
+        const job = f.store.jobs.get(f.id)!;
+        const saved = await f.store.readOccurrence(job.active!);
+        f.jobs.deps.agents = {
+          read: async () => ({
+            ...f.entry,
+            enabled: false,
+            error: SOURCE_FAILED,
+          }),
+        };
+        await expect(f.jobs.reconcile(job)).rejects.toThrow(
+          /no longer authorized/,
+        );
+        expect(f.store.jobs.get(f.id)?.active).toBe(saved!.id);
+        f.jobs.deps.agents = {
+          read: async () =>
+            change === 'removed'
+              ? { ...f.entry, enabled: false, error: REMOVED }
+              : {
+                  ...f.entry,
+                  definition: {
+                    ...f.entry.definition,
+                    digest: 'b'.repeat(64),
+                    manifest: {
+                      description: 'Replacement',
+                      profile: 'unauthorized',
+                    },
+                  },
+                },
+        };
+        await f.jobs.reconcile(job);
+        expect(f.store.jobs.get(f.id)?.active).toBeUndefined();
+        expect((await f.store.readOccurrence(saved!.id))?.successful).toBe(
+          false,
+        );
+        expect(await f.native.listRuns({ workId: saved!.workId })).toHaveLength(
+          0,
+        );
+        expect(
+          (await f.native.readTask({ workId: saved!.workId }))?.task.closedAt,
+        ).toBeDefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
   it('pins a custom job and replays the same reservation without giving it job credentials', async () => {
     vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
     vi.stubEnv('AGENT_LCARS_WATCHED_REPOS', '[{"owner":"octo","name":"repo"}]');

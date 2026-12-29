@@ -15,7 +15,7 @@ import {
   pinnedAgentRound,
   resolveAgentRuntime,
 } from './repository-agent-runs';
-import type { AgentStore } from './repository-agent-store';
+import type { AgentStore, CatalogAgent } from './repository-agent-store';
 import { repositoryAgentStore } from './repository-agents-runtime';
 import { repoKey } from './watched-repo';
 import { getWatchedRepos } from './watched-repos-config';
@@ -45,14 +45,20 @@ export async function resolveAgentTarget(
   grant: WorkGrant | undefined,
   store?: Pick<AgentStore, 'read'>,
 ): Promise<AgentTarget | undefined> {
-  if (
-    !grant?.scopes.includes('work.claw.admit') ||
-    !agentRepositoryEnabled(repository)
-  )
-    return;
+  if (!grant?.scopes.includes('work.claw.admit')) return;
   const entry = await (store ?? repositoryAgentStore()).read(
     agentKey(repository, name),
   );
+  return authorizedAgentTarget(repository, name, grant, entry);
+}
+
+export function authorizedAgentTarget(
+  repository: string,
+  name: string,
+  grant: WorkGrant | undefined,
+  entry: CatalogAgent | undefined,
+): AgentTarget | undefined {
+  if (!grant || !agentRepositoryEnabled(repository)) return;
   const definition = entry?.definition;
   if (
     !entry?.enabled ||

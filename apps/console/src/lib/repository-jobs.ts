@@ -18,12 +18,15 @@ import {
 import {
   agentChild,
   agentPin,
+  authorizedAgentTarget,
   pinnedTarget,
   resolveAgentTarget,
 } from './agent-target';
 import type { JobSecrets } from './job-secrets';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
+import { agentKey, REMOVED } from './repository-agent-definition';
 import type { AgentStore } from './repository-agent-store';
+import { repositoryAgentStore } from './repository-agents-runtime';
 import {
   authorizeJob,
   isHarnessJobExecution,
@@ -517,10 +520,25 @@ export class RepositoryJobs {
     if (existing) return;
     if (occurrence.profile.credentialSet && !occurrence.secretSnapshot)
       throw new Error('Credential snapshot missing');
-    // Authorization may be revoked after reservation. Keep it durable and
-    // visible; do not launch until the current grant permits it again.
-    const profile = this.authorizeOccurrence(occurrence);
     const execution = occurrence.definition.job.execution;
+    const repository = occurrence.definition.repository;
+    const entry =
+      'agent' in execution
+        ? await (this.deps.agents ?? repositoryAgentStore()).read(
+            agentKey(repository, execution.agent),
+          )
+        : undefined;
+    // An authoritative removal or replacement invalidates the reservation
+    // even if the new definition is no longer visible to the old principal.
+    if (
+      'agent' in execution &&
+      (entry?.error === REMOVED ||
+        (entry?.definition &&
+          entry.definition.digest !== occurrence.agentPin?.digest))
+    )
+      return this.retireStaleAgent(occurrence, execution.agent);
+    // Transient read failures or loss of a grant keep the reservation intact.
+    const profile = this.authorizeOccurrence(occurrence);
     const priority = execution.priority ?? 'background';
     if (!('recipe' in execution)) {
       const previous =
@@ -542,12 +560,11 @@ export class RepositoryJobs {
         artifactInstructions,
       );
       if ('agent' in execution) {
-        const repository = occurrence.definition.repository;
-        const available = await resolveAgentTarget(
+        const available = authorizedAgentTarget(
           repository,
           execution.agent,
           this.agentGrant(occurrence.principal),
-          this.deps.agents,
+          entry,
         );
         const target = pinnedTarget(available, occurrence.agentPin);
         if (available && !target)

@@ -139,7 +139,7 @@ cross-repository credentials and fallback profiles are unavailable to it.
 Both the job principal's ordinary Jobs grant and agent admission are required.
 A schedule runs under its enabled principal. The agent pin is saved with
 the reservation and participates in baseline compatibility. If the definition
-changes before a reserved job starts, close the unused Work id in the admission
+changes or is removed before a reserved job starts, close the unused Work id in the admission
 transaction and retire the reservation as unsuccessful. A concurrent admission
 that already created Work keeps its original pin. Each occurrence
 owns its own Work id and returns the agent report as `report.md` after
