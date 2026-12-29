@@ -498,6 +498,15 @@ describe('getSessionDoc', () => {
     expect(await getSessionDoc(firestore, 'missing-session')).toBeUndefined();
   });
 
+  it('ignores a doc that names another session', async () => {
+    const firestore = new FakeFirestore({
+      [SESSIONS_COLLECTION]: [{ id: 'requested', ...cliSession }],
+    }) as unknown as Firestore;
+
+    expect(await getSessionDoc(firestore, 'requested')).toBeUndefined();
+    expect(await getSessionDocsByIds(firestore, ['requested'])).toEqual([]);
+  });
+
   it('converts a stored expireAt Timestamp back into an ISO string', async () => {
     const expireAt = Timestamp.fromDate(new Date('2026-08-11T00:05:00.000Z'));
     const firestore = new FakeFirestore({

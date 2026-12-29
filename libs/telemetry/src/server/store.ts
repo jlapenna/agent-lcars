@@ -11,6 +11,7 @@ import {
 } from '@google-cloud/firestore';
 import { App, getApps, initializeApp } from 'firebase-admin/app';
 import {
+  type DocumentData,
   FieldValue as AdminFieldValue,
   Firestore as AdminFirestore,
   getFirestore as getAdminFirestore,
@@ -349,6 +350,16 @@ export async function listSessionDocs(
   return docs;
 }
 
+/** Writers key each doc by its own session ID. One that names another session
+ * is not that session's, so it counts as missing. */
+function sessionAtKey(
+  data: DocumentData | undefined,
+  key: string,
+): SessionDoc | undefined {
+  const doc = data && sessionFromStored(data);
+  return doc?.sessionId === key ? doc : undefined;
+}
+
 /**
  * Fetches a single session doc by id, or `undefined` if it doesn't exist
  * (never throws for a missing doc - only for a real Firestore failure, left
@@ -365,11 +376,7 @@ export async function getSessionDoc(
   if (!snapshot.exists) {
     return undefined;
   }
-  const data = snapshot.data();
-  if (!data) {
-    return undefined;
-  }
-  return sessionFromStored(data);
+  return sessionAtKey(snapshot.data(), sessionId);
 }
 
 /**
@@ -386,8 +393,8 @@ export async function getSessionDocsByIds(
     ...sessionIds.map((sessionId) => collection.doc(sessionId)),
   );
   return snapshots.flatMap((snapshot) => {
-    const data = snapshot.data();
-    return data ? [sessionFromStored(data)] : [];
+    const doc = sessionAtKey(snapshot.data(), snapshot.id);
+    return doc ? [doc] : [];
   });
 }
 

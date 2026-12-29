@@ -379,6 +379,21 @@ describe('toSessionRow', () => {
 describe('getSessionArchive', () => {
   afterEach(() => vi.resetAllMocks());
 
+  it('narrows to one host, or to the runners', async () => {
+    const pike = cliDoc({ sessionId: 'local', host: 'pike' });
+    (listSessionDocs as Mock).mockResolvedValue([
+      pike,
+      agentDoc({ sessionId: 'fleet' }),
+    ]);
+    const ids = async (host: string) =>
+      (await getSessionArchive({ days: 1, host })).rows.map(
+        ({ sessionId }) => sessionId,
+      );
+
+    expect(await ids('pike')).toEqual(['local']);
+    expect(await ids('runner')).toEqual(['fleet']);
+  });
+
   it('pushes source/issue filters into Firestore for a window wider than the synced one', async () => {
     (listSessionDocs as Mock).mockResolvedValue([]);
 
