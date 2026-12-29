@@ -145,6 +145,27 @@ describe('lcars session list', () => {
 });
 
 describe('lcars session show', () => {
+  it('refuses an existing output directory with a symlinked subdirectory', async () => {
+    const output = path.join(directory, 'out');
+    const outside = path.join(directory, 'outside');
+    fs.mkdirSync(output);
+    fs.mkdirSync(outside);
+    fs.symlinkSync(outside, path.join(output, 'tool-results'), 'dir');
+
+    const result = await run('show', ['s1', '--output', output]);
+    expect(fs.readdirSync(outside)).toEqual([]);
+    expect(fs.readdirSync(output)).toEqual(['tool-results']);
+    expect(result).toBe(1);
+  });
+
+  it('discards the entire export when a companion file is cut short', async () => {
+    answers[`${FILES}/tool-results/a%20b.txt`] = () => file('too', 4);
+    const output = path.join(directory, 'out');
+    expect(await run('show', ['s1', '--output', output])).toBe(1);
+    expect(errors[0]).toContain('3 of 4 bytes');
+    expect(fs.readdirSync(directory)).toEqual([]);
+  });
+
   it('prints the transcript', async () => {
     expect(await run('show', ['s1'])).toBe(0);
     expect(printed).toBe('main');
