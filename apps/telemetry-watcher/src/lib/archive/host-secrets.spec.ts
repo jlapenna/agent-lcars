@@ -211,3 +211,13 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
     'sign-in file cannot be read: OpenCode database',
   );
 });
+
+it('stops when the OpenCode database path cannot be inspected', () => {
+  const directory = path.join(home, '.local/share/opencode');
+  fs.mkdirSync(directory, { recursive: true });
+  // A symlink loop makes stat fail even for a privileged test runner.
+  fs.symlinkSync('opencode.db', path.join(directory, 'opencode.db'));
+  expect(() => load()).toThrow(
+    'sign-in file cannot be read: OpenCode database',
+  );
+});
