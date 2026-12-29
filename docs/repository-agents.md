@@ -379,6 +379,42 @@ another's credentials, or a harness login that only some agents may use,
 gets its own runtime with its own Secret items, and a profile that names
 that runtime.
 
+## GitHub issue agent profiles
+
+Apply `agent-profile:planner` to an open issue in `jlapenna/agent-lcars`.
+Find the resulting Work item by its agent and `owner/repo#number`. The
+planner has no tools. Its report proposes tasks with stable keys, dependencies,
+acceptance criteria and open questions. A controller reviews the proposal
+and separately authorizes any [workflow](workflows.md). LCARS never treats
+the report as executable input. There is no issue assignment, GitHub write,
+child dispatch or change to the issue's coding task.
+
+To bind another agent, review its definition on the repository's default
+branch and declare `agent-profile:<agent-directory-name>` in that repository's
+[canonical label list](../config/github-labels.json) with label metadata.
+The Console ships this allowlist. Label sync provisions the GitHub label.
+Creating a label by hand or writing a matching agent alone grants nothing.
+Use the exact lowercase spelling. The binding selects behavior. The
+[operator profile](#profiles) still controls credentials. Only the built-in
+default profile is eligible through labels, even for callers with wider grants.
+
+- Only a signed `issues.labeled` delivery for an enabled repository with an
+  open issue, a source timestamp and an unambiguous [label snapshot](github-label-contract.md)
+  can request a report. The sender must be a human Console administrator
+  whose `github:<login>` grant includes `work.claw.admit` and `claw-default`.
+  The issue author has no role in this check. Catalog disablement and vetoes
+  still apply. Unknown bindings and permanent refusals are acknowledged
+  without falling back to implementation.
+- The GitHub origin records that grant's principal. The pinned round includes
+  the issue identity and the delivered title and body as untrusted data.
+  Oversized input is refused whole. Comments, commands and issue text
+  cannot select a runtime or change the definition.
+- One native agent Work item per agent, principal and issue coalesces
+  requests separately from manual runs. Delivery replay returns the same
+  item. Only a newer issue update time can supersede a round. Removing a
+  label or closing the issue does not cancel a report. Use Work cancellation
+  for that. To request a new proposal after editing, reapply the label.
+
 ## Admission and delivery
 
 - **Admission:** `POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`

@@ -28,6 +28,11 @@ Part of [Agent dispatch](../lifecycle-systems.md). How Work is admitted, starts,
    drain. Expiry alone is not deletion authority. Both perform bounded retry; an exhausted retry budget parks the
    task for manual action.
 
+[GitHub issue agent profiles](../repository-agents.md#github-issue-agent-profiles)
+use native repository-agent admission and report completion. They share the
+issue label conflict check with implementation, then use their own Work
+identity and the existing revision and queue rules.
+
 ## Claim order
 
 A free slot finishes open pull requests before it starts new work. Among the

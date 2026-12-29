@@ -38,6 +38,14 @@ respective artifact facts.
   `routing-label-conflict`, the namespace, sorted conflicting labels, and
   explicit maintainer resolution guidance. Immutable Work admission remains
   a second fence; neither gate self-heals intent by rewriting labels.
+- `agent-profile:<name>` requests a [repository agent report](repository-agents.md#github-issue-agent-profiles)
+  on an open issue. The repository's label list in the canonical manifest
+  binds the label to its own `.lcars/agents/<name>/`. Only
+  `jlapenna/agent-lcars` declares `agent-profile:planner` initially.
+  On issues, profile labels and coding labels share the single `agent`
+  routing choice. A snapshot mixing them or naming two profiles refuses
+  either trigger. A profile cannot use `agent-option:cross-repo`.
+  Profile labels have no effect on pull requests or tagged replies.
 - `review:*` and `review` / `/review` (pull requests only; declared fleet-wide
   since #1312 -- #567 introduced it on Agent LCARS alone, while the native
   verifier's `MODE=review` support was already fleet-wide) ask an agent to
@@ -99,7 +107,7 @@ Each manifest entry follows one of four profiles:
 - **Standard** (Homelab, Repo Tools and most member repositories): the shared families
   below and no `automation:*`, `ci:*`, or `app:*` labels. Repo Tools also retains
   its existing GitHub issue labels.
-- **Agent LCARS**: Standard plus its own `app:*` labels.
+- **Agent LCARS**: Standard plus its own `app:*` and `agent-profile:*` labels.
 - **Sprinkles**: Standard plus its automation/CI controls and `app:*` labels.
 - **Empty**: an entry with no declared labels and empty
   `migrations`/`remove` lists (currently `dev` and `fleet-runtime`), so the sync changes nothing there.
@@ -110,6 +118,7 @@ Each manifest entry follows one of four profiles:
 | `status:*`        | Ready, blocked, needs-human, post-deploy, ledger                  | Same as Standard                      | Same as Standard                                                  |
 | `merge:*`         | `merge:stale-base-detected`, `merge:workflow-permission-required` | Same as Standard                      | Same as Standard                                                  |
 | `agent:*`         | Claude, Codex, OpenCode, Antigravity, Pi                          | Same as Standard                      | Same as Standard                                                  |
+| `agent-profile:*` | None                                                              | Planner                               | None                                                              |
 | `review:*`        | `review`; Claude, Codex, OpenCode, Antigravity, Pi                | Same as Standard                      | Same as Standard                                                  |
 | `agent-option:*`  | Cross-repo                                                        | Cross-repo                            | Cross-repo                                                        |
 | Intake/provenance | Quick task, Renovate                                              | Quick task, Renovate                  | Quick task, Renovate                                              |
