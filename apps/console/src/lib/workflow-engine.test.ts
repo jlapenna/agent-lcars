@@ -115,6 +115,58 @@ describe.each(['memory', 'firestore'])(
       });
     }
     it.skipIf(kind === 'firestore' && !emulatorHost)(
+      'guards draft revision and approves exactly one workflow across competing controllers',
+      async () => {
+        const store = setup();
+        const cmd = start([a]);
+        const id = 'a'.repeat(64);
+        const draft = {
+          id,
+          owner,
+          workflowId: cmd.id,
+          repo,
+          title: 'Release',
+          updatedAt: now.toISOString(),
+          approved: false,
+          report: '{}',
+          version: 2,
+        };
+        await store.editProposal({ id, decide: () => draft });
+        expect(await store.openProposals(owner)).toEqual([
+          { id, repo, title: draft.title, updatedAt: draft.updatedAt },
+        ]);
+        expect(await store.openProposals('unrelated')).toEqual([]);
+        const approve = { ...cmd, proposal: { id, version: 2 } };
+        await expect(
+          runWorkflow(store, { ...approve, proposal: { id, version: 1 } }),
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(
+          runWorkflow(store, { ...approve, owner: 'user:someone-else' }),
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        await expect(
+          runWorkflow(store, { ...approve, id: ulid() }),
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        expect(await store.listLiveRuns()).toHaveLength(0);
+        expect(await store.readProposal(id)).toEqual(draft);
+        const [left, right] = await Promise.all([
+          runWorkflow(store, approve),
+          runWorkflow(store, approve),
+        ]);
+        expect(left).toEqual(right);
+        await expect(
+          runWorkflow(store, { ...approve, plan: start([b]).plan }),
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        expect(await store.readProposal(id)).toEqual({
+          ...draft,
+          approved: true,
+        });
+        expect(await store.openProposals(owner)).toEqual([]);
+        expect(await store.listLiveRuns()).toHaveLength(1);
+        expect((await store.readWorkflow(cmd.id))?.proposalId).toBe(id);
+      },
+      60000,
+    );
+    it.skipIf(kind === 'firestore' && !emulatorHost)(
       'releases a cross-repo join once on racing completions and replays',
       async () => {
         const store = setup();

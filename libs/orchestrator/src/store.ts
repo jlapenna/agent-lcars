@@ -306,9 +306,42 @@ export interface RunRef {
   updatedAt: string;
 }
 
+/** Console owns the proposal JSON. A draft reserves one workflow id, but
+ * only the workflow transaction can mark it approved and release children. */
+export const proposalDocumentSchema = z.strictObject({
+  id: z.string(),
+  owner: z.string(),
+  workflowId: z.string(),
+  version: z.int().positive(),
+  repo: z.string(),
+  title: z.string(),
+  report: z.string().max(131072),
+  updatedAt: z.string(),
+  source: z
+    .strictObject({
+      workId: z.string(),
+      runId: z.string(),
+      repo: z.string(),
+      issue: z.int().positive().optional(),
+    })
+    .optional(),
+  approved: z.boolean(),
+});
+export type ProposalDocument = z.infer<typeof proposalDocumentSchema>;
+export type ProposalSummary = Pick<
+  ProposalDocument,
+  'id' | 'repo' | 'title' | 'updatedAt'
+>;
+
+export interface ProposalEdit {
+  id: string;
+  decide: (current?: ProposalDocument) => ProposalDocument;
+}
+
 /** The Work layer owns the plan and projection. Only live dependencies
  * participate in the next transaction or receive event wakeups. */
 export const workflowDocumentSchema = z.strictObject({
+  proposalId: z.string().optional(),
   sourceJobWorkId: z.string().optional(),
   agentPins: z
     .array(
@@ -333,15 +366,20 @@ export interface WorkflowChild extends VersionedTask {
   latest: Run;
 }
 export interface WorkflowTransaction {
+  proposalId?: string;
   id: string;
   linkedIds: readonly string[];
   decide: (
     current: WorkflowDocument | undefined,
     children: ReadonlyMap<string, WorkflowChild>,
+    draft?: ProposalDocument,
   ) => { document: WorkflowDocument; decisions: Decision[] } | undefined;
 }
 
 export interface OrchestratorStore extends IssueSnapshotReader {
+  readProposal(id: string): Promise<ProposalDocument | undefined>;
+  openProposals(owner: string): Promise<ProposalSummary[]>;
+  editProposal(input: ProposalEdit): Promise<ProposalDocument>;
   readWorkflow(id: string): Promise<WorkflowDocument | undefined>;
   recentWorkflows(
     owner: string | { scheduled: true },

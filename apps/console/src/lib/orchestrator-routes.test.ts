@@ -11,6 +11,10 @@ import {
 } from '@agent-lcars/orchestrator';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  proposalDirectory,
+  reviewProposal,
+} from '../app/work/workflows/proposal-service';
 import type { DispatchTokenProvider } from './github-app-tokens';
 import { admitGithubWork } from './github-work-admission';
 import { drainOutbox } from './orchestrator-dispatch';
@@ -23,7 +27,10 @@ import {
 } from './orchestrator-routes';
 import { type AgentDefinition, agentKey } from './repository-agent-definition';
 import { workPayloadFromGithub } from './work-from-github';
+import { workGrants } from './work-grants';
 import { providerFallbackAuthority } from './work-provider-fallback';
+import { plannerMessage } from './workflow-directory';
+import { runWorkflow } from './workflow-engine';
 
 // No env vars are set in this test environment, so `controlPlaneRepository()`
 // falls back to this deployment's default -- see deployment.ts/.test.ts.
@@ -89,6 +96,7 @@ function fixture(
         orchestrator,
         tokens,
         fetchImpl,
+        routeAgentEvent: async () => undefined,
         now: () => clock.now(),
       }),
     refreshGithubAnchorProjection: vi.fn().mockResolvedValue(undefined),
@@ -271,6 +279,174 @@ describe('GitHub issue agent profiles', () => {
     },
   );
 
+  it('turns a labeled issue into a reviewed workflow and releases only satisfied dependencies', async () => {
+    const { deps, store, orchestrator, catalog, calls } = setup();
+    const permissions = {
+      ...grant,
+      pipelines: ['claw-default', 'codex'],
+      scopes: ['work.operator', 'work.claw.admit'],
+    };
+    vi.stubEnv('AGENT_LCARS_WORK_GRANTS', JSON.stringify([permissions]));
+    const ctx: Parameters<typeof reviewProposal>[0] = {
+      runtime: deps,
+      now: () => new Date(T0),
+      grants: workGrants,
+      principal: {
+        principal: grant.principal,
+        subject: 'github:jlapenna',
+        via: 'session',
+        scopes: new Set(['work.operator', 'work.claw.admit']),
+        pipelines: permissions.pipelines,
+      },
+      agents: { list: async () => [catalog], read: deps.issueAgents!.read },
+    };
+    const issue = await handleWebhookDelivery(deps, delivery());
+    const workId = String(issue.body['workId']);
+    const claim = (pipeline: string) =>
+      store.claimQueuedRun({
+        pipelines: [pipeline],
+        now: T0,
+        claimedBy: 'fixture',
+        claimedBySubject: 'test@example.com',
+        tokenHash: 'hash',
+      });
+    const run = await claim('claw-default');
+    const source = { workId, runId: run!.runId };
+    expect(source.runId).toBe('work:' + workId + '/r1');
+    const message = String(run?.sourceRevision?.input['message']);
+    const brief = JSON.parse(
+      await plannerMessage(
+        REPO + '/planner',
+        grant.principal,
+        message,
+        ctx.agents,
+      ),
+    );
+    expect(brief).toEqual({
+      request: expect.stringContaining(REPO + '#42'),
+      availableAgents: [
+        { name: 'codex', coding: true, description: expect.any(String) },
+      ],
+    });
+    const task = {
+      key: 'inventory',
+      title: 'Inventory',
+      description: 'Check files',
+      needs: [],
+      acceptance: ['List files'],
+      agent: 'codex',
+    };
+    const proposal = {
+      version: 1,
+      title: 'Release',
+      assumptions: [],
+      questions: [],
+      tasks: [task, { ...task, key: 'review', needs: ['inventory'] }],
+    };
+    const report = JSON.stringify(proposal);
+    const complete = async (runId: string, message: string) => {
+      const result = await orchestrator.report(
+        runId,
+        { ok: true, summary: 'report', message },
+        'hash',
+      );
+      expect(isRefusal(result)).toBe(false);
+    };
+    await complete(source.runId, report);
+    expect(await reviewProposal(ctx, { source })).toEqual({});
+    const edit = { action: 'save' as const, version: 0, repo: REPO, report };
+    const saved = await reviewProposal(ctx, { source, change: edit });
+    expect(saved.draft?.source).toEqual({ ...source, repo: REPO, issue: 42 });
+    expect(await store.listLiveRuns()).toHaveLength(0);
+    const updated = {
+      ...edit,
+      version: 1,
+      report: report.replace('Check files', 'Check reviewed inventory'),
+    };
+    const resumed = { id: saved.draft!.id };
+    const revised = await reviewProposal(ctx, {
+      source: resumed,
+      change: updated,
+    });
+    expect(revised.draft?.version).toBe(2);
+    expect(await reviewProposal(ctx, { source })).toEqual(revised);
+    expect((await proposalDirectory(ctx)).drafts).toMatchObject([resumed]);
+    expect(
+      (
+        await reviewProposal(
+          { ...ctx, principal: { ...ctx.principal!, principal: 'other' } },
+          { source: resumed },
+        )
+      ).error,
+    ).toBeTruthy();
+    expect(
+      (await reviewProposal(ctx, { source, change: { ...edit, version: 1 } }))
+        .error,
+    ).toMatch(/changed/);
+    expect(
+      (
+        await reviewProposal(
+          { ...ctx, grants: () => [] },
+          {
+            source,
+            change: {
+              ...updated,
+              version: 2,
+              action: 'approve',
+              implement: [],
+            },
+          },
+        )
+      ).error,
+    ).toBeTruthy();
+    expect(await store.listLiveRuns()).toHaveLength(0);
+    const approve = () =>
+      reviewProposal(ctx, {
+        source: resumed,
+        change: { ...updated, version: 2, action: 'approve', implement: [] },
+      });
+    const [first, retry] = await Promise.all([approve(), approve()]);
+    expect(first.workflowId).toBeTruthy();
+    expect(retry).toEqual(first);
+    expect(await reviewProposal(ctx, { source })).toEqual(first);
+    expect((await proposalDirectory(ctx)).drafts).toEqual([]);
+    const id = first.workflowId!;
+    expect(await store.readWorkflow(id)).toMatchObject({
+      proposalId: resumed.id,
+      view: { steps: [{ state: 'running' }, { state: 'waiting' }] },
+    });
+    expect(await store.listLiveRuns()).toHaveLength(1);
+    const child = await claim('codex');
+    expect(child).toBeDefined();
+    expect((await store.readTask(child!.task))?.task.work.spec).toMatchObject({
+      deliverable: 'report',
+      description: expect.stringContaining('Check reviewed inventory'),
+    });
+    await complete(child!.runId, 'Inventory done');
+    const view = await runWorkflow(store, {
+      id,
+      grants: workGrants(),
+      now: new Date(T0),
+    });
+    expect(view.steps[1]?.state).toBe('running');
+    await deps.drain();
+    const last = await claim('codex');
+    expect(last?.runId).toBe(view.steps[1]?.runId);
+    await complete(last!.runId, 'Reviewed');
+    expect(
+      (
+        await runWorkflow(store, {
+          id,
+          grants: workGrants(),
+          now: new Date(T0),
+        })
+      ).state,
+    ).toBe('done');
+    expect((await store.readWorkflow(id))?.proposalId).toBe(resumed.id);
+    expect(await approve()).toEqual(first);
+    expect(await store.listLiveRuns()).toHaveLength(0);
+    expect(calls).toEqual([]);
+  });
   it('queues one pinned report, isolates issue text and coalesces only newer requests', async () => {
     const { deps, store, calls } = setup();
     const input = delivery();

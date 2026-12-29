@@ -102,6 +102,8 @@ import {
   type OpenGithubAnchorProjectionCursor,
   type OpenGithubAnchorProjectionPage,
   type OrchestratorStore,
+  proposalDocumentSchema,
+  type ProposalEdit,
   queuePriorityCursorSchema,
   queuePriorityTurnAfter,
   type RequestBinding,
@@ -231,6 +233,7 @@ class ReviewBudgetReadError extends Error {}
 
 export class FirestoreStore implements OrchestratorStore {
   readonly #firestore: Firestore;
+  readonly #proposals: CollectionReference;
   readonly #workflows: CollectionReference;
   readonly #tasks: CollectionReference;
   readonly #runs: CollectionReference;
@@ -280,6 +283,7 @@ export class FirestoreStore implements OrchestratorStore {
       .collection(`${prefix}review-budget`)
       .doc('charges');
     this.#sourceWorkIds = this.#firestore.collection(`${prefix}work-sources`);
+    this.#proposals = this.#firestore.collection(prefix + 'workflow-proposals');
     this.#workflows = this.#firestore.collection(workflowCollection(prefix));
     this.#tasks = this.#firestore.collection(`${prefix}tasks`);
     this.#runs = this.#firestore.collection(`${prefix}runs`);
@@ -361,6 +365,40 @@ export class FirestoreStore implements OrchestratorStore {
     }
   }
 
+  async readProposal(id: string) {
+    const doc = await this.#proposals.doc(id).get();
+    return doc.exists ? proposalDocumentSchema.parse(doc.data()) : undefined;
+  }
+
+  async openProposals(owner: string) {
+    const docs = await readAllPages(
+      this.#proposals
+        .where('owner', '==', owner)
+        .where('approved', '==', false)
+        .select('repo', 'title', 'updatedAt'),
+      FIRESTORE_READ_PAGE_SIZE,
+    );
+    return docs.map((doc) => ({
+      id: doc.id,
+      repo: String(doc.get('repo')),
+      title: String(doc.get('title')),
+      updatedAt: String(doc.get('updatedAt')),
+    }));
+  }
+
+  async editProposal(input: ProposalEdit) {
+    const ref = this.#proposals.doc(input.id);
+    return this.#firestore.runTransaction(async (tx) => {
+      const doc = await tx.get(ref);
+      const current = doc.exists
+        ? proposalDocumentSchema.parse(doc.data())
+        : undefined;
+      const next = input.decide(current);
+      if (next !== current) tx.set(ref, proposalDocumentSchema.parse(next));
+      return next;
+    });
+  }
+
   async readWorkflow(id: string) {
     const doc = await this.#workflows.doc(id).get();
     return doc.exists ? workflowDocumentSchema.parse(doc.data()) : undefined;
@@ -414,7 +452,15 @@ export class FirestoreStore implements OrchestratorStore {
           });
         }),
       );
-      const change = input.decide(current, children);
+      const draftRef = input.proposalId
+        ? this.#proposals.doc(input.proposalId)
+        : undefined;
+      const draft = draftRef && (await tx.get(draftRef));
+      const change = input.decide(
+        current,
+        children,
+        draft?.exists ? proposalDocumentSchema.parse(draft.data()) : undefined,
+      );
       if (!change) return current;
       for (const decision of change.decisions) {
         const anchor = decision.task.task;
@@ -444,6 +490,7 @@ export class FirestoreStore implements OrchestratorStore {
         for (const entry of [...decision.outbox, ...written.events])
           tx.set(this.#outboxRef(entry.entryId), entry);
       }
+      if (draftRef) tx.update(draftRef, { approved: true });
       tx.set(ref, workflowDocumentSchema.parse(change.document));
       return change.document;
     });

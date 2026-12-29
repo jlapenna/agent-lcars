@@ -129,6 +129,7 @@ import { workForbiddenReason } from './work-authorization';
 import { grantForPrincipal } from './work-grants';
 import { sessionsForRuns } from './work-sessions';
 import { refreshSlackWork } from './work-slack';
+import { plannerMessage } from './workflow-directory';
 
 // The telemetry document follows the session to its next run. Snapshot the
 // evidence before releasing this claim, within a bounded best-effort read.
@@ -1750,7 +1751,7 @@ export const runsRouter = os.router({
       // A repository-owned agent: the round pins the definition and message;
       // the brief carries the pinned files read back from GitHub.
       const workId = run.task.workId;
-      const agent = await agentRunBrief(
+      const pinned = await agentRunBrief(
         run.sourceRevision?.input,
         createDispatchTokenProvider(process.env, { contents: 'read' }),
       ).catch((error: unknown) => {
@@ -1763,6 +1764,15 @@ export const runsRouter = os.router({
           message: 'agent definition unavailable',
         });
       });
+      const agent = {
+        ...pinned,
+        message: await plannerMessage(
+          pinned.agent,
+          parsed.data.origin.principal,
+          pinned.message,
+          context.agents,
+        ),
+      };
       return {
         id: run.task.workId,
         spec: claw,

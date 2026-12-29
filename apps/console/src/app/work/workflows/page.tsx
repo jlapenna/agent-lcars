@@ -32,6 +32,17 @@ async function Detail({
   query,
 }: { view: WorkflowView } & Access) {
   const ctx = await context();
+  const workflow = await ctx.runtime.store.readWorkflow(view.id);
+  const proposal =
+    workflow?.proposalId && workflow.owner === ctx.principal?.principal
+      ? await ctx.runtime.store.readProposal(workflow.proposalId)
+      : undefined;
+  const source =
+    proposal?.approved &&
+    proposal.workflowId === view.id &&
+    proposal.owner === ctx.principal?.principal
+      ? proposal.source
+      : undefined;
   const { spend, inspection } = await workflowTelemetry(
     view.steps,
     isAdmin,
@@ -53,6 +64,25 @@ async function Detail({
           {view.id} · Up to {view.plan.parallelism} concurrent steps · Deadline{' '}
           {view.deadline}
         </Text>
+        {source && (
+          <Group gap="xs">
+            <Link href={'/work/' + source.workId}>
+              Planner report · {source.runId}
+            </Link>
+            {source.issue && (
+              <a
+                href={
+                  'https://github.com/' +
+                  source.repo +
+                  '/issues/' +
+                  source.issue
+                }
+              >
+                {source.repo}#{source.issue}
+              </a>
+            )}
+          </Group>
+        )}
         {view.reason && <Text>{view.reason}</Text>}
         <Outcomes view={view} now={ctx.now().getTime()} spend={spend} />
         {isAdmin && <LiveDashboard />}

@@ -103,6 +103,25 @@ credential profile and runtime before approving. Only explicit approval
 submits the reviewed plan through ordinary workflow
 creation. Viewing, editing and importing have no execution effects.
 
+### Saving and approving a proposal
+
+**Save draft** keeps the target repository, task edits, assignments and
+dependencies for the signed-in Work operator. Find saved drafts under
+**Agents and proposals** or reopen the same planner report. Each controller
+has one draft per planner run or normalized pasted report. A new planner
+round is independent. Reopening clears implementation permissions. Saving
+does not create Work. Stale edits cannot overwrite a newer revision.
+
+**Approve and start** saves the reviewed version, checks current permissions
+and the graph again, and atomically records the winning workflow with its
+initial steps. Repeating approval returns that workflow. Concurrent edits
+and conflicting approvals cannot start a second copy. Approved drafts are
+read-only. Workflow details link to the original planner Work and, for a
+signed GitHub issue request, its issue. Derive these links from stored Work
+and the report run. Never accept issue links or approval from proposal JSON.
+A pasted report has no verified origin. Drafts are private Console state and
+do not extend the public workflow creation API.
+
 ## Reading the graph
 
 Choose **Work → Workflows** to explore the example or open an existing plan.
