@@ -30,7 +30,8 @@ respective artifact facts.
   item, so no surface counts it as pending or stale.
 - `merge:*` identifies a pull request blocked by stale GitHub base data or
   a missing workflow permission on the merge App.
-- Built-in `agent:*` labels request a coding executor. On an
+- The five fixed default agents are available in every agent-enabled repository.
+  Each default `agent:*` label requests a coding executor. On an
   issue it implements the change and opens a PR. On a pull request it
   continues work on the branch. Apply one of `agent:claude`,
   `agent:codex`, `agent:opencode`, `agent:agy`, or `agent:pi`. Label-triggered admission checks the
@@ -42,11 +43,12 @@ respective artifact facts.
   on an open issue. The watched repository's `issueProfiles` map
   binds the label to one of its own `.lcars/agents/` definitions. Only
   `jlapenna/agent-lcars` declares `agent:planner` initially.
-  Built-in names are reserved. On issues, all `agent:*` labels share one
-  routing choice. A snapshot with multiple choices refuses either trigger. A profile cannot use `agent-option:cross-repo`.
-  While a profile label is present, automatic GitHub bug triage must
+  Repositories can add names but cannot replace a default. On issues,
+  all `agent:*` labels share one
+  routing choice. A snapshot with multiple choices refuses either trigger. A custom agent cannot use `agent-option:cross-repo`.
+  While a custom agent label is present, automatic GitHub bug triage must
   neither start nor publish a pending result that could request coding.
-  Profile labels have no effect on pull requests or tagged replies.
+  Custom agent labels have no effect on pull requests or tagged replies.
 - `review:*` and `review` / `/review` (pull requests only; declared fleet-wide
   since #1312 -- #567 introduced it on Agent LCARS alone, while the native
   verifier's `MODE=review` support was already fleet-wide) ask an agent to

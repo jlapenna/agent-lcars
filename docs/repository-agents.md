@@ -381,7 +381,12 @@ that runtime.
 
 ## GitHub issue agent profiles
 
-Apply `agent:planner` to an open issue in `jlapenna/agent-lcars`.
+Every agent-enabled repository starts with the [five fixed default agents](github-label-contract.md).
+Their labels select the existing coding pipelines. The optional `issueProfiles`
+map adds custom agents for issue reports. Omitting it leaves all defaults
+available. Setting `agents: false` disables both kinds of agent.
+
+To request a report, apply `agent:planner` to an open issue in `jlapenna/agent-lcars`.
 Find the resulting Work item by its agent and `owner/repo#number`. The
 planner has no tools. Its report proposes tasks with stable keys, dependencies,
 acceptance criteria and open questions. A controller reviews the proposal
@@ -393,7 +398,7 @@ To bind another agent, review its definition on the repository's default
 branch. In its `AGENT_LCARS_WATCHED_REPOS` entry in
 [apphosting.yaml](../apps/console/apphosting.yaml), set `issueProfiles` to a
 map from exact lowercase labels to local agent directory names, for example
-`{"agent:planner":"planner"}`. Omission disables profile routing.
+`{"agent:planner":"planner"}`.
 Keys must start with `agent:` followed by a lowercase letter and
 up to 43 more lowercase letters, digits or hyphens. Built-in coding labels
 are reserved. The Console rejects a profile that reuses one at startup.
@@ -402,9 +407,9 @@ that repository's [canonical label list](../config/github-labels.json)
 with label metadata for provisioning. Neither GitHub label creation nor
 the agent definition alone enables the binding.
 
-The binding selects behavior. The
-[operator profile](#profiles) still controls credentials. Only the built-in
-default profile is eligible through labels, even for callers with wider grants.
+A custom binding selects behavior. The [operator profile](#profiles) still controls
+credentials. Custom issue agents can only use `claw-default`, even for callers
+with wider grants.
 
 - Only a signed `issues.labeled` delivery for an enabled repository with an
   open issue, a source timestamp and an unambiguous [label snapshot](github-label-contract.md)
