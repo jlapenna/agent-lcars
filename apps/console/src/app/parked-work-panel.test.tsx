@@ -1,5 +1,11 @@
 import { MantineProvider } from '@mantine/core';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ParkedWorkPanel } from './parked-work-panel';
@@ -89,6 +95,29 @@ function renderPanel(
 }
 
 describe('ParkedWorkPanel', () => {
+  it('confirms only the selected stopped item and its round', async () => {
+    const { cancel } = renderPanel([
+      item({ id: 'A', title: 'First' }),
+      item({ id: 'B', title: 'Second' }),
+    ]);
+    const trigger = screen.getByRole('button', { name: 'Cancel Second' });
+    fireEvent.click(trigger);
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Cancel work?' }),
+    );
+    expect(dialog.getByText('Second')).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: 'Keep working' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(cancel).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel work' }));
+    expect(cancel).toHaveBeenCalledExactlyOnceWith({
+      id: 'B',
+      runId: 'work:B/r1',
+      state: 'parked',
+    });
+  });
+
   it('renders nothing when no item is parked', () => {
     // Not toBeEmptyDOMElement(): MantineProvider itself injects <style>
     // tags into the render container regardless of children, so "renders

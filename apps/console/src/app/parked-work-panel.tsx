@@ -3,7 +3,7 @@ import { Anchor, Group, Stack, Text } from '@mantine/core';
 
 import { ItemRow } from './item-row';
 import { OpsPanel, UNAVAILABLE } from './ops-primitives';
-import type { WorkAction } from './work/work-actions';
+import type { CancelAction, RedispatchAction } from './work/work-actions';
 
 /** Pure renderer: hidden only when no parked work is present or truncated.
  *
@@ -29,8 +29,8 @@ export function ParkedWorkPanel({
   nextPageHref?: string;
   firstPageHref?: string;
   error?: string;
-  cancel: WorkAction;
-  redispatch: WorkAction;
+  cancel: CancelAction;
+  redispatch: RedispatchAction;
   /** The row's `?sel=` preview on the page that lists it, keeping that
    *  page's filters and stopped-work page. */
   selectHrefFor: (item: WorkSummary) => string;
