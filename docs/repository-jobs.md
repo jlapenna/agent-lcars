@@ -110,6 +110,40 @@ admission. A recipe cannot install extensions, change model settings, nest jobs,
 retry, or choose a shell command. The configured worker image supplies Goose and
 the profile's tools. Runtime credentials/configuration remain Homelab-owned.
 
+## Named agents
+
+A prompt job can select an agent by name. The rest of the version 1 job
+still supplies triggers, inputs, concurrency and the result contract.
+
+```yaml
+execution:
+  agent: planner
+  prompt: ./prompt.md
+  profile: repository
+  timeout: 20m
+  maxAttempts: 1
+  resources:
+    requests: { cpu: 2, memory: 6Gi, storage: 24Gi }
+    limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
+```
+
+The five fixed names select the corresponding coding harness. Existing
+harness, script and recipe jobs are unchanged. An agent selection is exclusive
+with harness, workflow, recipe and provider fallback. A custom name selects
+the repository's own [agent](repository-agents.md#named-execution-targets).
+It accepts a background `report-v1` prompt job on the built-in `repository`
+job profile. The job allocation check remains in force. The agent runs within
+its own operator-managed runtime limits. Job secrets, administrative authority,
+cross-repository credentials and fallback profiles are unavailable to it.
+
+Both the job principal's ordinary Jobs grant and agent admission are required.
+A schedule runs under its enabled principal. The agent pin is saved with
+the reservation and participates in baseline compatibility. Each occurrence
+owns its own Work id and returns the agent report as `report.md` after
+retirement. The stricter retry policy wins. The launcher's time budget is
+the smaller of the job timeout and the runtime cap. Existing schedule, overlap,
+cancellation and idempotency rules still apply.
+
 ## Built-in jobs
 
 Several repositories often need the same job. LCARS keeps the one copy of such a
