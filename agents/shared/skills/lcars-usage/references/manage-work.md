@@ -61,17 +61,22 @@ background watcher or a promise in a comment is lost when the session closes.
      --description-file <path> --start-at 2027-01-04T09:17:00-08:00
    ```
 
-   In the description, name the issue and tell the worker to stop if the result
-   is already there, to post the result on the issue, to tick what the evidence
-   meets, to close the issue only when every box is ticked, and to change
-   nothing else.
+   A report job cannot write to GitHub, so do not ask it to. In the description,
+   name the issue and tell the worker to return its findings in the report, even
+   if the check is inconclusive, with the checklist boxes the evidence meets and
+   whether the issue can close. If the result is already on the issue, it says
+   so and stops.
 
 4. **Put the Work ID and start time on the issue**, then tell your user both.
+5. **Update the issue after the report arrives.** You or another operator
+   authorized to edit it posts the result, ticks the boxes the evidence meets
+   and closes it only when every box is ticked. The job does none of this, so
+   say on the issue who will.
 
 If the date is vague, choose one: "in a week" is seven days from now, in working
 hours. If the check depends on an event rather than a date, such as a merge, use
-`lcars watch` instead. If the first check cannot decide, the worker says so on
-the issue. It does not schedule another one.
+`lcars watch` instead. If the first check cannot decide, the report says so. The
+worker does not schedule another one.
 
 ## Answer, redispatch and cancel
 
