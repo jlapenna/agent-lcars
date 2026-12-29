@@ -63,7 +63,10 @@ beforeEach(() => {
       }),
     [`${FILES}/s1.jsonl`]: () => file('main'),
     [`${FILES}/tool-results/a%20b.txt`]: () => file('tool'),
-    [TRANSCRIPT]: () => Response.json({ files: 3 }),
+    [TRANSCRIPT]: () =>
+      mark.mock.calls.length > 0
+        ? Response.json({ files: 3 })
+        : new Response(null, { status: 409 }),
   };
 });
 afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -148,14 +151,20 @@ describe('lcars session show', () => {
 describe('lcars session delete', () => {
   it('marks the entry, then deletes the files', async () => {
     mark.mockImplementation(() => {
-      expect(requests).toEqual([]);
-      return { outcome: 'marked', sharedCopy: true, children: ['c1', 'c2'] };
+      expect(requests).toEqual([`DELETE ${TRANSCRIPT}`]);
+      return {
+        outcome: 'marked',
+        sharedCopy: true,
+        children: ['c1', 'c2'],
+        notArchived: ['s1--subagent--old'],
+      };
     });
     expect(await run('delete', ['s1'])).toBe(0);
-    expect(requests).toEqual([`DELETE ${TRANSCRIPT}`]);
+    expect(requests).toHaveLength(2);
     expect(errors[0]).toContain('Deleted 3 archived file(s)');
     expect(errors[1]).toContain('c1 c2');
-    expect(errors[2]).toContain('seven days');
+    expect(errors[2]).toContain('s1--subagent--old');
+    expect(errors[3]).toContain('seven days');
   });
 
   it.each(['unknown', 'not_archived'] as const)(
@@ -163,7 +172,7 @@ describe('lcars session delete', () => {
     async (outcome) => {
       mark.mockReturnValue({ outcome });
       expect(await run('delete', ['s1'])).toBe(1);
-      expect(requests).toEqual([]);
+      expect(requests).toHaveLength(1);
       expect(errors[0]).toContain('nothing was changed');
     },
   );
@@ -174,8 +183,23 @@ describe('lcars session delete', () => {
     expect(mark).not.toHaveBeenCalled();
   });
 
+  it('changes nothing without the right to delete', async () => {
+    answers[TRANSCRIPT] = () => new Response(null, { status: 403 });
+    expect(await run('delete', ['s1'])).toBe(1);
+    expect(errors[0]).toContain('work.operator');
+    expect(mark).not.toHaveBeenCalled();
+  });
+
+  it('counts the files that a repeated run deletes', async () => {
+    const counts = [2, 0];
+    answers[TRANSCRIPT] = () => Response.json({ files: counts.shift() });
+    expect(await run('delete', ['s1'])).toBe(0);
+    expect(errors[0]).toContain('Deleted 2 archived file(s)');
+  });
+
   it('says to run it again when the files remain', async () => {
-    answers[TRANSCRIPT] = () => new Response(null, { status: 503 });
+    answers[TRANSCRIPT] = () =>
+      new Response(null, { status: mark.mock.calls.length > 0 ? 503 : 409 });
     expect(await run('delete', ['s1'])).toBe(1);
     expect(errors[0]).toContain('Run the command again');
   });

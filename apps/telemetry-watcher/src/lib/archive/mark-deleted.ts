@@ -1,5 +1,10 @@
 import { parseTranscriptArchive } from '@agent-lcars/telemetry';
-import { FieldPath, FieldValue, Firestore } from '@google-cloud/firestore';
+import {
+  type DocumentSnapshot,
+  FieldPath,
+  FieldValue,
+  Firestore,
+} from '@google-cloud/firestore';
 
 import type { HookWriterCredentials } from '../hook/hook-config';
 
@@ -16,7 +21,20 @@ export interface MarkResult {
   /** Sessions this one started that have IDs of their own, as Codex's do. They
    * are separate sessions and keep their transcripts. */
   children?: string[];
+  /** Claude Code subagents whose runner transcripts are from before the session
+   * archive. Their entries are left as they are. */
+  notArchived?: string[];
 }
+
+const isRunner = (entry: DocumentSnapshot) =>
+  entry.get('source') === 'issue-agent';
+
+/** A runner transcript from before the session archive. Its entry is the only
+ * record of where it is. */
+const isLegacy = (entry: DocumentSnapshot) =>
+  isRunner(entry) &&
+  !!entry.get('transcriptGcsUri') &&
+  !parseTranscriptArchive(entry.get('transcriptArchive'));
 
 /** Marks a session's transcript, and those of its Claude Code subagents, as
  * deleted, so
@@ -38,19 +56,13 @@ export async function markTranscriptDeleted(
   const result = await firestore.runTransaction(
     async (transaction): Promise<MarkResult> => {
       const entry = await transaction.get(sessions.doc(sessionId));
-      const data = entry.data();
-      if (!data) return { outcome: 'unknown' };
-      const runner = data['source'] === 'issue-agent';
-      if (
-        runner &&
-        data['transcriptGcsUri'] &&
-        !parseTranscriptArchive(data['transcriptArchive'])
-      )
-        return { outcome: 'not_archived' };
+      if (!entry.exists) return { outcome: 'unknown' };
+      if (isLegacy(entry)) return { outcome: 'not_archived' };
+      const runner = isRunner(entry);
       transaction.update(entry.ref, changes(runner));
       return {
         outcome: 'marked',
-        sharedCopy: !runner && !!data['transcriptGcsUri'],
+        sharedCopy: !runner && !!entry.get('transcriptGcsUri'),
       };
     },
   );
@@ -59,12 +71,14 @@ export async function markTranscriptDeleted(
   const { docs } = await sessions
     .where(FieldPath.documentId(), '>=', prefix)
     .where(FieldPath.documentId(), '<', `${prefix}\uf8ff`)
-    .select('source')
+    .select('source', 'transcriptGcsUri', 'transcriptArchive')
     .get();
-  for (let start = 0; start < docs.length; start += BATCH) {
+  const marked = docs.filter((child) => !isLegacy(child));
+  const notArchived = docs.filter(isLegacy).map((child) => child.id);
+  for (let start = 0; start < marked.length; start += BATCH) {
     const batch = firestore.batch();
-    for (const child of docs.slice(start, start + BATCH))
-      batch.update(child.ref, changes(child.get('source') === 'issue-agent'));
+    for (const child of marked.slice(start, start + BATCH))
+      batch.update(child.ref, changes(isRunner(child)));
     await batch.commit();
   }
   const linked = await sessions
@@ -79,7 +93,11 @@ export async function markTranscriptDeleted(
           'deleted',
     )
     .map((child) => child.id);
-  return { ...result, ...(children.length > 0 && { children }) };
+  return {
+    ...result,
+    ...(children.length > 0 && { children }),
+    ...(notArchived.length > 0 && { notArchived }),
+  };
 }
 
 export function markDeletedWith(

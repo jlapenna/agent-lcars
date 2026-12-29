@@ -34,7 +34,14 @@ export interface ArchivedSessionsDeps extends Pick<
   err(line: string): void;
 }
 
-class CommandError extends Error {}
+class CommandError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 async function request(
   deps: ArchivedSessionsDeps,
@@ -62,6 +69,7 @@ async function request(
         : status === 401 || status === 403
           ? `Refused (HTTP ${status}): sign in as a Console admin${method === 'DELETE' ? ' with work.operator' : ''}.`
           : `The Console answered HTTP ${status}.`,
+    status,
   );
 }
 
@@ -148,23 +156,36 @@ async function remove(
   deps: ArchivedSessionsDeps,
   sessionId: string,
 ): Promise<void> {
-  // Before anything changes, so a missing sign-in leaves the entry alone.
-  await deps.token();
-  const { outcome, sharedCopy, children } = deps.mark(sessionId);
+  const deleteFiles = async () =>
+    z
+      .object({ files: z.number() })
+      .parse(
+        await (
+          await request(
+            deps,
+            `${encodeURIComponent(sessionId)}/transcript`,
+            'DELETE',
+          )
+        ).json(),
+      ).files;
+  let files = 0;
+  // The Console refuses an unmarked session with 409, but only after checking
+  // the sign-in. Any other refusal leaves the entry alone.
+  try {
+    // An earlier attempt had already marked it.
+    files = await deleteFiles();
+  } catch (error) {
+    if (!(error instanceof CommandError && error.status === 409)) throw error;
+  }
+  const { outcome, sharedCopy, children, notArchived } = deps.mark(sessionId);
   if (outcome === 'unknown')
     throw new CommandError('No such session in LCARS; nothing was changed.');
   if (outcome === 'not_archived')
     throw new CommandError(
       'This runner transcript is from before the session archive and cannot be deleted this way; nothing was changed.',
     );
-  let files: number;
   try {
-    const response = await request(
-      deps,
-      `${encodeURIComponent(sessionId)}/transcript`,
-      'DELETE',
-    );
-    ({ files } = z.object({ files: z.number() }).parse(await response.json()));
+    files += await deleteFiles();
   } catch (error) {
     throw new CommandError(
       `The session is marked as deleted, but its files are not deleted yet. Run the command again. ${error instanceof CommandError ? error.message : 'The Console could not be reached.'}`,
@@ -176,6 +197,10 @@ async function remove(
   if (children)
     deps.err(
       `Sessions it started are separate and were kept. Delete each one you do not want: ${children.join(' ')}`,
+    );
+  if (notArchived)
+    deps.err(
+      `Subagent transcripts from before the session archive cannot be deleted this way and were kept: ${notArchived.join(' ')}`,
     );
   if (sharedCopy)
     deps.err(
