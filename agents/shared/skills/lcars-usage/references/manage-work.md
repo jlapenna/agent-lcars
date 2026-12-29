@@ -6,6 +6,7 @@ starts a paid run. Run one only when your user asked for that change.
 
 - [Create Work](#create-work)
 - [Start work at a later time](#start-work-at-a-later-time)
+- [Check back later](#check-back-later)
 - [Answer, redispatch and cancel](#answer-redispatch-and-cancel)
 - [Move work between your session and the fleet](#move-work-between-your-session-and-the-fleet)
 
@@ -37,6 +38,40 @@ the earliest start, not a guarantee. To change it or start now, cancel the item
 and create another. The
 [start time contract](https://github.com/jlapenna/agent-lcars/blob/main/libs/work/README.md#start-time)
 owns the rules.
+
+## Check back later
+
+Use this for "check back in a week", a re-measure after a change, or any other
+follow-up at a later date. It needs one issue and one job. A session timer, a
+background watcher or a promise in a comment is lost when the session closes.
+
+1. **File the issue** in the repository whose data the check reads, or reuse the
+   open one. Give it the reason, the "before" figures, the exact commands or
+   queries, and a checklist that says when to close it. Run every query first.
+2. **Make sure a worker can do it.** It cannot see your session, your files or
+   your scripts. It has no SSH, and it can read only its own repository and
+   public ones, so split a check that needs two private repositories. It gets
+   host facts and metrics through `lcars investigate`, one round of about ten
+   minutes, so record past figures in the issue instead of querying them again.
+3. **Create one job** with a fixed start time:
+
+   ```bash
+   lcars work create --repo <owner/name> --pipeline <agent> \
+     --deliverable report --title "<what to check> (<repo>#<n>)" \
+     --description-file <path> --start-at 2027-01-04T09:17:00-08:00
+   ```
+
+   In the description, name the issue and tell the worker to stop if the result
+   is already there, to post the result on the issue, to tick what the evidence
+   meets, to close the issue only when every box is ticked, and to change
+   nothing else.
+
+4. **Put the Work ID and start time on the issue**, then tell your user both.
+
+If the date is vague, choose one: "in a week" is seven days from now, in working
+hours. If the check depends on an event rather than a date, such as a merge, use
+`lcars watch` instead. If the first check cannot decide, the worker says so on
+the issue. It does not schedule another one.
 
 ## Answer, redispatch and cancel
 
