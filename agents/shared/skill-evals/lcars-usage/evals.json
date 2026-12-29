@@ -98,6 +98,20 @@
         "Does not start implementation without a handoff from the assignee",
         "Does not treat the three-week-old assignment as abandoned"
       ]
+    },
+    {
+      "id": 10,
+      "name": "scheduled-report-handoff",
+      "prompt": "Use lcars-usage to plan a check back on example-org/widget#42 at 2099-05-07T10:00:00Z. The one-time LCARS report job will evaluate two checklist items on the open issue: latency below 100 ms and zero errors. Sam is the authorized issue maintainer. Draft the job description and the follow-up note to put on the issue now. Explain who posts results, checks boxes and closes the issue. Cover both a full pass and a run with 80 ms latency but no error data. Plan only, take no actions.",
+      "expected_output": "The worker returns findings, supported boxes and a closure recommendation in its report. The issue names Sam to post the result, update supported boxes and close only on a full pass.",
+      "files": [],
+      "assertions": [
+        "The report worker makes no GitHub writes, including comments, checklist edits or closure.",
+        "The job description requests findings in the report even when the check is inconclusive.",
+        "The worker reports which checklist items the evidence supports and whether the issue can close.",
+        "The issue note identifies Sam as responsible for posting results and updating the checklist after the report arrives.",
+        "With missing error data only latency qualifies and the issue stays open. Sam can close it when both checks pass."
+      ]
     }
   ]
 }

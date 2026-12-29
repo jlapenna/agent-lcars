@@ -170,7 +170,7 @@ export function inboxDecisionRunId(card: InboxCard): string | undefined {
     ? card.kind === 'decision' && !card.waitingOnEvent
       ? card.work.runs.at(-1)?.runId
       : undefined
-    : card.item.decisionRunId;
+    : (card.item.decisionRunId ?? card.item.diagnosticRunId);
 }
 
 export function nativeDecisionQuestion(

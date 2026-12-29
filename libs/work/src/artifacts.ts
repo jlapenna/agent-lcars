@@ -54,6 +54,7 @@ const BUILTIN_PROVIDER_ORIGINS: Readonly<Record<string, readonly string[]>> = {
     'https://outline.lan.jlapenna.net',
     'https://share.lan.jlapenna.net',
   ],
+  public: ['https://pub.jlapenna.net'],
 };
 
 /** Validates an artifact URL (`viewerUrl`, `files[].viewerUrl`, `downloadUrl`).

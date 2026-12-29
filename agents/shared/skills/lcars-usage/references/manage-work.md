@@ -6,6 +6,7 @@ starts a paid run. Run one only when your user asked for that change.
 
 - [Create Work](#create-work)
 - [Start work at a later time](#start-work-at-a-later-time)
+- [Check back later](#check-back-later)
 - [Answer, redispatch and cancel](#answer-redispatch-and-cancel)
 - [Move work between your session and the fleet](#move-work-between-your-session-and-the-fleet)
 
@@ -37,6 +38,45 @@ the earliest start, not a guarantee. To change it or start now, cancel the item
 and create another. The
 [start time contract](https://github.com/jlapenna/agent-lcars/blob/main/libs/work/README.md#start-time)
 owns the rules.
+
+## Check back later
+
+Use this for "check back in a week", a re-measure after a change, or any other
+follow-up at a later date. It needs one issue and one job. A session timer, a
+background watcher or a promise in a comment is lost when the session closes.
+
+1. **File the issue** in the repository whose data the check reads, or reuse the
+   open one. Give it the reason, the "before" figures, the exact commands or
+   queries, and a checklist that says when to close it. Run every query first.
+2. **Make sure a worker can do it.** It cannot see your session, your files or
+   your scripts. It has no SSH, and it can read only its own repository and
+   public ones, so split a check that needs two private repositories. It gets
+   host facts and metrics through `lcars investigate`, one round of about ten
+   minutes, so record past figures in the issue instead of querying them again.
+3. **Create one job** with a fixed start time:
+
+   ```bash
+   lcars work create --repo <owner/name> --pipeline <agent> \
+     --deliverable report --title "<what to check> (<repo>#<n>)" \
+     --description-file <path> --start-at 2027-01-04T09:17:00-08:00
+   ```
+
+   A report job cannot write to GitHub, so do not ask it to. In the description,
+   name the issue and tell the worker to return its findings in the report, even
+   if the check is inconclusive, with the checklist boxes the evidence meets and
+   whether the issue can close. If the result is already on the issue, it says
+   so and stops.
+
+4. **Put the Work ID and start time on the issue**, then tell your user both.
+5. **Update the issue after the report arrives.** You or another operator
+   authorized to edit it posts the result, ticks the boxes the evidence meets
+   and closes it only when every box is ticked. The job does none of this, so
+   say on the issue who will.
+
+If the date is vague, choose one: "in a week" is seven days from now, in working
+hours. If the check depends on an event rather than a date, such as a merge, use
+`lcars watch` instead. If the first check cannot decide, the report says so. The
+worker does not schedule another one.
 
 ## Answer, redispatch and cancel
 

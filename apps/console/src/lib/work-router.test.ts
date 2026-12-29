@@ -914,6 +914,26 @@ describe('claw work read and cancel rules', () => {
 });
 
 describe('items routes', () => {
+  it('refuses a stale editor even when both writes share a timestamp', async () => {
+    const ctx = context({
+      expectedProse: { title: spec.title, description: spec.description },
+    });
+    await call(ctx, 'PUT', `/items/${ID}`, { spec });
+    await ctx.runtime.orchestrator.report(`work:${ID}/r1`, { ok: false });
+    const path = `/items/${ID}`;
+    const first = { title: 'Concurrent edit', description: spec.description };
+    expect((await call(ctx, 'PATCH', path, first)).status).toBe(200);
+    expect(
+      (
+        await call(ctx, 'PATCH', path, {
+          title: spec.title,
+          description: 'Local edit',
+        })
+      ).status,
+    ).toBe(409);
+    expect((await call(ctx, 'GET', path)).json.spec).toMatchObject(first);
+  });
+
   it.each(['inbox-summary', 'handoff-summary'])(
     'exposes %s history while rejecting coding mutations',
     async (pipeline) => {
@@ -1631,8 +1651,13 @@ describe('items routes', () => {
 
     it('refuses a passed or ambiguous time without creating the item', async () => {
       const ctx = context();
+      const expired = await call(ctx, 'PUT', `/items/${ID}`, {
+        spec,
+        startAt: '2020-01-01T00:00:00Z',
+      });
+      expect(expired.status).toBe(400);
+      expect(expired.json.data).toEqual({ reason: 'START_PASSED' });
       for (const bad of [
-        '2020-01-01T00:00:00Z',
         '2099-12-28T09:47:00',
         // Year 10000, in UTC or once its lease is added, cannot be stored.
         '9999-12-31T23:59:59-08:00',

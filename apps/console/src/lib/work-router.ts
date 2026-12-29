@@ -53,6 +53,7 @@ import {
   admitAgentRun,
   AgentAdmissionError,
   agentProfiles,
+  mayAdmitClaw,
 } from './repository-agent-runs';
 import { repositoryAgentStore } from './repository-agents-runtime';
 import { scheduleRouter } from './schedule-router';
@@ -283,16 +284,6 @@ function ownsClawWork(
   );
 }
 
-function mayAdmitClaw(
-  principal: { scopes: ReadonlySet<string>; pipelines: readonly string[] },
-  pipeline: string,
-): boolean {
-  return (
-    principal.scopes.has('work.claw.admit') &&
-    principal.pipelines.includes(pipeline)
-  );
-}
-
 export const workRouter = os.router({
   issueOwner: ownerReader.issueOwner.handler(async ({ input, context }) => {
     const source = await lookupIssueSource(context, input);
@@ -484,7 +475,10 @@ export const workRouter = os.router({
       throw errors.CONFLICT({ message: result.message });
     }
     if (result.kind === 'start-passed') {
-      throw errors.BAD_REQUEST({ message: result.message });
+      throw errors.BAD_REQUEST({
+        message: result.message,
+        data: { reason: 'START_PASSED' },
+      });
     }
     return view(context, input.id, result.task);
   }),
@@ -840,6 +834,15 @@ export const workRouter = os.router({
     const stored = workPayloadSchema.safeParse(task.task.work);
     if (!stored.success)
       throw errors.CONFLICT({ message: 'Only coding work can be edited.' });
+    const expected = context.expectedProse;
+    if (
+      expected &&
+      (stored.data.spec.title !== expected.title ||
+        stored.data.spec.description !== expected.description)
+    )
+      throw errors.CONFLICT({
+        message: 'This item changed. Review the latest text before saving.',
+      });
     // Only the prose is editable: pipeline and target are granted
     // capabilities, so changing them would need the re-authorization
     // `create` performs.
@@ -853,6 +856,7 @@ export const workRouter = os.router({
           description: input.description,
         },
       },
+      task.revision,
     );
     if (isRefusal(outcome)) {
       if (outcome.reason === 'unknown-task') throw errors.NOT_FOUND();

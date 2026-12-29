@@ -331,11 +331,16 @@ lcars work create --repo jlapenna/agent-lcars --pipeline codex \
   that run, or an automatic retry or fallback of it. If it no longer allows
   creating this work, the item is canceled. A later reply or redispatch rests
   on its own requester's grant, and so do that run's retries and fallbacks.
-- A new item whose `startAt` has already passed is refused with 400. Replaying
+- A new item whose `startAt` has already passed is refused with 400
+  (`BAD_REQUEST` with `data.reason` set to `START_PASSED`). Replaying
   a create with the same id, spec and `startAt` returns the existing item at
   any time; a different or missing `startAt` conflicts with 409.
 - In New work, a start that passes during submission keeps the request and
-  offers **Start now**. A start later than a screenshot's
+  offers **Start now** only for that explicit refusal. Other definite refusals
+  offer **Edit draft** with the original time, screenshot and options, separate
+  from any newer draft. Submitting edits creates a fresh request. If creation
+  is uncertain, **Retry** replays the same IDs and payload.
+  A start later than a screenshot's
   [30-day access](../../docs/quick-task-evidence.md) is refused.
 - To change the time, or to start now, cancel the item and create another.
 - Item views carry `startAt` on that run. Until it passes, the item's state is

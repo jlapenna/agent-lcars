@@ -54,6 +54,8 @@ export interface ActionItem {
   humanNeededActions?: HumanNeededActions;
   /** Exact run associated with the decision, when backed by broker evidence. */
   decisionRunId?: string;
+  /** Failure evidence for the transcript preview, never a question to answer. */
+  diagnosticRunId?: string;
   humanDecision?: HumanDecision & { runId: string };
   lastCommentBody?: string;
   lastCommentUrl?: string;

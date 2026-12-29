@@ -1056,10 +1056,18 @@ describe('updateWork', () => {
       await orchestrator.updateWork(WORK, { spec: { title: 'second' } }),
     ).toMatchObject({ refused: true, reason: 'task-busy' });
     await orchestrator.report(`work:${WORK.workId}/r1`, { ok: false });
+    const before = await store.readTask(WORK);
     const outcome = await orchestrator.updateWork(WORK, {
       spec: { title: 'second' },
     });
     expect(isRefusal(outcome)).toBe(false);
+    expect(
+      await orchestrator.updateWork(
+        WORK,
+        { spec: { title: 'stale' } },
+        before!.revision,
+      ),
+    ).toMatchObject({ refused: true, reason: 'work-spec-mismatch' });
     expect((await store.readTask(WORK))?.task.work).toEqual({
       spec: { title: 'second' },
     });

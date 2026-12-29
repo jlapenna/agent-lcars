@@ -9,22 +9,24 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ActionItem } from '../../lib/action-items';
 import type { LogicalWork } from '../../lib/logical-work';
 import { closeIssue } from '../actions';
+import type { UpdateAction } from '../work/edit-work';
 import { type GithubItemDetail, ItemPageContent } from './item-page';
 
 // `../work/actions` and `../actions` are `'use server'` modules built on
 // `@orpc/next` and the GitHub client, whose imports only resolve under
 // Next.js's bundler; the page only passes them to its controls.
+const updateItem = vi.hoisted(() => vi.fn<UpdateAction>());
 vi.mock('../work/actions', () => ({
   getItem: vi.fn(),
   cancelItem: vi.fn(),
   redispatchItem: vi.fn(),
   replyToWorkItem: vi.fn(),
-  updateItem: vi.fn(),
+  updateItem,
 }));
 vi.mock('../actions', () => ({
   approveAndRebase: vi.fn(),
@@ -104,6 +106,14 @@ const sectionOrder = () =>
   screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 describe('native item page', () => {
+  beforeEach(({ onTestFinished }) => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ id: parkedItem.id, runId: 'work:x/r1', state: 'parked' }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+  });
   it('formats the native task description in read-only Source', () => {
     const item = {
       ...parkedItem,
@@ -179,7 +189,7 @@ describe('native item page', () => {
           />
         </MantineProvider>,
       );
-      const followUp = screen.getByRole('button', {
+      const followUp = await screen.findByRole('button', {
         name: 'Follow up',
         exact: true,
       });
@@ -261,7 +271,7 @@ describe('native item page', () => {
       'href',
       '#item-actions',
     );
-    const reply = screen.getByRole('button', { name: /Reply/i });
+    const reply = await screen.findByRole('button', { name: /Reply/i });
     expect(document.getElementById('item-actions')).toContainElement(reply);
     fireEvent.click(reply);
     expect(
@@ -272,13 +282,15 @@ describe('native item page', () => {
     expect(screen.queryByRole('link', { name: 'Go to Actions' })).toBeNull();
   });
 
-  it('renders the conversation view and a reply box for a parked item', () => {
+  it('renders the conversation view and a reply box for a parked item', async () => {
     renderDetail(parkedItem);
     // The conversation view (Task 5) replaced the raw description block --
     // round 1's human turn is the item's own description.
     expect(screen.getByText('d')).toBeInTheDocument();
     // `replyToWorkItem` is wired through, so a parked item offers a reply.
-    expect(screen.getByRole('button', { name: /Reply/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /Reply/i }),
+    ).toBeInTheDocument();
   });
 
   it('puts the conversation next to actions and deliverables before execution history', () => {
@@ -324,6 +336,53 @@ describe('native item page', () => {
     );
     expect(screen.queryByTestId('item-summary')).toBeNull();
   });
+
+  it.each(['conflict', 'exception'])(
+    'keeps the draft across a running refresh after a save %s',
+    async (failure) => {
+      const page = (state: ItemView['state']) => (
+        <MantineProvider>
+          <ItemPageContent
+            detail={{ status: 'ok', item: { ...parkedItem, state } }}
+            canViewSessions={false}
+            canOperate
+          />
+        </MantineProvider>
+      );
+      updateItem.mockClear();
+      if (failure === 'conflict') {
+        updateItem.mockResolvedValueOnce([
+          { code: 'CONFLICT', message: 'task-busy' },
+          undefined,
+        ]);
+      } else {
+        updateItem.mockRejectedValueOnce(new Error('Save interrupted'));
+      }
+      const { rerender } = render(page('parked'));
+      const edit = () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      edit();
+      fireEvent.change(screen.getByLabelText('Title'), {
+        target: { value: 'Mine' },
+      });
+      fireEvent.change(screen.getByLabelText('Description'), {
+        target: { value: 'Unsaved' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled(),
+      );
+      rerender(page('running'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+      expect(sectionOrder()).not.toContain('Source');
+      rerender(page('parked'));
+      edit();
+      expect(screen.getByLabelText('Title')).toHaveValue('Mine');
+      expect(screen.getByLabelText('Description')).toHaveValue('Unsaved');
+      expect(updateItem).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('keeps Edit and Cancel for a pipeline-restricted operator while hiding dispatch and read-only mutations', () => {
     render(
@@ -634,6 +693,8 @@ describe('GitHub item page', () => {
     expect(screen.getByTestId('item-summary-state')).toHaveTextContent(
       'parked',
     );
-    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Reply on GitHub' }),
+    ).toBeInTheDocument();
   });
 });

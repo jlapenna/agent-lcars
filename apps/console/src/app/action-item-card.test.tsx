@@ -124,6 +124,7 @@ describe('ActionItemCard', () => {
       'fetch',
       vi
         .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
         .mockResolvedValueOnce(Response.json(question))
         .mockResolvedValueOnce(
           Response.json({
@@ -152,11 +153,28 @@ describe('ActionItemCard', () => {
         },
       }),
     );
+    const reload = await screen.findByRole('button', {
+      name: 'Reload question',
+    });
+    expect(screen.queryByRole('button', { name: 'Morning' })).toBeNull();
+    vi.mocked(answerGithubDecision).mockClear();
+    vi.mocked(replyToItem).mockClear();
+    fireEvent.click(reload);
     expect(
       await screen.findByRole('button', { name: 'Answer question' }),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Morning' })).toBeNull();
 
+    expect(answerGithubDecision).not.toHaveBeenCalled();
+    expect(replyToItem).not.toHaveBeenCalled();
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([, init]) => JSON.parse(String(init?.body))),
+    ).toEqual([
+      { op: 'read', id: question.id },
+      { op: 'read', id: question.id },
+    ]);
     window.dispatchEvent(new Event('lcars:work-refresh'));
     expect(
       await screen.findByRole('button', { name: 'Morning' }),
@@ -514,13 +532,15 @@ describe('ActionItemCard', () => {
       expect(screen.queryByTestId('retrigger-button')).toBeNull();
     });
 
-    it('shows the /oc reply placeholder for an opencode-only item', () => {
+    it('names the assigned opencode agent before posting', () => {
       renderCard(
         makeItem({ labels: ['agent:opencode'] }),
         { kind: 'reply' }, // opens the reply input
       );
 
-      expect(screen.getByPlaceholderText('Reply with /oc…')).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: 'Post and hand off to opencode' }),
+      ).toBeDisabled();
     });
 
     it('offers an unlabeled PR to an agent and marks the choice as a hand-off', async () => {
@@ -532,10 +552,15 @@ describe('ActionItemCard', () => {
       expect(
         screen.queryByRole('checkbox', { name: /Start a new session/ }),
       ).toBeNull();
-      fireEvent.change(screen.getByPlaceholderText('Reply…'), {
-        target: { value: 'Fix the failing E2E checks' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Reply & dispatch' }));
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'GitHub comment' }),
+        {
+          target: { value: 'Fix the failing E2E checks' },
+        },
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Post and hand off to claude' }),
+      );
 
       await waitFor(() => {
         expect(replyToItem).toHaveBeenCalledWith(
@@ -556,10 +581,15 @@ describe('ActionItemCard', () => {
       });
       renderCard(item, { kind: 'reply' });
 
-      fireEvent.change(screen.getByPlaceholderText('Reply with /codex…'), {
-        target: { value: 'Please address this' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'GitHub comment' }),
+        {
+          target: { value: 'Please address this' },
+        },
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Post and hand off to codex' }),
+      );
 
       await waitFor(() => {
         expect(replyToItem).toHaveBeenCalledWith(
@@ -572,10 +602,12 @@ describe('ActionItemCard', () => {
       });
     });
 
-    it('shows a plain reply placeholder when no agent is selected', () => {
+    it('offers comment only when no agent is selected', () => {
       renderCard(makeItem({ labels: [] }), { kind: 'reply' });
 
-      expect(screen.getByPlaceholderText('Reply…')).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: 'Post comment' }),
+      ).toBeDisabled();
     });
   });
 
@@ -601,15 +633,24 @@ describe('ActionItemCard', () => {
       renderCard(makeItem({ kind: 'pr', labels: [] }), { kind: 'reply' });
 
       fireEvent.click(screen.getByText('@claude'));
-      fireEvent.change(screen.getByPlaceholderText('Reply…'), {
-        target: { value: 'Fix the failing E2E checks' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Reply & dispatch' }));
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'GitHub comment' }),
+        {
+          target: { value: 'Fix the failing E2E checks' },
+        },
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Post and hand off to claude' }),
+      );
 
       await waitFor(() => expect(refreshGithubSignIn).toHaveBeenCalledOnce());
       expect(screen.queryByText(/Sign out and sign in again/)).toBeNull();
       expect(
-        (screen.getByPlaceholderText('Reply…') as HTMLInputElement).value,
+        (
+          screen.getByRole('textbox', {
+            name: 'GitHub comment',
+          }) as HTMLInputElement
+        ).value,
       ).toBe('Fix the failing E2E checks');
     });
 
@@ -630,10 +671,15 @@ describe('ActionItemCard', () => {
       fireEvent.click(
         screen.getByRole('checkbox', { name: /Start a new session/ }),
       );
-      fireEvent.change(screen.getByPlaceholderText('Reply…'), {
-        target: { value: 'Fix the failing E2E checks' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Reply & dispatch' }));
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'GitHub comment' }),
+        {
+          target: { value: 'Fix the failing E2E checks' },
+        },
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Post and hand off to claude' }),
+      );
       await waitFor(() => expect(refreshGithubSignIn).toHaveBeenCalledOnce());
 
       // The round trip is a full navigation: the page loads again.
@@ -656,7 +702,9 @@ describe('ActionItemCard', () => {
       // Sent exactly once: a later render of the same card finds nothing.
       renderCard(item, { kind: 'reply' });
       await waitFor(() =>
-        expect(screen.getAllByPlaceholderText('Reply…')).toHaveLength(2),
+        expect(
+          screen.getAllByRole('textbox', { name: 'GitHub comment' }),
+        ).toHaveLength(2),
       );
       expect(replyToItem).toHaveBeenCalledTimes(2);
     });
@@ -671,10 +719,13 @@ describe('ActionItemCard', () => {
           />
         </MantineProvider>,
       );
-      fireEvent.change(screen.getByPlaceholderText('Reply…'), {
-        target: { value: 'Close this' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'GitHub comment' }),
+        {
+          target: { value: 'Close this' },
+        },
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
       await waitFor(() => expect(refreshGithubSignIn).toHaveBeenCalledOnce());
       first.unmount();
 
@@ -685,7 +736,11 @@ describe('ActionItemCard', () => {
       ).toBeTruthy();
       expect(refreshGithubSignIn).toHaveBeenCalledOnce();
       expect(
-        (screen.getByPlaceholderText('Reply…') as HTMLInputElement).value,
+        (
+          screen.getByRole('textbox', {
+            name: 'GitHub comment',
+          }) as HTMLInputElement
+        ).value,
       ).toBe('Close this');
     });
   });

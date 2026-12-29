@@ -2,8 +2,16 @@
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { QuestionProvider } from './parked-question';
+
 /** Pin a compact status panel, but let a taller update scroll with the page. */
-export function TaskStatus({ children }: { children: ReactNode }) {
+export function TaskStatus({
+  children,
+  question,
+}: {
+  children: ReactNode;
+  question?: { id: string; runId: string };
+}) {
   const panel = useRef<HTMLElement>(null);
   const [fits, setFits] = useState(false);
   useEffect(() => {
@@ -32,7 +40,9 @@ export function TaskStatus({ children }: { children: ReactNode }) {
       data-sticky={fits}
       id="task-status"
     >
-      {children}
+      <QuestionProvider id={question?.id ?? ''} runId={question?.runId}>
+        {children}
+      </QuestionProvider>
     </aside>
   );
 }

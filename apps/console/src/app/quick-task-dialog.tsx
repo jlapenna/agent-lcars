@@ -125,6 +125,7 @@ export function QuickTaskDialog({
   openInWorkspace,
   onReady,
   followUp,
+  recovery,
 }: {
   /** Passed down from the server component that already resolved
    * getWatchedRepos() - this is a client component, and AGENT_LCARS_
@@ -139,28 +140,46 @@ export function QuickTaskDialog({
   openInWorkspace?: boolean;
   onReady?: () => void;
   followUp?: QuickTaskFollowUp;
+  /** A refused submission owns its own editor, independent of later drafts. */
+  recovery?: { request: QuickTaskSubmission; localStart: string };
 }) {
   const router = useRouter();
   const [opened, setOpened] = useState(false);
-  const [localDescription, setLocalDescription] = useState('');
+  const original = recovery?.request;
+  const [localDescription, setLocalDescription] = useState(
+    original?.description ?? '',
+  );
   const description = followUp?.draft?.text ?? localDescription;
   const setDescription = followUp?.draft?.onChange ?? setLocalDescription;
-  const [screenshot, setScreenshot] = useState<File | null>(null);
-  const [source, setSource] =
-    useState<QuickTaskSourceContext>(emptySourceContext);
-  const [targetKey, setTargetKey] = useState(
-    () => initialRepoKey ?? (watchedRepos[0] && repoKey(watchedRepos[0])),
+  const [screenshot, setScreenshot] = useState<File | null>(
+    original?.file ?? null,
+  );
+  const [source, setSource] = useState<QuickTaskSourceContext>(
+    original?.source ?? emptySourceContext,
+  );
+  const [targetKey, setTargetKey] = useState(() =>
+    original
+      ? repoKey(original.repository)
+      : (initialRepoKey ?? (watchedRepos[0] && repoKey(watchedRepos[0]))),
   );
   const initialized = useRef<{ scope?: string } | null>(null);
-  const [pipeline, setPipeline] = useState<AgentPipeline>('claude');
-  const [priority, setPriority] = useState<QueuePriority>('normal');
-  const [fallbackPipelines, setFallbackPipelines] = useState<AgentPipeline[]>(
-    [],
+  const [pipeline, setPipeline] = useState<AgentPipeline>(
+    original?.pipeline ?? 'claude',
   );
-  const [fileGithubIssue, setFileGithubIssue] = useState(false);
-  const [readOnlyReport, setReadOnlyReport] = useState(false);
+  const [priority, setPriority] = useState<QueuePriority>(
+    original?.priority ?? 'normal',
+  );
+  const [fallbackPipelines, setFallbackPipelines] = useState<AgentPipeline[]>(
+    original?.fallbackPipelines ?? [],
+  );
+  const [fileGithubIssue, setFileGithubIssue] = useState(
+    original?.fileGithubIssue ?? false,
+  );
+  const [readOnlyReport, setReadOnlyReport] = useState(
+    original?.deliverable === 'report',
+  );
   /** `datetime-local` value in the browser's time zone; empty starts now. */
-  const [startAt, setStartAt] = useState('');
+  const [startAt, setStartAt] = useState(recovery?.localStart ?? '');
   const startAtRef = useRef<HTMLInputElement>(null);
   const [separateTask, setSeparateTask] = useState(!followUp?.continueTask);
   const [fresh, setFresh] = useState(false);
@@ -178,6 +197,7 @@ export function QuickTaskDialog({
   // Live updates replace the watched list. Apply URL and browser defaults
   // only on entry to a scope, never over a draft's explicit target or agent.
   useEffect(() => {
+    if (original) return;
     if (initialized.current && initialized.current.scope === initialRepoKey)
       return;
     const remembered = readQuickTaskPreferences();
@@ -194,7 +214,7 @@ export function QuickTaskDialog({
         ? remembered.pipeline
         : (pipelines[0] ?? 'claude'),
     );
-  }, [initialRepoKey, watchedRepos]);
+  }, [initialRepoKey, watchedRepos, original]);
 
   const selectedRepo = watchedRepos.find((repo) => repoKey(repo) === targetKey);
   const supportedPipelines = selectedRepo
@@ -251,7 +271,9 @@ export function QuickTaskDialog({
     open();
     onReady?.();
   });
-  useEffect(() => openForActivation(), [activation]);
+  useEffect(() => {
+    if (!recovery) openForActivation();
+  }, [activation, recovery]);
 
   const submissionNotificationId = (request: QuickTaskSubmission) =>
     `quick-task:${request.requestId}`;
@@ -267,28 +289,39 @@ export function QuickTaskDialog({
   function showSubmissionFailure(
     request: QuickTaskSubmission,
     message: string,
-    /** The server refused this exact request, so no item exists. */
-    rejected = false,
+    action: 'Retry' | 'Edit draft' | 'Start now' = 'Retry',
   ): void {
-    // Its start time may have passed on the way, and then no retry of it can
-    // succeed. Keep the request, with its attachment, startable.
-    const { startAt: refusedStart, ...immediate } = request;
-    const startNow = rejected && refusedStart !== undefined;
+    let used = false;
     notifications.update({
       id: submissionNotificationId(request),
       message: (
         <Stack gap={6}>
           <Text size="sm">{message}</Text>
-          <Button
-            size="compact-xs"
-            variant="light"
-            onClick={() => {
-              notifications.update(pendingNotification(request));
-              launchSubmission(startNow ? immediate : request);
-            }}
-          >
-            {startNow ? 'Start now' : 'Retry'}
-          </Button>
+          {action === 'Edit draft' ? (
+            <QuickTaskDialog
+              watchedRepos={watchedRepos}
+              activation={activation}
+              openInWorkspace={openInWorkspace}
+              recovery={{ request, localStart: request.startAt ? startAt : '' }}
+            />
+          ) : (
+            <Button
+              size="compact-xs"
+              variant="light"
+              onClick={() => {
+                if (used) return;
+                used = true;
+                notifications.update(pendingNotification(request));
+                const { startAt: _start, ...immediate } = request;
+                launchSubmission(
+                  action === 'Start now' ? immediate : request,
+                  action === 'Retry',
+                );
+              }}
+            >
+              {action}
+            </Button>
+          )}
         </Stack>
       ),
       color: 'red',
@@ -334,9 +367,13 @@ export function QuickTaskDialog({
     }
   }
 
-  async function settleSubmission(request: QuickTaskSubmission): Promise<void> {
+  async function settleSubmission(
+    request: QuickTaskSubmission,
+    uncertain: boolean,
+  ): Promise<void> {
     try {
-      let error: { code?: string; message: string } | null | undefined;
+      let error:
+        { code?: string; message: string; data?: unknown } | null | undefined;
       if (request.file) {
         // The tracking-issue choice runs after creation in this browser;
         // the strict evidence intent rejects it as an unknown key.
@@ -376,10 +413,27 @@ export function QuickTaskDialog({
         });
       }
       if (error) {
+        // A refusal on a retry cannot rule out an earlier successful mint.
+        const expired =
+          request.startAt &&
+          error.code === 'BAD_REQUEST' &&
+          error.data &&
+          typeof error.data === 'object' &&
+          'reason' in error.data &&
+          error.data.reason === 'START_PASSED';
+        const refused =
+          error.code === 'BAD_REQUEST' ||
+          error.code === 'FORBIDDEN' ||
+          error.code === 'UNAUTHORIZED' ||
+          error.code === 'CONFLICT';
         showSubmissionFailure(
           request,
           error.message,
-          error.code === 'BAD_REQUEST',
+          uncertain || !refused
+            ? 'Retry'
+            : expired
+              ? 'Start now'
+              : 'Edit draft',
         );
         return;
       }
@@ -430,8 +484,11 @@ export function QuickTaskDialog({
     }
   }
 
-  function launchSubmission(request: QuickTaskSubmission): void {
-    startTransition(() => settleSubmission(request));
+  function launchSubmission(
+    request: QuickTaskSubmission,
+    uncertain = false,
+  ): void {
+    startTransition(() => settleSubmission(request, uncertain));
   }
 
   /** Ctrl+Enter (Cmd+Enter on Mac) submits from the description, mirroring
@@ -570,12 +627,20 @@ export function QuickTaskDialog({
     };
     resetDraft();
     close();
+    if (original) notifications.hide(submissionNotificationId(original));
     notifications.show(pendingNotification(request));
     launchSubmission(request);
   };
 
   // There is room for every option from 48em up, so nothing folds there.
   const wide = useMatches({ base: false, sm: true });
+  if (original && !opened) {
+    return (
+      <Button size="compact-xs" variant="light" onClick={open}>
+        Edit draft
+      </Button>
+    );
+  }
   const options = (
     <>
       {pipelineOptions.length > 1 && (

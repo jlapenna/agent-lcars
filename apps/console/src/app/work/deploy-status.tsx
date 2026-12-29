@@ -76,12 +76,11 @@ export async function readDeployStatus({
     ? await deployRuns([{ repo, mergeCommit: revision }])
     : [];
   const consoleRun = runs?.find((r) => r.workflow === 'deploy-console.yml');
-  const stage =
-    consoleRun?.status === 'verified'
-      ? 'Verified'
-      : runs?.some((r) => r.phase !== 'completed')
-        ? 'In progress'
-        : undefined;
+  let stage;
+  if (consoleRun?.status === 'verified') stage = 'Verified';
+  else if (consoleRun?.phase === 'completed' && consoleRun.status === 'failure')
+    stage = 'Workflow failed';
+  else if (runs?.some((r) => r.phase !== 'completed')) stage = 'In progress';
   return { prKey, repo, revision, runs, stage };
 }
 

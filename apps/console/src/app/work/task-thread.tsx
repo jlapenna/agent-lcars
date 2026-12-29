@@ -395,9 +395,11 @@ async function Conversation({
       </div>
       <h2>{title}</h2>
       <div className="desk-task-layout">
-        <TaskStatus>
+        <TaskStatus
+          question={question && { id: origin.id, runId: question.runId }}
+        >
           {question ? (
-            <ParkedQuestion id={origin.id} question={question} label={label} />
+            <ParkedQuestion question={question} label={label} />
           ) : (
             headline && (
               <div className="desk-brief" data-attention={attention}>
