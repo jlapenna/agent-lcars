@@ -64,6 +64,13 @@ export const jobOccurrenceSchema = z.strictObject({
    * set on every fallback. */
   fallbackProfiles: z.array(z.string().min(1).max(128)).max(4).optional(),
   skipped: z.boolean(),
+  agentPin: z
+    .strictObject({
+      revision: z.string().regex(/^[a-f0-9]{40}$/u),
+      digest: hash,
+      pipeline: z.string(),
+    })
+    .optional(),
   definition: jobDefinitionSchema,
   profile: jobProfileSchema,
   secretSnapshot: jobSecretSnapshotSchema.optional(),

@@ -122,6 +122,15 @@ function Graph({
   }
   const overview = (
     <>
+      {step.prompt && (
+        <div>
+          {step.prompt.title}
+          <div className={styles.meta}>
+            {step.prompt.repo} · {step.agent} · Report
+          </div>
+          <div>{step.prompt.description}</div>
+        </div>
+      )}
       {step.spec && (
         <div>
           {step.spec.title}
@@ -223,7 +232,11 @@ function Graph({
                   onClick={() => select(item.key)}
                 >
                   <strong>{item.key}</strong>
-                  <span>{item.spec?.target.repo ?? 'Linked work'}</span>
+                  <span>
+                    {item.prompt?.repo ??
+                      item.spec?.target.repo ??
+                      'Linked work'}
+                  </span>
                   <span className={styles.status}>
                     {state ? (
                       <StateMark tone={tone(state)}>{state}</StateMark>

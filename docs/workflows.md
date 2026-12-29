@@ -65,6 +65,44 @@ minute deadline (default 1440). Limits bound transaction size and work per pass.
 The immutable parent id identifies one plan. Replanning uses a new id and can
 link existing results.
 
+## Named agent steps
+
+A step may instead name an agent and provide its prompt. This creates a
+report step with the same dependency and cancellation rules.
+
+```json
+{
+  "key": "plan",
+  "agent": "planner",
+  "prompt": {
+    "repo": "jlapenna/agent-lcars",
+    "title": "Plan the migration",
+    "description": "Propose milestones and acceptance checks."
+  }
+}
+```
+
+Use exactly one of a native spec, a linked id or the agent/prompt pair.
+The five fixed agents use their own coding pipelines. Custom agents follow
+[named execution targets](repository-agents.md#named-execution-targets).
+An unavailable target blocks release. The existing report size, safety and
+same-repository restrictions apply to agent steps too.
+
+## Reviewing a proposal
+
+In Work → Workflows, consult the available agents and GitHub labels, then
+review a planner report. The version 1 proposal contains a title, assumptions,
+questions and 1–24 tasks. Each task supplies a key, title, description,
+acceptance checks, `needs` and a suggested agent. Unknown fields, missing or
+cyclic dependencies and oversized plans cannot start. The controller reviews
+assumptions and questions, edits tasks, removes steps or changes assignments
+and checks the graph. Each task starts as a report. Implementation requires
+an explicit choice of coding work. The controller selects the repository.
+Custom agents can still use their configured tools. Check their displayed
+credential profile and runtime before approving. Only explicit approval
+submits the reviewed plan through ordinary workflow
+creation. Viewing, editing and importing have no execution effects.
+
 ## Reading the graph
 
 Choose **Work → Workflows** to explore the example or open an existing plan.

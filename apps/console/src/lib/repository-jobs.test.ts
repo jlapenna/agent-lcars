@@ -14,6 +14,7 @@ import { parse as parseYaml, stringify } from 'yaml';
 import { GcsCodexAuthStore } from './codex-auth-store';
 import { releaseCodexCredentialLease } from './codex-credential-operations';
 import { deliveryCorrectionAuthorized } from './ready-delivery';
+import { REMOVED, SOURCE_FAILED } from './repository-agent-definition';
 import {
   gooseJobExecutionSchema,
   harnessJobExecutionSchema,
@@ -2108,4 +2109,225 @@ it('reserves a final-profile recovery once and rejects a stale, vetoed or supers
   expect(attempt.trigger).toBe('manual');
   expect((await retry()).workId).toBe(attempt.workId);
   expect(f.store.occurrences.size).toBe(2);
+});
+
+describe('named agent jobs', () => {
+  function prepare(agent = 'planner') {
+    const f = fixture([], 'repository');
+    const { resources } = f.definition.job.execution;
+    const manifest = {
+      ...f.definition.job,
+      execution: {
+        agent,
+        prompt: './prompt.md',
+        timeout: '10m',
+        maxAttempts: 1,
+        profile: 'repository',
+        resources,
+      },
+      result: { contract: 'report-v1', requiredArtifacts: ['report.md'] },
+    };
+    const definition = parseJobDefinition(
+      'octo/repo',
+      'a'.repeat(40),
+      'audit',
+      stringify(manifest),
+      'Plan {{ scope }}',
+    );
+    f.store.jobs.get(f.id)!.definition = definition;
+    const entry = {
+      id: 'e'.repeat(64),
+      name: agent,
+      repository: 'octo/repo',
+      enabled: true,
+      refreshedAt: '2026-10-27T06:00:00.000Z',
+      definition: {
+        name: agent,
+        repository: 'octo/repo',
+        manifest: { description: 'Plan' },
+        revision: 'f'.repeat(40),
+        digest: 'c'.repeat(64),
+        fileCount: 4,
+      },
+    };
+    f.jobs.deps.agents = { read: async () => entry };
+    f.jobs.deps.agentGrant = (principal) => ({
+      principal,
+      pipelines: ['goose', 'claw-default'],
+      subjects: ['github:joe'],
+      scopes: ['work.operator', 'work.claw.admit'],
+    });
+    const admit = () =>
+      f.jobs.admit(f.id, 'once', 'user:joe', 'manual', definition.digest);
+    return { ...f, manifest, admit, entry };
+  }
+  it('runs fixed agents through native coding jobs and rejects ambiguous selections', async () => {
+    const f = prepare('claude');
+    const occurrence = await f.admit();
+    expect(
+      (await f.native.listRuns({ workId: occurrence.workId }))[0],
+    ).toMatchObject({ pipeline: 'claude', params: { mode: 'implement' } });
+    for (const extra of [
+      { harness: 'pi' },
+      { fallbackHarnesses: ['agy'] },
+      { recipe: './recipe.yaml' },
+    ])
+      expect(
+        repositoryJobSchema.safeParse({
+          ...f.manifest,
+          execution: { ...f.manifest.execution, ...extra },
+        }).success,
+      ).toBe(false);
+  });
+  it('runs a scheduled agent under the enabling principal with no fallback', async () => {
+    vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
+    vi.stubEnv('AGENT_LCARS_WATCHED_REPOS', '[{"owner":"octo","name":"repo"}]');
+    try {
+      const f = prepare();
+      f.setTime('2026-10-28T08:00:00.000Z');
+      f.store.jobs.get(f.id)!.refreshedAt = '2026-10-28T08:00:00.000Z';
+      const drain = vi.spyOn(f.jobs.deps.runtime, 'drain');
+      expect(await f.jobs.tick()).toEqual([]);
+      const active = f.store.jobs.get(f.id)!.active!;
+      const saved = (await f.store.readOccurrence(active))!;
+      expect(saved).toMatchObject({
+        principal: 'user:joe',
+        trigger: 'schedule',
+      });
+      expect(drain).toHaveBeenCalledTimes(1);
+      const task = (await f.native.readTask({ workId: saved.workId }))!.task;
+      expect(task.work).toMatchObject({
+        origin: { principal: 'user:joe', channel: 'cron' },
+        spec: { agent: 'octo/repo/planner' },
+      });
+      expect(task.providerRouting).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it.each(['changed', 'removed'])(
+    'retires a %s agent reservation without dispatch or a permanent overlap lock',
+    async (change) => {
+      vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
+      vi.stubEnv(
+        'AGENT_LCARS_WATCHED_REPOS',
+        '[{"owner":"octo","name":"repo"}]',
+      );
+      try {
+        const f = prepare();
+        const mint = vi
+          .spyOn(f.jobs, 'mint')
+          .mockRejectedValueOnce(new Error('interrupted'));
+        await expect(f.admit()).rejects.toThrow('interrupted');
+        mint.mockRestore();
+        const job = f.store.jobs.get(f.id)!;
+        const saved = await f.store.readOccurrence(job.active!);
+        f.jobs.deps.agents = {
+          read: async () => ({
+            ...f.entry,
+            enabled: false,
+            error: SOURCE_FAILED,
+          }),
+        };
+        await expect(f.jobs.reconcile(job)).rejects.toThrow(
+          /no longer authorized/,
+        );
+        expect(f.store.jobs.get(f.id)?.active).toBe(saved!.id);
+        f.jobs.deps.agents = {
+          read: async () =>
+            change === 'removed'
+              ? { ...f.entry, enabled: false, error: REMOVED }
+              : {
+                  ...f.entry,
+                  definition: {
+                    ...f.entry.definition,
+                    digest: 'b'.repeat(64),
+                    manifest: {
+                      description: 'Replacement',
+                      profile: 'unauthorized',
+                    },
+                  },
+                },
+        };
+        await f.jobs.reconcile(job);
+        expect(f.store.jobs.get(f.id)?.active).toBeUndefined();
+        expect((await f.store.readOccurrence(saved!.id))?.successful).toBe(
+          false,
+        );
+        expect(await f.native.listRuns({ workId: saved!.workId })).toHaveLength(
+          0,
+        );
+        expect(
+          (await f.native.readTask({ workId: saved!.workId }))?.task.closedAt,
+        ).toBeDefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+  it('pins a custom job and replays the same reservation without giving it job credentials', async () => {
+    vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
+    vi.stubEnv('AGENT_LCARS_WATCHED_REPOS', '[{"owner":"octo","name":"repo"}]');
+    try {
+      const f = prepare();
+      f.entry.enabled = false;
+      await expect(f.admit()).rejects.toThrow(/unavailable/);
+      f.entry.enabled = true;
+      const grant = f.jobs.deps.agentGrant;
+      f.jobs.deps.agentGrant = () => undefined;
+      await expect(f.admit()).rejects.toThrow(/admission grant/);
+      f.jobs.deps.agentGrant = grant!;
+      const occurrence = await f.admit();
+      expect(jobOccurrenceSchema.parse(occurrence).agentPin).toMatchObject({
+        revision: f.entry.definition.revision,
+      });
+      expect((await f.admit()).workId).toBe(occurrence.workId);
+      const runs = await f.native.listRuns({ workId: occurrence.workId });
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({
+        pipeline: 'claw-default',
+        params: {
+          mode: 'claw',
+          jobOccurrence: occurrence.id,
+          maxAttempts: '1',
+          timeoutMinutes: '10',
+        },
+        sourceRevision: {
+          input: {
+            message: expect.stringContaining('Plan inventory'),
+            digest: f.entry.definition.digest,
+            agent: 'octo/repo/planner',
+          },
+        },
+      });
+      expect(runs[0]?.params).not.toHaveProperty('jobSecrets');
+      const { task, revision } = (await f.native.readTask({
+        workId: occurrence.workId,
+      }))!;
+      delete task.activeRunId;
+      await f.native.apply({
+        expectedRevision: revision,
+        decision: {
+          task,
+          run: {
+            ...runs[0]!,
+            state: 'finished',
+            result: {
+              ok: true,
+              summary: 'report',
+              message: 'Ready for review',
+            },
+          },
+          outbox: [],
+        },
+      });
+      await f.jobs.reconcile(f.store.jobs.get(f.id)!);
+      expect(await f.store.readOccurrence(occurrence.id)).toMatchObject({
+        successful: true,
+        artifact: { artifacts: { 'report.md': 'Ready for review' } },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

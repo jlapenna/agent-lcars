@@ -21503,6 +21503,30 @@
                                 "failure"
                               ]
                             },
+                            "agent": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                            },
+                            "prompt": {
+                              "type": "object",
+                              "properties": {
+                                "repo": {
+                                  "type": "string",
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": ["repo", "title", "description"],
+                              "additionalProperties": false
+                            },
                             "spec": {
                               "type": "object",
                               "properties": {
@@ -21664,6 +21688,30 @@
                                   "settled",
                                   "failure"
                                 ]
+                              },
+                              "agent": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                              },
+                              "prompt": {
+                                "type": "object",
+                                "properties": {
+                                  "repo": {
+                                    "type": "string",
+                                    "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": ["repo", "title", "description"],
+                                "additionalProperties": false
                               },
                               "spec": {
                                 "type": "object",
@@ -22047,6 +22095,30 @@
                                   "failure"
                                 ]
                               },
+                              "agent": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                              },
+                              "prompt": {
+                                "type": "object",
+                                "properties": {
+                                  "repo": {
+                                    "type": "string",
+                                    "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": ["repo", "title", "description"],
+                                "additionalProperties": false
+                              },
                               "spec": {
                                 "type": "object",
                                 "properties": {
@@ -22424,6 +22496,34 @@
                                         "settled",
                                         "failure"
                                       ]
+                                    },
+                                    "agent": {
+                                      "type": "string",
+                                      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                                    },
+                                    "prompt": {
+                                      "type": "object",
+                                      "properties": {
+                                        "repo": {
+                                          "type": "string",
+                                          "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                        },
+                                        "title": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 256
+                                        },
+                                        "description": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        }
+                                      },
+                                      "required": [
+                                        "repo",
+                                        "title",
+                                        "description"
+                                      ],
+                                      "additionalProperties": false
                                     },
                                     "spec": {
                                       "type": "object",
@@ -22822,6 +22922,30 @@
                                   "settled",
                                   "failure"
                                 ]
+                              },
+                              "agent": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                              },
+                              "prompt": {
+                                "type": "object",
+                                "properties": {
+                                  "repo": {
+                                    "type": "string",
+                                    "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": ["repo", "title", "description"],
+                                "additionalProperties": false
                               },
                               "spec": {
                                 "type": "object",
