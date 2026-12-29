@@ -461,7 +461,9 @@ test.describe('native and GitHub human decisions', () => {
         .getByTestId(`queue-row-${E2E_ITEM_NUMBERS.humanNeeded}`)
         .getByRole('link')
         .click();
-      await expect(page.getByPlaceholder(/Reply/)).toBeVisible();
+      await expect(
+        page.getByRole('textbox', { name: 'GitHub comment', exact: true }),
+      ).toBeVisible();
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
