@@ -76,7 +76,14 @@ No other variable is passed. systemd starts the unit from the user manager's env
 
 It keeps running until logout or shutdown, or until it is stopped. There is no idle timeout: its main job is to receive events while no command is running, so idle time says nothing about whether it is needed. It uses about 60 MB on laforge. Where lingering is on, it survives logout but not a reboot; the next session start brings it back.
 
-To turn it off for good, run `systemctl --user mask lcars-events-agent`. systemd then refuses on-demand starts too.
+To turn it off for good, stop it and then mask it:
+
+```bash
+systemctl --user stop lcars-events-agent
+systemctl --user mask lcars-events-agent
+```
+
+Masking alone leaves a running agent delivering events and answering `lcars watch`. Once it is stopped and masked, systemd refuses on-demand starts too. Do not shorten this to `mask --now`: on an on-demand unit, that lets the next `systemd-run` start it again until the user manager is reloaded.
 
 ### Upgrades
 
@@ -119,6 +126,9 @@ Tested on laforge on 2026-12-28 with systemd 259 and throwaway units:
 | Four `systemd-run` calls at once with one unit name                  | One succeeded; three failed with "already loaded or has a fragment file" |
 | `systemd-run` over an installed, stopped service of the same name    | Refused                                                                  |
 | `systemd-run` over a masked name                                     | Refused                                                                  |
+| Stop a running on-demand unit, mask it, then `systemd-run`           | Refused                                                                  |
+| `mask --now` on a running on-demand unit, then `systemd-run`         | Starts again; refused only after `daemon-reload`                         |
+| `mask --now` on a running installed service, then start              | Refused                                                                  |
 | Does the caller's environment reach the unit?                        | No                                                                       |
 | Which control group does the unit run in?                            | Its own, not the caller's terminal                                       |
 | Install a service file while the on-demand unit runs, then `restart` | The on-demand unit keeps running                                         |
@@ -156,5 +166,5 @@ Order within phase 1: the README contract, then the agent-lcars change, then the
 
 - Unit tests cover every cell of the [trigger table](#what-starts-the-agent), a lost start race, the 10-second limit, the variables passed to the unit, and the upgrade check, including a bundle that is still being written.
 - Existing hook tests confirm that a failed or missing `lcars events ensure` never changes the hook's exit code or output. `PostToolUse` timing must not change.
-- On a real host: stop the service and run `lcars watch`; replace the CLI and see the agent restart once; mask the service and see the error.
+- On a real host: stop the service and run `lcars watch`; replace the CLI and see the agent restart once; stop and mask the service, confirm that it is inactive, then run `lcars watch` and see the "turned off" error.
 - For phase 2, on a host with no service: start from an agent session, close that session, and confirm that the agent still delivers a notice. Then run Homelab's playbook and confirm that its service took over.
