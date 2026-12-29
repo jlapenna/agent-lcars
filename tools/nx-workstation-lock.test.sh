@@ -23,7 +23,10 @@ case "$*" in
   *:test-orphan*) sleep 30 >/dev/null 2>&1 & echo $! >"$ROOT_DIR/orphan" ;;
   *:test-fail*) exit 7 ;;
 esac
-sleep "${FAKE_SECONDS:-0}"
+case "${PAIR_ROLE:-}" in
+  first) echo started >&3; read -r -t 15 <&4 || exit 1 ;;
+  second) echo started >&3 ;;
+esac
 echo end >>"$LOG"
 FAKE
 chmod +x "$root/bin/pnpm"
@@ -51,33 +54,54 @@ memory() { # host MiB, cgroup room MiB
   echo max >"$root/cgroup/agents/shell/memory.max"
 }
 order() { cut -d' ' -f1 "$LOG" | tr '\n' ' '; }
-pair() { # run two commands together
+# Hold the first fake command at "start" until both have entered, or the second
+# reports contention. Timeouts only guard against a broken wrapper hanging CI.
+mkfifo "$root/events" "$root/release"
+pair() {
+  local expected=$1 first second event
+  shift
   : >"$LOG"
-  FAKE_SECONDS=1 "$nx" "$@" 2>/dev/null &
-  FAKE_SECONDS=1 "$nx" "$@" 2>/dev/null &
-  wait
+  exec 3<>"$root/events" 4<>"$root/release"
+  PAIR_ROLE=first timeout 15 "$nx" "$@" &
+  first=$!
+  read -r -t 10 event <&3 && [ "$event" = started ] || fail "first command did not start"
+  PAIR_ROLE=second timeout 15 "$nx" "$@" 2>&3 &
+  second=$!
+  read -r -t 10 event <&3 || event="timeout"
+  echo release >&4
+  wait "$first"
+  wait "$second"
+  if [ "$expected" = serial ]; then
+    [[ "$event" == "tools/nx: waiting "* ]] || fail "expected contention, got $event"
+  else
+    [ "$event" = started ] || fail "expected second start, got $event"
+  fi
+  exec 3>&- 4>&-
 }
 
 memory 16000 2048
-pair run a:test
+pair serial run a:test
 [ "$(order)" = 'start end start end ' ] || fail "heavy commands overlapped: $(order)"
 grep -Eq 'workers=[12] parallel=[12]$' "$LOG" || fail "workers ignored the cgroup limit: $(cat "$LOG")"
-pair run a:serve
+pair concurrent run a:serve
 [ "$(order)" = 'start start end end ' ] || fail "a serve target waited: $(order)"
-CI=true pair run a:test
+CI=true pair concurrent run a:test
 [ "$(order)" = 'start start end end ' ] || fail "CI waited: $(order)"
 memory 16000 7000
-pair run-many -t lint typecheck
+pair concurrent run-many -t lint typecheck
 [ "$(order)" = 'start start end end ' ] || fail "plentiful memory allowed one command: $(order)"
 
 # A command that started beside another must not be joined once memory is short.
-mkdir -p "$XDG_CACHE_HOME/agent-lcars-nx-slots"
-flock -o "$XDG_CACHE_HOME/agent-lcars-nx-slots/2" sleep 3 &
-sleep 0.3
+# Acquire the slot synchronously in the test shell. Only the parent holds
+# it, for exactly the duration of the bounded wait.
+busy_slot() (
+  exec 7>"$XDG_CACHE_HOME/agent-lcars-nx-slots/$1"
+  flock -n 7 || fail "slot $1 was already busy"
+  NX_LOCK_WAIT_SECONDS=1 timeout 10 "$nx" run a:test 7>&- 2>"$root/err"
+  grep -q 'running without a slot' "$root/err" || fail "ignored busy slot $1"
+)
 memory 16000 2048
-NX_LOCK_WAIT_SECONDS=1 "$nx" run a:test 2>"$root/err"
-grep -q 'running without a slot' "$root/err" || fail 'low memory ignored the second slot'
-wait
+busy_slot 2
 
 # The share of memory is divided between targets, under the per-target cap.
 memory 16000 8000
@@ -106,9 +130,5 @@ status=0
 NX_LOCK_WAIT_SECONDS=2 "$nx" run a:test 2>"$root/err"
 kill "$(cat "$root/orphan")"
 [ ! -s "$root/err" ] || fail "an orphan kept the slot: $(cat "$root/err")"
-flock -o "$XDG_CACHE_HOME/agent-lcars-nx-slots/1" sleep 4 &
-sleep 0.5
-NX_LOCK_WAIT_SECONDS=1 "$nx" run a:test 2>"$root/err" || fail 'a stuck holder blocked the command'
-grep -q 'running without a slot' "$root/err" || fail 'the bounded wait was not reported'
-wait
+busy_slot 1
 echo 'nx-workstation-lock: OK'
