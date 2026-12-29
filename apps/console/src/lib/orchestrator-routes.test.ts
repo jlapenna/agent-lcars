@@ -184,7 +184,7 @@ async function claimDispatchedRun(
 }
 
 describe('GitHub issue agent profiles', () => {
-  const label = { name: 'agent-profile:planner' };
+  const label = { name: 'agent:planner' };
   const grant = {
     principal: 'user:admin',
     scopes: ['work.claw.admit'],
@@ -225,7 +225,7 @@ describe('GitHub issue agent profiles', () => {
           name: 'agent-lcars',
           issueProfiles: {
             [label.name]: 'planner',
-            'agent-profile:breakdown': 'planner',
+            'agent:breakdown': 'planner',
           },
         },
       ]),
@@ -308,7 +308,7 @@ describe('GitHub issue agent profiles', () => {
 
   it('binds by configured label and repository, independent of the agent name', async () => {
     const { deps, store } = setup();
-    const alias = { name: 'agent-profile:breakdown' };
+    const alias = { name: 'agent:breakdown' };
     const input = delivery({
       label: alias,
       issue: { ...delivery().payload.issue, labels: [alias] },
@@ -413,7 +413,7 @@ describe('GitHub issue agent profiles', () => {
   it('requires the exact binding, open issue, complete snapshot and bounded input', async () => {
     const { deps, store, calls } = setup();
     const { issue } = delivery().payload;
-    const smoke = { name: 'agent-profile:smoke' };
+    const smoke = { name: 'agent:smoke' };
     for (const override of [
       { label: smoke, issue: { ...issue, labels: [smoke] } },
       { action: 'opened' },

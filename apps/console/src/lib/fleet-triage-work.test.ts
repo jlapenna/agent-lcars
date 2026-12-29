@@ -350,7 +350,7 @@ describe('event-driven triage effects', () => {
   it('leaves a profiled GitHub bug to its agent even with a ready triage result', async () => {
     const f = await fixture();
     const entry = await f.settle(true);
-    f.source.labels.push('agent-profile:planner');
+    f.source.labels.push('agent:planner');
     expect(triageEligible(f.source)).toBe(false);
     await publishFleetTriage(f.store, entry, f.load);
     expect(github.issues.createComment).not.toHaveBeenCalled();

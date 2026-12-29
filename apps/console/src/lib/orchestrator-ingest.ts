@@ -21,9 +21,9 @@ import { getWatchedRepos } from '@/lib/watched-repos-config';
 
 import { isConsoleReply } from './console-reply-marker';
 import {
+  AGENT_LABEL_PREFIX,
   checkGithubLabelRouting,
   type GithubLabelRouting,
-  ISSUE_PROFILE_PREFIX,
   type RoutingLabelConflict,
 } from './github-routing-labels';
 import {
@@ -373,9 +373,9 @@ function interpretIssuesEvent(
   if (issue.state !== 'open') return ignore('anchor-closed');
 
   if (!label) return ignore('no-trigger-label');
+  if (!label.name.startsWith(AGENT_LABEL_PREFIX))
+    return ignore('no-trigger-label');
   const pipeline = AGENT_LABELS.get(label.name);
-  const profile = label.name.startsWith(ISSUE_PROFILE_PREFIX);
-  if (!pipeline && !profile) return ignore('no-trigger-label');
   const labelRouting: GithubLabelRouting = {
     issue: true,
     mode: 'implement',

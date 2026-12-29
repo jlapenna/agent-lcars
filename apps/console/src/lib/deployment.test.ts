@@ -211,9 +211,9 @@ describe('deployment config', () => {
 
     it.each([
       { 'agent:codex': 'planner' },
-      { 'agent-profile:planner': 'other/repo/agent' },
-      { 'agent-profile:': 'planner' },
-      ['agent-profile:planner'],
+      { 'agent:planner': 'other/repo/agent' },
+      { 'agent:': 'planner' },
+      ['agent:planner'],
     ])('rejects invalid issue profile bindings %j', (issueProfiles) => {
       process.env['AGENT_LCARS_CONTROL_PLANE_REPOSITORIES'] =
         'jlapenna/agent-lcars';

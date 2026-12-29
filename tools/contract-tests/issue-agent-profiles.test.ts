@@ -27,7 +27,7 @@ it('provisions every bound issue label and keeps the local planner on the no-too
   const home = watched.find(
     ({ owner, name }) => owner === 'jlapenna' && name === 'agent-lcars',
   );
-  const planner = home?.issueProfiles?.['agent-profile:planner'];
+  const planner = home?.issueProfiles?.['agent:planner'];
   expect(planner).toBe('planner');
   const directory = `.lcars/agents/${planner}`;
   const agent = parse(read(`${directory}/agent.yaml`));

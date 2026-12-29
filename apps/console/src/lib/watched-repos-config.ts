@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { AGENT_LABELS } from '@agent-lcars/dispatch-contracts';
 import { required } from '@agent-lcars/util-server';
 import { z } from 'zod';
 
@@ -10,7 +11,10 @@ export const WATCHED_REPOS_ENV = 'AGENT_LCARS_WATCHED_REPOS';
 
 const issueProfilesSchema = z
   .record(
-    z.string().regex(/^agent-profile:[a-z][a-z0-9-]{0,35}$/u),
+    z
+      .string()
+      .regex(/^agent:[a-z][a-z0-9-]{0,43}$/u)
+      .refine((label) => !AGENT_LABELS.has(label)),
     agentNameSchema,
   )
   .optional();
@@ -53,7 +57,7 @@ function validateWatchedRepo(entry: unknown, index: number): WatchedRepo {
   const issueProfiles = issueProfilesSchema.safeParse(record['issueProfiles']);
   if (!issueProfiles.success || (agents === false && issueProfiles.data))
     throw new Error(
-      `${WATCHED_REPOS_ENV}[${index}].issueProfiles requires enabled agents and a map of agent-profile:<slug> labels to local agent names`,
+      `${WATCHED_REPOS_ENV}[${index}].issueProfiles requires enabled agents and a map of non-reserved agent:<slug> labels to local agent names`,
     );
   return {
     owner,

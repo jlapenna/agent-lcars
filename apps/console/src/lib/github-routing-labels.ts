@@ -30,7 +30,7 @@ export interface RoutingLabelConflict {
   message: string;
 }
 
-export const ISSUE_PROFILE_PREFIX = 'agent-profile:';
+export const AGENT_LABEL_PREFIX = 'agent:';
 
 export function checkGithubLabelRouting(
   routing: GithubLabelRouting,
@@ -39,7 +39,7 @@ export function checkGithubLabelRouting(
   const choices = routing.mode === 'implement' ? AGENT_LABELS : REVIEW_LABELS;
   const isNamespaceChoice = (name: string) =>
     choices.has(name) ||
-    (routing.issue && name.startsWith(ISSUE_PROFILE_PREFIX)) ||
+    (routing.issue && name.startsWith(AGENT_LABEL_PREFIX)) ||
     (routing.mode === 'review' && name === UNIFIED_REVIEW_LABEL);
   const labels = [...new Set(routing.labels?.map((label) => label.name))]
     .filter(isNamespaceChoice)

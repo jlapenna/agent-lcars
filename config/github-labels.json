@@ -53,7 +53,7 @@
       "color": "d93f0b",
       "description": "Workflow merge requires the App grant or a protected operator merge"
     },
-    "agent-profile:planner": {
+    "agent:planner": {
       "color": "5319e7",
       "description": "Ask the issue planner for proposed tasks and dependencies in LCARS Work"
     },
@@ -239,7 +239,7 @@
         "status:ledger",
         "merge:stale-base-detected",
         "merge:workflow-permission-required",
-        "agent-profile:planner",
+        "agent:planner",
         "agent:claude",
         "agent:codex",
         "agent:opencode",
