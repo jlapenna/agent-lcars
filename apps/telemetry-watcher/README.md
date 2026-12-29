@@ -89,14 +89,15 @@ work only when their condition holds. Operator `work` commands send the run
 token, which the Work API accepts only from an
 [administrative job](../../docs/repository-jobs.md#administrative-jobs):
 
-| Command                                             | Works in a run when                                           |
-| --------------------------------------------------- | ------------------------------------------------------------- |
-| `session title`, `session status`                   | Always                                                        |
-| `artifact register`, `artifact list`                | Always                                                        |
-| `watch`, `watches`, `unwatch`                       | The run belongs to native Work, in a mode an event can resume |
-| `artifact publish outline`, `artifact feedback`     | The run was granted `OUTLINE_AGENT_API_KEY`                   |
-| `artifact publish garage`                           | The run was granted the `garage-rclone` file                  |
-| `work owner` and the other operator `work` commands | The run is an administrative job                              |
+| Command                                                                   | Works in a run when                                           |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `session title`, `session status`                                         | Always                                                        |
+| `artifact register`, `artifact list`                                      | Always                                                        |
+| `watch`, `watches`, `unwatch`                                             | The run belongs to native Work, in a mode an event can resume |
+| `artifact publish outline`, `artifact feedback`                           | The run was granted `OUTLINE_AGENT_API_KEY`                   |
+| `artifact publish garage`                                                 | The run was granted the `garage-rclone` file                  |
+| `artifact publish public`, `artifact unpublish`, `artifact list --public` | Never: jobs are not given the public files credential         |
+| `work owner` and the other operator `work` commands                       | The run is an administrative job                              |
 
 The help of `watch`, `artifact` and `work` states these limits, and
 `src/lib/run-commands.spec.ts` runs each command with only a run's credentials.
