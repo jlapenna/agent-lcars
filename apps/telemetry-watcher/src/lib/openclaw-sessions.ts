@@ -318,24 +318,15 @@ const activityRow = z.object({
   traceAt: z.number().nullable(),
 });
 
-const CREDENTIAL_FIELDS = new Set([
-  'access',
-  'apiKey',
-  'key',
-  'password',
-  'refresh',
-  'secret',
-  'token',
-]);
+/** What a sign-in record holds beside its secrets. `keyRef` and the like name
+ * a secret kept elsewhere. */
+const PUBLIC_FIELD = /^(?:type|provider|email|displayName|mode|\w+Ref)$/u;
 
 function credentialFields(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
   if (typeof value !== 'object' || value === null) return [];
   return Object.entries(value).flatMap(([name, field]) =>
-    typeof field === 'string'
-      ? CREDENTIAL_FIELDS.has(name)
-        ? [field]
-        : []
-      : credentialFields(field),
+    PUBLIC_FIELD.test(name) ? [] : credentialFields(field),
   );
 }
 

@@ -81,14 +81,17 @@ it('stops on a file it cannot understand, without quoting it', () => {
 it('covers what OpenClaw and OpenCode keep in their settings and databases', () => {
   write(
     '.openclaw/.env',
-    'LITELLM_KEY="ENV-VALUE"\n# note\nBASE_URL=https://example.test\n',
+    'LITELLM_KEY="ENV-VALUE"\n# note\nBASE_URL=https://example.test\n' +
+      'HOOK_URL=https://hooks.test/services/T0123456789ABCDEFGHIJ?key=QUERY-KEY\n' +
+      'DATABASE=postgres://user:DB%2FPASSWORD@db.test/x\n',
   );
   write(
     '.openclaw/openclaw.json',
     `{ // comments are allowed
       hooks: { token: 'HOOK-TOKEN' },
       "apiKey": "LITERAL-KEY", "botToken": { "source": "env", "id": "BOT_TOKEN" },
-      "password": "\${FROM_ENV}", "maxTokens": 8192 }`,
+      "password": "\${FROM_ENV}", "maxTokens": 8192, "defaultSessionKey": "hook-session",
+      servers: [{ headers: { Authorization: 'Bearer HEADER-TOKEN' }, env: { PLAIN: 'ENV-IN-CONFIG', DIR: '${home}' } }] }`,
   );
   const database = (file: string, statements: string) => {
     write(file, '');
@@ -102,6 +105,7 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
      INSERT INTO auth_profile_store VALUES ('${JSON.stringify({
        profiles: {
          a: { type: 'api_key', provider: 'provider-name', key: 'PROFILE-KEY' },
+         c: { type: 'oauth', email: 'joe@example.test', idToken: 'NEW-FIELD' },
          b: { keyRef: { source: 'env', id: 'LITELLM_KEY_NAME' } },
        },
      })}');`,
@@ -111,13 +115,29 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
     `CREATE TABLE credential (value TEXT);
      INSERT INTO credential VALUES ('{"type":"api","key":"OPENCODE-KEY-0123456789"}');`,
   );
+  write(
+    'data/opencode/auth.json',
+    JSON.stringify({ x: { key: 'MOVED-OPENCODE-KEY-0123' } }),
+  );
   expect(load().sort()).toEqual([
+    'DB%2FPASSWORD',
+    'DB/PASSWORD',
+    'ENV-IN-CONFIG',
     'ENV-VALUE',
+    'HEADER-TOKEN',
     'HOOK-TOKEN',
     'LITERAL-KEY',
+    'NEW-FIELD',
     'OPENCODE-KEY-0123456789',
     'PROFILE-KEY',
+    'QUERY-KEY',
+    'T0123456789ABCDEFGHIJ',
+    'https://hooks.test/services/T0123456789ABCDEFGHIJ?key=QUERY-KEY',
+    'postgres://user:DB%2FPASSWORD@db.test/x',
   ]);
+  expect(load({ XDG_DATA_HOME: path.join(home, 'data') })).toContain(
+    'MOVED-OPENCODE-KEY-0123',
+  );
 
   write('.local/share/opencode/opencode.db', 'damaged '.repeat(200));
   expect(() => load()).toThrow(

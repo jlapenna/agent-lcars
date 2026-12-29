@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { parseEnv } from 'node:util';
 
 import { asRecord } from '@agent-lcars/telemetry';
+import JSON5 from 'json5';
 
 import {
   HOOK_CONFIG_DIRECTORY,
@@ -15,12 +16,46 @@ import {
 } from '../opencode-export-capture';
 import { secretsInFile } from '../runner-secrets';
 
+const MIN_SECRET_LENGTH = 8;
+
 /** Where the events key is unless the environment names another file. */
 export const EVENTS_KEY = 'events-key.json';
 
-/** Values the sign-in files hold beside their secrets: addresses, and scope
- * or server names such as `user:sessions:claude_code`. */
-const NOT_A_SECRET = /^(?:https?:\/\/.*|[a-z_-]+(?::[a-z_-]+)+)$/su;
+/** Scope or server names such as `user:sessions:claude_code`. */
+const SCOPE_NAME = /^[a-z_-]+(?::[a-z_-]+)+$/su;
+
+/** What to remove for one configured value: nothing for a plain address, a
+ * scope name or a path on this host, and the parts of an address or a header
+ * that carry the secret. */
+function secretParts(value: string): string[] {
+  if (SCOPE_NAME.test(value) || value.startsWith('${')) return [];
+  if (path.isAbsolute(value) && fs.existsSync(value)) return [];
+  const header = /^(?:bearer|basic|token)\s+(\S.*)$/iu.exec(value)?.[1];
+  if (header) return [header];
+  if (!/^[a-z][a-z\d+.-]*:\/\//iu.test(value) || !URL.canParse(value))
+    return [value];
+  const url = new URL(value);
+  const parts = [
+    url.password,
+    // Some services take the key as the user name.
+    ...(url.password ? [] : [url.username]),
+    ...[...url.searchParams.values()].map(encodeURIComponent),
+    url.hash.slice(1),
+    ...url.pathname
+      .split('/')
+      .filter((segment) => /^(?=.*\d)[\w-]{20,}$/u.test(segment)),
+  ].filter((part) => part.length >= MIN_SECRET_LENGTH);
+  if (parts.length === 0) return [];
+  return [value, ...parts, ...parts.map(decoded)];
+}
+
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
 
 /** The private key alone: the rest of a service-account file is public. */
 function privateKeys(contents: string): string[] {
@@ -31,24 +66,34 @@ function privateKeys(contents: string): string[] {
 }
 
 const signIn = (contents: string) =>
-  secretsInFile(contents).filter((value) => !NOT_A_SECRET.test(value));
+  secretsInFile(contents).flatMap(secretParts);
 
-/** Values in a dotenv file. */
 const dotenvValues = (contents: string) =>
-  Object.values(parseEnv(contents)).filter(
-    (value): value is string => !!value && !NOT_A_SECRET.test(value),
+  Object.values(parseEnv(contents)).flatMap((value) =>
+    value ? secretParts(value) : [],
   );
 
-/** Values OpenClaw's configuration, which allows comments, holds in place of a
- * reference to `.env`. */
-const configuredKeys = (contents: string) =>
-  [
-    ...contents.matchAll(
-      /(?:token|secret|password|api_?key)["']?\s*:\s*(?:"([^"\n]+)"|'([^'\n]+)')/giu,
-    ),
-  ]
-    .flatMap((match) => match[1] ?? match[2] ?? [])
-    .filter((value) => !value.startsWith('${'));
+const SECRET_NAME =
+  /(?:token|secret|password|passwd|key|authorization|credentials?|cookie)$/iu;
+
+/** Secrets written into OpenClaw's settings, rather than named there and kept
+ * in `.env`: under a telling name, or any request header or environment
+ * variable. */
+function configuredSecrets(contents: string): string[] {
+  const walk = (value: unknown, secret: boolean): string[] => {
+    if (typeof value === 'string') return secret ? secretParts(value) : [];
+    if (typeof value !== 'object' || value === null) return [];
+    if (Array.isArray(value))
+      return value.flatMap((item) => walk(item, secret));
+    return Object.entries(value).flatMap(([name, item]) => {
+      // `{ source, provider, id }` names a secret kept elsewhere.
+      if (secret && 'source' in value && 'id' in value) return [];
+      const telling = SECRET_NAME.test(name) && !/sessionKey$/iu.test(name);
+      return walk(item, secret || telling || /^(?:headers|env)$/u.test(name));
+    });
+  };
+  return walk(JSON5.parse(contents), false);
+}
 
 const ghTokens = (contents: string) =>
   [...contents.matchAll(/^\s*oauth_token:\s*["']?([^\s"']+)/gmu)].flatMap(
@@ -76,6 +121,7 @@ export function loadHostSecrets(
   home: string,
 ): string[] {
   const openclaw = openclawStateDirectory(env, home);
+  const opencode = hostOpenCodeDatabase(env, home);
   const files: [string, (contents: string) => string[]][] = [
     ...[
       path.join(home, HOOK_CONFIG_DIRECTORY, HOOK_WRITER_KEY_FILE),
@@ -98,6 +144,7 @@ export function loadHostSecrets(
       signIn,
     ],
     [path.join(home, '.local/share/opencode/auth.json'), signIn],
+    [path.join(path.dirname(opencode), 'auth.json'), signIn],
     [
       path.join(home, '.gemini/antigravity-cli/antigravity-oauth-token'),
       signIn,
@@ -106,7 +153,7 @@ export function loadHostSecrets(
     [path.join(home, '.pi/agent/auth.json'), signIn],
     [path.join(home, '.config/gh/hosts.yml'), ghTokens],
     [path.join(openclaw, '.env'), dotenvValues],
-    [path.join(openclaw, 'openclaw.json'), configuredKeys],
+    [path.join(openclaw, 'openclaw.json'), configuredSecrets],
     [
       path.join(openclaw, 'credentials/browser-extension-relay.secret'),
       secretsInFile,
@@ -119,14 +166,12 @@ export function loadHostSecrets(
     const values = readSecrets(file, read);
     if (!values)
       throw new Error(`sign-in file cannot be read: ${path.basename(file)}`);
-    for (const value of values) if (value.length >= 8) secrets.add(value);
+    for (const value of values)
+      if (value.length >= MIN_SECRET_LENGTH) secrets.add(value);
   }
   for (const [name, read] of [
-    ['OpenClaw', () => openclawSignIns(openclaw)],
-    [
-      'OpenCode',
-      () => openCodeSignIns(hostOpenCodeDatabase(env, home)).flatMap(signIn),
-    ],
+    ['OpenClaw', () => openclawSignIns(openclaw).flatMap(secretParts)],
+    ['OpenCode', () => openCodeSignIns(opencode).flatMap(signIn)],
   ] as const) {
     let values: string[];
     try {
@@ -135,7 +180,7 @@ export function loadHostSecrets(
       throw new Error(`sign-in file cannot be read: ${name} database`);
     }
     for (const value of values)
-      if (value.length >= 8 && !NOT_A_SECRET.test(value)) secrets.add(value);
+      if (value.length >= MIN_SECRET_LENGTH) secrets.add(value);
   }
   return [...secrets];
 }
