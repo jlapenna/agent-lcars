@@ -54,6 +54,15 @@ dismissal and refusal. Advance the review queue only on admission. Keep
 delivery evidence below the decision and retire the prompt on a new run
 even if GitHub's label still says it needs a human.
 
+**Reply on GitHub.** In Full details, Work and Inbox, label the action
+“Reply on GitHub” and the field “GitHub comment”. Before submission show
+`owner/repo#number` and explain that everyone who can read the issue or pull
+request can see the comment under the operator's GitHub identity. Use
+“Post comment” for a comment alone and “Post and hand off to [agent]” for
+an assigned or selected agent. Update the label as the selection changes.
+Posting precedes the handoff request. Keep “Answer agent” and native replies
+separate from this action.
+
 **Progress.** For each observed pull request show implementation,
 review, checks, merge and deployment together. Unknown or partial evidence
 stays explicit. After merge, an admin can request a fresh deployment lookup
