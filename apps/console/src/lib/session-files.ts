@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { logger } from '@agent-lcars/logging';
 import {
   type AvailableTranscriptArchive,
-  isSessionAgent,
+  parseArchiveName,
   parseClaudeSubagentPath,
   sessionArchiveBucketName,
 } from '@agent-lcars/telemetry';
@@ -48,18 +48,16 @@ async function sessionFolder(sessionId: string): Promise<SessionFolder> {
     throw new SessionFilesError(archive?.status === 'deleted');
   const { mainFile, folder } = archive;
   const root = `gs://${sessionArchiveBucketName(getProjectId())}/`;
-  const [kind, place, agent, owner, end, ...rest] = folder.startsWith(root)
-    ? folder.slice(root.length).split('/')
-    : [];
+  const parsed = folder.startsWith(root)
+    ? parseArchiveName(folder.slice(root.length))
+    : undefined;
+  if (!parsed) throw new SessionFilesError(false);
+  const { kind, place, agent } = parsed;
+  const [owner, end, ...rest] = parsed.path;
   const ownsFolder = owner === sessionId;
   const beside = `${root}runs/${place}/${agent}/`;
   const resumeFile = `${beside}${sessionId}.export.json`;
-  const isWriterLayout =
-    !!place &&
-    isSessionAgent(agent) &&
-    !!owner &&
-    end === '' &&
-    rest.length === 0;
+  const isWriterLayout = !!owner && end === '' && rest.length === 0;
   const isOwnMainFile =
     kind === 'hosts'
       ? mainFile.startsWith(folder) &&

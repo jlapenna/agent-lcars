@@ -456,8 +456,8 @@ export async function openTranscriptFile(uri: string): Promise<
   };
 }
 
-/** Deletes every archived file of a session and its Claude Code subagents, wherever a host
- * or a run stored it. Returns how many there were. */
+/** Deletes every archived file of a session and its Claude Code subagents,
+ * wherever a host or a run stored it. Returns how many there were. */
 export async function deleteArchivedSession(
   sessionId: string,
 ): Promise<number> {
@@ -470,9 +470,9 @@ export async function deleteArchivedSession(
   const found = new Map<string, File>();
   // Wider than needed; the exact match is below.
   for (const matchGlob of [
-    `*/*/*/${owner}*`,
-    `*/*/*/${owner}*/**`,
-    `*/*/*/subagents/${owner}*`,
+    `runs/**/${owner}*`,
+    `runs/**/${owner}*/**`,
+    `hosts/*/*/${owner}*/**`,
   ]) {
     const [files] = await bucket.getFiles({ matchGlob });
     for (const file of files)

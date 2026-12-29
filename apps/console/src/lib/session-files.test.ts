@@ -26,7 +26,7 @@ import {
 } from './session-files';
 
 const HOST = 'gs://p-session-archive/hosts/laforge/claude-code/s1/';
-const RUN = 'gs://p-session-archive/runs/r/claude-code/';
+const RUN = 'gs://p-session-archive/runs/o/r#12/r1/claude-code/';
 
 let stored: Record<string, string>;
 
@@ -201,6 +201,12 @@ describe('session files', () => {
     ],
     ['every run', 'runs', 'gs://p-session-archive/runs/', `${RUN}s1.jsonl`],
     ['a whole run', 'r', 'gs://p-session-archive/runs/r/', `${RUN}s1.jsonl`],
+    [
+      'a folder inside a session',
+      's1',
+      `${RUN}s2/codex/s1/`,
+      `${RUN}s2/codex/s1.jsonl`,
+    ],
     ["an agent's sessions", 'claude-code', RUN, `${RUN}s1.jsonl`],
     [
       "a run's subagents",
