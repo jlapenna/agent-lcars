@@ -6,6 +6,7 @@ import {
   executeArtifactCommand,
 } from './lib/artifact/artifact-command';
 import { executeCommentCommand } from './lib/comment-command';
+import { executeEventsEnsureCommand } from './lib/events/start-service';
 import {
   defaultHookCommandDependencies,
   executeHookCommand,
@@ -43,6 +44,14 @@ import { defaultWorkCommandDeps, executeWorkCommand } from './lib/work-command';
 // and, for status --watch, polls), so it runs inside an IIFE instead.
 void (async () => {
   const argv = process.argv.slice(2);
+  if (argv[0] === 'events' && argv[1] === 'ensure' && argv.length === 2) {
+    process.exitCode = await executeEventsEnsureCommand({
+      env: process.env,
+      stdout: (line) => process.stdout.write(`${line}\n`),
+      stderr: (line) => process.stderr.write(`${line}\n`),
+    });
+    return;
+  }
   if (argv[0] === 'events') {
     // eslint-disable-next-line no-restricted-syntax -- loaded on demand: other `lcars` commands must not evaluate the Pub/Sub client.
     const { runEventsAgent } = await import('./lib/events/run-events-agent');

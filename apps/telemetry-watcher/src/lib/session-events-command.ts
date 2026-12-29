@@ -26,6 +26,11 @@ import {
   type LocalRequest,
   type LocalResponse,
 } from './events/local-protocol';
+import {
+  startEventsService,
+  startServiceFailure,
+  type StartServiceResult,
+} from './events/start-service';
 import { resolveSessionId } from './session-id';
 
 /**
@@ -199,6 +204,8 @@ export interface SessionEventsCommandDeps {
     socketPath: string,
     request: LocalRequest,
   ) => Promise<LocalCallResult>;
+  /** Starts the host's events agent service when nothing answers. */
+  readonly startService?: (socketPath: string) => Promise<StartServiceResult>;
   /** The Work API's fetch, for a dispatched run calling LCARS directly. */
   readonly fetch?: typeof fetch;
   /** The login gh is signed in as, for `--exclude-actors me`. */
@@ -234,6 +241,7 @@ export function defaultSessionEventsCommandDeps(
         request,
         request.op === 'subscribe' ? { timeoutMs: 120_000 } : undefined,
       ),
+    startService: startEventsService,
     fetch: globalThis.fetch,
     selfLogin: () => ghLogin(env),
   };
@@ -573,7 +581,19 @@ export async function executeSessionEventsCommand(
       'no runtime directory (XDG_RUNTIME_DIR) to find the LCARS events agent in; set LCARS_EVENTS_SOCKET',
     );
   }
-  const result = await deps.call(socketPath, request);
+  let result = await deps.call(socketPath, request);
+  if (
+    !result.ok &&
+    result.reason === 'not-running' &&
+    deps.startService &&
+    !deps.env['LCARS_EVENTS_SOCKET']?.trim()
+  ) {
+    const started = await deps.startService(socketPath);
+    if (started !== 'started')
+      return fail(startServiceFailure(started, socketPath));
+    deps.stderr('Started the LCARS events agent on this host.');
+    result = await deps.call(socketPath, request);
+  }
   if (!result.ok) return fail(unreachable(result, socketPath));
   const { response } = result;
   if (!response.ok) return fail(refused(response));
