@@ -429,9 +429,15 @@ const storedFile = ({ bucket, name, metadata }: File): StoredFile => ({
 });
 
 /** One stored file and its contents, or `undefined` when it is not there. */
-export async function openTranscriptFile(
-  uri: string,
-): Promise<(StoredFile & { open: () => Readable }) | undefined> {
+export async function openTranscriptFile(uri: string): Promise<
+  | (StoredFile & {
+      /** Changes whenever the file is replaced. */
+      version: string;
+      /** Both ends are included. */
+      open: (range?: { start: number; end: number }) => Readable;
+    })
+  | undefined
+> {
   const file = transcriptFile(uri);
   try {
     await file.getMetadata();
@@ -439,7 +445,15 @@ export async function openTranscriptFile(
     if ((error as { code?: unknown }).code === 404) return undefined;
     throw error;
   }
-  return { ...storedFile(file), open: () => file.createReadStream() };
+  const { generation } = file.metadata;
+  return {
+    ...storedFile(file),
+    version: String(generation),
+    open: (range) =>
+      file.bucket
+        .file(file.name, { generation })
+        .createReadStream({ ...range }),
+  };
 }
 
 /** Deletes every archived file of a session and its Claude Code subagents, wherever a host

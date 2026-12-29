@@ -453,8 +453,8 @@ page size, up to 500, and `--cursor` continues from the value printed at the end
 `--json` prints the Console's answer instead.
 
 `lcars session show <id>` prints the archived transcript.
-`--output <directory>` saves all of the session's files there instead, and never
-replaces one. Treat them as private.
+`--output <directory>` saves all of the session's files in that new directory
+instead, once every one is complete. Treat them as private.
 
 `lcars session delete <id>` deletes a session's archived transcript for good,
 with its Claude Code subagents'. Sessions it started that have their own IDs, as

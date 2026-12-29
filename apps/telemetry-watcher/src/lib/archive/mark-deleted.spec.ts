@@ -21,7 +21,7 @@ function database(entries: Record<string, Data>) {
   const snapshot = (id: string) => ({
     id,
     ref: id,
-    data: () => entries[id],
+    exists: id in entries,
     get: (field: string) => entries[id]?.[field],
   });
   const update = (ref: string, data: Data) => {
@@ -108,6 +108,28 @@ describe('markTranscriptDeleted', () => {
       resumeGcsUri: gone,
       renderable: gone,
     });
+  });
+
+  it('leaves and names an older runner transcript of a subagent', async () => {
+    const legacy = 's1--subagent--old';
+    const { firestore, updates } = database({
+      s1: {
+        source: 'issue-agent',
+        transcriptGcsUri: available.mainFile,
+        transcriptArchive: available,
+      },
+      [legacy]: { source: 'issue-agent', transcriptGcsUri: 'gs://old/x' },
+      's1--subagent--new': {
+        source: 'issue-agent',
+        transcriptGcsUri: available.mainFile,
+        transcriptArchive: available,
+      },
+    });
+    expect(await markTranscriptDeleted(firestore, 's1')).toMatchObject({
+      outcome: 'marked',
+      notArchived: [legacy],
+    });
+    expect(Object.keys(updates)).toEqual(['s1', 's1--subagent--new']);
   });
 
   it('changes nothing for an unknown session or an old runner transcript', async () => {

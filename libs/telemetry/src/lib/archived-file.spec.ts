@@ -41,6 +41,7 @@ describe('isArchivedFileOf', () => {
       `${RUN}/subagents/${id}.jsonl`,
       `${HOST}/subagents/agent-a1.jsonl`,
       `${HOST}/subagents/agent-a1.meta.json`,
+      `${HOST}/subagents/model-calls/log.jsonl`,
     ];
     const others = [
       `${RUN}/s1.jsonl`,
@@ -49,6 +50,7 @@ describe('isArchivedFileOf', () => {
       `${HOST}/subagents/agent-a1.b.jsonl`,
       `${HOST}/tool-results/agent-a1.jsonl`,
       'hosts/laforge/claude-code/s2/subagents/agent-a1.jsonl',
+      'hosts/laforge/claude-code/s2/subagents/model-calls/log.jsonl',
     ];
     expect(
       [...mine, ...others].filter((name) => isArchivedFileOf(id, name)),

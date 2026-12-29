@@ -57,16 +57,19 @@ export function createFirestoreStore(
     }),
   });
 
+  /** The session's entry, then that of the session it is a subagent of. */
+  const owners = (sessionId: string) => {
+    const parent = parentSessionIdOf({ sessionId });
+    return [sessionId, ...(parent ? [parent] : [])].map((id) =>
+      firestore.collection(SESSIONS_COLLECTION).doc(id),
+    );
+  };
+
   return {
-    isTranscriptDeleted: async (sessionId) => {
-      const parent = parentSessionIdOf({ sessionId });
-      const entries = await Promise.all(
-        [sessionId, ...(parent ? [parent] : [])].map((id) =>
-          firestore.collection(SESSIONS_COLLECTION).doc(id).get(),
-        ),
-      );
-      return entries.some(isDeleted);
-    },
+    isTranscriptDeleted: async (sessionId) =>
+      (await Promise.all(owners(sessionId).map((ref) => ref.get()))).some(
+        isDeleted,
+      ),
     async upsertSession(write: SessionWrite): Promise<void> {
       const { doc, clearFields, transcriptOnly } = write;
       // `clearFields` (issue #1257) maps to this SDK's own `FieldValue
@@ -79,8 +82,11 @@ export function createFirestoreStore(
       // `FieldValue` throughout.
       const ref = firestore.collection(SESSIONS_COLLECTION).doc(doc.sessionId);
       await firestore.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(ref);
-        if (isDeleted(snapshot)) return;
+        const [snapshot, parent] = await Promise.all(
+          owners(doc.sessionId).map((owner) => transaction.get(owner)),
+        );
+        if (!snapshot || isDeleted(snapshot) || (parent && isDeleted(parent)))
+          return;
         if (transcriptOnly && snapshot.exists) {
           const { liveness, transcriptArchive } = doc;
           const gone = FieldValue.delete();
