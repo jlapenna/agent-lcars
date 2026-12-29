@@ -73,8 +73,10 @@ export function ThreadHistory({ item }: { item: ItemView }) {
   return (
     <ol aria-label="Conversation" className="thread-history">
       {item.runs.map((run, index) => {
+        const clawQuestion = clawRoundQuestion(run);
+        const isReply = clawQuestion === undefined && run.reply !== undefined;
         const request =
-          clawRoundQuestion(run) ??
+          clawQuestion ??
           run.reply ??
           (index === 0
             ? (run.issue?.description ?? requestText(item.spec.description))
@@ -93,10 +95,10 @@ export function ThreadHistory({ item }: { item: ItemView }) {
             </div>
             <div className="thread-request">
               <strong>
-                {run.reply ? 'Reply' : request ? 'Request' : 'Retry'}
+                {isReply ? 'Reply' : request ? 'Request' : 'Retry'}
               </strong>
               {request &&
-                (run.reply ? (
+                (isReply ? (
                   <HumanReply text={request} />
                 ) : (
                   <ConsoleMarkdown>{request}</ConsoleMarkdown>

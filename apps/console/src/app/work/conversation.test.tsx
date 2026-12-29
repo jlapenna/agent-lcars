@@ -351,6 +351,32 @@ it('does not label an ordinary agent turn as a report', () => {
   expect(screen.queryByText('Report')).toBeNull();
 });
 
+it('preserves a recorded Claw request even when a run also contains a form reply', () => {
+  const message =
+    '{"question":"Authored source request?","values":{"count":0}}';
+  const item: ItemView = {
+    ...itemWithLiveRound,
+    runs: [
+      {
+        ...itemWithLiveRound.runs[0]!,
+        sourceRevision: {
+          key: 'revision',
+          input: { agent: 'captain', message },
+        },
+        reply: '{"question":"Later form?","values":{"count":1}}',
+      },
+    ],
+  };
+  render(
+    <MantineProvider>
+      <ThreadHistory item={item} />
+    </MantineProvider>,
+  );
+  expect(screen.getByText(message)).toBeVisible();
+  expect(screen.getByText('Request')).toBeVisible();
+  expect(screen.queryByText('Reply')).toBeNull();
+});
+
 describe('run evidence', () => {
   const withEvidence = (
     evidence: NonNullable<ItemView['runs'][number]['evidence']>,

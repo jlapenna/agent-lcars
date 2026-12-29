@@ -1913,6 +1913,28 @@ a.lcars-readout .lcars-readout__detail {
   }
 }
 
+/* Keep every window inside the frame on a narrow phone. */
+@media (max-width: 24em) {
+  .console-toolbar__segmented:has(> label:nth-child(6)) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    min-width: 0;
+  }
+  .console-toolbar__segmented:has(> label:nth-child(6)) > label {
+    justify-content: center;
+    padding-inline: var(--lcars-space-2);
+  }
+  .console-toolbar__segmented:has(> label:nth-child(6))
+    > label:nth-child(3n + 1) {
+    border-left: 0;
+  }
+  .console-toolbar__segmented:has(> label:nth-child(6))
+    > label:nth-child(n + 4) {
+    border-top: 1px solid var(--lcars-control-border);
+  }
+}
+
 /* Desktops: the toolbar band keeps the mockup's single row. Native selects size to their widest option, so they are capped, and
    segments and the find field tighten. (The Inbox's own search is narrowed
    beside its base rule below.) */
@@ -3025,12 +3047,6 @@ a.lcars-readout .lcars-readout__detail {
 
 .decision-turn dl {
   margin: var(--lcars-space-2) 0 0;
-}
-
-.decision-turn dl > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--lcars-space-2);
 }
 
 .decision-turn dt {

@@ -823,6 +823,13 @@ body[data-work-page="home"] .subnav {margin-bottom:0}
   .disclose[aria-expanded="true"] + #work-scope {display:grid;gap:12px;padding-top:8px}
   .desk-tools select.field {width:100%;max-width:none}
 }
+/* Narrow phones: a six-window segment is wider than the toolbar, so it folds to
+   three columns by two rows. Shorter segments keep their single row. */
+@media (max-width: 24em) {
+  .toolbar .seg:has(> button:nth-child(6)) { display: inline-grid; grid-template-columns: repeat(3, minmax(var(--target-min), 1fr)); }
+  .toolbar .seg:has(> button:nth-child(6)) > button:nth-child(3n + 1) { border-left: 0; }
+  .toolbar .seg:has(> button:nth-child(6)) > button:nth-child(n + 4) { border-top: 1px solid var(--hairline); }
+}
 .overview{padding:20px;overflow-wrap:anywhere}
 .overview>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(18rem,100%),1fr));gap:24px}
 .overview section a{display:block;padding-block:16px;border-top:1px solid var(--hairline);text-decoration:none}
