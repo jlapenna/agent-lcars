@@ -12,6 +12,7 @@ export async function runEventsAgent(argv: string[]): Promise<never> {
       stdout: (text) => process.stdout.write(text),
       stderr: (text) => process.stderr.write(text),
       serveMetrics,
+      ...(process.argv[1] && { bundlePath: process.argv[1] }),
       stopSignal: () =>
         new Promise((resolve) => {
           process.once('SIGTERM', () => resolve());

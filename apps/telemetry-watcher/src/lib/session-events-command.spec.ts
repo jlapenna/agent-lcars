@@ -2,6 +2,7 @@ import { ORPCError } from '@orpc/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { LocalCallResult, LocalRequest } from './events/local-protocol';
+import type { StartServiceResult } from './events/start-service';
 import {
   executeSessionEventsCommand,
   retiredSessionForm,
@@ -592,5 +593,62 @@ describe('inside a dispatched run (#3570)', () => {
   it('refuses --all in a run', async () => {
     const r = inRun(['watches', '--all'], 200, { subscriptions: [] });
     expect(await r.exit).toBe(2);
+  });
+});
+
+describe('starting a stopped events agent', () => {
+  const stopped: LocalCallResult = { ok: false, reason: 'not-running' };
+  const listed: LocalCallResult = {
+    ok: true,
+    response: { ok: true, subscriptions: [] },
+  };
+  function watches(
+    started: StartServiceResult,
+    answers: LocalCallResult[],
+    env: NodeJS.ProcessEnv = ENV,
+  ) {
+    const err: string[] = [];
+    const call = vi.fn(async () => answers.shift() ?? stopped);
+    const startService = vi.fn(async () => started);
+    const exit = executeSessionEventsCommand(['watches'], {
+      env,
+      stdout: () => undefined,
+      stderr: (line) => err.push(line),
+      call,
+      startService,
+    });
+    return { exit, err, call, startService };
+  }
+
+  it('starts the service and sends the request again', async () => {
+    const r = watches('started', [stopped, listed]);
+    expect(await r.exit).toBe(0);
+    expect(r.call).toHaveBeenCalledTimes(2);
+    expect(r.err.join()).toContain('Started the LCARS events agent');
+  });
+
+  it('says why it could not start and does not retry', async () => {
+    const r = watches('masked', [stopped]);
+    expect(await r.exit).toBe(1);
+    expect(r.call).toHaveBeenCalledTimes(1);
+    expect(r.err.join()).toContain('systemctl --user unmask');
+  });
+
+  it.each([
+    ['the agent answered', [listed], ENV],
+    [
+      'the agent is slow',
+      [{ ok: false, reason: 'timeout' } satisfies LocalCallResult],
+      ENV,
+    ],
+    [
+      'the socket is a custom one',
+      [stopped],
+      { ...ENV, LCARS_EVENTS_SOCKET: '/tmp/custom.sock' },
+    ],
+  ])('starts nothing when %s', async (_name, answers, env) => {
+    const r = watches('started', [...answers], env);
+    await r.exit;
+    expect(r.startService).not.toHaveBeenCalled();
   });
 });

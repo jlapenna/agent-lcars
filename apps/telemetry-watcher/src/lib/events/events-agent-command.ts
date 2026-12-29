@@ -33,6 +33,7 @@ import {
   readTranscriptSharingConsent,
   transcriptSharingPath,
 } from '../transcript-sharing-consent';
+import { bundleReplaced } from './bundle-watch';
 import {
   codexDaemonSocket,
   sendCodexNotice,
@@ -108,6 +109,7 @@ import {
 } from './transcript-sharing-supervisor';
 
 export const EVENTS_AGENT_USAGE = `Usage: lcars events agent
+       lcars events ensure   (start this host's agent service if it is stopped)
 
 Runs this host's event delivery agent (#3538): pulls the host's Pub/Sub
 subscription agent-events-<host>. A Claude Code, OpenCode or Pi session
@@ -405,6 +407,9 @@ export interface EventsAgentProcess {
   ) => Promise<{ close(): void }>;
   /** Resolves when the process is asked to stop. */
   readonly stopSignal: () => Promise<void>;
+  /** The program file; the agent stops when it is replaced, and its service
+   * starts the new one. */
+  readonly bundlePath?: string;
   readonly openSubscriber?: OpenPullSubscriber;
   readonly serveSocket?: typeof serveEventsSocket;
   readonly createForwarder?: (
@@ -510,6 +515,9 @@ export async function executeEventsAgentCommand(
     return 2;
   }
   const { config } = loaded;
+  const replaced = proc.bundlePath
+    ? bundleReplaced(proc.bundlePath)
+    : undefined;
   const log = jsonLineLog(proc.stdout);
   const metrics = new DeliveryMetrics();
   const server = await proc.serveMetrics(metrics, config.metricsPort);
@@ -903,8 +911,19 @@ export async function executeEventsAgentCommand(
   sharing.tick();
   const sharingTimer = setInterval(() => sharing.tick(), SHARER_TICK_MS);
 
-  await proc.stopSignal();
-  log({ level: 'info', msg: 'events agent stopping' });
+  let upgradeTimer: NodeJS.Timeout | undefined;
+  const upgraded = new Promise<'upgraded'>((resolve) => {
+    if (!replaced) return;
+    upgradeTimer = setInterval(() => {
+      if (replaced()) resolve('upgraded');
+    }, HEALTH_TICK_MS);
+  });
+  const reason = await Promise.race([
+    proc.stopSignal().then(() => 'signal' as const),
+    upgraded,
+  ]);
+  clearInterval(upgradeTimer);
+  log({ level: 'info', msg: 'events agent stopping', reason });
   clearInterval(sharingTimer);
   sharing.stop();
   stopReporting?.();
