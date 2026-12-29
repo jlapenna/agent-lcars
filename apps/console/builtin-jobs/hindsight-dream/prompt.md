@@ -9,7 +9,7 @@ Follow the shared `hindsight-dream` workflow from `jlapenna/repo-tools` and thes
    - **Never print a credential.** The Hindsight config file holds the live API token. Never `cat`, `head`, `tail`, `less`, `grep`, `sed`, `awk`, or `jq` (other than the `>/dev/null` check above) the config file, anything under `~/.hindsight`, any other credential or token file, or `env`/`printenv` output — not even with fields filtered out or deleted. `repo-hindsight-dream` reads the config itself; to diagnose a failure, report the failing command and its exit status, never the file's contents.
    - Pass `${OPENCODE_SESSION_ID:+--session-id "$OPENCODE_SESSION_ID"}` on `status`, `candidates`, and `reconcile` (`repo-hindsight-dream` also auto-detects `OPENCODE_SESSION_ID`, and `hindsight-bootstrap.sh` disables session retention for `hindsight-dream`) so this dreaming session never leaves its own transcript in the bank.
 3. **Update against current `HEAD`.**
-   - Extract the previous `Dream watermark` timestamp from the baseline report below when present; run `status --json` and `candidates --json` (using `--since <watermark>` when recent, or `--days 14` on first run / weekly sweep, `--limit 300`).
+   - Extract the previous `Dream watermark` timestamp from the baseline report below when present; run `status --json` and `candidates --json` (using `--since <watermark>` when recent, or `--days 14` on first run / weekly sweep, `--limit 300`). Just before `candidates`, run `date -u +%Y-%m-%dT%H:%M:%SZ | tee /tmp/dream-watermark`: that is this run's own watermark, where the next run's scan starts.
    - Verify candidate claims (`claimsWithMissingPaths`, high-proof `verifiablePathClaims`, and claims on core knowledge pages regarding {{ claims }}) against the checked-out repository at `HEAD` and read-only `gh issue view` / `gh pr view`.
    - Soft-retire contradicted or superseded raw `world`/`experience` memories with `invalidate-memory --id <uuid> --reason "<verified change + file/commit>"`, and upsert missing current rules with deterministic `retain-doc --kind correction --slug <slug> ...`. Preserve valid rejected-alternative findings and incident root-cause rationale.
 4. **Compact redundancies, ephemeral chatter, and completed initiatives.**
@@ -18,9 +18,21 @@ Follow the shared `hindsight-dream` workflow from `jlapenna/repo-tools` and thes
    - Check non-core `initiativePages`: the bank accumulates per-initiative `knowledge:feature-work` pages as initiatives ship. For initiatives whose PRs/issues are already merged/closed, broken (`chars: 0` with `lastRefreshFailedAt`), or misfiled from another repository, ensure durable architectural outcomes are captured (`retain-doc --kind initiative-outcome ...` if needed) and retire the standalone page with `retire-page`. Never retire the five core taxonomy pages.
 5. **Evolve and reconcile.**
    - Review `git log --since="3 days ago" --oneline` against stored conventions/decisions. Retain at most 1–3 concise `dream:evolution:<slug>` notes when multiple recent changes establish a durable cross-cutting pattern; write none on quiet nights.
-   - Run `reconcile --refresh-stale --max-refreshes 3 --wait-seconds 90 ${OPENCODE_SESSION_ID:+--session-id "$OPENCODE_SESSION_ID"}` exactly once, in the foreground (adding `--full-refresh <mm-id>` for at most 1–2 bloated or previously failed core pages). The 90-second wait finishes inside the shell tool's two-minute default timeout; a longer wait is killed mid-run.
+   - Run `reconcile` exactly once, in the foreground, with this command (adding `--full-refresh <mm-id>` for at most 1–2 bloated or previously failed core pages). It saves the whole output and prints what the report needs. The 90-second wait finishes inside the shell tool's two-minute default timeout; a longer wait is killed mid-run.
+
+     ```bash
+     repo-hindsight-dream reconcile --refresh-stale --max-refreshes 3 --wait-seconds 90 ${OPENCODE_SESSION_ID:+--session-id "$OPENCODE_SESSION_ID"} > /tmp/dream-reconcile.json && jq '{statsBefore, statsAfter, consolidationOperation: .actions.consolidationOperation, pageRefreshes: .actions.pageRefreshes, operationStatuses: .actions.operationStatuses}' /tmp/dream-reconcile.json
+     ```
+
    - Hindsight completes any operation that output still lists as `pending` on its own. Report it as pending, take the after metrics from that output's `statsAfter`, and do not rerun `reconcile`, sleep, or poll for completion.
-6. **Report format.** Keep the two LCARS marker lines the dispatch brief requires as the first lines of `$NATIVE_WORK_OUTCOME_FILE`. Immediately below them, start the report with `Dream watermark: <UTC ISO-8601>` and `Inspected HEAD: <40-char SHA>`, followed by before/after bank metrics, invalidated/updated memory IDs with evidence, retired initiative pages, `dream:*` notes upserted, page refresh operation statuses, and delta vs. the previous baseline.
+   - **`reconcile` ends curation; the report is the only work left.** Write it next, from what this run already recorded and that output. Do not reopen a candidate, change another memory, run `status` again, or re-check a change that succeeded. List undecided candidates in the report as left for the next run, and report counts without explaining their differences.
+6. **Report format.** Write the report body, without any LCARS marker line, to `/tmp/dream-report.md`. Start it with `Dream watermark: <UTC ISO-8601>` (the time in `/tmp/dream-watermark`, never the previous watermark) and `Inspected HEAD: <40-char SHA>`, followed by before/after bank metrics, invalidated/updated memory IDs with evidence, retired initiative pages, `dream:*` notes upserted, page refresh operation statuses, and delta vs. the previous baseline. Then run this command exactly as written. It adds the three marker lines the dispatch brief requires, so do not look them up or type the run ID yourself: a mistyped ID discards the report.
+
+   ```bash
+   { printf '<!-- agent-result:v1:report:%s -->\n<!-- attempt-claim:%s -->\n' "${ATTEMPT_ID:?}" "$ATTEMPT_ID" && cat /tmp/dream-report.md && printf '\n<!-- agent-result:v1:report-end:%s -->\n' "$ATTEMPT_ID"; } > "$NATIVE_WORK_OUTCOME_FILE"
+   ```
+
+   After any edit to the body, run it again. If the run must stop before `reconcile`, publish its report the same way.
 
 Rules for this repository, which win over the general steps above:
 
