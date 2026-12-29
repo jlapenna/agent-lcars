@@ -137,6 +137,9 @@ report at the failed attempt and label the gap without claiming success.
 Ordinary failure messages are never reports.
 
 For follow-ups, show the strongest session evidence for each attempt.
+A run on a `claw-` runtime says that its sessions are not recorded, rather than
+that its history is unknown.
+
 Distinguish a requested resume, a restored archive, activity confirming a
 resumed conversation, and a failed restore. Show a fresh start after
 provider startup, distinguishing the operator's explicit choice from a run
@@ -225,7 +228,7 @@ order; one with nothing to show is omitted:
 | Results         | Pull requests, branch, commits, artifacts and Work handoffs                                                                                         |
 | Plan            | The structured [session plan](../session-plans.md)                                                                                                  |
 | Transcript      | The recording (see "Session transcript")                                                                                                            |
-| Session details | Identity, model, usage, cost, times, host and paths, the run and issue on GitHub, and the archive's location                                        |
+| Session details | Identity, model, usage, cost, times, host and paths, the run and issue on GitHub, the archive's location and how long it keeps the transcript       |
 
 The page subtitle names the kind of session, its agent and repository
 ("Local session · claude-code · jlapenna/agent-lcars"). The session id is in
@@ -273,6 +276,12 @@ Session details is a disclosure, closed on arrival. It carries every figure
 the page showed before this order existed, unchanged: none is removed.
 
 ### Session transcript
+
+A local session's transcript comes from its shared copy when there is one, and
+otherwise from the [session archive](../../apps/telemetry-watcher/README.md#session-archive).
+When the archive's copy expired or was deleted, the panel says which. Session
+details shows the date it is kept until. There is no delete control here:
+`lcars session delete` does that.
 
 On `/sessions/<id>`, a structured [session plan](../session-plans.md)
 (EGM, OpenSpec, Claude, Codex, Antigravity, OpenCode, Superpowers, or Markdown
