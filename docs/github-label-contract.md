@@ -43,9 +43,9 @@ respective artifact facts.
   on an open issue. The watched repository's `issueProfiles` map
   binds the label to one of its own `.lcars/agents/` definitions. Only
   `jlapenna/agent-lcars` declares `agent:planner` initially.
-  Repositories can add names but cannot replace a default. On issues,
-  all `agent:*` labels share one
-  routing choice. A snapshot with multiple choices refuses either trigger. A custom agent cannot use `agent-option:cross-repo`.
+  Repositories can add names but cannot replace a default. An issue with
+  multiple `agent:*` labels blocks dispatch for every choice. A custom
+  agent cannot use `agent-option:cross-repo`.
   While a custom agent label is present, automatic GitHub bug triage must
   neither start nor publish a pending result that could request coding.
   Custom agent labels have no effect on pull requests or tagged replies.

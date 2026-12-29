@@ -408,8 +408,9 @@ with label metadata for provisioning. Neither GitHub label creation nor
 the agent definition alone enables the binding.
 
 A custom binding selects behavior. The [operator profile](#profiles) still controls
-credentials. Custom issue agents can only use `claw-default`, even for callers
-with wider grants.
+credentials. Custom issue agents must use the built-in `default` profile, which
+runs on `claw-default`. Admission rejects named profiles even when they use
+the same runtime or the caller holds wider grants.
 
 - Only a signed `issues.labeled` delivery for an enabled repository with an
   open issue, a source timestamp and an unambiguous [label snapshot](github-label-contract.md)
