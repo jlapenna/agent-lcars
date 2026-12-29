@@ -359,7 +359,7 @@ async function handle(request: Request): Promise<Response> {
     if (file?.[1] && file[2] && request.method === 'GET')
       return withNoStore(
         await sessionFileResponse({
-          viewer,
+          admin: viewer !== undefined,
           authenticated: principal !== undefined,
           id: file[1],
           name: file[2],

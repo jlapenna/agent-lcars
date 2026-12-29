@@ -21,7 +21,6 @@ import { listSessionFiles, sessionFileResponse } from './session-files';
 
 const HOST = 'gs://p-session-archive/hosts/laforge/claude-code/s1/';
 const RUN = 'gs://p-session-archive/runs/r/claude-code/';
-const viewer = { userId: async () => '1' };
 
 let stored: Record<string, string>;
 
@@ -40,7 +39,7 @@ function archive(folder: string, mainFile: string) {
 }
 
 const get = (id: string, name: string) =>
-  sessionFileResponse({ viewer, authenticated: true, id, name });
+  sessionFileResponse({ admin: true, authenticated: true, id, name });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -161,7 +160,7 @@ describe('session files', () => {
       expect(
         (
           await sessionFileResponse({
-            viewer: undefined,
+            admin: false,
             authenticated,
             id: 's1',
             name: 's1.jsonl',

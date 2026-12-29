@@ -14,7 +14,6 @@ import {
 } from '@agent-lcars/telemetry/server';
 import { getProjectId } from '@agent-lcars/util-server';
 
-import type { ConsoleViewer } from './console-router';
 import { readSessionDoc } from './work-sessions';
 
 /** The session has no archived files to read. */
@@ -91,13 +90,13 @@ const refused = (status: number, error: string) =>
 /** `GET /views/sessions/{id}/files/{name}` (docs/console-api.md#views): the
  * file itself, streamed, which the JSON API cannot do. */
 export async function sessionFileResponse(options: {
-  viewer: ConsoleViewer | undefined;
+  admin: boolean;
   authenticated: boolean;
   /** Path segments as received. */
   id: string;
   name: string;
 }): Promise<Response> {
-  if (!options.viewer)
+  if (!options.admin)
     return refused(
       options.authenticated ? 403 : 401,
       'Console admin access required',
