@@ -22,6 +22,7 @@ export const GAP_REASONS = [
   'held_back',
   'too_large',
   'shrunk',
+  'duplicate_id',
   'unreadable',
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];

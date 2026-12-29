@@ -137,6 +137,7 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
       hooks: { token: 'HOOK-TOKEN' },
       "apiKey": "LITERAL-KEY", "botToken": { "source": "env", "id": "BOT_TOKEN" },
       "password": "\${FROM_ENV}", "maxTokens": 8192, "defaultSessionKey": "hook-session",
+      proxy: 'http://user:PROXY-PASSWORD@proxy.test', docs: 'https://docs.test/a?b=c',
       servers: [{ headers: { Authorization: 'Bearer HEADER-TOKEN' }, env: { PLAIN: 'ENV-IN-CONFIG-0123', MODE: 'a-long-setting-in-words', TOKEN: 'Bearer \${FROM_ENV}', DIR: '${home}' } }] }`,
   );
   const database = (file: string, statements: string) => {
@@ -181,8 +182,10 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
     'NEW-FIELD',
     'OPENCODE-KEY-0123456789',
     'PROFILE-KEY',
+    'PROXY-PASSWORD',
     'QUERY-KEY',
     'T0123456789ABCDEFGHIJ',
+    'http://user:PROXY-PASSWORD@proxy.test',
     'https://hooks.test/services/T0123456789ABCDEFGHIJ?key=QUERY-KEY&next=https%3A%2F%2Fplain.test',
     'postgres://user:DB%2FPASSWORD@db.test/x',
   ]);
@@ -190,6 +193,12 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
     'MOVED-OPENCODE-KEY-0123',
   );
 
+  const agent = path.join(home, '.openclaw/agents/main');
+  fs.chmodSync(agent, 0);
+  expect(() => load()).toThrow(
+    'sign-in file cannot be read: OpenClaw database',
+  );
+  fs.chmodSync(agent, 0o700);
   write('.local/share/opencode/opencode.db', 'damaged '.repeat(200));
   expect(() => load()).toThrow(
     'sign-in file cannot be read: OpenCode database',

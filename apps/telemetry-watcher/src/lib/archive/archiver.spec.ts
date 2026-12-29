@@ -106,7 +106,7 @@ function archiver(
     readExclusions: options.readExclusions ?? (() => exclusions),
     loadSecrets: () => [SECRET],
     checkExclusions: (cwds, current) =>
-      checkExclusions(cwds, current, async () => undefined),
+      checkExclusions(cwds, current, home, async () => undefined),
     resolveRepo: async () => ({ owner: 'o', name: 'r' }),
     now: () => now,
     log: (entry) => logs.push(entry),

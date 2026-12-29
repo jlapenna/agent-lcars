@@ -96,6 +96,10 @@ const coldRecord = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum(['identity', 'active', 'index', 'fts']) }),
 ]);
 
+/** Throws, unlike `existsSync`, when this account may not look. */
+const isPresent = (file: string) =>
+  fs.statSync(file, { throwIfNoEntry: false }) !== undefined;
+
 function agentsDirectory(stateDirectory: string): string {
   return path.join(stateDirectory, 'agents');
 }
@@ -112,7 +116,7 @@ function databasePath(stateDirectory: string, agentId: string): string {
 function agentIds(stateDirectory: string, agent?: string): string[] {
   const all = fs
     .readdirSync(agentsDirectory(stateDirectory))
-    .filter((id) => fs.existsSync(databasePath(stateDirectory, id)))
+    .filter((id) => isPresent(databasePath(stateDirectory, id)))
     .sort();
   if (agent === undefined) return all;
   if (!all.includes(agent))
@@ -321,7 +325,7 @@ const activityRow = z.object({
 /** The sign-in records every OpenClaw agent here keeps in its database, as
  * JSON. */
 export function openclawSignIns(stateDirectory: string): string[] {
-  if (!fs.existsSync(agentsDirectory(stateDirectory))) return [];
+  if (!isPresent(agentsDirectory(stateDirectory))) return [];
   return agentIds(stateDirectory).flatMap((agentId) =>
     withDatabase(stateDirectory, agentId, (database) =>
       database
@@ -346,7 +350,7 @@ export interface OpenclawActivity {
 export function listOpenclawActivity(
   stateDirectory: string,
 ): OpenclawActivity[] {
-  if (!fs.existsSync(agentsDirectory(stateDirectory))) return [];
+  if (!isPresent(agentsDirectory(stateDirectory))) return [];
   const last = (column: string, table: string) =>
     `(SELECT ${column} FROM ${table} e WHERE e.session_id = w.session_id
       ORDER BY seq DESC LIMIT 1)`;

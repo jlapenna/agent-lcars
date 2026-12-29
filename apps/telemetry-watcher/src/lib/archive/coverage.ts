@@ -102,7 +102,7 @@ export async function executeCoverageCommand(
           redactDatabase: () => undefined,
           startedAfter: start,
         });
-        const verdict = await checkExclusions(cwds, exclusions);
+        const verdict = await checkExclusions(cwds, exclusions, home);
         add(session, verdict === 'allowed' ? 'would upload' : verdict);
       } catch (error) {
         if (error instanceof SessionGap) add(session, error.reason);

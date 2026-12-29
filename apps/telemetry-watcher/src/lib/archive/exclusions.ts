@@ -90,17 +90,19 @@ const spellings = (directory: string) => {
 
 export type ExclusionVerdict = 'allowed' | 'excluded' | 'held_back';
 
-/** Whether a session that ran in these directories may be uploaded. */
+/** Whether a session that ran in these directories may be uploaded. Excluding
+ * the home directory excludes every session on the host. */
 export async function checkExclusions(
   cwds: readonly string[],
   exclusions: ArchiveExclusions,
+  home: string,
   resolveRepo: typeof resolveGitRepo = resolveGitRepo,
 ): Promise<ExclusionVerdict> {
   const { repos, directories } = exclusions;
   if (repos.length === 0 && directories.length === 0) return 'allowed';
   const roots = directories.flatMap(spellings);
   if (
-    cwds.some((cwd) =>
+    [home, ...cwds].some((cwd) =>
       spellings(cwd).some((spelling) =>
         roots.some((root) => isWithin(spelling, root)),
       ),

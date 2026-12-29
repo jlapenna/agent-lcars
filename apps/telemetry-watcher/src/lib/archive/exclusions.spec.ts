@@ -25,10 +25,22 @@ const directory = (name: string) => {
 const repo = async (cwd: string) =>
   cwd.includes('private') ? { owner: 'O', name: 'Private' } : undefined;
 
+const HOME = '/home/someone';
+
 describe('checkExclusions', () => {
+  it('excludes the whole host with its home directory', async () => {
+    const check = (excluded: string, ...cwds: string[]) =>
+      checkExclusions(cwds, { repos: [], directories: [excluded] }, HOME);
+    expect(await check(HOME, directory('elsewhere'))).toBe('excluded');
+    expect(await check('/', directory('elsewhere'))).toBe('excluded');
+    expect(await check(HOME)).toBe('excluded');
+    expect(await check(`${HOME}/work`, directory('elsewhere'))).toBe('allowed');
+  });
+
   it('covers everything under a directory, and nothing beside it', async () => {
     const exclusions = { repos: [], directories: [directory('a')] };
-    const check = (...cwds: string[]) => checkExclusions(cwds, exclusions);
+    const check = (...cwds: string[]) =>
+      checkExclusions(cwds, exclusions, HOME);
     expect(await check(directory('b'), directory('a/deep'))).toBe('excluded');
     expect(await check(path.join(root, 'a/gone'))).toBe('excluded');
     expect(await check(directory('ab'), directory('..a'))).toBe('allowed');
@@ -39,23 +51,27 @@ describe('checkExclusions', () => {
     const link = path.join(root, 'link');
     const real = path.join(root, 'real');
     expect(
-      await checkExclusions([link], { repos: [], directories: [real] }),
+      await checkExclusions([link], { repos: [], directories: [real] }, HOME),
     ).toBe('excluded');
     expect(
-      await checkExclusions([path.join(link, 'removed/deep')], {
-        repos: [],
-        directories: [real],
-      }),
+      await checkExclusions(
+        [path.join(link, 'removed/deep')],
+        {
+          repos: [],
+          directories: [real],
+        },
+        HOME,
+      ),
     ).toBe('excluded');
     expect(
-      await checkExclusions([real], { repos: [], directories: [link] }),
+      await checkExclusions([real], { repos: [], directories: [link] }, HOME),
     ).toBe('excluded');
   });
 
   it('matches a repository, and holds back what it cannot identify', async () => {
     const exclusions = { repos: ['o/private'], directories: [] };
     const check = (...cwds: string[]) =>
-      checkExclusions(cwds, exclusions, repo);
+      checkExclusions(cwds, exclusions, HOME, repo);
     expect(await check(directory('plain'), directory('private'))).toBe(
       'excluded',
     );
@@ -67,9 +83,9 @@ describe('checkExclusions', () => {
   });
 
   it('allows a session without a directory when nothing is excluded', async () => {
-    expect(await checkExclusions([], { repos: [], directories: [] })).toBe(
-      'allowed',
-    );
+    expect(
+      await checkExclusions([], { repos: [], directories: [] }, HOME),
+    ).toBe('allowed');
   });
 });
 

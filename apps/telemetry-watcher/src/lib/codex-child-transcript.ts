@@ -19,7 +19,7 @@ export function reduceCodexChildTranscript(
 ): SessionSummary | undefined {
   if (!expectedParentId) return undefined;
   try {
-    const ownedLines: string[] = [];
+    const owned = codexAdapter.open();
     let parentId: string | undefined;
     let expectedAncestor: string | undefined;
     let ownThread = false;
@@ -61,7 +61,7 @@ export function reduceCodexChildTranscript(
         // initial thread_settings_applied event. Its exact session metadata
         // starts ownership; any later foreign metadata still fails closed.
         ownThread = payload.forked_from_id === undefined;
-        ownedLines.push(line);
+        owned.push(line);
         continue;
       }
       if (!ownThread) {
@@ -111,10 +111,10 @@ export function reduceCodexChildTranscript(
         }
         usage = total;
       }
-      ownedLines.push(line);
+      owned.push(line);
     }
     if (!ownThread || !usage) return undefined;
-    const summary = codexAdapter.reduce(ownedLines)[0];
+    const summary = owned.read()[0];
     return summary?.sessionId === sessionId
       ? {
           ...summary,

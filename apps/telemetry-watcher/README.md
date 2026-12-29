@@ -396,6 +396,8 @@ A session that is not uploaded is a gap, with one of these reasons:
 - `shrunk`: the main file is smaller than the one already archived, so the
   archived copy is kept. Files that are written out again each time may shrink
   to half.
+- `duplicate_id`: two OpenClaw agents hold a session with this ID, so their
+  copies would overwrite each other.
 - `unreadable`: a file could not be read, or a session could not be written out.
 
 A gap is looked at again when the session or the exclusions change, and once a
@@ -413,7 +415,7 @@ uploaded. If it is lost, sessions active in the last 90 days are uploaded again.
 `lcars session exclude <owner>/<name>` excludes a repository, with `*` allowed
 for either part. `lcars session exclude <directory>` excludes a directory and
 everything under it; a relative one must start with `.`. Excluding the home
-directory excludes the whole host. `lcars session include` with the same
+directory excludes the whole host, sessions that ran outside it included. `lcars session include` with the same
 argument reverses it, and `lcars session exclude` alone lists them.
 
 They live in `~/.config/agent-lcars/archive-exclusions.json` and apply to this

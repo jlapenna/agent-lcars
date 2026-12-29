@@ -49,7 +49,8 @@ export async function runSessionArchiver(
     entries: firestoreArchiveEntries(host.writer),
     readExclusions: () => readArchiveExclusions(archiveExclusionsPath(home)),
     loadSecrets: () => loadHostSecrets(env, home),
-    checkExclusions,
+    checkExclusions: (cwds, exclusions) =>
+      checkExclusions(cwds, exclusions, home),
     resolveRepo: (cwd) => resolveGitRepo(cwd, host.repos),
     now: Date.now,
     log: print,

@@ -115,7 +115,9 @@ const isReference = (value: object) =>
 function documentSecrets(document: unknown, inside?: RegExp): string[] {
   const walk = (value: unknown, name: string, open: boolean): string[] => {
     if (typeof value === 'string')
-      return open || isTelling(name) ? namedSecret(name, value) : [];
+      return open || isTelling(name) || value.includes('://')
+        ? namedSecret(name, value)
+        : [];
     if (typeof value !== 'object' || value === null || isReference(value))
       return [];
     if (Array.isArray(value))

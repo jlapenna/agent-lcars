@@ -788,7 +788,8 @@ const SIGN_IN_COLUMNS = [
 
 /** The sign-ins and secrets OpenCode keeps in its database, as stored. */
 export function openCodeSignIns(databasePath: string): string[] {
-  if (!fs.existsSync(databasePath)) return [];
+  // Throws, unlike `existsSync`, when this account may not look.
+  if (!fs.statSync(databasePath, { throwIfNoEntry: false })) return [];
   const database = new DatabaseSync(databasePath, {
     readOnly: true,
     timeout: 5000,

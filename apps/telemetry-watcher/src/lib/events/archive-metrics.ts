@@ -48,7 +48,7 @@ export class ArchiveMetrics {
     });
     new Gauge({
       name: `${prefix}_archive_gaps`,
-      help: 'Sessions not archived, by reason: excluded; held_back (exclusions could not be checked); too_large; shrunk (smaller than the archived copy); unreadable.',
+      help: 'Sessions not archived, by reason: excluded; held_back (exclusions could not be checked); too_large; shrunk (smaller than the archived copy); duplicate_id (two OpenClaw agents share it); unreadable.',
       labelNames: ['agent', 'reason'] as const,
       registers,
       collect() {

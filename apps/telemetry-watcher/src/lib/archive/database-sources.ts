@@ -9,6 +9,7 @@ import { isSafeIdentifier } from '@agent-lcars/telemetry';
 import { snapshotAntigravityDatabase } from '../antigravity-conversation';
 import {
   listOpenclawActivity,
+  type OpenclawActivity,
   openclawStateDirectory,
   OpenclawTooLarge,
   writeOpenclawSession,
@@ -40,6 +41,7 @@ async function capturing<T>(
   try {
     return await write();
   } catch (error) {
+    if (error instanceof SessionGap) throw error;
     // The cause can quote the session.
     throw new SessionGap(isTooLarge(error) ? 'too_large' : 'unreadable');
   }
@@ -204,11 +206,23 @@ function openclawSource(env: NodeJS.ProcessEnv, home: string): SessionSource {
   const state = openclawStateDirectory(env, home);
   return {
     agent: 'openclaw',
-    list: () =>
-      listOpenclawActivity(state)
-        .filter(({ sessionId }) => isSafeIdentifier(sessionId))
-        .map((session): SourceSession => {
-          const { agentId, sessionId, changedAt } = session;
+    list: () => {
+      const byId = new Map<string, OpenclawActivity[]>();
+      for (const session of listOpenclawActivity(state))
+        if (isSafeIdentifier(session.sessionId))
+          byId.set(session.sessionId, [
+            ...(byId.get(session.sessionId) ?? []),
+            session,
+          ]);
+      return [...byId.values()].flatMap((sharing) =>
+        sharing.slice(0, 1).map((first): SourceSession => {
+          const { agentId, sessionId } = first;
+          const changedAt = Math.max(...sharing.map((one) => one.changedAt));
+          const session = {
+            ...first,
+            startedAt: Math.max(...sharing.map((one) => one.startedAt)),
+            version: sharing.map(({ version }) => version).join('+'),
+          };
           const file = (name: string): SourceFile => ({
             path: state,
             name,
@@ -228,6 +242,8 @@ function openclawSource(env: NodeJS.ProcessEnv, home: string): SessionSource {
               capturing(
                 (error) => error instanceof OpenclawTooLarge,
                 () => {
+                  // One archived copy would overwrite the other.
+                  if (sharing.length > 1) throw new SessionGap('duplicate_id');
                   const written = (
                     source: SourceFile,
                     write: typeof writeOpenclawSession,
@@ -252,6 +268,8 @@ function openclawSource(env: NodeJS.ProcessEnv, home: string): SessionSource {
               ),
           };
         }),
+      );
+    },
   };
 }
 

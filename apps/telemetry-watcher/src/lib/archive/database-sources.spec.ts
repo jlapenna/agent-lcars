@@ -195,9 +195,9 @@ it('archives an Antigravity conversation that has only a database', async () => 
   expect(list('antigravity')[0]?.version).toBe(session?.version);
 });
 
-function openclaw(codec = 'br'): SourceSession | undefined {
+function openclaw(codec = 'br', agent = 'main'): SourceSession | undefined {
   const opened = database(
-    '.openclaw/agents/main/agent/openclaw-agent.sqlite',
+    `.openclaw/agents/${agent}/agent/openclaw-agent.sqlite`,
     `CREATE TABLE session_nodes (current_session_id TEXT, label TEXT, display_name TEXT);
      CREATE TABLE session_windows (session_id TEXT, session_key TEXT, created_at INTEGER,
        started_at INTEGER, ended_at INTEGER, status TEXT, channel TEXT, spawned_by TEXT, display_name TEXT);
@@ -241,6 +241,14 @@ it('reads an OpenClaw session with its runtime trace', async () => {
   expect(staged('trace.jsonl')).toBe(
     '{"type":"session.started","workspaceDir":"/work/other"}\n{"type":"context.compiled","data":"[REDACTED]"}\n',
   );
+  expectNoCapture();
+});
+
+it('archives neither of two OpenClaw sessions that share an ID', async () => {
+  openclaw();
+  const shared = openclaw('br', 'other');
+  expect(shared).toMatchObject({ sessionId: 's1' });
+  await expect(read(shared)).rejects.toMatchObject({ reason: 'duplicate_id' });
   expectNoCapture();
 });
 
