@@ -73,6 +73,32 @@ it('covers every LCARS key, not only the one that uploads', () => {
   ]);
 });
 
+it('finds the secret inside an address or a header', () => {
+  const secrets = (value: string) => {
+    write('.openclaw/.env', `SOME_VALUE='${value}'\nA_TOKEN='${value}'\n`);
+    return load();
+  };
+  expect(secrets('https://plain.test/path?mode=read-only-mode')).toEqual([]);
+  // A short or malformed one still removes the whole address.
+  expect(secrets('redis://:abc@cache.test')).toEqual([
+    'redis://:abc@cache.test',
+  ]);
+  expect(secrets('postgres://u:pass%zzword@db:notaport/x')).toContain(
+    'pass%zzword',
+  );
+  expect(secrets('https://x.test/?token=with+plus%2Fslash')).toEqual(
+    expect.arrayContaining(['with+plus%2Fslash', 'with+plus/slash']),
+  );
+  expect(secrets('https://api.test/bot123456:ABC-DEF_ghijkl/send')).toContain(
+    'bot123456:ABC-DEF_ghijkl',
+  );
+  const basic = Buffer.from('user:basic-password').toString('base64');
+  expect(secrets(`Basic ${basic}`)).toEqual(
+    expect.arrayContaining([basic, 'basic-password']),
+  );
+  expect(secrets('ApiKey custom-scheme-key')).toEqual(['custom-scheme-key']);
+});
+
 it('stops on a file it cannot understand, without quoting it', () => {
   write('events.json', '{"private_key": "PEM-PRIVATE');
   expect(() => load()).toThrow(/^sign-in file cannot be read: events\.json$/u);

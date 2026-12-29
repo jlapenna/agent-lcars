@@ -24,30 +24,47 @@ export const EVENTS_KEY = 'events-key.json';
 const SCOPE_NAME = /^[a-z_-]+(?::[a-z_-]+)+$/su;
 
 /** What to remove for one configured value: nothing for a plain address, a
- * scope name or a path on this host, and the parts of an address or a header
- * that carry the secret. */
+ * scope name or a path on this host, and also the parts of an address or a
+ * header that can appear alone. */
 function secretParts(value: string): string[] {
   if (SCOPE_NAME.test(value) || /^\$\{[^}]*\}$/u.test(value)) return [];
   if (path.isAbsolute(value) && fs.existsSync(value)) return [];
-  const header = /^(?:bearer|basic|token)\s+(\S.*)$/iu.exec(value)?.[1];
-  if (header) return secretParts(header);
-  if (!/^[a-z][a-z\d+.-]*:\/\//iu.test(value) || !URL.canParse(value))
-    return [value];
-  const url = new URL(value);
+  const [, scheme, credential] = /^([a-z]+)\s+(\S+)$/iu.exec(value) ?? [];
+  if (scheme && credential) {
+    const parts = secretParts(credential);
+    if (scheme.toLowerCase() !== 'basic') return parts;
+    const pair = Buffer.from(credential, 'base64').toString();
+    return [...parts, pair, pair.slice(pair.indexOf(':') + 1)];
+  }
+  const start = /^[a-z][a-z\d+.-]*:\/\//iu.exec(value)?.[0].length;
+  if (start === undefined) return [value];
+  // Split by hand, so the parts are as written and a malformed address counts.
+  const [beforeFragment, fragment] = splitAt(value.slice(start), '#');
+  const [beforeQuery, query] = splitAt(beforeFragment, '?');
+  const [host, pathname] = splitAt(beforeQuery, '/');
+  const user = host.slice(0, Math.max(0, host.lastIndexOf('@')));
+  const colon = user.indexOf(':');
   const parts = [
-    url.password,
     // Some services take the key as the user name.
-    ...(url.password ? [] : [url.username]),
-    ...[...url.searchParams].flatMap(([name, item]) =>
-      namedSecret(name, item).map(encodeURIComponent),
-    ),
-    url.hash.slice(1),
-    ...url.pathname
+    ...(colon === -1
+      ? [user]
+      : [user.slice(colon + 1), ...namedSecret('', user.slice(0, colon))]),
+    ...query.split('&').flatMap((pair) => {
+      const [name, item] = splitAt(pair, '=');
+      return namedSecret(name, decoded(item)).length > 0 ? [item] : [];
+    }),
+    ...namedSecret('', fragment),
+    ...pathname
       .split('/')
-      .filter((segment) => /^(?=.*\d)[\w-]{20,}$/u.test(segment)),
-  ].filter((part) => part.length >= MIN_SECRET_LENGTH);
-  if (parts.length === 0) return [];
-  return [value, ...parts, ...parts.map(decoded)];
+      .filter((segment) => /^(?=.*\d)[\w:.~%-]{20,}$/u.test(segment)),
+  ].filter(Boolean);
+  return parts.length === 0 ? [] : [value, ...parts, ...parts.map(decoded)];
+}
+
+/** The text before and after the first `mark`. */
+function splitAt(text: string, mark: string): [string, string] {
+  const at = text.indexOf(mark);
+  return at === -1 ? [text, ''] : [text.slice(0, at), text.slice(at + 1)];
 }
 
 function decoded(part: string): string {
