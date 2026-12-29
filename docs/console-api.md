@@ -77,7 +77,7 @@ Transcripts are private: the archive removes known secrets, not everything
 sensitive.
 
 `DELETE /views/sessions/{id}/transcript` deletes every archived file of a
-session and its subagents, and answers `{ files }`, how many there were. It also
+session and its Claude Code subagents, and answers `{ files }`, how many there were. It also
 needs `work.operator`. The Console cannot change session entries, so it answers
 409 unless the entry is already marked as deleted, which
 [`lcars session delete`](../apps/telemetry-watcher/README.md#reading-and-deleting)

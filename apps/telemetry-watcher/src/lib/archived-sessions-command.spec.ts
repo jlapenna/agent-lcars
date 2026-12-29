@@ -111,12 +111,13 @@ describe('lcars session delete', () => {
   it('marks the entry, then deletes the files', async () => {
     mark.mockImplementation(() => {
       expect(requests).toEqual([]);
-      return { outcome: 'marked', sharedCopy: true };
+      return { outcome: 'marked', sharedCopy: true, children: ['c1', 'c2'] };
     });
     expect(await run('delete', ['s1'])).toBe(0);
     expect(requests).toEqual([`DELETE ${TRANSCRIPT}`]);
     expect(errors[0]).toContain('Deleted 3 archived file(s)');
-    expect(errors[1]).toContain('seven days');
+    expect(errors[1]).toContain('c1 c2');
+    expect(errors[2]).toContain('seven days');
   });
 
   it.each(['unknown', 'not_archived'] as const)(

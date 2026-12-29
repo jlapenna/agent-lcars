@@ -134,7 +134,7 @@ async function remove(
 ): Promise<void> {
   // Before anything changes, so a missing sign-in leaves the entry alone.
   await deps.token();
-  const { outcome, sharedCopy } = deps.mark(sessionId);
+  const { outcome, sharedCopy, children } = deps.mark(sessionId);
   if (outcome === 'unknown')
     throw new CommandError('No such session in LCARS; nothing was changed.');
   if (outcome === 'not_archived')
@@ -157,6 +157,10 @@ async function remove(
   deps.err(
     `Deleted ${files} archived file(s). The session's entry stays, with its title, status, working directory and to-do list, and so do the agent's own files.`,
   );
+  if (children)
+    deps.err(
+      `Sessions it started are separate and were kept. Delete each one you do not want: ${children.join(' ')}`,
+    );
   if (sharedCopy)
     deps.err(
       'A copy shared with LCARS remains for up to seven days. `lcars session share off` stops sharing.',

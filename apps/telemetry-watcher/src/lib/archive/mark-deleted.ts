@@ -13,9 +13,13 @@ export interface MarkResult {
   outcome: 'marked' | 'unknown' | 'not_archived';
   /** A copy made by `lcars session share`, which this does not remove. */
   sharedCopy?: boolean;
+  /** Sessions this one started that have IDs of their own, as Codex's do. They
+   * are separate sessions and keep their transcripts. */
+  children?: string[];
 }
 
-/** Marks a session's transcript, and those of its subagents, as deleted, so
+/** Marks a session's transcript, and those of its Claude Code subagents, as
+ * deleted, so
  * that no host or runner uploads them again. */
 export async function markTranscriptDeleted(
   firestore: Firestore,
@@ -63,7 +67,19 @@ export async function markTranscriptDeleted(
       batch.update(child.ref, changes(child.get('source') === 'issue-agent'));
     await batch.commit();
   }
-  return result;
+  const linked = await sessions
+    .where('parentSessionId', '==', sessionId)
+    .select('transcriptArchive')
+    .get();
+  const children = linked.docs
+    .filter(
+      (child) =>
+        !child.id.startsWith(prefix) &&
+        parseTranscriptArchive(child.get('transcriptArchive'))?.status !==
+          'deleted',
+    )
+    .map((child) => child.id);
+  return { ...result, ...(children.length > 0 && { children }) };
 }
 
 export function markDeletedWith(
