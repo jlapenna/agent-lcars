@@ -84,32 +84,49 @@ function privateKeys(contents: string): string[] {
 }
 
 const SECRET_NAME =
-  /(?:token|secret|password|passwd|key|authorization|credentials?|cookie)$/iu;
+  /(?:token|secret|pass|password|passwd|passphrase|key|authorization|credential|cookie|signature|pat)s?_?\d*$/iu;
 const NOT_A_SECRET_NAME = /session_?key$/iu;
+/** What a record under a telling name holds beside its secrets. */
+const PUBLIC_NAME =
+  /(?:type|provider|email|mode|method|name|scopes?|url|expiry|expires\w*)$/iu;
+
+const isTelling = (name: string) =>
+  SECRET_NAME.test(name) && !NOT_A_SECRET_NAME.test(name);
 
 /** A value whose name does not tell counts only if it looks random or is an
  * address that carries a secret: removing an ordinary word or a user's name
  * would damage every transcript. */
 function namedSecret(name: string, value: string): string[] {
-  const telling = SECRET_NAME.test(name) && !NOT_A_SECRET_NAME.test(name);
-  return telling || /:\/\//u.test(value) || /^(?=.*\d)\S{16,}$/u.test(value)
+  return isTelling(name) ||
+    /:\/\//u.test(value) ||
+    /^(?=.*\d)\S{16,}$/u.test(value)
     ? secretParts(value)
     : [];
 }
+
+/** `{ source, provider, id }` names a secret kept elsewhere. */
+const isReference = (value: object) =>
+  'source' in value &&
+  'id' in value &&
+  Object.keys(value).every((key) => /^(?:source|provider|id)$/u.test(key));
 
 /** The secrets among a parsed document's strings, by their names. `inside`
  * limits values with no telling name to those below the names it matches. */
 function documentSecrets(document: unknown, inside?: RegExp): string[] {
   const walk = (value: unknown, name: string, open: boolean): string[] => {
     if (typeof value === 'string')
-      return open || SECRET_NAME.test(name) ? namedSecret(name, value) : [];
-    if (typeof value !== 'object' || value === null) return [];
+      return open || isTelling(name) ? namedSecret(name, value) : [];
+    if (typeof value !== 'object' || value === null || isReference(value))
+      return [];
     if (Array.isArray(value))
       return value.flatMap((item) => walk(item, name, open));
-    // `{ source, provider, id }` names a secret kept elsewhere.
-    if ('source' in value && 'id' in value) return [];
     return Object.entries(value).flatMap(([key, item]) =>
-      walk(item, key, open || !!inside?.test(key)),
+      walk(
+        item,
+        // A telling name covers what is below it.
+        isTelling(name) && !PUBLIC_NAME.test(key) ? name : key,
+        open || !!inside?.test(key),
+      ),
     );
   };
   return walk(document, '', inside === undefined);
@@ -117,15 +134,10 @@ function documentSecrets(document: unknown, inside?: RegExp): string[] {
 
 /** A sign-in file: a JSON document, or one bare credential. */
 function signIn(contents: string): string[] {
-  let document: unknown;
-  try {
-    document = JSON.parse(contents);
-  } catch {
-    // Not JSON.
-  }
-  return typeof document === 'object' && document !== null
-    ? documentSecrets(document)
-    : secretParts(contents.trim());
+  const text = contents.trim();
+  return /^[[{]/u.test(text)
+    ? documentSecrets(JSON.parse(text))
+    : secretParts(text);
 }
 
 const dotenvSecrets = (contents: string) =>

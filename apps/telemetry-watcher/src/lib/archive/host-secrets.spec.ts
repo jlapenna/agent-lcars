@@ -99,6 +99,26 @@ it('finds the secret inside an address or a header', () => {
   expect(secrets('ApiKey custom-scheme-key')).toEqual(['custom-scheme-key']);
 });
 
+it('judges a setting by its name and the names above it', () => {
+  write('.openclaw/.env', 'MAIL_PASS=short-pw\nAPI_KEY_2=numbered-key\n');
+  write(
+    '.openclaw/openclaw.json',
+    JSON.stringify({
+      credentials: { login: 'nested-value', mode: 'oauth-personal' },
+      secret: { source: 'env', provider: 'default', id: 'NAMED_ELSEWHERE' },
+      token: { source: 'plain', id: 'x', value: 'not-a-reference' },
+    }),
+  );
+  expect(load().sort()).toEqual([
+    'nested-value',
+    'not-a-reference',
+    'numbered-key',
+    'short-pw',
+  ]);
+  write('.codex/auth.json', '{"token": "cut off');
+  expect(() => load()).toThrow('sign-in file cannot be read: auth.json');
+});
+
 it('stops on a file it cannot understand, without quoting it', () => {
   write('events.json', '{"private_key": "PEM-PRIVATE');
   expect(() => load()).toThrow(/^sign-in file cannot be read: events\.json$/u);
