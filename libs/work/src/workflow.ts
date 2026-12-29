@@ -1,7 +1,12 @@
 import { serializedJsonBytes } from '@agent-lcars/dispatch-contracts';
 import { z } from 'zod';
 
-import { WORK_TITLE_MAX, workSpecSchema } from './spec';
+import {
+  WORK_TITLE_MAX,
+  workDescriptionSchema,
+  workSpecSchema,
+  workTargetSchema,
+} from './spec';
 import { workIdSchema } from './work-id';
 
 const key = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/u);
@@ -11,6 +16,16 @@ const step = z.strictObject({
   when: z
     .enum(['success', 'merged', 'delivered', 'settled', 'failure'])
     .default('success'),
+  agent: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,63}$/u)
+    .optional(),
+  prompt: workTargetSchema
+    .extend({
+      title: z.string().trim().min(1).max(WORK_TITLE_MAX),
+      description: workDescriptionSchema,
+    })
+    .optional(),
   spec: workSpecSchema.optional(),
   workId: workIdSchema.optional(),
   includeReports: z.literal(true).optional(),
@@ -34,8 +49,13 @@ export const workflowPlanSchema = z
     for (const s of plan.steps) {
       if (seen.has(s.key)) reject('Repeated step ' + s.key);
       seen.add(s.key);
-      if (Boolean(s.spec) === Boolean(s.workId))
-        reject('Supply either spec or workId for ' + s.key);
+      if (
+        Boolean(s.agent) !== Boolean(s.prompt) ||
+        [s.agent, s.spec, s.workId].filter(Boolean).length !== 1
+      )
+        reject(
+          'Supply exactly one spec, workId or agent with prompt for ' + s.key,
+        );
       if (!s.needs.length && s.when !== 'success')
         reject('A condition needs predecessors');
       if (s.workId) {
@@ -45,21 +65,20 @@ export const workflowPlanSchema = z
       }
       if (
         s.includeReports &&
-        (!s.spec ||
+        (!(s.spec || s.prompt) ||
           !s.needs.length ||
           s.needs.some(
             (k) =>
-              plan.steps.find((p) => p.key === k)?.spec?.target.repo !==
-              s.spec?.target.repo,
+              workflowStepRepo(plan.steps.find((p) => p.key === k)) !==
+              workflowStepRepo(s),
           ))
       )
         reject('Reports require created dependencies in the same repository');
       if (
         s.when === 'delivered' &&
         s.includeReports &&
-        s.needs.every(
-          (k) =>
-            plan.steps.find((p) => p.key === k)?.spec?.deliverable === 'report',
+        s.needs.every((k) =>
+          isWorkflowReport(plan.steps.find((p) => p.key === k)),
         )
       )
         reject('Delivery requires an implementation prerequisite');
@@ -128,3 +147,11 @@ export const workflowViewSchema = z.strictObject({
 export type WorkflowView = z.output<typeof workflowViewSchema>;
 export type WorkflowPlan = z.output<typeof workflowPlanSchema>;
 export type WorkflowResult = z.output<typeof workflowStepResultSchema>;
+
+type WorkflowStep = WorkflowPlan['steps'][number];
+export function workflowStepRepo(step?: WorkflowStep) {
+  return step?.prompt?.repo ?? step?.spec?.target.repo;
+}
+export function isWorkflowReport(step?: WorkflowStep) {
+  return Boolean(step?.agent) || step?.spec?.deliverable === 'report';
+}

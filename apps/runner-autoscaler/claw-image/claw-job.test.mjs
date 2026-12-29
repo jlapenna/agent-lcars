@@ -24,6 +24,7 @@ import {
   ClawFailure,
   ClawSetupFailure,
   HARNESSES,
+  jobDeadlineMs,
   main,
   materializeAgent,
   MAX_REPORT_BYTES,
@@ -3338,4 +3339,10 @@ test("the manifest's session mode is selected before the prompt, or nothing runs
     assert.deepEqual(refused.result, { outcome: 'runner-failed', message });
     assert.ok(!refused.log.some((entry) => entry.prompt));
   }
+});
+
+test('job timeouts only shorten the runtime deadline', () => {
+  assert.equal(jobDeadlineMs(2400000, 10), 600000);
+  assert.equal(jobDeadlineMs(2400000, 80), 2400000);
+  assert.throws(() => jobDeadlineMs(2400000, 0));
 });

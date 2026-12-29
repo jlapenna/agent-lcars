@@ -384,3 +384,138 @@ it.each([
     ]);
   },
 );
+
+describe('workflow agent steps', () => {
+  const prompt = {
+    repo,
+    title: 'Break down work',
+    description: 'Review the inventory.',
+  };
+  const step = { key: 'plan', agent: 'planner', prompt };
+  const authorized: WorkGrant[] = [
+    {
+      ...grants[0]!,
+      scopes: ['work.operator', 'work.claw.admit'],
+      pipelines: ['codex', 'claw-default'],
+    },
+  ];
+  function catalog() {
+    const definition = {
+      name: 'planner',
+      repository: repo,
+      manifest: { description: 'Plan' },
+      revision: 'f'.repeat(40),
+      digest: 'd'.repeat(64),
+      fileCount: 4,
+    };
+    const entry = {
+      repository: repo,
+      name: 'planner',
+      id: 'a'.repeat(64),
+      definition,
+      refreshedAt: now.toISOString(),
+      enabled: true,
+    };
+    return { entry, agents: { read: async () => entry } };
+  }
+  it('blocks custom agents for repositories that disabled agents', async () => {
+    vi.stubEnv(
+      'AGENT_LCARS_WATCHED_REPOS',
+      JSON.stringify([
+        { owner: 'a', name: 'api', agents: false },
+        { owner: 'a', name: 'ui' },
+      ]),
+    );
+    const { agents } = catalog();
+    await expect(
+      runWorkflow(new MemoryStore(), {
+        ...start([step]),
+        agents,
+        grants: authorized,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+  it('observes and expires active children independently of catalog availability', async () => {
+    const store = new MemoryStore();
+    const { agents } = catalog();
+    const view = await runWorkflow(store, {
+      ...start([step, { ...step, key: 'later', needs: ['plan'] }]),
+      agents,
+      grants: authorized,
+    });
+    const broken = {
+      read: vi.fn(async () => {
+        throw new Error('catalog offline');
+      }),
+    };
+    await finish(store, view.steps[0]!, 'report', 'done');
+    const cmd = { id: view.id, agents: broken, grants: authorized, now };
+    expect((await runWorkflow(store, cmd)).steps.map((s) => s.state)).toEqual([
+      'done',
+      'waiting',
+    ]);
+    expect(broken.read).toHaveBeenCalledTimes(1);
+    expect(
+      (await runWorkflow(store, { ...cmd, now: new Date(view.deadline) }))
+        .state,
+    ).toBe('expired');
+    expect(broken.read).toHaveBeenCalledTimes(1);
+  });
+  it('keeps default report steps on their requested pipeline', async () => {
+    const store = new MemoryStore();
+    const result = await runWorkflow(
+      store,
+      start([{ ...step, agent: 'codex' }]),
+    );
+    expect(await store.readRun(result.steps[0]!.runId!)).toMatchObject({
+      pipeline: 'codex',
+      params: { mode: 'implement' },
+    });
+  });
+  it('refuses agent cancellation after losing the claw grant', async () => {
+    const store = new MemoryStore();
+    const { agents } = catalog();
+    const cmd = { ...start([step]), agents, grants: authorized };
+    const view = await runWorkflow(store, cmd);
+    const cancel = { id: view.id, owner, cancel: true, now };
+    await expect(
+      runWorkflow(store, {
+        ...cancel,
+        grants: [{ ...authorized[0]!, scopes: ['work.operator'] }],
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(
+      (await runWorkflow(store, { ...cancel, grants: authorized })).state,
+    ).toBe('canceled');
+  });
+  it('requires the agent grant and rechecks the approved digest before release', async () => {
+    const store = new MemoryStore();
+    const { agents, entry } = catalog();
+    const cmd = { ...start([a, { ...step, needs: ['a'] }]), agents };
+    await expect(runWorkflow(store, cmd)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    const view = await runWorkflow(store, { ...cmd, grants: authorized });
+    await finish(store, view.steps[0]!);
+    const tick = () =>
+      runWorkflow(store, { id: cmd.id, grants: authorized, agents, now });
+    const digest = entry.definition.digest;
+    entry.definition.digest = 'a'.repeat(64);
+    expect((await tick()).state).toBe('blocked');
+    entry.definition.digest = digest;
+    entry.enabled = false;
+    expect((await tick()).state).toBe('blocked');
+    entry.enabled = true;
+    entry.definition.revision = 'c'.repeat(40);
+    const result = await tick();
+    expect(await store.readRun(result.steps[1]!.runId!)).toMatchObject({
+      pipeline: 'claw-default',
+      params: { mode: 'claw' },
+      sourceRevision: {
+        input: { agent: repo + '/planner', digest, revision: 'f'.repeat(40) },
+      },
+    });
+    await finish(store, result.steps[1]!, 'report', 'Reviewed');
+    expect((await tick()).state).toBe('done');
+  });
+});
