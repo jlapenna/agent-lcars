@@ -3,7 +3,8 @@
 LCARS routes and tracks agent outputs through the same zero-content boundary as
 [event-subscriptions.md](event-subscriptions.md): **artifact services keep all
 file bytes, prose/comment bodies, authentication, rendering, commenting UI, and
-backups on the LAN; LCARS owns canonical pointers, provenance, Console
+backups on the LAN (one bucket there is also readable from the internet, §5.2
+`public`); LCARS owns canonical pointers, provenance, Console
 visibility, feedback watch routing, and harness context hooks.**
 
 ## 1. Problem, goals, and non-goals
@@ -75,6 +76,7 @@ owning session or Work item to iterate in place.
 | **2. Native Outline document**             | Outline (`outline.lan.jlapenna.net`, `Shares` collection)                                                                           | Anything Outline renders and edits natively: Markdown reports, plans, specs, tables, and inline images/diagrams                                                                     | Collaborative prose editing (`documents.info` revision check) + text-quote comments and threaded replies (`outline:doc:<uuid>` + `lcars comment`)                                                            |
 | **3. Outline + generic `share-viewer`**    | Outline attachment opened at `share.lan.jlapenna.net/share-viewer/`                                                                 | Interactive or structured formats Outline's prose editor cannot render or pin directly: HTML prototypes/decks, PDFs, CSV/TSV tables, JSON trees, diffs/logs, audio/video, 3D meshes | Spatial/semantic pin comments stored as threaded Outline comments on the parent doc (`outline:doc:<uuid>`)                                                                                                   |
 | **4. Private object storage**              | Garage S3 (`s3.lan.jlapenna.net`, `lcars-job-artifacts` / `eval-history`)                                                           | Non-interactive machine archives, raw evaluation traces, or datasets not meant for direct human annotation                                                                          | Immutable storage (`repo-eval-history`, the eval-archive CLI, for `eval-history`; `rclone copy --immutable` for `lcars-job-artifacts`); human takeaways publish separately to Outline linking the Garage URI |
+| **5. Public files**                        | `https://pub.jlapenna.net/<name>/`, Garage bucket `public-artifacts`                                                                | Only when the operator asks for that item to be public. Anyone on the internet can read it without a login                                                                          | None; discuss a draft in Outline first                                                                                                                                                                       |
 
 `share-viewer` (and the `share-media` agent skill in `jlapenna/homegit`) is
 **not** a competing destination beside Outline — `share-viewer` is the
@@ -186,8 +188,8 @@ Both the CLI and server enforce URL hygiene on `viewerUrl` and
   stripped silently — so callers store stable redirect links (such as Outline's
   `attachments.redirect?id=<uuid>`) or `attachmentId` rather than short-lived
   signed URLs.
-- Built-in providers validate against their known LAN origins (`outline.lan.jlapenna.net`,
-  `share.lan.jlapenna.net`); explicit `lcars artifact register` accepts arbitrary
+- Built-in providers validate against their known origins (`outline.lan.jlapenna.net`
+  and `share.lan.jlapenna.net` for `outline`, `pub.jlapenna.net` for `public`); explicit `lcars artifact register` accepts arbitrary
   `https://` origins subject to the credential-parameter rejection above.
 
 ## 4. Transport, wire protocol, and authorization
@@ -302,7 +304,10 @@ matching `watchKey` against active subscriptions for the session or Work item.
 
 ```sh
 # Pass-through upload/update + pointer upsert + optional lcars watch
-lcars artifact publish <outline|garage> [provider-options...] [--watch | --no-watch] [--no-open] [FILE...]
+lcars artifact publish <outline|garage|public> [provider-options...] [--watch | --no-watch] [--no-open] [FILE...]
+
+# Take a public item down
+lcars artifact unpublish <name-or-url>
 
 # Read normalized human feedback (comments, anchors, prose diff)
 lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]
@@ -312,6 +317,7 @@ lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewe
 
 # Inspect registered artifacts
 lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--json]
+lcars artifact list --public [--json]
 lcars artifact get <id> [--json]
 ```
 
@@ -349,7 +355,7 @@ LCARS schema changes.
      by `parentCommentId` regardless of arrival order and without requiring
      replies to repeat the attachment header.
 
-### 5.2 Built-in adapters (`outline` and `garage`)
+### 5.2 Built-in adapters (`outline`, `garage` and `public`)
 
 - **`outline`:**
   - Flags: `--title "<text>"` (create, or rename when combined with `--doc`
@@ -418,6 +424,30 @@ LCARS schema changes.
   - Never writes synthetic manifest files into the destination Garage bucket;
     when a directory has `> 32` files, LCARS records the prefix URI, `totalFiles`,
     and the first 32 entries in `ArtifactRecord.files`.
+- **`public`:** puts files on the internet at `https://pub.jlapenna.net/<name>/`,
+  readable by anyone without a login. `jlapenna/homelab` `docs/garage.md`
+  ("Public files") owns the bucket, the site and its page isolation.
+  - **Only on request.** An agent runs it only when its user asked for that item
+    to be public. No hook runs it, nothing is copied from Outline, and repository
+    jobs are not given its credential.
+  - Flags: `--title "<text>"`, `--name <name>` (the folder in the URL, lowercase
+    letters, digits and hyphens; defaults to the title in that form),
+    `--replace`, `--rclone-config <path>`, `--json`, `<FILE_OR_DIR...>`.
+  - One Markdown file becomes the page `index.html`. Raw HTML inside the Markdown
+    is left out. A relative image must be among the published files, or the
+    command fails. A single top-level HTML file also becomes `index.html`. Other
+    files keep their names. The command prints the page's URL, or each file's URL
+    when there is no page.
+  - A name already in use is refused without `--replace`, which makes the folder
+    match the given files and removes the rest.
+  - Hidden files, symbolic links inside a directory, and files over 100 MiB are
+    refused before anything is uploaded.
+  - `unpublish` deletes the folder and `list --public` lists what is public.
+    Browsers may show a deleted file for five more minutes, and copies people
+    made stay with them. The LCARS pointer stays as the record of what was
+    published.
+  - Credential: `~/.config/agent-lcars/public-artifacts-rclone.conf`, installed by
+    Homelab, or `--rclone-config`. Without it the command fails.
 
 ### 5.3 Extensibility seam for domain editors and future specialized viewers
 
