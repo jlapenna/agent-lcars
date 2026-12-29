@@ -98,7 +98,9 @@ cyclic dependencies and oversized plans cannot start. The controller reviews
 assumptions and questions, edits tasks, removes steps or changes assignments
 and checks the graph. Each task starts as a report. Implementation requires
 an explicit choice of coding work. The controller selects the repository.
-Only explicit approval submits the reviewed plan through ordinary workflow
+Custom agents can still use their configured tools. Check their displayed
+credential profile and runtime before approving. Only explicit approval
+submits the reviewed plan through ordinary workflow
 creation. Viewing, editing and importing have no execution effects.
 
 ## Reading the graph

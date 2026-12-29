@@ -310,6 +310,17 @@ export interface RunRef {
  * participate in the next transaction or receive event wakeups. */
 export const workflowDocumentSchema = z.strictObject({
   sourceJobWorkId: z.string().optional(),
+  agentPins: z
+    .array(
+      z.strictObject({
+        key: z.string(),
+        revision: z.string(),
+        digest: z.string(),
+        pipeline: z.string(),
+      }),
+    )
+    .max(24)
+    .optional(),
   id: z.string(),
   owner: z.string(),
   session: z.boolean(),
