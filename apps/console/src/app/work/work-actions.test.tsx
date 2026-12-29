@@ -57,6 +57,66 @@ describe('WorkActions', () => {
       vi.unstubAllGlobals();
     });
   });
+  it.each([true, false])(
+    'guards cancellation through refresh, dismissal and retry (workspace=%s)',
+    async (workspace) => {
+      const pending =
+        Promise.withResolvers<
+          readonly [{ code: string; message: string }, undefined]
+        >();
+      const cancel = vi
+        .fn()
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValue([null, undefined]);
+      const view = (latestRunId: string) => (
+        <MantineProvider>
+          <WorkActions
+            id="ID1"
+            context={{ title: 'Investigate' }}
+            state="running"
+            workspace={workspace}
+            latestRunId={latestRunId}
+            cancel={cancel}
+          />
+        </MantineProvider>
+      );
+      const { rerender } = render(view('work:ID1/r1'));
+      const open = async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await screen.findByRole('dialog', { name: 'Cancel work?' });
+        expect(screen.getByText('Investigate')).toBeVisible();
+      };
+      const closed = () =>
+        waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await open();
+      rerender(view('work:ID1/r2'));
+      await closed();
+      for (const name of ['Close', 'Keep working']) {
+        await open();
+        fireEvent.click(screen.getByRole('button', { name }));
+        await closed();
+      }
+      await open();
+      expect(cancel).not.toHaveBeenCalled();
+      const confirm = screen.getByRole('button', { name: 'Cancel work' });
+      fireEvent.click(confirm);
+      expect(confirm).toBeDisabled();
+      expect(
+        screen.getByRole('button', { name: 'Keep working' }),
+      ).toBeDisabled();
+      fireEvent.click(confirm);
+      const target = { id: 'ID1', runId: 'work:ID1/r2', state: 'running' };
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(target);
+      await act(async () =>
+        pending.resolve([{ code: 'ERROR', message: 'Try again' }, undefined]),
+      );
+      expect(confirm).toBeEnabled();
+      fireEvent.click(confirm);
+      await closed();
+      expect(cancel).toHaveBeenCalledTimes(2);
+      expect(cancel).toHaveBeenLastCalledWith(target);
+    },
+  );
 
   it('renders the last response in Reply and keeps the draft literal', async () => {
     render(

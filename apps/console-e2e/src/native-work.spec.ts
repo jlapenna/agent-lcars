@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { resetCliSessions } from './seed';
 import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
@@ -19,6 +19,31 @@ const BUSY =
   'This item already has a run or a pull request in progress. Check its status before trying again.';
 const DETAIL = `/work/${ID}`;
 const API = `/api/work/v1/items/${ID}`;
+
+async function confirmCancellation(
+  page: Page,
+  trigger: Locator,
+  title: string,
+) {
+  const dialog = page.getByRole('dialog', { name: 'Cancel work?' });
+  for (const dismissal of ['Close', 'Escape', 'Keep working']) {
+    await trigger.click();
+    await expect(dialog.getByText(title, { exact: true })).toBeVisible();
+    await expect(dialog).toContainText(
+      'Stop this task and keep its conversation in Results.',
+    );
+    if (dismissal === 'Escape') await page.keyboard.press('Escape');
+    else
+      await dialog
+        .getByRole('button', { name: dismissal, exact: true })
+        .click();
+    await expect(dialog).toBeHidden();
+  }
+  await trigger.click();
+  await dialog
+    .getByRole('button', { name: 'Cancel work', exact: true })
+    .click();
+}
 
 useE2eAdminBeforeEach();
 
@@ -235,7 +260,11 @@ test.describe('native Work mutation journeys', () => {
     await expect(
       page.getByRole('button', { name: 'Edit', exact: true }),
     ).toHaveCount(0);
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await confirmCancellation(
+      page,
+      page.getByRole('button', { name: 'Cancel', exact: true }),
+      TITLE,
+    );
     await expect(
       page
         .getByRole('row')
@@ -312,6 +341,36 @@ test.describe('native Work mutation journeys', () => {
       page.getByText('Keep this refused reply.', { exact: true }),
     ).toHaveCount(0);
     expect(await readNativeRuns()).toHaveLength(2);
+  });
+
+  test('a confirmation left open cannot cancel a later round', async ({
+    baseURL,
+    page,
+    request,
+  }) => {
+    await page.goto(DETAIL);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Cancel work?' });
+    await expect(dialog).toBeVisible();
+    const admitted = await request.post(`${API}/reply`, {
+      headers: workAdminHeaders(baseURL),
+      data: { text: 'Other operator reply' },
+    });
+    expect(admitted.ok()).toBe(true);
+    await dialog.getByRole('button', { name: 'Cancel work' }).click();
+    await expect(
+      page.getByText('The work has changed.', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole('button', { name: 'Keep working' }),
+    ).toBeEnabled();
+    await page.reload();
+    await expect(
+      page
+        .getByRole('row')
+        .filter({ hasText: `work:${ID}/r2` })
+        .getByTestId('execution-status'),
+    ).toHaveText('Queued');
   });
 
   test('rejects stale redispatch after another operator cancels', async ({
@@ -467,11 +526,11 @@ test('Developer workspace starts a request in a dialog and opens the admitted co
   await expect(
     selected.getByRole('textbox', { name: 'Reply to the agent' }),
   ).toHaveCount(0);
-  await selected.getByRole('button', { name: 'Cancel' }).click();
-  await page
-    .getByRole('dialog', { name: 'Cancel work?' })
-    .getByRole('button', { name: 'Cancel work' })
-    .click();
+  await confirmCancellation(
+    page,
+    selected.getByRole('button', { name: 'Cancel' }),
+    'Review the session archive for missing labels',
+  );
   await expect(selected.getByText('Canceled', { exact: true })).toBeVisible();
 });
 

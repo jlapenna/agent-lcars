@@ -31,7 +31,11 @@ import {
 } from './ops-primitives';
 import { RelativeTime } from './relative-time';
 import { eventOperation } from './work/event-work';
-import { type WorkAction, WorkActions } from './work/work-actions';
+import {
+  type CancelAction,
+  type RedispatchAction,
+  WorkActions,
+} from './work/work-actions';
 
 /**
  * The one work item row (docs/console-information-architecture.md, "Rows,
@@ -57,8 +61,8 @@ export type ItemRowProps =
       stopped: WorkSummary;
       /** The row's `?sel=` preview on the page that lists it. */
       selectHref: string;
-      cancel: WorkAction;
-      redispatch: WorkAction;
+      cancel: CancelAction;
+      redispatch: RedispatchAction;
     }
   | {
       form: 'card';
@@ -297,6 +301,7 @@ function StoppedItemCard({
           id={item.anchor.workId}
           state={item.state}
           label={item.spec.title}
+          latestRunId={latestRun(item.runs)?.runId}
           cancel={cancel}
           redispatch={redispatch}
         />

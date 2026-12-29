@@ -56,7 +56,6 @@ const evidenceIntentSchema = z.strictObject({
 const functionable = createServerFunctionable({ context });
 
 const createItemFn = functionable(workRouter.create);
-const cancelItemFn = functionable(workRouter.cancel);
 const updateItemFn = functionable(workRouter.update);
 const redispatchItemFn = functionable(workRouter.redispatch);
 const replyItemFn = functionable(workRouter.reply);
@@ -245,10 +244,23 @@ async function createItemWithEvidenceUnsafe(form: FormData) {
   // spec conflict, so native evidence is retained for retry/reconciliation.
   return result;
 }
-export async function cancelItem(
-  input: ServerFunctionInput<typeof cancelItemFn>,
-) {
-  return inPlainWords(await cancelItemFn(input));
+export async function cancelItem({
+  id,
+  runId,
+  state,
+}: {
+  id: string;
+  runId: string | null;
+  state: string;
+}) {
+  // Bind the displayed round even when another operator acts before live refresh.
+  const cancel = createServerFunctionable({
+    context: async () => ({
+      ...(await context()),
+      expectedWork: { runId: runId ?? `work:${id}/r0`, state },
+    }),
+  })(workRouter.cancel);
+  return inPlainWords(await cancel({ id }));
 }
 export async function updateItem(
   input: ServerFunctionInput<typeof updateItemFn>,
