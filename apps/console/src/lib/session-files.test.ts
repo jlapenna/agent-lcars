@@ -1,0 +1,151 @@
+import { Readable } from 'node:stream';
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  readSessionDoc: vi.fn(),
+  listTranscriptFolder: vi.fn(),
+  openTranscriptFile: vi.fn(),
+}));
+vi.mock('./work-sessions', () => ({ readSessionDoc: mocks.readSessionDoc }));
+vi.mock('@agent-lcars/telemetry/server', () => ({
+  listTranscriptFolder: mocks.listTranscriptFolder,
+  openTranscriptFile: mocks.openTranscriptFile,
+}));
+vi.mock('@agent-lcars/util-server', async (original) => ({
+  ...(await original<typeof import('@agent-lcars/util-server')>()),
+  getProjectId: () => 'p',
+}));
+
+import { listSessionFiles, sessionFileResponse } from './session-files';
+
+const HOST = 'gs://p-session-archive/hosts/laforge/claude-code/s1/';
+const RUN = 'gs://p-session-archive/runs/r/claude-code/';
+const viewer = { userId: async () => '1' };
+
+let stored: Record<string, string>;
+
+function archive(folder: string, mainFile: string) {
+  mocks.readSessionDoc.mockResolvedValue({
+    transcriptArchive: {
+      status: 'available',
+      folder,
+      mainFile,
+      bytes: 1,
+      sourceBytes: 1,
+      uploadedAt: '2026-12-30T00:00:00.000Z',
+      expiresAt: '2027-03-30T00:00:00.000Z',
+    },
+  });
+}
+
+const get = (id: string, name: string) =>
+  sessionFileResponse({ viewer, authenticated: true, id, name });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  stored = {};
+  const file = (uri: string) => ({
+    uri,
+    bytes: stored[uri]?.length ?? 0,
+    contentType: 'application/x-ndjson',
+  });
+  mocks.listTranscriptFolder.mockImplementation(async (folder: string) =>
+    Object.keys(stored)
+      .filter((uri) => uri.startsWith(folder))
+      .map(file),
+  );
+  mocks.openTranscriptFile.mockImplementation(async (uri: string) =>
+    uri in stored
+      ? { ...file(uri), open: () => Readable.from([Buffer.from(stored[uri]!)]) }
+      : undefined,
+  );
+});
+
+describe('session files', () => {
+  it('lists and streams a host session with its companions', async () => {
+    archive(HOST, `${HOST}s1.jsonl`);
+    stored = {
+      [`${HOST}s1.jsonl`]: 'main',
+      [`${HOST}tool-results/a b.txt`]: 'tool',
+    };
+    expect(await listSessionFiles('s1')).toEqual({
+      main: 's1.jsonl',
+      expiresAt: '2027-03-30T00:00:00.000Z',
+      files: [
+        { name: 's1.jsonl', bytes: 4 },
+        { name: 'tool-results/a b.txt', bytes: 4 },
+      ],
+    });
+    const response = await get('s1', 'tool-results/a%20b.txt');
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('tool');
+    expect(response.headers.get('content-disposition')).toBe('attachment');
+    expect(response.headers.get('x-lcars-file-bytes')).toBe('4');
+    expect(response.headers.get('content-length')).toBeNull();
+    expect((await get('s1', 'missing.txt')).status).toBe(404);
+  });
+
+  it("finds a runner's main file beside its folder", async () => {
+    archive(`${RUN}s1/`, `${RUN}s1.jsonl`);
+    stored = { [`${RUN}s1.jsonl`]: 'main', [`${RUN}s1/tool-results/t`]: 't' };
+    expect(
+      (await listSessionFiles('s1')).files.map(({ name }) => name),
+    ).toEqual(['s1.jsonl', 'tool-results/t']);
+    expect(await (await get('s1', 's1.jsonl')).text()).toBe('main');
+  });
+
+  it("gives a subagent its own transcript and nothing else of its parent's", async () => {
+    const main = `${HOST}subagents/agent-a1.jsonl`;
+    archive(HOST, main);
+    stored = { [main]: 'child', [`${HOST}s1.jsonl`]: 'parent' };
+    const id = 's1--subagent--a1';
+    expect(await listSessionFiles(id)).toMatchObject({
+      main: 'subagents/agent-a1.jsonl',
+      files: [{ name: 'subagents/agent-a1.jsonl', bytes: 5 }],
+    });
+    expect((await get(id, 'subagents/agent-a1.jsonl')).status).toBe(200);
+    expect((await get(id, 's1.jsonl')).status).toBe(404);
+  });
+
+  it.each([
+    ['another bucket', 'gs://other/hosts/x/s1/', 'gs://other/hosts/x/s1/a'],
+    ["another session's folder", `${RUN}s2/`, `${RUN}s2.jsonl`],
+    ["another session's file", HOST, `${RUN}s2.jsonl`],
+  ])('refuses an entry that points at %s', async (_, folder, main) => {
+    archive(folder, main);
+    stored = { [main]: 'private' };
+    expect(
+      (await get('s1', main.slice(main.lastIndexOf('/') + 1))).status,
+    ).toBe(404);
+    expect(mocks.openTranscriptFile).not.toHaveBeenCalled();
+  });
+
+  it('tells deleted, expired, unreadable and unauthorized apart', async () => {
+    mocks.readSessionDoc.mockResolvedValue({
+      transcriptArchive: { status: 'deleted' },
+    });
+    expect((await get('s1', 's1.jsonl')).status).toBe(410);
+    archive(HOST, `${HOST}s1.jsonl`);
+    expect((await get('s1', 's1.jsonl')).status).toBe(404);
+    await expect(listSessionFiles('s1')).rejects.toThrow('No archived files');
+    mocks.openTranscriptFile.mockRejectedValue(new Error('down'));
+    expect((await get('s1', 's1.jsonl')).status).toBe(503);
+    mocks.readSessionDoc.mockClear();
+    for (const [authenticated, status] of [
+      [true, 403],
+      [false, 401],
+    ] as const)
+      expect(
+        (
+          await sessionFileResponse({
+            viewer: undefined,
+            authenticated,
+            id: 's1',
+            name: 's1.jsonl',
+          })
+        ).status,
+      ).toBe(status);
+    expect(mocks.readSessionDoc).not.toHaveBeenCalled();
+  });
+});
