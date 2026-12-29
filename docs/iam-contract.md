@@ -74,7 +74,7 @@ these boundaries. The `session-archive` bucket receives no transcripts yet.
 
 `host-telemetry` is the identity for enrolled hosts' hooks and transcript
 sharing. `telemetry-writer` is for runners: it also holds the `work.executor`
-grant, so no host should keep its key.
+grant, so no workstation holds its key.
 
 ## Changing the model
 

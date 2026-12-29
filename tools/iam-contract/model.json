@@ -190,7 +190,11 @@
       "userManagedKeyAllowlist": [
         {
           "serviceAccount": "telemetry-writer@agent-lcars.iam.gserviceaccount.com",
-          "reason": "The host writer credential (Secret Manager AGENT_TELEMETRY_WRITER_KEY_JSON) is consumed by the homelab telemetry watcher outside GitHub Actions, which has no OIDC identity to federate. Every other fleet identity authenticates over WIF and must hold no key."
+          "reason": "The runners' telemetry and executor credential (Homelab vault agent_lcars_writer_key_json, with a copy in Secret Manager AGENT_TELEMETRY_WRITER_KEY_JSON) is used by the homelab QueueExecutor and its runner pods, which run outside GitHub Actions and have no OIDC identity to federate."
+        },
+        {
+          "serviceAccount": "host-telemetry@agent-lcars.iam.gserviceaccount.com",
+          "reason": "The enrolled hosts' hook and transcript-sharing credential, delivered by homegit to ~/.config/agent-lcars/writer-key.json. Workstations have no OIDC identity to federate. It holds no Work grant and cannot reach runner transcripts."
         },
         {
           "serviceAccount": "job-scheduler@agent-lcars.iam.gserviceaccount.com",
