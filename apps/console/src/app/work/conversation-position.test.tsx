@@ -71,6 +71,67 @@ it('enters at the latest round on a first visit', async () => {
   await waitFor(() => expect(window.scrollY).toBe(2000));
 });
 
+it('keeps a reader above the conversation in place when a new question grows above it', async () => {
+  let top = 600;
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(
+    function (this: HTMLElement) {
+      const y = top + (this.dataset.runId === 'r2' ? 2000 : 0) - window.scrollY;
+      return {
+        top: y,
+        bottom: y + 2000,
+        y,
+        x: 0,
+        left: 0,
+        right: 800,
+        width: 800,
+        height: 2000,
+        toJSON: () => ({}),
+      };
+    },
+  );
+  const view = render(history(false));
+  await waitFor(() =>
+    expect(sessionStorage.getItem('work:reading:task')).not.toBeNull(),
+  );
+  top = 1200;
+  view.rerender(history(false, 2));
+  expect(window.scrollY).toBe(0);
+});
+
+it('restores the page position above history rather than a later question on reload', async () => {
+  let top = 600;
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(
+    function (this: HTMLElement) {
+      const y = top + (this.dataset.runId === 'r2' ? 2000 : 0) - window.scrollY;
+      return {
+        top: y,
+        bottom: y + 2000,
+        y,
+        x: 0,
+        left: 0,
+        right: 800,
+        width: 800,
+        height: 2000,
+        toJSON: () => ({}),
+      };
+    },
+  );
+  const view = render(history(false));
+  await waitFor(() =>
+    expect(sessionStorage.getItem('work:reading:task')).not.toBeNull(),
+  );
+  view.unmount();
+  top = 1200;
+  render(history(false));
+  await waitFor(() =>
+    expect(sessionStorage.getItem('work:reading:task')).not.toBeNull(),
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(window.scrollY).toBe(0);
+});
+
 it('does not cancel initial restoration when the browser scrolls before its frame', async () => {
   const frames: FrameRequestCallback[] = [];
   vi.mocked(window.requestAnimationFrame).mockImplementation((callback) => {

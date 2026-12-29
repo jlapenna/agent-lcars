@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 
-import { formAnswer, HumanReply } from './human-reply';
+import { formAnswer } from '../form-answer';
+import { HumanReply } from './human-reply';
 
 it('shows a question, action and human values instead of an answer envelope', () => {
   const text = JSON.stringify({

@@ -80,3 +80,31 @@ it('keeps the answer on the card once while preserving prior context', async () 
   );
   expect(screen.queryByText('Already shown.')).toBeNull();
 });
+
+it('shows typed form answers in the shared Inbox and Sessions preview', async () => {
+  const { container } = preview([
+    {
+      role: 'user',
+      text: JSON.stringify({
+        question: '**Release?**',
+        action: 'approve_plan',
+        values: { keepAudit: false, count: 0, regions: ['West', 'East'] },
+      }),
+    },
+  ]);
+  expect(await screen.findByText('Release?')).toBeVisible();
+  expect(screen.getByText('Approve plan')).toBeVisible();
+  expect(screen.getByText('Keep Audit')).toBeVisible();
+  expect(screen.getByText('No')).toBeVisible();
+  expect(screen.getByText('0')).toBeVisible();
+  expect(screen.getByText('West, East')).toBeVisible();
+  expect(container.textContent).not.toContain('"values"');
+});
+
+it.each(['{"count":2}', '{"question":"Choose?","values":{},"authored":true}'])(
+  'preserves unrelated user JSON in previews: %s',
+  async (text) => {
+    preview([{ role: 'user', text }]);
+    expect(await screen.findByText(text)).toBeVisible();
+  },
+);

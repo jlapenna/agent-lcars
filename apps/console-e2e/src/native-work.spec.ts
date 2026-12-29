@@ -728,6 +728,65 @@ test('Developer workspace expands the complete current update in place', async (
   await expect(status).toHaveCSS('position', 'sticky');
 });
 
+test('Developer workspace keeps a new question in view when reloading above the conversation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`/work?focus=${ID}`);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(
+            sessionStorage.getItem(
+              'work:reading:task:' +
+                new URLSearchParams(location.search).get('focus'),
+            ) ?? '{}',
+          ).y,
+      ),
+    )
+    .toBe(0);
+  const prompt = 'Review the new decision';
+  const cleanup = await seedQuestion({
+    requestId: 'arriving-question',
+    prompt,
+    surface: {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'arriving-question',
+        catalogId: 'lcars.jlapenna.net:question/v1',
+        components: [
+          { id: 'root', component: 'Column', children: ['notes', 'approve'] },
+          {
+            id: 'notes',
+            component: 'TextField',
+            label: 'New decision notes',
+            value: { '@path': '/notes' },
+          },
+          { id: 'approve-label', component: 'Text', text: 'Approve' },
+          {
+            id: 'approve',
+            component: 'Button',
+            variant: 'primary',
+            child: 'approve-label',
+            action: { event: { name: 'approve' } },
+          },
+        ],
+      },
+    },
+  });
+  try {
+    await page.reload();
+    await expect(page.getByRole('form', { name: prompt })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(
+      page.getByRole('textbox', { name: 'New decision notes' }),
+    ).toBeInViewport();
+  } finally {
+    await cleanup();
+  }
+});
+
 test('Developer workspace renders form replies and preserves earlier reading across refresh', async ({
   page,
   request,
@@ -814,9 +873,16 @@ test('Developer workspace renders form replies and preserves earlier reading acr
     page.getByRole('heading', { name: 'Conversation', exact: true }),
   ).toBeInViewport();
   await page.goto(DETAIL);
-  await expect(page.getByTestId('task-detail-history')).toContainText(
-    '"values"',
-  );
+  const history = page.getByTestId('task-detail-history');
+  await expect(
+    history.getByText('Release the hold and let it merge', { exact: true }),
+  ).toBeVisible();
+  const original = history
+    .locator('details')
+    .filter({ has: page.locator('summary', { hasText: 'Original reply' }) });
+  await expect(original.locator('pre')).toBeHidden();
+  await original.locator('summary').click();
+  await expect(original.locator('pre')).toContainText('"values"');
 });
 
 test('Developer workspace gives an interactive screen the full workspace on a wide display', async ({

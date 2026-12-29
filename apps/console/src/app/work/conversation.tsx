@@ -7,6 +7,7 @@ import { ConsoleMarkdown } from '../console-markdown';
 import { HumanNeededSummary } from '../human-needed-summary';
 import { IssueSourceLink } from '../issue-source';
 import { clawRoundQuestion } from './event-work';
+import { HumanReply } from './human-reply';
 import { ProviderFallbackSummary } from './provider-fallback-summary';
 import { resultRefs } from './result-refs';
 import { RunEvidenceSummary } from './run-evidence-summary';
@@ -29,17 +30,23 @@ function HumanTurn({
   text,
   principal,
   channel,
+  isReply,
 }: {
   text: string;
   principal: string;
   channel: string;
+  isReply: boolean;
 }) {
   return (
     <Stack gap={2}>
       <Text size="xs" c="dimmed">
         {principal} via {channel}
       </Text>
-      <ConsoleMarkdown>{text}</ConsoleMarkdown>
+      {isReply ? (
+        <HumanReply text={text} showOriginal />
+      ) : (
+        <ConsoleMarkdown>{text}</ConsoleMarkdown>
+      )}
     </Stack>
   );
 }
@@ -134,6 +141,7 @@ export function Conversation({
         {humanText !== undefined && (
           <HumanTurn
             text={humanText}
+            isReply={clawQuestion === undefined && run.reply !== undefined}
             principal={humanPrincipal}
             channel={humanChannel}
           />

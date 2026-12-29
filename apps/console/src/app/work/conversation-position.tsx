@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 
 interface Place {
   round?: string;
+  inConversation?: boolean;
   offset: number;
   y: number;
 }
@@ -21,7 +22,9 @@ function readPlace(key: string): Place | undefined {
       'offset' in place &&
       typeof place.offset === 'number' &&
       Number.isFinite(place.offset) &&
-      (!('round' in place) || typeof place.round === 'string')
+      (!('round' in place) || typeof place.round === 'string') &&
+      (!('inConversation' in place) ||
+        typeof place.inConversation === 'boolean')
     )
       return place as Place;
   } catch {
@@ -31,9 +34,11 @@ function readPlace(key: string): Place | undefined {
 }
 
 function restore(root: HTMLElement, place: Place) {
-  const round = Array.from(
-    root.querySelectorAll<HTMLElement>('[data-run-id]'),
-  ).find((node) => node.dataset.runId === place.round);
+  const round =
+    place.inConversation &&
+    Array.from(root.querySelectorAll<HTMLElement>('[data-run-id]')).find(
+      (node) => node.dataset.runId === place.round,
+    );
   window.scrollTo(
     0,
     round
@@ -73,12 +78,16 @@ export function ConversationPosition({
     };
     function save() {
       if (!ready.current || !root.current) return;
-      const round = Array.from(
-        root.current.querySelectorAll<HTMLElement>('[data-run-id]'),
-      ).find((node) => node.getBoundingClientRect().bottom > 0);
+      const inConversation = root.current.getBoundingClientRect().top <= 0;
+      const round =
+        inConversation &&
+        Array.from(
+          root.current.querySelectorAll<HTMLElement>('[data-run-id]'),
+        ).find((node) => node.getBoundingClientRect().bottom > 0);
       const place = {
-        round: round?.dataset.runId,
-        offset: round?.getBoundingClientRect().top ?? 0,
+        inConversation,
+        round: round ? round.dataset.runId : undefined,
+        offset: round ? round.getBoundingClientRect().top : 0,
         y: window.scrollY,
       };
       current.current = place;

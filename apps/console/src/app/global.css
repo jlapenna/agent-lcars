@@ -6322,6 +6322,10 @@ a.lcars-readout .lcars-readout__detail {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.form-answer__original pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .desk-stages {
   margin: 8px 0;
   padding: 0;

@@ -1,6 +1,6 @@
 import type { ItemView } from '@agent-lcars/work/derive';
 import { MantineProvider } from '@mantine/core';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { Conversation } from './conversation';
@@ -78,6 +78,43 @@ function renderConversation(item: ItemView) {
 }
 
 describe('Conversation', () => {
+  it('makes replies readable while retaining their exact payload under Original reply', () => {
+    const reply = JSON.stringify(
+      {
+        question: 'Release the hold?',
+        action: 'approve_plan',
+        values: { keepAudit: false, count: 0 },
+      },
+      null,
+      2,
+    );
+    renderConversation({
+      ...itemWithTwoRounds,
+      runs: [
+        itemWithTwoRounds.runs[0]!,
+        { ...itemWithTwoRounds.runs[1]!, reply },
+      ],
+    });
+    expect(screen.getByText('Release the hold?')).toBeVisible();
+    expect(screen.getByText('Approve plan')).toBeVisible();
+    expect(screen.getByText('No')).toBeVisible();
+    expect(screen.getByText('0')).toBeVisible();
+    const original = screen.getByText('Original reply').parentElement!;
+    expect(original.querySelector('pre')?.textContent).toBe(reply);
+    expect(original.querySelector('pre')).not.toBeVisible();
+    fireEvent.click(screen.getByText('Original reply'));
+    expect(original.querySelector('pre')).toBeVisible();
+  });
+
+  it('keeps an initial JSON task description authored as written', () => {
+    const description = '{"question":"Authored request?","values":{"count":0}}';
+    renderConversation({
+      ...itemWithLiveRound,
+      spec: { ...baseItem.spec, description },
+    });
+    expect(screen.getByText(description)).toBeVisible();
+    expect(screen.queryByText('Original reply')).toBeNull();
+  });
   it('renders a fresh provider fallback with its original intent and triggering failure', () => {
     const run = itemWithLiveRound.runs[0]!;
     renderConversation({

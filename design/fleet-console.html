@@ -416,6 +416,19 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 /* Two small lines under the agent's turn. They wrap anywhere: on a phone a
    turn's token counts are longer than the panel is wide. */
 .round .seen { display: grid; gap: var(--space-1); font-size: var(--text-sm); line-height: var(--leading-body); color: var(--ink-dim); overflow-wrap: anywhere; }
+/* A stored form answer: its question, then labeled values. Shared by Full
+   details, Inbox Recent messages and Sessions Latest. */
+.form-answer { min-width: 0; max-width: 72ch; overflow-wrap: anywhere; }
+.form-answer p { margin: 0; font-weight: 600; }
+.form-answer dl { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 0; }
+.form-answer dt { color: var(--ink-dim); }
+.form-answer dd { margin: 0; white-space: pre-wrap; }
+.original-reply summary { min-height: var(--target-min); align-content: center; cursor: pointer; }
+.original-reply pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 var(--text-sm)/var(--leading-body) var(--f-mono); }
+.recent-messages { margin-block: var(--space-3); border-top: 1px solid var(--hairline); padding-top: var(--space-3); }
+.recent-messages .panel-head { padding: 0; border: 0; }
+.recent-messages .panel-head h4 { margin: 0; font-size: var(--text-md); font-weight: 600; }
+.recent-messages :is(summary, .meta) { min-height: var(--target-min); align-content: center; cursor: pointer; }
 /* ---- Session page: standing, latest, results, plan, transcript, details ---- */
 .session-page { display: grid; gap: var(--space-6); }
 .session-standing { display: grid; gap: var(--space-3); }
@@ -937,7 +950,12 @@ const RUNS = [
 const PHASES = ['intake', 'plan', 'build', 'verify', 'review'];
 
 const INBOX = [
-  { kind: 'Plan approval', summary: 'Decide whether to approve the proposed capacity policy and identity trust changes before implementation.', title: 'Plan changes production capacity policy and identity trust roots', repo: 'homelab', ref: '#2245', agent: 'claude', age: '3h 12m', late: true, by: 'jlapenna', notes: 2 },
+  { kind: 'Plan approval', summary: 'Decide whether to approve the proposed capacity policy and identity trust changes before implementation.', title: 'Plan changes production capacity policy and identity trust roots', repo: 'homelab', ref: '#2245', agent: 'claude', age: '3h 12m', late: true, by: 'jlapenna', notes: 2,
+    messages: [
+      ['Agent', 'Which hosts should the capacity policy cover, and should it add runners?'],
+      ['User', '{"question":"Which hosts should the capacity policy cover, and should it add runners?","action":"revise_plan","values":{"hosts":["picard","spark"],"extraRunners":0,"includeTrustRoots":true}}'],
+      ['Agent', 'The plan now covers picard and spark and adds no runners. It also changes the identity trust roots, so it needs your approval before I start.'],
+    ] },
   { kind: 'Takeover requested', summary: 'Decide how to provide the missing GHCR publishing permission so this run can continue.', title: 'Run paused: needs GHCR packages:write, which its grant cannot request', repo: 'messages-control', ref: '#117', agent: 'codex', age: '2h 20m', late: true, by: 'agent-lcars-bot', notes: 1 },
   { kind: 'Review requested', summary: 'Review the token sync changes and decide whether to approve the pull request.', title: 'members app: adopt the .ss-* token sync layer', repo: 'sprinkles', ref: 'PR #6036', agent: 'opencode', age: '1h 05m', by: 'agent-lcars-bot' },
   { kind: 'Session blocked', summary: 'Its terminal shows an approval dialog. Open it to answer.', title: 'Migrate the artifact viewer to the shared trajectory renderer', repo: 'agent-lcars', ref: 'feat/artifact-viewer', agent: 'claude', age: '4m', by: 'pike', session: 'pike' },
@@ -1071,6 +1089,32 @@ function runsPanel() {
   </div></section>`;
 }
 
+// Only the published question/action/values envelope is projected. Any other
+// text, including other JSON, returns '' and is shown as it was written.
+function formAnswer(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return ''; }
+  const plain = v => v && typeof v === 'object' && !Array.isArray(v);
+  const scalar = v => ['string', 'number', 'boolean'].includes(typeof v);
+  if (!plain(data) || !Object.keys(data).every(key => ['question', 'action', 'values'].includes(key))) return '';
+  const { question, action, values } = data;
+  if (typeof question !== 'string' || !question.trim() || (action !== undefined && (typeof action !== 'string' || !action)) || !plain(values)) return '';
+  if (!Object.values(values).every(v => scalar(v) || (Array.isArray(v) && v.every(item => typeof item === 'string')))) return '';
+  const label = name => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ').replace(/^./, first => first.toUpperCase());
+  const read = v => typeof v === 'boolean' ? (v ? 'Yes' : 'No') : Array.isArray(v) ? v.join(', ') || 'None selected' : String(v) || 'No response';
+  const rows = [...(action ? [['Action', label(action)]] : []), ...Object.entries(values).map(([name, v]) => [label(name), read(v)])];
+  return `<div class="form-answer" data-od-id="form-answer"><p>${esc(question)}</p>${rows.length ? `<dl>${rows.map(([name, v]) => `<dt>${esc(name)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}</div>`;
+}
+// The closing message open and earlier ones folded: Inbox Recent messages and
+// the session page's Latest both draw it.
+function conversationPreview(messages, href) {
+  const round = ([who, text]) => `<div class="round"><a class="speaker" href="${href}">${who}</a>${who === 'User' && formAnswer(text) || `<p class="said">${text}</p>`}</div>`;
+  const earlier = messages.slice(0, -1);
+  return `${earlier.length ? `<details><summary>Earlier messages (${earlier.length})</summary>${earlier.map(round).join('')}</details>` : ''}${messages.slice(-1).map(round).join('')}`;
+}
+// The stored reply behind Full details' readable answer, byte for byte.
+const STORED_REPLY = '{"question":"Should I check local snapshots or the off-site copy?","action":"check_local_snapshots","values":{"datasets":["home","media"],"includeOffsite":false,"minimumAgeDays":0}}';
+
 let selectedDecision = 0;
 let readingDecision = false;
 const replies = new Map();
@@ -1090,6 +1134,7 @@ function inboxWorkspace() {
         <div class="decision-meta"><span>${d.repo} ${d.ref} · ${d.agent}</span>${d.late ? '<strong class="sla">Over SLA</strong>' : ''}</div>
         <p>${d.summary}</p><p class="dim">${d.session ? 'Local session on' : 'Requested by'} ${d.by} · waiting ${d.age}</p>
         ${d.session ? `<div class="decision-actions"><a class="btn btn-secondary" href="#" data-od-id="session-open">Open session</a><a class="btn btn-secondary" href="#" data-od-id="session-open-live">Open live ↗</a><button class="btn btn-secondary" type="button">Snooze</button></div><p class="dim">Leaves the Inbox when its dialog is answered or it ends.</p></article></div></div></section>` : `<details class="handoff"><summary>Full handoff</summary><p>${selectedDecision === 0 ? 'Inspect the deployment with <code>kubectl rollout status deployment/console -n agent-lcars</code> and reply with the result.' : d.title}</p></details>
+        ${d.messages ? `<section class="recent-messages" aria-labelledby="recent-messages-title" data-od-id="inbox-recent-messages"><div class="panel-head"><h4 id="recent-messages-title">Recent messages</h4><a class="meta" href="#">Open session</a></div>${conversationPreview(d.messages, '#')}</section>` : ''}
         <form id="decision-form"><label for="decision-reply">Response for ${d.agent}</label><textarea class="field" id="decision-reply" rows="3" required>${esc(drafts.get(selectedDecision) || '')}</textarea>
         ${sessionChoice()}<div class="decision-actions"><button class="btn btn-secondary" type="submit">Record response</button><span class="dim">Simulated</span></div></form>
         <p role="status" id="decision-result">${replies.has(selectedDecision) ? 'Response recorded locally · simulated' : ''}</p>
@@ -1262,7 +1307,8 @@ function workDetailPanel() {
     </div>
     </details><div class="round" id="round-3" data-od-id="work-detail-round-total">
       <div class="speaker">user:jlapenna · console</div>
-      <p class="said">Check local snapshots.</p>
+      ${formAnswer(STORED_REPLY)}
+      <details class="seen original-reply" data-od-id="original-reply"><summary>Original reply</summary><pre>${esc(STORED_REPLY)}</pre></details>
       <div class="speaker">Agent · report</div>
       <p class="said" id="output-2" tabindex="-1">At 63%, steady since the retention change on the 4th.</p>
       <details class="seen" data-od-id="work-detail-run-evidence-total">
@@ -1320,7 +1366,8 @@ const SESSION_DETAIL = {
     tone: 'busy', mark: 'live', sentence: 'Working · active 40s ago', status: 'Rewriting the CSV header parser · 2m',
     where: ['claude-code', 'jlapenna/messages-control', 'fix/importer', 'pike'],
     actions: '<button class="btn btn-primary btn-sm" type="button">Message session</button><a class="btn btn-secondary btn-sm" href="#sessions/local" target="_blank" rel="noreferrer">Open live ↗</a>',
-    latest: [['User', 'The importer drops rows with quoted commas.'], ['Agent', 'Reproduced with a three-row fixture. The header parser splits before unquoting, so I am rewriting it to unquote first.']],
+    latest: [['User', 'The importer drops rows with quoted commas.'], ['Agent', 'Reproduced with a three-row fixture. The header parser splits before unquoting, so I am rewriting it to unquote first. What should happen to rows it still cannot parse?'],
+      ['User', '{"question":"What should happen to rows it still cannot parse?","action":"skip_and_report","values":{"reportFields":["Row number","Reason"],"stopOnFirstError":false,"retryLimit":0}}']],
     results: [['Took over', '<a href="#work/items">work:01M91C0BQF…</a> · 5m ago'], ['Artifacts', '<a href="#">report.md</a>']],
     facts: [['Session', '5c1e…77d0'], ['Model', 'claude-opus-5'], ['Permission mode', 'acceptEdits'], ['Turns', '6'], ['Cost-weighted tokens', '188,410'], ['Cost', '—'], ['Started', '18m ago'], ['Host', 'pike'], ['Cwd', '~/p/messages-control-importer']],
   },
@@ -1347,7 +1394,7 @@ function sessionPage(id) {
     ${d.note ? `<p class="dim" style="margin:0">${d.note}</p>` : ''}
     ${d.resume ? `<details><summary>Continue locally</summary><p class="dim">The runner is gone, but its transcript is archived. Run this in a workstation checkout.</p><pre>${d.resume}</pre></details>` : ''}
   </div>`)}
-  ${panel('latest', 'Latest', `${d.latest.length > 1 ? `<details><summary>Earlier messages (${d.latest.length - 1})</summary>${d.latest.slice(0, -1).map(([who, text]) => `<div class="round"><a class="speaker" href="#sessions/${id}">${who}</a><p class="said">${text}</p></div>`).join('')}</details>` : ''}${d.latest.slice(-1).map(([who, text]) => `<div class="round"><a class="speaker" href="#sessions/${id}">${who}</a><p class="said">${text}</p></div>`).join('')}`)}
+  ${panel('latest', 'Latest', conversationPreview(d.latest, `#sessions/${id}`))}
   ${panel('results', 'Results', `<dl class="session-results">${d.results.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`)}
   ${d.plan ? panel('plan', 'Plan', `<p style="margin:0">${d.plan}</p>`) : ''}
   ${panel('transcript', 'Transcript', `<details><summary>Session outline</summary><ol><li>Prompt</li><li>Reply</li></ol></details><p class="dim">Prompts and closing replies, with adjacent completed tools folded. Search, failures, follow, original events and export stay here.</p>`, 'sample')}
