@@ -60,7 +60,6 @@ export function WorkSubnav({
                 : page.href
             }
             className="console-subnav__option"
-            data-wide={page.key === 'issues' ? '' : undefined}
             data-active={page.key === current ? '' : undefined}
             aria-current={page.key === current ? 'page' : undefined}
           >
