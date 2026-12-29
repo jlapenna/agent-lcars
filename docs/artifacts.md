@@ -440,7 +440,7 @@ LCARS schema changes.
     when there is no page.
   - A name already in use is refused without `--replace`, which makes the folder
     match the given files and removes the rest.
-  - Hidden files, symbolic links inside a directory, and files over 100 MiB are
+  - Hidden files and directories, symbolic links, and files over 100 MiB are
     refused before anything is uploaded.
   - `unpublish` deletes the folder and `list --public` lists what is public.
     Browsers may show a deleted file for five more minutes, and copies people

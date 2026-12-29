@@ -150,12 +150,14 @@ function collectPublicFiles(sources: readonly string[]): Map<string, string> {
     if (!fs.existsSync(fullPath)) {
       throw new Error(`Source path not found: ${source}`);
     }
-    const stat = fs.statSync(fullPath);
+    visible(fullPath);
+    const stat = fs.lstatSync(fullPath);
     if (stat.isDirectory()) {
       walk(fullPath, '');
-    } else {
-      visible(fullPath);
+    } else if (stat.isFile()) {
       add(path.basename(fullPath), fullPath, stat.size);
+    } else {
+      throw new Error(`Refusing to publish a link or special file: ${source}`);
     }
   }
   if (files.size === 0) {

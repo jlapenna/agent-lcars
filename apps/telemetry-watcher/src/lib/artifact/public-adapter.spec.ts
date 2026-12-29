@@ -156,6 +156,16 @@ describe('lcars artifact publish public', () => {
     expect(bucket.objects.size).toBe(0);
   });
 
+  it('refuses a hidden directory or a link named directly', async () => {
+    file('.secrets/key.txt');
+    const link = path.join(dir, 'notes.txt');
+    fs.symlinkSync(file('private.txt'), link);
+    for (const source of [path.join(dir, '.secrets'), link]) {
+      expect(await lcars('publish', 'public', '--name', 'x', source)).toBe(1);
+    }
+    expect(bucket.objects.size).toBe(0);
+  });
+
   it('lists and unpublishes only the named folder', async () => {
     await lcars('publish', 'public', '--name', 'a', file('1.png'));
     await lcars('publish', 'public', '--name', 'ab', file('2.png'));
