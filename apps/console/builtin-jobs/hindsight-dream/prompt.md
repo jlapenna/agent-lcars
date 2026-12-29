@@ -18,9 +18,21 @@ Follow the shared `hindsight-dream` workflow from `jlapenna/repo-tools` and thes
    - Check non-core `initiativePages`: the bank accumulates per-initiative `knowledge:feature-work` pages as initiatives ship. For initiatives whose PRs/issues are already merged/closed, broken (`chars: 0` with `lastRefreshFailedAt`), or misfiled from another repository, ensure durable architectural outcomes are captured (`retain-doc --kind initiative-outcome ...` if needed) and retire the standalone page with `retire-page`. Never retire the five core taxonomy pages.
 5. **Evolve and reconcile.**
    - Review `git log --since="3 days ago" --oneline` against stored conventions/decisions. Retain at most 1–3 concise `dream:evolution:<slug>` notes when multiple recent changes establish a durable cross-cutting pattern; write none on quiet nights.
-   - Run `reconcile --refresh-stale --max-refreshes 3 --wait-seconds 90 ${OPENCODE_SESSION_ID:+--session-id "$OPENCODE_SESSION_ID"}` exactly once, in the foreground (adding `--full-refresh <mm-id>` for at most 1–2 bloated or previously failed core pages). The 90-second wait finishes inside the shell tool's two-minute default timeout; a longer wait is killed mid-run.
+   - Run `reconcile` exactly once, in the foreground, with this command (adding `--full-refresh <mm-id>` for at most 1–2 bloated or previously failed core pages). It saves the whole output and prints what the report needs. The 90-second wait finishes inside the shell tool's two-minute default timeout; a longer wait is killed mid-run.
+
+     ```bash
+     repo-hindsight-dream reconcile --refresh-stale --max-refreshes 3 --wait-seconds 90 ${OPENCODE_SESSION_ID:+--session-id "$OPENCODE_SESSION_ID"} > /tmp/dream-reconcile.json && jq '{statsBefore, statsAfter, consolidationOperation: .actions.consolidationOperation, pageRefreshes: .actions.pageRefreshes, operationStatuses: .actions.operationStatuses}' /tmp/dream-reconcile.json
+     ```
+
    - Hindsight completes any operation that output still lists as `pending` on its own. Report it as pending, take the after metrics from that output's `statsAfter`, and do not rerun `reconcile`, sleep, or poll for completion.
-6. **Report format.** Keep the two LCARS marker lines the dispatch brief requires as the first lines of `$NATIVE_WORK_OUTCOME_FILE`. Immediately below them, start the report with `Dream watermark: <UTC ISO-8601>` and `Inspected HEAD: <40-char SHA>`, followed by before/after bank metrics, invalidated/updated memory IDs with evidence, retired initiative pages, `dream:*` notes upserted, page refresh operation statuses, and delta vs. the previous baseline.
+   - **`reconcile` ends curation; the report is the only work left.** Write it next, from what this run already recorded and that output. Do not reopen a candidate, change another memory, run `status` again, or re-check a change that succeeded. List undecided candidates in the report as left for the next run, and report counts without explaining their differences.
+6. **Report format.** Write the report body, without any LCARS marker line, to `/tmp/dream-report.md`. Start it with `Dream watermark: <UTC ISO-8601>` (when this run scanned `candidates`) and `Inspected HEAD: <40-char SHA>`, followed by before/after bank metrics, invalidated/updated memory IDs with evidence, retired initiative pages, `dream:*` notes upserted, page refresh operation statuses, and delta vs. the previous baseline. Then run this command exactly as written. It adds the three marker lines the dispatch brief requires, so do not look them up or type the run ID yourself: a mistyped ID discards the report.
+
+   ```bash
+   { printf '<!-- agent-result:v1:report:%s -->\n<!-- attempt-claim:%s -->\n' "${ATTEMPT_ID:?}" "$ATTEMPT_ID" && cat /tmp/dream-report.md && printf '\n<!-- agent-result:v1:report-end:%s -->\n' "$ATTEMPT_ID"; } > "$NATIVE_WORK_OUTCOME_FILE"
+   ```
+
+   After any edit to the body, run it again. If the run must stop before `reconcile`, publish its report the same way.
 
 Rules for this repository, which win over the general steps above:
 
