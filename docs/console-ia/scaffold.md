@@ -257,9 +257,9 @@ What this changed on screen:
 
 - On a phone, Shuttlebay, Work and its sub-pages, and Jobs meet the screen's
   edges and give every button a 44px target, as Sessions and Costs did.
-- At 40em and below, the Work tabs above the workspace share four columns.
-  Jobs lines up with Home, Issue sources spans the two middle columns and
-  Performance lines up with Schedules. Work Home shows the same tabs.
+- Below 48em, Work's secondary pages sit behind a disclosure labeled with the
+  current page. Opening it reveals wrapping links with 44px targets. At larger
+  widths the links stay directly available; see the [Work journey](journeys.md).
 - Work's tables follow the compact density setting, as Sessions' and Costs'
   did.
 - Costs' "no spend" note sits in the shared 14px inset (it was 18px).
