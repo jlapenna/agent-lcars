@@ -319,6 +319,33 @@ describe('finalizeSidecar', () => {
     },
   );
 
+  it('tries to remove every file when one removal fails', async () => {
+    const { store } = createFakeStore();
+    const { uploadTranscript, uploads } = createFakeUploader();
+    const removeTranscript = vi.fn().mockRejectedValue(new Error('down'));
+    const answers = [false, true];
+    const file = '/home/runner/.claude/projects/proj/session-a.jsonl';
+    await finalizeSidecar({
+      config: baseConfig({ runId: '42', archiveBucket: 'b' }),
+      store: {
+        ...store,
+        isTranscriptDeleted: async () => answers.shift() ?? true,
+      },
+      discover: (root) => (file.startsWith(root) ? [file] : []),
+      readFile: () =>
+        ISSUE_AGENT_TRANSCRIPT('session-a', '2026-07-19T10:00:00.000Z'),
+      discoverToolResults: () => [{ file: '/t', name: 'tool-results/t.txt' }],
+      readCompanion: () => Buffer.from('t'),
+      secrets: [],
+      resolveGitBranch: async () => undefined,
+      resolveGitRepo: async () => undefined,
+      uploadTranscript,
+      removeTranscript,
+    });
+    expect(uploads).toHaveLength(2);
+    expect(removeTranscript).toHaveBeenCalledTimes(2);
+  });
+
   it('archives a transcript it cannot reduce under the ID in its file name', async () => {
     const writes: SessionWrite[] = [];
     const { uploadTranscript, uploads } = createFakeUploader();

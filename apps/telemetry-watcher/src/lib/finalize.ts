@@ -496,12 +496,20 @@ async function archiveTranscript(
     }
   }
   if (await store.isTranscriptDeleted(session.sessionId)) {
-    for (const object of objects)
-      await deps.removeTranscript({
-        projectId: config.firestoreProjectId,
-        bucket,
-        object,
-      });
+    for (const object of objects) {
+      try {
+        await deps.removeTranscript({
+          projectId: config.firestoreProjectId,
+          bucket,
+          object,
+        });
+      } catch (error) {
+        report(
+          `agent-lcars-telemetry-watcher: ${object} was uploaded while its session was deleted and could not be removed; repeat lcars session delete`,
+          error,
+        );
+      }
+    }
     return 'deleted';
   }
   return {

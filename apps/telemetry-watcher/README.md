@@ -456,7 +456,8 @@ Codex's do, are kept, and the command lists them. It needs a host with the telem
 `work.operator`. It first marks the session's entry as deleted, then asks the
 Console to delete every file stored under that ID. If the second part fails, run
 it again. The archiver and runners never upload a session marked as deleted, and
-a runner no longer updates its entry.
+a finished run leaves its entry alone. If the session is still running or is
+resumed, hooks keep reporting its live status, which holds no transcript.
 
 The entry stays, with its title, status, working directory and to-do list. So do
 the agent's own files on its host. A runner transcript from before the session
