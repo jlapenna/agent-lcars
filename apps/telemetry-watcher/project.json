@@ -40,14 +40,26 @@
         "tsConfig": "apps/telemetry-watcher/tsconfig.build.json",
         "skipTypeCheck": true,
         "esbuildOptions": {
-          "sourcemap": false
+          "sourcemap": false,
+          "minifySyntax": true,
+          "minifyWhitespace": true,
+          "legalComments": "none",
+          "define": {
+            "process.env.NODE_ENV": "\"production\""
+          }
         }
       },
       "configurations": {
         "development": {},
         "production": {
           "esbuildOptions": {
-            "sourcemap": false
+            "sourcemap": false,
+            "minifySyntax": true,
+            "minifyWhitespace": true,
+            "legalComments": "none",
+            "define": {
+              "process.env.NODE_ENV": "\"production\""
+            }
           }
         }
       }
@@ -98,34 +110,6 @@
         "thirdParty": true,
         "target": "node24",
         "main": "apps/telemetry-watcher/src/hook-flush-cli.ts",
-        "tsConfig": "apps/telemetry-watcher/tsconfig.build.json",
-        "skipTypeCheck": true,
-        "esbuildOptions": {
-          "sourcemap": false
-        }
-      },
-      "configurations": {
-        "development": {},
-        "production": {
-          "esbuildOptions": {
-            "sourcemap": false
-          }
-        }
-      }
-    },
-    "events-agent-cli": {
-      "executor": "@nx/esbuild:esbuild",
-      "outputs": ["{options.outputPath}"],
-      "defaultConfiguration": "production",
-      "options": {
-        "platform": "node",
-        "outputPath": "dist/apps/telemetry-watcher-events-agent",
-        "outputFileName": "lcars-events-agent.cjs",
-        "format": ["cjs"],
-        "bundle": true,
-        "thirdParty": true,
-        "target": "node24",
-        "main": "apps/telemetry-watcher/src/events-agent-cli.ts",
         "tsConfig": "apps/telemetry-watcher/tsconfig.build.json",
         "skipTypeCheck": true,
         "esbuildOptions": {

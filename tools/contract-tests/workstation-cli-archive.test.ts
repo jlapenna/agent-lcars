@@ -49,20 +49,19 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv = {}) {
 
 // Stand-ins for the real bundles. Each prints which bundle ran and the
 // arguments it was given. Like the real one, the session-title bundle
-// answers `session archive --help` by loading the flusher from beside itself.
+// answers `session archive --help` by loading the flusher from beside itself,
+// and `events` from the same file.
 const HOOK = 'telemetry-watcher-hook/lcars-hook.cjs';
 const FLUSH = 'telemetry-watcher-hook-flush/lcars-hook-flush.cjs';
 const TITLE = 'telemetry-watcher-session-title-cli/lcars-session-title.cjs';
-const EVENTS = 'telemetry-watcher-events-agent/lcars-events-agent.cjs';
 const print = (usage: string) =>
   `console.log(${JSON.stringify(usage)}, JSON.stringify(process.argv.slice(2)));\n`;
 const BUNDLES: Record<string, string> = {
   [HOOK]: print('usage: lcars hook claude'),
   [FLUSH]: "console.log('usage: lcars session archive');\n",
-  [EVENTS]: print('Usage: lcars events agent'),
   [TITLE]: `if (process.argv.slice(2).join(' ') === 'session archive --help')
   require(require('node:path').join(__dirname, 'lcars-hook-flush.cjs'));
-else ${print('usage: session title')}`,
+else if (process.argv[2] === 'events') ${print('Usage: lcars events agent')}else ${print('usage: session title')}`,
 };
 
 function dist(root: string, overrides: Record<string, string> = {}): string {
@@ -88,7 +87,7 @@ function unpack(root: string, archive: string): string {
 }
 
 describe('package-workstation-cli.sh', () => {
-  it('packs the launcher, the four bundles, their checksums and the revision', () => {
+  it('packs the launcher, the three bundles, their checksums and the revision', () => {
     const root = tempRoot();
     const { out, result, archive } = pack(root);
     expect(result.status, result.stderr).toBe(0);
@@ -98,7 +97,6 @@ describe('package-workstation-cli.sh', () => {
       'REVISION',
       'SHA256SUMS',
       'lcars',
-      'lcars-events-agent.cjs',
       'lcars-hook-flush.cjs',
       'lcars-hook.cjs',
       'lcars-session-title.cjs',
@@ -202,6 +200,16 @@ describe('verify-workstation-cli.sh', () => {
     const result = run(VERIFY, [pack(root, SOURCE, 'out', from).archive]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('flusher bundle did not load');
+  });
+
+  it('rejects a hook bundle grown past its size limit', () => {
+    const root = tempRoot();
+    const from = dist(root, {
+      [HOOK]: `${BUNDLES[HOOK]}//${'x'.repeat(700_000)}\n`,
+    });
+    const result = run(VERIFY, [pack(root, SOURCE, 'out', from).archive]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('slows every agent tool call');
   });
 
   it('rejects an archive carrying anything else', () => {

@@ -1,14 +1,12 @@
 import * as os from 'node:os';
 
-import { executeEventsAgentCommand } from './lib/events/events-agent-command';
-import { serveMetrics } from './lib/events/metrics';
+import { executeEventsAgentCommand } from './events-agent-command';
+import { serveMetrics } from './metrics';
 
-// `lcars-events-agent.cjs`: `lcars events agent`, the host's long-running
-// event delivery agent. Its own bundle, so the Pub/Sub client never loads
-// for the other `lcars` commands.
-void (async () => {
+/** `lcars events agent`, the host's long-running event delivery agent. */
+export async function runEventsAgent(argv: string[]): Promise<never> {
   try {
-    process.exitCode = await executeEventsAgentCommand(process.argv.slice(2), {
+    process.exitCode = await executeEventsAgentCommand(argv, {
       env: process.env,
       home: os.homedir(),
       stdout: (text) => process.stdout.write(text),
@@ -28,4 +26,4 @@ void (async () => {
   }
   // Pub/Sub's channels can hold the event loop open after close.
   process.exit();
-})();
+}

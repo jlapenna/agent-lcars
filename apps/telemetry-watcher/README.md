@@ -32,7 +32,12 @@ image's `lcars.sh`) send `lcars hook ...` to a separate bundle built from
 `src/hook-cli.ts`, and every other command to the operator CLI dispatched by
 `src/session-title-cli.ts`. That bundle holds the Pub/Sub client and React for
 one command each, so both are imported only when that command runs, and the
-bundle is minified: Node parses the whole file on every start. The hook bundle prints usage to stderr for a
+bundle is minified: Node parses the whole file on every start.
+The launchers also turn on Node's compile cache
+(`~/.cache/agent-lcars/node-compile`). Agents wait for the hook bundle on
+every tool call, so `bin/verify-workstation-cli.sh` caps its size. Measured on
+laforge on 2026-12-28 (medians, bare Node 31 ms): a `PostToolUse` hook 57 ms, an
+operator command 156 ms. The hook bundle prints usage to stderr for a
 missing or unknown hook subcommand and always exits 0, even then; its other
 decisions go to `hook.log`. Other commands report errors their own way: for
 example, a bare `lcars investigate` reports `invalid-input`, and its usage is

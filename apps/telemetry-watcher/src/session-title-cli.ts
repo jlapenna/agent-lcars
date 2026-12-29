@@ -43,6 +43,11 @@ import { defaultWorkCommandDeps, executeWorkCommand } from './lib/work-command';
 // and, for status --watch, polls), so it runs inside an IIFE instead.
 void (async () => {
   const argv = process.argv.slice(2);
+  if (argv[0] === 'events') {
+    // eslint-disable-next-line no-restricted-syntax -- loaded on demand: other `lcars` commands must not evaluate the Pub/Sub client.
+    const { runEventsAgent } = await import('./lib/events/run-events-agent');
+    await runEventsAgent(argv);
+  }
   if (argv[0] === 'artifact') {
     process.exitCode = await executeArtifactCommand(
       argv.slice(1),
