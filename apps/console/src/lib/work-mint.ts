@@ -38,6 +38,7 @@ import { authorizeProviderFallback } from './work-provider-fallback';
 export interface WorkContext {
   /** Server-only guard for a previously displayed operator decision. */
   expectedWork?: { runId: string; state: string };
+  expectedProse?: { title: string; description: string };
   deferScheduledDreams?: boolean;
   /** A parked structured question accepts only a validated form answer. */
   awaitingForm?: (id: string, runId: string) => Promise<boolean>;

@@ -834,6 +834,15 @@ export const workRouter = os.router({
     const stored = workPayloadSchema.safeParse(task.task.work);
     if (!stored.success)
       throw errors.CONFLICT({ message: 'Only coding work can be edited.' });
+    const expected = context.expectedProse;
+    if (
+      expected &&
+      (stored.data.spec.title !== expected.title ||
+        stored.data.spec.description !== expected.description)
+    )
+      throw errors.CONFLICT({
+        message: 'This item changed. Review the latest text before saving.',
+      });
     // Only the prose is editable: pipeline and target are granted
     // capabilities, so changing them would need the re-authorization
     // `create` performs.
@@ -847,6 +856,7 @@ export const workRouter = os.router({
           description: input.description,
         },
       },
+      task.revision,
     );
     if (isRefusal(outcome)) {
       if (outcome.reason === 'unknown-task') throw errors.NOT_FOUND();

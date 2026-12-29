@@ -289,7 +289,48 @@ test.describe('native Work mutation journeys', () => {
     });
   });
 
-  test('keeps a refused edit and reply when a concurrent operator admits work', async ({
+  test('keeps a refused edit when a concurrent operator admits work', async ({
+    baseURL,
+    page,
+    request,
+  }) => {
+    await page.goto(DETAIL);
+    const edit = page.getByRole('button', { name: 'Edit', exact: true });
+    const title = page.getByRole('textbox', { name: 'Title', exact: true });
+    const description = page.getByRole('textbox', {
+      name: 'Description',
+      exact: true,
+    });
+    await edit.click();
+    await title.fill('Refused title');
+    await description.fill('Refused description');
+    const admitted = await request.post(`${API}/reply`, {
+      headers: workAdminHeaders(baseURL),
+      data: { text: 'Other operator reply' },
+    });
+    expect(admitted.ok()).toBe(true);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText(BUSY, { exact: true }).last()).toBeVisible();
+    // The conflict refresh hides editing until the admitted run stops.
+    const round = page.getByRole('row').filter({ hasText: `work:${ID}/r2` });
+    await expect(round).toContainText('running');
+    await expect(edit).toBeHidden();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Cancel work?' })
+      .getByRole('button', { name: 'Cancel work', exact: true })
+      .click();
+    await expect(round).toContainText('canceled');
+    await edit.click();
+    await expect(title).toHaveValue('Refused title');
+    await expect(description).toHaveValue('Refused description');
+    await page.getByRole('button', { name: 'Cancel edit' }).click();
+    await edit.click();
+    await expect(title).toHaveValue(TITLE);
+    await expect(description).toHaveValue('Implement durable storage.');
+  });
+
+  test('keeps a refused reply when a concurrent operator admits work', async ({
     baseURL,
     page,
     request,
@@ -302,24 +343,11 @@ test.describe('native Work mutation journeys', () => {
       .fill('Keep this refused reply.');
     await page.keyboard.press('Escape');
     await expect(respond).toBeFocused();
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
-    await page
-      .getByRole('textbox', { name: 'Title', exact: true })
-      .fill('Refused title');
     const admitted = await request.post(`${API}/reply`, {
       headers: workAdminHeaders(baseURL),
       data: { text: 'Other operator reply' },
     });
     expect(admitted.ok()).toBe(true);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText(BUSY, { exact: true }).last()).toBeVisible();
-    await expect(
-      page.getByRole('textbox', { name: 'Title', exact: true }),
-    ).toHaveValue('Refused title');
-    await page.getByRole('button', { name: 'Cancel edit' }).click();
-    await expect(
-      page.getByRole('heading', { name: TITLE, exact: true }),
-    ).toBeVisible();
     await respond.click();
     await expect(page.getByPlaceholder('Reply to the agent...')).toHaveValue(
       'Keep this refused reply.',
