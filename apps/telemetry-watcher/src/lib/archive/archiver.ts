@@ -196,7 +196,7 @@ export class SessionArchiver {
     };
     let consecutive = 0;
     let failed = 0;
-    let worked = 0;
+    let uploaded = 0;
     for (const { session } of this.due()) {
       if (deps.signal.aborted) return true;
       const started = deps.now();
@@ -210,6 +210,8 @@ export class SessionArchiver {
         const now = deps.now();
         if (outcome.kind === 'uploaded') {
           deps.ledger.uploaded(session, now);
+          consecutive = 0;
+          uploaded += 1;
           deps.log({
             level: 'info',
             ...about,
@@ -229,8 +231,6 @@ export class SessionArchiver {
           deps.ledger.settle(session, outcome.why, now);
         }
         deps.ledger.save(now);
-        consecutive = 0;
-        worked += 1;
       } catch (error) {
         if (error instanceof PassStopped) throw error;
         failed += 1;
@@ -246,7 +246,7 @@ export class SessionArchiver {
         fs.rmSync(deps.stagingDirectory, { recursive: true, force: true });
       }
     }
-    return this.listed && (failed === 0 || worked > 0);
+    return this.listed && (failed === 0 || uploaded > 0);
   }
 
   private async archive(

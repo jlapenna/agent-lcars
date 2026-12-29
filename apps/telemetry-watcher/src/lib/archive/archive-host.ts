@@ -49,7 +49,13 @@ export function archiveMode(
   env: NodeJS.ProcessEnv,
   home: string,
 ): 'off' | 'dry_run' | 'upload' {
-  const host = archiveHost(env, home);
+  let host: ArchiveHost;
+  try {
+    host = archiveHost(env, home);
+  } catch {
+    // The archiver's own process reports it, and event delivery goes on.
+    return 'upload';
+  }
   if (!host.writer || !fs.existsSync(host.uploadKeyFile)) return 'off';
   return uploadingAgents(host.name).length > 0 ? 'upload' : 'dry_run';
 }

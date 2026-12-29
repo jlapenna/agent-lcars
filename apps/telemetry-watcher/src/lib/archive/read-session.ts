@@ -41,6 +41,7 @@ export interface StagedFile {
 export interface ReadSession {
   summary: SessionSummary;
   /** Every working directory recorded, in subagents too. */
+  /** Unredacted, to check exclusions by; never to be stored. */
   cwds: string[];
   /** The main file's size, uncompressed, before secrets were removed. */
   sourceBytes: number;
@@ -234,7 +235,8 @@ async function readFiles(
         if (isMain) sourceBytes += line.length;
         const clean = redact(line);
         const text = clean.toString('utf8');
-        collector.push(text);
+        // As recorded, or an exclusion would miss a path that was redacted.
+        collector.push(clean.equals(line) ? text : line.toString('utf8'));
         if (isMain) {
           if (startedAt === undefined) {
             startedAt = TIMESTAMP.exec(text)?.[1];
@@ -332,8 +334,9 @@ async function readFiles(
     }
     const cwds = [...new Set([...(session.cwds ?? []), ...collector.cwds])];
     summary ??= fallbackSummary(session);
+    const cwd = redact(Buffer.from(cwds[0] ?? '')).toString('utf8');
     return {
-      summary: { ...(cwds[0] && { cwd: cwds[0] }), ...summary },
+      summary: { ...(cwd && { cwd }), ...summary },
       cwds,
       sourceBytes,
       files,

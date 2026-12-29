@@ -287,6 +287,33 @@ describe('SessionArchiver', () => {
     expect(recorded).toHaveLength(1);
   });
 
+  it('checks exclusions by the directory as recorded, and stores it without secrets', async () => {
+    const at = now - 8 * HOUR;
+    write(claudeMain, line(at, { cwd: `/work/${SECRET}/x` }), at);
+    exclusions = { repos: [], directories: [`/work/${SECRET}`] };
+    const status = await archiver().pass();
+    expect(status.gaps['claude-code']).toEqual({ excluded: 1 });
+    expect(uploads.size).toBe(0);
+    exclusions = { repos: [], directories: [] };
+    await archiver().pass();
+    expect(recorded[0]?.summary.cwd).toBe('/work/[REDACTED]/x');
+  });
+
+  it('reports failure when the only upload fails beside an excluded session', async () => {
+    const at = now - 8 * HOUR;
+    write(claudeMain, line(at), at);
+    write(
+      claudeMain.replace(ID, 'other'),
+      line(at, { sessionId: 'other', cwd: '/private' }),
+      at,
+    );
+    exclusions = { repos: [], directories: ['/private'] };
+    uploadError = new Error('refused');
+    const status = await archiver().pass();
+    expect(status.gaps['claude-code']).toEqual({ excluded: 1 });
+    expect(status.state).toBe('failed');
+  });
+
   it('applies an exclusion made while the session was being read', async () => {
     write(claudeMain, line(now - 8 * HOUR), now - 8 * HOUR);
     let reads = 0;

@@ -96,7 +96,13 @@ it('finds the secret inside an address or a header', () => {
   expect(secrets(`Basic ${basic}`)).toEqual(
     expect.arrayContaining([basic, 'basic-password']),
   );
-  expect(secrets('ApiKey custom-scheme-key')).toEqual(['custom-scheme-key']);
+  expect(secrets('ApiKey custom-scheme-key')).toEqual([
+    'ApiKey custom-scheme-key',
+    'custom-scheme-key',
+  ]);
+  // A password that looks like a header, or like a scope name.
+  expect(secrets('orchard breeze')).toEqual(['orchard breeze']);
+  expect(secrets('admin:orchard')).toEqual(['admin:orchard']);
 });
 
 it('judges a setting by its name and the names above it', () => {
@@ -172,6 +178,7 @@ it('covers what OpenClaw and OpenCode keep in their settings and databases', () 
     JSON.stringify({ x: { key: 'MOVED-OPENCODE-KEY-0123' } }),
   );
   expect(load().sort()).toEqual([
+    'Bearer HEADER-TOKEN',
     'DB%2FPASSWORD',
     'DB/PASSWORD',
     'ENV-IN-CONFIG-0123',

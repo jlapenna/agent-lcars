@@ -20,18 +20,16 @@ const MIN_SECRET_LENGTH = 8;
 /** Where the events key is unless the environment names another file. */
 export const EVENTS_KEY = 'events-key.json';
 
-/** Scope or server names such as `user:sessions:claude_code`. */
-const SCOPE_NAME = /^[a-z_-]+(?::[a-z_-]+)+$/su;
-
-/** What to remove for one configured value: nothing for a plain address, a
- * scope name or a path on this host, and also the parts of an address or a
+/** What to remove for one configured value: nothing for a plain address,
+ * a variable or a path on this host, and also the parts of an address or a
  * header that can appear alone. */
 function secretParts(value: string): string[] {
-  if (SCOPE_NAME.test(value) || /^\$\{[^}]*\}$/u.test(value)) return [];
+  if (/^(?:[a-z]+\s+)?\$\{[^}]*\}$/iu.test(value)) return [];
   if (path.isAbsolute(value) && fs.existsSync(value)) return [];
   const [, scheme, credential] = /^([a-z]+)\s+(\S+)$/iu.exec(value) ?? [];
   if (scheme && credential) {
-    const parts = secretParts(credential);
+    // Whole as well, for it may be a password of two words.
+    const parts = [value, ...secretParts(credential)];
     if (scheme.toLowerCase() !== 'basic') return parts;
     const pair = Buffer.from(credential, 'base64').toString();
     return [...parts, pair, pair.slice(pair.indexOf(':') + 1)];
