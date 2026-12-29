@@ -18,6 +18,7 @@ import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { OpsPanel } from '../ops-primitives';
 import { showErrorToast } from '../show-error-toast';
 
 export type UpdateActionResult = readonly [
@@ -78,15 +79,22 @@ type EditProps = {
 };
 
 export function EditWork(props: EditProps) {
-  return props.running ? null : <ItemEditor key={props.id} {...props} />;
+  return <ItemEditor key={props.id} {...props} />;
 }
 
-function ItemEditor({ id, title, description, update }: EditProps) {
+function ItemEditor({ id, title, description, running, update }: EditProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
   const draftTitle = useDraftField('Title', title);
   const draftDescription = useDraftField('Description', description);
+
+  // A refresh after a refused save can show a new run. Dismiss the
+  // dialog but keep both draft fields mounted for the same item.
+  if (running) {
+    if (editing) setEditing(false);
+    return null;
+  }
 
   const discard = () => {
     draftTitle.reset();
@@ -135,7 +143,7 @@ function ItemEditor({ id, title, description, update }: EditProps) {
   };
 
   return (
-    <>
+    <OpsPanel title="Source">
       <Group>
         <Button
           aria-haspopup="dialog"
@@ -199,6 +207,6 @@ function ItemEditor({ id, title, description, update }: EditProps) {
           </Group>
         </Stack>
       </Modal>
-    </>
+    </OpsPanel>
   );
 }
