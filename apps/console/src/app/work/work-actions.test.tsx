@@ -744,19 +744,11 @@ describe('parked question reads', () => {
       );
       expect(screen.queryByRole('button', { name: /Reply|Retry/ })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Reload question' }));
-      if (present) {
-        expect(
-          await screen.findByRole('button', { name: 'Answer question' }),
-        ).toBeEnabled();
-        expect(
-          screen.queryByRole('button', { name: /Reply|Retry/ }),
-        ).toBeNull();
-      } else {
-        expect(
-          await screen.findByRole('button', { name: 'Reply' }),
-        ).toBeEnabled();
-        expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
-      }
+      const expected = present ? ['Answer question'] : ['Reply', 'Retry'];
+      for (const name of expected)
+        expect(await screen.findByRole('button', { name })).toBeEnabled();
+      const excluded = present ? /Reply|Retry/ : /Answer question/;
+      expect(screen.queryByRole('button', { name: excluded })).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
       assertReads(2);
     },
