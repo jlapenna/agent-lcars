@@ -824,7 +824,10 @@ export const itemsContract = {
     .errors({
       FORBIDDEN: { message: 'Principal may not request this pipeline' },
       CONFLICT: { message: 'Item exists with a different spec or start time' },
-      BAD_REQUEST: { message: 'Start time has already passed' },
+      BAD_REQUEST: {
+        message: 'Start time has already passed',
+        data: z.object({ reason: z.literal('START_PASSED') }),
+      },
     })
     .input(
       z.strictObject({

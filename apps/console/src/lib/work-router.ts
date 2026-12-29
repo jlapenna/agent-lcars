@@ -484,7 +484,10 @@ export const workRouter = os.router({
       throw errors.CONFLICT({ message: result.message });
     }
     if (result.kind === 'start-passed') {
-      throw errors.BAD_REQUEST({ message: result.message });
+      throw errors.BAD_REQUEST({
+        message: result.message,
+        data: { reason: 'START_PASSED' },
+      });
     }
     return view(context, input.id, result.task);
   }),

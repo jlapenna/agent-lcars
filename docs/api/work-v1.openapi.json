@@ -138,6 +138,33 @@
         },
         "required": ["defined", "code", "message", "data"]
       },
+      "BadRequest2": {
+        "title": "BAD_REQUEST",
+        "type": "object",
+        "properties": {
+          "defined": {
+            "const": true
+          },
+          "code": {
+            "const": "BAD_REQUEST"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "START_PASSED"
+              }
+            },
+            "required": ["reason"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["defined", "code", "message", "data"]
+      },
       "Unauthorized": {
         "title": "UNAUTHORIZED",
         "type": "object",
@@ -6362,7 +6389,7 @@
                 "schema": {
                   "oneOf": [
                     {
-                      "$ref": "#/components/schemas/BadRequest"
+                      "$ref": "#/components/schemas/BadRequest2"
                     },
                     {
                       "$ref": "#/components/schemas/UndefinedError"
