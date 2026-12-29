@@ -831,100 +831,115 @@ describe('New work creation', () => {
     expect(second.spec).toEqual(first.spec);
   });
 
-  it.for(['visibility refusal', 'lost response'])(
-    'recovers scheduled evidence after a %s',
-    async (failure, { onTestFinished }) => {
-      vi.setSystemTime(new Date('2030-01-15T09:59:59'));
-      onTestFinished(() => {
-        vi.useRealTimers();
-      });
-      const edit = failure === 'visibility refusal';
-      const create = createItemWithEvidence as Mock;
-      if (edit)
-        create.mockResolvedValueOnce([
-          {
-            code: 'BAD_REQUEST',
-            message: 'Repository visibility is unavailable',
-          },
-          undefined,
-        ]);
-      else create.mockRejectedValueOnce(new Error('Network error'));
-      create.mockResolvedValueOnce([undefined, { id: 'created' }]);
-      (createTrackingIssue as Mock).mockResolvedValueOnce([
-        undefined,
-        { number: 7, url: 'https://github.com/o/r/issues/7' },
-      ]);
-      renderButton();
-      fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
-      await screen.findByRole('dialog');
-      const file = new File(['image'], 'screen.png', { type: 'image/png' });
-      const start = '2030-01-15T10:00';
-      fireEvent.change(screen.getByLabelText('Start at'), {
-        target: { value: start },
-      });
-      fireEvent.change(screen.getByLabelText('Description'), {
-        target: { value: 'Inspect screenshot' },
-      });
-      fireEvent.change(screen.getByLabelText('Screenshot file'), {
-        target: { files: [file] },
-      });
-      fireEvent.change(screen.getByRole('combobox', { name: 'Priority' }), {
-        target: { value: 'urgent' },
-      });
-      fireEvent.click(
-        screen.getByRole('checkbox', { name: /File a GitHub issue/ }),
-      );
-      fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
-      await renderFailure();
-      expect(screen.queryByText('Start now')).toBeNull();
-      expect(screen.queryByText(edit ? 'Retry' : 'Edit draft')).toBeNull();
-      expect(createTrackingIssue).not.toHaveBeenCalled();
-      if (edit) {
-        fireEvent.click(screen.getByRole('button', { name: 'New work' }));
-        await screen.findByRole('dialog');
-        fireEvent.change(screen.getByLabelText('Description'), {
-          target: { value: 'Newer draft' },
-        });
-        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
-        expect(await screen.findByLabelText('Description')).toHaveValue(
-          'Inspect screenshot',
-        );
-        expect(screen.getByLabelText('Start at')).toHaveValue(start);
-        fireEvent.change(screen.getByLabelText('Description'), {
-          target: { value: 'Edited request' },
-        });
-        fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
-      } else {
-        const retry = screen.getByRole('button', { name: 'Retry' });
-        fireEvent.click(retry);
-        fireEvent.click(retry);
-      }
-      await waitFor(() => expect(createTrackingIssue).toHaveBeenCalledTimes(1));
-      expect(create).toHaveBeenCalledTimes(2);
-      const [[first], [second]] = vi.mocked(createItemWithEvidence).mock.calls;
-      expect(second.get('evidence')).toBe(file);
-      const before = JSON.parse(String(first.get('intent')));
-      const after = JSON.parse(String(second.get('intent')));
-      expect(after.startAt).toBe(new Date(start).toISOString());
-      if (edit) {
-        for (const key of ['workId', 'requestId', 'evidenceId'])
-          expect(after[key]).not.toBe(before[key]);
-        expect(after).toEqual({
-          ...before,
-          workId: expect.any(String),
-          requestId: expect.any(String),
-          evidenceId: expect.any(String),
-          description: 'Edited request',
-          priority: 'urgent',
-        });
-        fireEvent.click(screen.getByRole('button', { name: 'New work' }));
-        expect(await screen.findByLabelText('Description')).toHaveValue(
-          'Newer draft',
-        );
-      } else expect(after).toEqual(before);
-    },
-  );
+  async function submitScheduledScreenshot() {
+    vi.setSystemTime(new Date('2030-01-15T09:59:59'));
+    (createItemWithEvidence as Mock).mockResolvedValueOnce([
+      undefined,
+      { id: 'created' },
+    ]);
+    (createTrackingIssue as Mock).mockResolvedValueOnce([
+      undefined,
+      { number: 7, url: 'https://github.com/o/r/issues/7' },
+    ]);
+    renderButton();
+    fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog');
+    const file = new File(['image'], 'screen.png', { type: 'image/png' });
+    const start = '2030-01-15T10:00';
+    fireEvent.change(screen.getByLabelText('Start at'), {
+      target: { value: start },
+    });
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Inspect screenshot' },
+    });
+    fireEvent.change(screen.getByLabelText('Screenshot file'), {
+      target: { files: [file] },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Priority' }), {
+      target: { value: 'urgent' },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: /File a GitHub issue/ }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    await renderFailure();
+    expect(screen.queryByText('Start now')).toBeNull();
+    expect(createTrackingIssue).not.toHaveBeenCalled();
+    return { file, start };
+  }
+
+  async function recoveredIntents(file: File, start: string) {
+    await waitFor(() => expect(createTrackingIssue).toHaveBeenCalledTimes(1));
+    expect(createItemWithEvidence).toHaveBeenCalledTimes(2);
+    const [[first], [second]] = vi.mocked(createItemWithEvidence).mock.calls;
+    expect(second.get('evidence')).toBe(file);
+    const before = JSON.parse(String(first.get('intent')));
+    const after = JSON.parse(String(second.get('intent')));
+    expect(after.startAt).toBe(new Date(start).toISOString());
+    return { before, after };
+  }
+
+  it('edits scheduled evidence after a visibility refusal and preserves a newer draft', async ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    (createItemWithEvidence as Mock).mockResolvedValueOnce([
+      { code: 'BAD_REQUEST', message: 'Repository visibility is unavailable' },
+      undefined,
+    ]);
+    const { file, start } = await submitScheduledScreenshot();
+    expect(screen.queryByText('Retry')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog');
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Newer draft' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
+    expect(await screen.findByLabelText('Description')).toHaveValue(
+      'Inspect screenshot',
+    );
+    expect(screen.getByLabelText('Start at')).toHaveValue(start);
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Edited request' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    const { before, after } = await recoveredIntents(file, start);
+    for (const key of ['workId', 'requestId', 'evidenceId'])
+      expect(after[key]).not.toBe(before[key]);
+    expect(after).toEqual({
+      ...before,
+      workId: expect.any(String),
+      requestId: expect.any(String),
+      evidenceId: expect.any(String),
+      description: 'Edited request',
+      priority: 'urgent',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'New work' }));
+    expect(await screen.findByLabelText('Description')).toHaveValue(
+      'Newer draft',
+    );
+  });
+
+  it('retries a lost response with the same scheduled evidence and files one tracking issue', async ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    (createItemWithEvidence as Mock).mockRejectedValueOnce(
+      new Error('Network error'),
+    );
+    const { file, start } = await submitScheduledScreenshot();
+    expect(screen.queryByText('Edit draft')).toBeNull();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    const { before, after } = await recoveredIntents(file, start);
+    expect(after).toEqual(before);
+  });
 
   it('keeps the screenshot when starting now after a scheduled upload is refused', async ({
     onTestFinished,
