@@ -13,7 +13,7 @@ const ENV_KEYS = [
   'AGENT_TELEMETRY_CLAUDE_PROJECTS_DIR',
   'AGENT_TELEMETRY_CODEX_SESSIONS_DIR',
   'AGENT_TELEMETRY_PROJECT_ID',
-  'AGENT_TELEMETRY_TRANSCRIPTS_BUCKET',
+  'AGENT_TELEMETRY_ARCHIVE_BUCKET',
   'AGENT_TELEMETRY_WRITER_KEY_JSON',
   'FIRESTORE_EMULATOR_HOST',
 ] as const;
@@ -79,24 +79,24 @@ describe('config', () => {
       expect(config.firestoreEmulatorHost).toBe('localhost:8080');
     });
 
-    describe('transcriptsBucket (issue #24)', () => {
+    describe('archiveBucket (issue #24)', () => {
       it('is undefined when no project id is configured', () => {
-        expect(loadSharedConfig().transcriptsBucket).toBeUndefined();
+        expect(loadSharedConfig().archiveBucket).toBeUndefined();
       });
 
       it('derives the bucket name from the configured project id', () => {
         process.env['AGENT_TELEMETRY_PROJECT_ID'] = 'agent-lcars';
 
-        expect(loadSharedConfig().transcriptsBucket).toBe(
-          'agent-lcars-session-transcripts',
+        expect(loadSharedConfig().archiveBucket).toBe(
+          'agent-lcars-session-archive',
         );
       });
 
       it('respects an explicit bucket override', () => {
         process.env['AGENT_TELEMETRY_PROJECT_ID'] = 'agent-lcars';
-        process.env['AGENT_TELEMETRY_TRANSCRIPTS_BUCKET'] = 'custom-bucket';
+        process.env['AGENT_TELEMETRY_ARCHIVE_BUCKET'] = 'custom-bucket';
 
-        expect(loadSharedConfig().transcriptsBucket).toBe('custom-bucket');
+        expect(loadSharedConfig().archiveBucket).toBe('custom-bucket');
       });
     });
   });

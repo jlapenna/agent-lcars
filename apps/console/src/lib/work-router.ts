@@ -77,7 +77,11 @@ import {
   readReviewQueueHolds,
 } from './work-provider-fallback';
 import { requestReply } from './work-reply';
-import { freshSessionParams, issueContinuation } from './work-resume-session';
+import {
+  freshSessionParams,
+  issueContinuation,
+  resumeUriFor,
+} from './work-resume-session';
 import { refreshSlackWork } from './work-slack';
 import { workflowRouter } from './workflow-router';
 
@@ -940,14 +944,15 @@ export const workRouter = os.router({
               'resumeSessionId must name a claude-code session belonging to a run of this item',
           });
         }
-        if (session.transcriptGcsUri === undefined) {
+        const resumeTranscriptGcsUri = resumeUriFor(session);
+        if (resumeTranscriptGcsUri === undefined) {
           throw errors.CONFLICT({
             message: 'session has no archived transcript to resume from',
           });
         }
         resumeParams = {
           resumeSessionId: input.resumeSessionId,
-          resumeTranscriptGcsUri: session.transcriptGcsUri,
+          resumeTranscriptGcsUri,
         };
       }
 

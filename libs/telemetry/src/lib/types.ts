@@ -360,6 +360,9 @@ interface BaseSessionDoc {
   result?: SessionResult;
   /** See {@link SessionSummary.plan}. */
   plan?: SessionPlan;
+  /** The transcript kept in the session archive bucket. Absent when none was
+   * archived there, including for older runner transcripts. */
+  transcriptArchive?: import('./transcript-archive').TranscriptArchive;
 }
 
 export interface CliSessionDoc extends BaseSessionDoc {
@@ -457,6 +460,7 @@ export interface BuildSessionDocOptions {
   /** `issue-agent` sessions only. Only ever set when `transcriptGcsUri` is
    * also set — see {@link ArchivedIssueAgentSessionDoc.resumeGcsUri}. */
   resumeGcsUri?: string;
+  transcriptArchive?: import('./transcript-archive').TranscriptArchive;
 }
 
 /**
@@ -481,6 +485,7 @@ export type ClearableSessionField =
   | 'resolvedModel'
   | 'codexUsage'
   | 'cliTranscriptArchive'
+  | 'transcriptArchive'
   | 'resumeGcsUri'
   | 'transcriptGcsUri'
   | 'renderable';
@@ -505,4 +510,8 @@ export type ClearableSessionField =
 export interface SessionWrite {
   readonly doc: SessionDoc;
   readonly clearFields: readonly ClearableSessionField[];
+  /** The transcript could not be reduced, so `doc` holds placeholders. An
+   * entry that already exists keeps its own facts and takes only the ended
+   * state and the transcript fields. */
+  readonly transcriptOnly?: true;
 }

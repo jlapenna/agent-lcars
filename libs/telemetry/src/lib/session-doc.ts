@@ -3,6 +3,7 @@ import {
   parseSessionStopFailure,
 } from './session-attention';
 import { parseSessionPlan } from './session-plan';
+import { parseTranscriptArchive } from './transcript-archive';
 import { isRenderableTranscriptAgent } from './transcript-timeline';
 import {
   BuildSessionDocOptions,
@@ -132,6 +133,9 @@ export function buildSessionDoc(
     }),
     ...(summary.result && { result: summary.result }),
     ...(summary.plan && { plan: summary.plan }),
+    ...(options.transcriptArchive && {
+      transcriptArchive: options.transcriptArchive,
+    }),
     deliverables: summary.deliverables,
   };
 
@@ -358,6 +362,10 @@ export function parseSessionDoc(value: unknown): SessionDoc {
   const dropped = [
     ...(dropHerdrPane ? ['herdrPaneId'] : []),
     ...(dropPlan ? ['plan'] : []),
+    ...(value['transcriptArchive'] !== undefined &&
+    !parseTranscriptArchive(value['transcriptArchive'])
+      ? ['transcriptArchive']
+      : []),
     ...(value['blocked'] !== undefined && !parseSessionBlock(value['blocked'])
       ? ['blocked']
       : []),

@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { z } from 'zod';
 
-import { redactSecrets } from './runner-secrets';
+import { redactSecretBytes, redactSecrets } from './runner-secrets';
 
 /** The largest conversation seen on a workstation was 11 MB. */
 const MAX_DATABASE_BYTES = 32 * 1024 * 1024;
@@ -40,14 +40,8 @@ function redactValue(
     return redacted === value ? undefined : redacted;
   }
   if (!(value instanceof Uint8Array)) return undefined;
-  // One character per byte, for the value and for the secrets alike.
-  const text = Buffer.from(value).toString('latin1');
-  const redacted = redactSecrets(
-    text,
-    secrets.map((secret) => Buffer.from(secret).toString('latin1')),
-    filler,
-  );
-  return redacted === text ? undefined : Buffer.from(redacted, 'latin1');
+  const redacted = redactSecretBytes(value, secrets, filler);
+  return redacted.equals(value) ? undefined : redacted;
 }
 
 function redactDatabase(file: string, secrets: readonly string[]): void {

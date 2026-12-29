@@ -23,6 +23,7 @@ export * from './lib/session-title-selection';
 export * from './lib/token-minutes';
 export * from './lib/tokens';
 export * from './lib/transcript-adapter';
+export * from './lib/transcript-archive';
 export * from './lib/transcript-timeline';
 export * from './lib/types';
 export {

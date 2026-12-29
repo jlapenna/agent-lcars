@@ -88,6 +88,46 @@ describe('createFirestoreStore', () => {
     expect(snap.data()?.['statusUpdatedAt']).toBe(FieldValue.delete());
   });
 
+  it('gives an existing entry only the transcript when it could not be reduced', async () => {
+    const store = createFirestoreStore({ projectId: 'test-project' });
+    const read = async (id: string) =>
+      (await fakeFirestore.collection('sessions').doc(id).get()).data();
+    const unread = {
+      source: 'issue-agent',
+      liveness: 'ended',
+      turns: 0,
+      transcriptArchive: { status: 'deleted' },
+    } as const;
+    const resumable = {
+      ...unread,
+      transcriptGcsUri: 'gs://b/runs/2/antigravity/session-1.jsonl',
+      resumeGcsUri: 'gs://b/runs/2/antigravity/session-1.resume.json',
+      renderable: true,
+    } as const;
+    const write = async (doc: Partial<SessionDoc>) =>
+      store.upsertSession({ ...sessionWrite(doc), transcriptOnly: true });
+    await store.upsertSession(sessionWrite({ turns: 7, title: 'Kept' }));
+
+    await write(resumable);
+    expect(await read('session-1')).toMatchObject({
+      ...resumable,
+      source: 'cli',
+      turns: 7,
+      title: 'Kept',
+    });
+
+    await write(unread);
+    expect(await read('session-1')).toMatchObject({
+      title: 'Kept',
+      transcriptGcsUri: FieldValue.delete(),
+      resumeGcsUri: FieldValue.delete(),
+      renderable: FieldValue.delete(),
+    });
+
+    await write({ ...unread, sessionId: 'session-2' });
+    expect(await read('session-2')).toMatchObject(unread);
+  });
+
   it('requests no field deletions when clearFields is empty', async () => {
     const store = createFirestoreStore({ projectId: 'test-project' });
 
