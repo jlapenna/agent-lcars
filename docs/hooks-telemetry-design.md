@@ -234,7 +234,7 @@ Claude Code ──command hook──▶ lcars hook claude   ─┐
 Codex       ──command hook──▶ lcars hook codex    ─┼─▶ privacy gate ─▶ reduce transcript ─▶ SessionEventV1 ─▶ ~/.local/state/agent-lcars/spool/
 OpenCode    ──plugin event──▶ lcars-telemetry/    ─┘   (repo allowlist)  (@agent-lcars/telemetry)                   │
                                                                                                                      ▼
-                                                    detached `lcars hook flush` (telemetry-writer) ─▶ buildSessionDoc ─▶ Firestore sessions/{id}
+                                                    detached `lcars hook flush` (host-telemetry)   ─▶ buildSessionDoc ─▶ Firestore sessions/{id}
 ```
 
 Three pieces:
@@ -243,7 +243,7 @@ Three pieces:
    `apps/telemetry-watcher/src/hook-cli.ts`, packaged as `lcars-hook.cjs`).
    Reads one hook payload on stdin, never prints to stdout, always exits 0.
 2. **Flusher** `lcars hook flush` (the `hook-flush-cli` bundle). Writes each
-   spooled event as the `telemetry-writer` service account in a Firestore
+   spooled event as the host's telemetry service account in a Firestore
    transaction, building the doc with the shared `buildSessionDoc` and the
    existing merge + `clearFields` semantics (4.4).
 3. **Distribution**: homegit manages the hook installation on workstations; on
@@ -376,12 +376,13 @@ daemon. Liveness is derived from `SessionEventV1.kind` via
 
 ### 4.4 Store writes
 
-The flusher writes each spooled event itself as the `telemetry-writer`
-service account (the identity `runner finalize` uses). There is no console
+The flusher writes each spooled event itself: as the `host-telemetry` service
+account on an enrolled workstation, and as `telemetry-writer` (the identity
+`runner finalize` uses) on a runner. There is no console
 ingest route: one was built behind host tokens and removed before it was
 enabled, because it would have given the console's App Hosting identity write
 access to the telemetry database, which it holds read-only by design. Each
-enrolled workstation therefore holds the writer key at
+enrolled workstation therefore holds the `host-telemetry` key at
 `~/.config/agent-lcars/writer-key.json`, delivered by homegit; runners use
 `LCARS_TELEMETRY_CREDENTIALS_FILE` (4.5).
 
@@ -530,7 +531,7 @@ trusted_hash = "..."`, so a new entry, a changed entry and an entry whose
   archive's own `SHA256SUMS` and `REVISION` are the adoption evidence.
   `install-session-title-cli.sh` stays for development.
 - Credentials: `~/.config/agent-lcars/writer-key.json` (mode 0600), the
-  `telemetry-writer` key delivered by homegit (4.4).
+  `host-telemetry` key delivered by homegit (4.4).
 - Config: `~/.config/agent-lcars/config.json` `{ "repos": ["jlapenna/*"] }`
   derived from the same source the retired daemon deploy's
   `AGENT_TELEMETRY_CHECKOUT_ROOTS` came from.
