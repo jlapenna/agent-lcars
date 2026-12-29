@@ -51,6 +51,17 @@ model, turns, tool calls and separate input, output, cache read and cache
 write counts. Workstation telemetry never uploads the transcript. Runner
 archives support the Console timeline and same-provider replies.
 
+## Hooks and the session archive
+
+Hooks report a session while it runs. They no longer decide which sessions
+exist: the
+[session archive](../apps/telemetry-watcher/README.md#session-archive) reads
+each agent's own storage on a workstation, and creates an entry for a session
+no hook reported. Such an entry has no `observer`. The first hook event for that
+session takes the entry over, and the archiver then changes only its
+`transcriptArchive`. The repository allowlist limits what hooks report, not what
+is archived.
+
 ## OpenClaw sessions
 
 OpenClaw has no LCARS hook and no transcript file. Its sessions live in one

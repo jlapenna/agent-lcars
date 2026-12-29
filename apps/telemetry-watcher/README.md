@@ -51,6 +51,10 @@ printed only for `--help`.
 - `lcars session share on [<owner>/<name> ...]` / `off` / `status`: standing
   consent to share this host's session transcripts
   ([Standing consent](#standing-consent)).
+- `lcars session exclude [<owner>/<name> | <directory>]` / `include` and
+  `lcars session coverage [--since <date>]`: keep a repository or directory out
+  of the session archive, and see what this host has and has not archived
+  ([Session archive](#session-archive)).
 - `lcars session messages on|off|status`: whether this host types messages
   an admin sends from the Console into its sessions' terminals
   ([operator messages](../../docs/lifecycle/operator-messages.md#operator-messages-to-local-sessions)).
@@ -323,6 +327,100 @@ over once a sharer has run for ten minutes. It reports:
 - `lcars_events_agent_transcript_sharing_snapshots_total{outcome}`:
   snapshots `archived` and `failed`.
 
+## Session archive
+
+The [events agent](#event-delivery-agent-lcars-events-agent) runs an archiver
+that keeps a full copy of every agent session on this host in the private
+session archive bucket for 90 days after its last activity
+([the stored fields](../../libs/telemetry/README.md#transcript-archive)). It is
+part of installing LCARS: nothing has to be turned on, and
+[exclusions](#exclusions) keep sessions out.
+
+While it is being rolled out, `src/lib/archive/rollout.ts` lists which hosts and
+agents may upload, and the date sessions must have started after. A host that
+is not listed uploads nothing and reports the state `dry_run`.
+
+Every ten minutes the archiver looks at each enabled agent's own storage. It
+does not depend on hooks.
+
+| Agent       | Read from                                                            | Uploaded                                     |
+| ----------- | -------------------------------------------------------------------- | -------------------------------------------- |
+| Claude Code | `$CLAUDE_CONFIG_DIR` (default `~/.claude`) `/projects`               | Transcript, `subagents/` and `tool-results/` |
+| Codex       | `$CODEX_HOME` (default `~/.codex`) `/sessions`, `/archived_sessions` | Session file, uncompressed                   |
+| Pi          | `~/.pi/agent/sessions`                                               | Session file                                 |
+
+Antigravity, OpenCode and OpenClaw are not read yet.
+
+A session is uploaded when it changed since its last upload and has been quiet
+for six hours, or when its oldest change has waited 24 hours. All its files are
+uploaded again together, so they expire together. One session is handled at a
+time:
+
+1. Its files are copied to `~/.local/state/agent-lcars/archive-staging/` with
+   known secrets removed. The copy is deleted afterwards.
+2. The exclusions are read again and checked against every working directory
+   the session recorded, in its subagents too.
+3. The copy is uploaded to `hosts/<host>/<agent>/<session>/`.
+4. The session's entry gets the transcript's address, in a transaction that
+   refuses if the transcript was deleted meanwhile. The upload is then removed.
+   A session hooks never reported gets an entry, which later uploads refresh.
+   An entry made by hooks or a runner keeps its own facts.
+
+Secrets removed are GitHub token shapes, the private keys in the two LCARS key
+files, and the values in the sign-in files of Claude Code, Codex, OpenCode,
+Antigravity, Pi and the GitHub CLI. This is best effort. If one of those files
+exists but cannot be read, nothing is uploaded.
+
+A session that is not uploaded is a gap, with one of these reasons:
+
+- `excluded`: a working directory or repository is excluded.
+- `held_back`: something is excluded, and the session's directories or
+  repository cannot be worked out, for example because its worktree is gone.
+- `too_large`: a line is over 32 MiB, or a file that is not JSON lines is.
+- `shrunk`: the main file is smaller than the one already archived. These files
+  only grow, so the archived copy is kept.
+- `unreadable`: a file could not be read.
+
+A gap is looked at again when the session or the exclusions change, and once a
+day.
+
+The archiver uploads with the host's events key, which can create and delete
+files under its own folder and read nothing, and writes entries with the
+telemetry key. `LCARS_ARCHIVE_CREDENTIALS_FILE` and `LCARS_ARCHIVE_HOST` replace
+the events key and the folder name, and `AGENT_TELEMETRY_ARCHIVE_BUCKET` the
+bucket. `~/.local/state/agent-lcars/transcript-archive.json` remembers what was
+uploaded. If it is lost, sessions active in the last 90 days are uploaded again.
+
+### Exclusions
+
+`lcars session exclude <owner>/<name>` excludes a repository, with `*` allowed
+for either part. `lcars session exclude <directory>` excludes a directory and
+everything under it; a relative one must start with `.`. Excluding the home
+directory excludes the whole host. `lcars session include` with the same
+argument reverses it, and `lcars session exclude` alone lists them.
+
+They live in `~/.config/agent-lcars/archive-exclusions.json` and apply to this
+host only. No file means nothing is excluded. A file that cannot be read means
+nothing is uploaded. Copies already archived stay until they expire.
+
+### Coverage
+
+`lcars session coverage` lists this host's sessions that are waiting or are
+gaps. For an agent that is not enabled it reads the sessions and lists what
+would be uploaded, so it can take a minute. `--since <date>` replaces the start
+date there. The events agent publishes, all prefixed `lcars_events_agent_archive_`:
+
+- `state{state}`: 1 for the current state: `off` (a key is missing), `dry_run`,
+  `running`, or `failed` (the exclusions or a sign-in file cannot be read, no
+  upload worked in the last pass, or the archiver exited).
+- `oldest_waiting_seconds{agent}`: age of the oldest change due for upload, 0
+  if none.
+- `last_success_timestamp_seconds`: the last completed pass.
+- `sessions_total{agent,outcome}`: sessions `uploaded` and `failed`.
+- `gaps{agent,reason}`: sessions not uploaded, by the reasons above.
+
+Logs and metrics never contain transcript text, titles or file contents.
+
 ## OpenClaw sessions
 
 `lcars session openclaw list` prints one JSON record per stored session,
@@ -394,7 +492,8 @@ always exits 0. Every decision is one line in
 
 1. `~/.config/agent-lcars/config.json` names the repositories whose
    sessions may be reported; anything else is skipped before the transcript
-   is read (the privacy boundary):
+   is read. This limits what hooks report, not the
+   [session archive](#session-archive), which has its own exclusions:
 
    ```json
    { "repos": ["jlapenna/*", "supersprinklesracing/*"] }
