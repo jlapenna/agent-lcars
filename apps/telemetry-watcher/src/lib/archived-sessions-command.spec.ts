@@ -15,7 +15,7 @@ let directory: string;
 let printed: string;
 let errors: string[];
 let requests: string[];
-let answers: Record<string, () => Response>;
+let answers: Record<string, (range: string) => Response>;
 const mark = vi.fn<(id: string) => MarkResult>();
 
 const file = (text: string, bytes = text.length) =>
@@ -32,7 +32,8 @@ const run = (
     fetchImpl: async (url, init) => {
       const { pathname } = new URL(String(url));
       requests.push(`${init?.method} ${pathname}`);
-      return answers[pathname]?.() ?? new Response(null, { status: 404 });
+      const range = new Headers(init?.headers).get('range') ?? '';
+      return answers[pathname]?.(range) ?? new Response(null, { status: 404 });
     },
     mark,
     output: new Writable({
@@ -83,11 +84,48 @@ describe('lcars session show', () => {
     expect(errors.at(-1)).toContain('Already exists');
   });
 
+  it('leaves nothing behind when a file fails', async () => {
+    answers[`${FILES}/tool-results/a%20b.txt`] = () =>
+      new Response(null, { status: 503 });
+    const output = path.join(directory, 'out');
+    expect(await run('show', ['s1', '--output', output])).toBe(1);
+    expect(fs.readdirSync(directory)).toEqual([]);
+  });
+
+  const inParts = (content: Buffer, version: (start: number) => string) => {
+    answers[`${FILES}/s1.jsonl`] = (range) => {
+      const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(range) ?? [];
+      return new Response(content.subarray(Number(start), Number(end) + 1), {
+        status: 206,
+        headers: {
+          etag: version(Number(start)),
+          'x-lcars-file-bytes': String(content.length),
+        },
+      });
+    };
+  };
+
+  it('fetches a large file in parts', async () => {
+    const content = Buffer.alloc(33 * 1024 * 1024, 'abc');
+    inParts(content, () => '"1"');
+    expect(await run('show', ['s1'])).toBe(0);
+    expect(printed === content.toString()).toBe(true);
+    expect(requests).toHaveLength(1 + 3);
+  });
+
+  it('never joins parts of two versions', async () => {
+    inParts(Buffer.alloc(17 * 1024 * 1024), (start) => `"${start}"`);
+    expect(await run('show', ['s1'])).toBe(1);
+    expect(errors[0]).toContain('replaced during the download');
+  });
+
   it('writes nothing outside the directory', async () => {
     answers[FILES] = () =>
       Response.json({ main: 'x', files: [{ name: '../escape', bytes: 1 }] });
-    expect(await run('show', ['s1', '--output', directory])).toBe(1);
+    const output = path.join(directory, 'out');
+    expect(await run('show', ['s1', '--output', output])).toBe(1);
     expect(requests).toEqual([`GET ${FILES}`]);
+    expect(fs.readdirSync(directory)).toEqual([]);
   });
 
   it('fails on a download that was cut short', async () => {

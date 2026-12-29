@@ -71,8 +71,10 @@ parent. The answer is 404 for a session that was never archived or whose files
 expired, and 410 for a deleted one.
 
 `/views/sessions/{id}/files/{name}` answers with that file itself, streamed, as
-an attachment. `X-LCARS-File-Bytes` holds its size, because a response this
-large carries no `Content-Length`; a shorter body is an incomplete download.
+an attachment. `X-LCARS-File-Bytes` holds the file's size. The Console's host
+cuts a response off at about 32 MiB, so fetch a larger file in parts with
+`Range: bytes=<start>-<end>`, both included. A part is a 206, and its `ETag`
+changes when the file is replaced. Other forms of `Range` are ignored.
 Transcripts are private: the archive removes known secrets, not everything
 sensitive.
 

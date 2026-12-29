@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { Readable, type Writable } from 'node:stream';
+import type { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
 
@@ -13,7 +13,9 @@ import { operatorHeaders, type WorkCommandDeps } from './work-command-deps';
 export const ARCHIVED_SESSIONS_USAGE =
   'usage: lcars session show <id> [--output <directory>]\n       lcars session delete <id>';
 
-const DOWNLOAD_TIMEOUT_MS = 30 * 60 * 1000;
+/** Well under the 32 MiB at which the Console's host cuts a response off. */
+const PART_BYTES = 16 * 1024 * 1024;
+const REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
 
 const listing = z.object({
   main: z.string(),
@@ -38,14 +40,15 @@ async function request(
   deps: ArchivedSessionsDeps,
   route: string,
   method: 'GET' | 'DELETE' = 'GET',
+  headers: Record<string, string> = {},
 ): Promise<Response> {
   const response = await deps.fetchImpl(
     `${deps.origin}/api/work/v1/views/sessions/${route}`,
     {
       method,
-      headers: await operatorHeaders(deps),
+      headers: { ...headers, ...(await operatorHeaders(deps)) },
       redirect: 'error',
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     },
   );
   if (response.ok) return response;
@@ -62,35 +65,41 @@ async function request(
   );
 }
 
-async function download(
+/** A file's bytes, fetched in parts because the Console's host cuts off a large
+ * response. Throws unless every byte of one version arrived. */
+async function* fileBytes(
   deps: ArchivedSessionsDeps,
   sessionId: string,
   name: string,
-  to: Writable,
-  end: boolean,
-): Promise<void> {
-  const route = name.split('/').map(encodeURIComponent).join('/');
-  const response = await request(
-    deps,
-    `${encodeURIComponent(sessionId)}/files/${route}`,
-  );
-  const expected = Number(response.headers.get('x-lcars-file-bytes') ?? NaN);
+): AsyncGenerator<Uint8Array> {
+  const route = `${encodeURIComponent(sessionId)}/files/${name.split('/').map(encodeURIComponent).join('/')}`;
   let received = 0;
-  await pipeline(
-    Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
-    async function* (chunks: AsyncIterable<Uint8Array>) {
-      for await (const chunk of chunks) {
-        received += chunk.length;
-        yield chunk;
-      }
-    },
-    to,
-    { end },
-  );
-  if (received !== expected)
-    throw new CommandError(
-      `Incomplete download of ${name}: ${received} of ${expected} bytes.`,
-    );
+  let version: string | null | undefined;
+  for (;;) {
+    const response = await request(deps, route, 'GET', {
+      range: `bytes=${received}-${received + PART_BYTES - 1}`,
+    });
+    const total = Number(response.headers.get('x-lcars-file-bytes') ?? NaN);
+    const etag = response.headers.get('etag');
+    if (version !== undefined && version !== etag) {
+      await response.body?.cancel();
+      throw new CommandError(
+        `${name} was replaced during the download. Run the command again.`,
+      );
+    }
+    version = etag;
+    const end =
+      response.status === 206 ? Math.min(received + PART_BYTES, total) : total;
+    for await (const chunk of response.body ?? []) {
+      received += chunk.length;
+      yield chunk;
+    }
+    if (received !== end)
+      throw new CommandError(
+        `Incomplete download of ${name}: ${received} of ${total} bytes.`,
+      );
+    if (received === total) return;
+  }
 }
 
 async function show(
@@ -104,28 +113,35 @@ async function show(
     ).json(),
   );
   if (output === undefined)
-    return download(deps, sessionId, main, deps.output, false);
+    return pipeline(fileBytes(deps, sessionId, main), deps.output, {
+      end: false,
+    });
   const directory = path.resolve(output);
-  const targets = files.map(({ name }) => {
-    const target = path.resolve(directory, name);
-    // Names come from the host that uploaded the files.
-    if (!target.startsWith(directory + path.sep))
-      throw new CommandError('The archive names a file outside the directory.');
-    if (fs.existsSync(target))
-      throw new CommandError(`Already exists: ${target}`);
-    return { name, target };
-  });
-  for (const { name, target } of targets) {
-    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-    await download(
-      deps,
-      sessionId,
-      name,
-      fs.createWriteStream(target, { flags: 'wx', mode: 0o600 }),
-      true,
-    );
+  if (fs.existsSync(directory))
+    throw new CommandError(`Already exists: ${directory}`);
+  fs.mkdirSync(path.dirname(directory), { recursive: true });
+  // Nothing appears under the chosen name until every file is complete.
+  const staging = fs.mkdtempSync(`${directory}.partial-`);
+  try {
+    for (const { name } of files) {
+      const target = path.resolve(staging, name);
+      // Names come from the host that uploaded the files.
+      if (!target.startsWith(staging + path.sep))
+        throw new CommandError(
+          'The archive names a file outside the directory.',
+        );
+      fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+      await pipeline(
+        fileBytes(deps, sessionId, name),
+        fs.createWriteStream(target, { flags: 'wx', mode: 0o600 }),
+      );
+    }
+    fs.renameSync(staging, directory);
+  } catch (error) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw error;
   }
-  deps.err(`Saved ${targets.length} file(s) in ${directory}`);
+  deps.err(`Saved ${files.length} file(s) in ${directory}`);
 }
 
 async function remove(

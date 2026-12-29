@@ -19,10 +19,12 @@ export function isArchivedFileOf(sessionId: string, name: string): boolean {
   }
   if (kind !== 'hosts' || rest.length === 0) return false;
   if (isOurs(owner)) return true;
-  // A host keeps a subagent's files in its parent's folder.
-  const child = sessionId.split('--subagent--')[1];
-  if (!child) return false;
-  const file = name.slice(name.lastIndexOf('/') + 1);
+  // A host keeps a subagent's files in its parent's folder, with a log of model
+  // calls that all its subagents share.
+  const [parent, child] = sessionId.split('--subagent--');
+  if (!child || owner !== parent || rest[0] !== 'subagents') return false;
+  if (rest[1] === 'model-calls') return rest.length > 2;
+  const file = rest.at(-1);
   if (file !== `agent-${child}.jsonl` && file !== `agent-${child}.meta.json`)
     return false;
   return (

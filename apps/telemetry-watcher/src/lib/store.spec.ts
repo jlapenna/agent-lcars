@@ -66,12 +66,16 @@ describe('a deleted transcript', () => {
     const store = createFirestoreStore({ projectId: 'p' });
     await store.upsertSession(sessionWrite({ sessionId: 'gone' }));
     await store.upsertSession(sessionWrite({ sessionId: 'kept' }));
+    await store.upsertSession(
+      sessionWrite({ sessionId: 'gone--subagent--new' }),
+    );
     const turns = async (id: string) =>
       (await fakeFirestore.collection('sessions').doc(id).get()).data()?.[
         'turns'
       ];
     expect(await turns('gone')).toBe(9);
     expect(await turns('kept')).toBe(1);
+    expect(await turns('gone--subagent--new')).toBeUndefined();
   });
 });
 
