@@ -203,7 +203,8 @@ Human form replies show the question, chosen action and readable field
 values, never the serialized answer envelope. Keep unrecognized payloads
 as authored and retain the original data in Full details. Long tasks first
 open at their latest round; explicit links and a saved per-task reading
-position take precedence. Refreshes and new rounds never force a reader to
+position take precedence. An outstanding decision keeps its question and
+actions as the entry point. Refreshes and new rounds never force a reader to
 leave earlier history. The messages remain one chronological column.
 
 The three-line current-update preview has **Show full update** and **Show

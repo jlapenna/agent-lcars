@@ -149,7 +149,8 @@ boolean and multiple-choice values. Recognize only the published
 `question`/`action`/`values` envelope; ordinary text, unrelated JSON and
 malformed payloads retain their original text. This is a display projection:
 stored replies and the raw payload in Full details do not change.
-On a first visit to a task with multiple rounds, enter at the latest round.
+On a first visit to a task with multiple rounds, enter at the latest round;
+an outstanding decision stays at its current question and actions.
 Keep earlier rounds above it in the same chronological column. An explicit
 fragment takes precedence. Remember each task's reading position within the
 browser tab and restore it on return, reload and live refresh. New rounds
