@@ -19,9 +19,6 @@ function deps(over: Partial<WorkAuthDeps> = {}): WorkAuthDeps {
       email: 'sa@example.iam.gserviceaccount.com',
       emailVerified: true,
     }),
-    verifySessionExpiryOidcToken: async () => {
-      throw new Error('not a session-expiry token');
-    },
     verifyGithubActionsWorkOidcToken: async () => {
       throw new Error('not a GitHub Actions Work API token');
     },
@@ -153,23 +150,6 @@ describe('authenticateWorkRequest', () => {
     );
     expect(p).toBeUndefined();
   });
-  it('falls through to the session-expiry verifier when the bearer is not a Google token', async () => {
-    const p = await authenticateWorkRequest(
-      req({ authorization: 'Bearer t' }),
-      deps({
-        verifyGoogleIdToken: async () => {
-          throw new Error('not Google');
-        },
-        verifySessionExpiryOidcToken: async () => ({ ok: true }),
-      }),
-    );
-    expect(p).toMatchObject({
-      principal: 'session:expiry',
-      subject: 'session:expiry',
-      via: 'oidc',
-    });
-    expect(p?.scopes.has('work.reaper')).toBe(true);
-  });
   it('maps a verified GitHub Actions identity through its ordinary Work grant', async () => {
     const oidcGrants = parseWorkGrants(
       JSON.stringify([
@@ -208,9 +188,6 @@ describe('authenticateWorkRequest', () => {
       deps({
         verifyGoogleIdToken: async () => {
           throw new Error('not Google');
-        },
-        verifySessionExpiryOidcToken: async () => {
-          throw new Error('not session-expiry either');
         },
         verifyGithubActionsWorkOidcToken: async () => {
           throw new Error('not Work API OIDC either');

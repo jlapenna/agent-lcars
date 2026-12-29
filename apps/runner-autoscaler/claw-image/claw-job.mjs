@@ -1171,7 +1171,7 @@ export async function main(env = process.env, deps = {}) {
   });
   const workRoot = env.CLAW_WORK_DIR || '/work';
   const started = Date.now();
-  const turnDeadlineMs =
+  let turnDeadlineMs =
     positiveInteger(env, 'CLAW_TURN_DEADLINE_SECONDS', 2400) * 1000;
   const heartbeatMs = positiveInteger(
     env,
@@ -1193,7 +1193,7 @@ export async function main(env = process.env, deps = {}) {
   // runner-failed completion below always has time to land. Each command's
   // own timeout is only an inner cap.
   const deadline = new AbortController();
-  const deadlineTimer = setTimeout(
+  let deadlineTimer = setTimeout(
     () => deadline.abort(),
     Math.max(0, turnDeadlineMs - (Date.now() - started)),
   );
@@ -1205,6 +1205,16 @@ export async function main(env = process.env, deps = {}) {
     try {
       const brief = await call('brief');
       const request = readBrief(brief, env);
+      // A job can shorten the operator deadline, never extend it.
+      if (brief.timeoutMinutes !== undefined) {
+        turnDeadlineMs = jobDeadlineMs(turnDeadlineMs, brief.timeoutMinutes);
+        clearTimeout(deadlineTimer);
+        deadlineTimer = setTimeout(
+          () => deadline.abort(),
+          Math.max(0, turnDeadlineMs - (Date.now() - started)),
+        );
+        deadlineTimer.unref();
+      }
       // A repository-owned agent defines its own response contract in its
       // AGENTS.md, so the turn receives exactly its message.
       const definitionDir = await materializeAgent(
@@ -1297,4 +1307,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       process.exit(1);
     },
   );
+}
+
+export function jobDeadlineMs(runtimeMs, minutes) {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 80)
+    throw new Error('Invalid agent job timeout');
+  return Math.min(runtimeMs, minutes * 60000);
 }

@@ -16,7 +16,6 @@ const {
   auth,
   authenticateWorkRequest,
   controlPlaneRepository,
-  verifySessionExpiryOidcToken,
   sessionsForRuns,
   sessionForResume,
   sessionDocsForRuns,
@@ -25,7 +24,6 @@ const {
   auth: vi.fn(),
   authenticateWorkRequest: vi.fn(),
   controlPlaneRepository: vi.fn(() => 'jlapenna/agent-lcars'),
-  verifySessionExpiryOidcToken: vi.fn(),
   sessionsForRuns: vi.fn(async () => []),
   sessionForResume: vi.fn(async () => undefined),
   sessionDocsForRuns: vi.fn(async () => []),
@@ -43,7 +41,7 @@ vi.mock('@/lib/deployment', () => ({
   controlPlaneRepositories: () => ['jlapenna/agent-lcars'],
   isControlPlaneRepository: (repo: string) => repo === 'jlapenna/agent-lcars',
 }));
-vi.mock('@/lib/github-actions-oidc', () => ({ verifySessionExpiryOidcToken }));
+vi.mock('@/lib/github-actions-oidc', () => ({}));
 vi.mock('@/lib/work-auth', () => ({
   authenticateWorkRequest,
   googleIdTokenVerifier: () => async () => ({

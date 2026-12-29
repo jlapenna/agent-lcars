@@ -1,6 +1,5 @@
 import 'server-only';
 
-import { logger } from '@agent-lcars/logging';
 import {
   type Clock,
   DEFAULT_REVIEW_ROUNDS_PER_HOUR,
@@ -27,7 +26,6 @@ import {
 import { issueTracker } from '@/lib/issue-trackers';
 import { drainOutbox } from '@/lib/orchestrator-dispatch';
 import type { OrchestratorRouteDeps } from '@/lib/orchestrator-routes';
-import { dispatchSessionExpiry } from '@/lib/session-expiry';
 import {
   providerFallbackAuthority,
   readReviewQueueHolds,
@@ -397,20 +395,6 @@ export function createOrchestratorRuntime(): OrchestratorRuntime {
       const github = orchestratorGithubRuntimeDeps(process.env);
       return issueTracker(github).lifecycle(anchor, repository);
     },
-    expireItemSessions: async (workId: string) => {
-      try {
-        await dispatchSessionExpiry(
-          orchestratorGithubRuntimeDeps(process.env),
-          workId,
-        );
-      } catch (error) {
-        logger.error(
-          'agent-lcars: session expiry dispatch failed for work item %s; its sessions keep no expiry until work-session-expiry.yml runs for it:',
-          workId,
-          error,
-        );
-      }
-    },
     dismissPullRequestReview: async ({ repo, number, reviewId, message }) => {
       const github = orchestratorGithubRuntimeDeps(process.env);
       await withdrawApprovalOrBlock({
@@ -424,13 +408,7 @@ export function createOrchestratorRuntime(): OrchestratorRuntime {
       });
     },
     reconcileWorkflows: (deadline) =>
-      reconcileWorkflows(
-        store,
-        workGrants(),
-        undefined,
-        deadline,
-        cached?.expireItemSessions,
-      ),
+      reconcileWorkflows(store, workGrants(), undefined, deadline),
     drain: (limit?: number) => {
       const github = orchestratorGithubRuntimeDeps(process.env);
       return drainOutbox(
@@ -439,18 +417,9 @@ export function createOrchestratorRuntime(): OrchestratorRuntime {
           orchestrator,
           sessionDocsForRuns,
           awaitingForm,
-          ...(cached?.expireItemSessions === undefined
-            ? {}
-            : { expireItemSessions: cached.expireItemSessions }),
           ...github,
           reconcileWorkflows: (workId) =>
-            reconcileWorkflows(
-              store,
-              workGrants(),
-              workId,
-              undefined,
-              cached?.expireItemSessions,
-            ),
+            reconcileWorkflows(store, workGrants(), workId),
         },
         limit,
       );

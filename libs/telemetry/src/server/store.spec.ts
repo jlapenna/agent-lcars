@@ -13,7 +13,6 @@ import {
   _resetForTesting,
   getAgentTelemetryWriterFirestore,
   listSessionDocsWrittenSince,
-  setSessionExpiry,
   sumSessionTokensActiveSince,
   upsertSession,
 } from './store';
@@ -43,7 +42,6 @@ function sessionDoc(overrides: Partial<SessionDoc> = {}): SessionDoc {
     liveness: 'live',
     startedAt: '2026-07-10T10:00:00.000Z',
     lastActivityAt: '2026-07-10T10:05:00.000Z',
-    expireAt: '2026-08-09T10:05:00.000Z',
     turns: 1,
     toolCallCounts: {},
     tokens: {
@@ -121,19 +119,8 @@ describe('agent-telemetry store', () => {
       expect(snap.data()).toEqual({
         ...doc,
         spend: { tokens: 0, costUsd: 0 },
-        expireAt: Timestamp.fromDate(new Date(doc.expireAt as string)),
         writtenAt: expect.anything(),
       });
-    });
-
-    it('writes expireAt as a native Firestore Timestamp, not the ISO string', async () => {
-      await upsertSession(sessionWrite());
-
-      const snap = await fakeFirestore
-        .collection('sessions')
-        .doc('session-1')
-        .get();
-      expect(snap.data()?.['expireAt']).toBeInstanceOf(Timestamp);
     });
 
     it('merges rather than overwrites on repeated upserts', async () => {
@@ -172,75 +159,6 @@ describe('agent-telemetry store', () => {
         .get();
       expect(snap.data()).not.toHaveProperty('status');
       expect(snap.data()).not.toHaveProperty('statusUpdatedAt');
-    });
-  });
-
-  describe('setSessionExpiry', () => {
-    it('stamps only expireAt, as a native Timestamp, leaving other fields untouched', async () => {
-      await upsertSession(sessionWrite({ turns: 3 }));
-      const future = new Date('2027-08-27T00:00:00.000Z').toISOString();
-
-      expect(await setSessionExpiry('session-1', future)).toBe(true);
-
-      const snap = await fakeFirestore
-        .collection('sessions')
-        .doc('session-1')
-        .get();
-      expect(snap.data()?.['expireAt']).toBeInstanceOf(Timestamp);
-      expect(snap.data()?.['expireAt']).toEqual(
-        Timestamp.fromDate(new Date(future)),
-      );
-      expect(snap.data()?.['turns']).toBe(3);
-    });
-
-    it('clears expireAt with a field delete so the TTL policy ignores the doc', async () => {
-      // firestore-jest-mock's update() ignores delete sentinels, so assert
-      // the request itself.
-      const update = vi.fn().mockResolvedValue(undefined);
-      (getAdminFirestore as Mock).mockReturnValue({
-        collection: () => ({ doc: () => ({ update }) }),
-      });
-      _resetForTesting();
-
-      expect(await setSessionExpiry('session-1', null)).toBe(true);
-
-      expect(update).toHaveBeenCalledOnce();
-      const fields = update.mock.calls[0]?.[0] as Record<string, unknown>;
-      expect(Object.keys(fields)).toEqual(['expireAt', 'writtenAt']);
-      expect(
-        (fields['expireAt'] as FieldValue).isEqual(FieldValue.delete()),
-      ).toBe(true);
-      expect(
-        (fields['writtenAt'] as FieldValue).isEqual(
-          FieldValue.serverTimestamp(),
-        ),
-      ).toBe(true);
-    });
-
-    it('never resurrects a missing doc', async () => {
-      const update = vi
-        .fn()
-        .mockRejectedValue(Object.assign(new Error('gone'), { code: 5 }));
-      (getAdminFirestore as Mock).mockReturnValue({
-        collection: () => ({ doc: () => ({ update }) }),
-      });
-      _resetForTesting();
-
-      expect(await setSessionExpiry('missing', null)).toBe(false);
-    });
-
-    it('surfaces any other write failure', async () => {
-      const update = vi
-        .fn()
-        .mockRejectedValue(Object.assign(new Error('denied'), { code: 7 }));
-      (getAdminFirestore as Mock).mockReturnValue({
-        collection: () => ({ doc: () => ({ update }) }),
-      });
-      _resetForTesting();
-
-      await expect(setSessionExpiry('session-1', null)).rejects.toThrow(
-        'denied',
-      );
     });
   });
 

@@ -7,6 +7,8 @@ output "app_registration_audit_service_account" { value = google_service_account
 output "app_registration_audit_workload_identity_provider" { value = google_iam_workload_identity_pool_provider.app_registration_audit.name }
 output "telemetry_writer_service_account" { value = google_service_account.telemetry_writer.email }
 output "dispatch_firestore_database_id" { value = google_firestore_database.dispatch_controller.name }
+output "host_telemetry_service_account" { value = google_service_account.host_telemetry.email }
+output "session_archive_bucket" { value = google_storage_bucket.session_archive.name }
 output "transcript_bucket" { value = google_storage_bucket.transcripts.name }
 output "quick_task_evidence_bucket" { value = google_storage_bucket.quick_task_evidence.name }
 output "app_hosting_domain_dns_status" {

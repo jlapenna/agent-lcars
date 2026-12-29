@@ -69,7 +69,7 @@ import { RetriggerButton } from './retrigger-button';
 import { RetryReplyDispatch } from './retry-reply-dispatch';
 import { TakeoverCommand } from './takeover-command';
 import { UnstickPrsButton } from './unstick-prs-button';
-import { AgentForm, openQuestion, useAgentQuestion } from './work/agent-form';
+import { AgentForm, useAgentQuestion } from './work/agent-form';
 
 // SegmentedControl needs a real value for "no agent" - it has no empty
 // state - so the sentinel stands in for `undefined` at the control boundary
@@ -248,15 +248,13 @@ export function ActionItemCard({
   variant?: 'card' | 'workspace';
   onReplyDraftChange?: (hasDraft: boolean) => void;
 }) {
-  const asked = openQuestion(
-    useAgentQuestion(
-      repoItemKey(item.repo, item.number),
-      item.actionTypes.includes('needs-human') ? item.decisionRunId : undefined,
-    ),
+  const { asked, unknown, notice } = useAgentQuestion(
+    repoItemKey(item.repo, item.number),
+    item.actionTypes.includes('needs-human') ? item.decisionRunId : undefined,
   );
   const handoff = issueHumanDecision(item);
   // The question itself takes the place of the choices in the handoff.
-  const decision = asked ? undefined : handoff;
+  const decision = unknown || asked ? undefined : handoff;
   const [answeredDecision, setAnsweredDecision] = useState<string>();
   const answeringDecision = useRef(false);
   const [expanded, setExpanded] = useState(false);
@@ -739,7 +737,15 @@ export function ActionItemCard({
           </Text>
         )}
 
-        {asked && <AgentForm view={asked} disabled={!ready} />}
+        {asked ? (
+          <AgentForm
+            notice={notice}
+            view={asked}
+            disabled={unknown || !ready}
+          />
+        ) : (
+          notice
+        )}
         {decision && <HumanAsk ask={decision.ask} />}
         {decision && (
           <HumanDecisionButtons
@@ -750,7 +756,7 @@ export function ActionItemCard({
             onChoose={choose}
           />
         )}
-        {!asked && !decision && decisionSummary && (
+        {!unknown && !asked && !decision && decisionSummary && (
           <Text size="sm" aria-label="Inbox summary">
             {decisionSummary}
           </Text>

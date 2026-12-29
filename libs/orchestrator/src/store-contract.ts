@@ -1106,6 +1106,31 @@ export function runOrchestratorStoreContract(
       }
     });
 
+    it('charges failures and losses to the same agent job attempt budget', async () => {
+      const store = await makeStore();
+      const clock = new TestClock(T0);
+      const orchestrator = new Orchestrator(store, clock);
+      const taskId = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E4B' };
+      const admitted = await orchestrator.request({
+        taskId,
+        requestId: 'plan',
+        pipeline: 'claw-default',
+        work: TASK_WORK,
+        params: { mode: 'claw', maxAttempts: '2' },
+        sourceRevision: { key: 'plan', input: { message: 'Plan' } },
+      });
+      if (isRefusal(admitted)) throw new Error(admitted.reason);
+      const failed = await orchestrator.report(decidedRun(admitted).runId, {
+        ok: false,
+        summary: 'runner-failed',
+      });
+      if (isRefusal(failed)) throw new Error(failed.reason);
+      expect(failed.additionalRuns?.[0]?.revisionAttempt).toBe(2);
+      clock.advanceMinutes(121);
+      expect((await orchestrator.sweepExpired()).retried).toHaveLength(0);
+      expect((await store.readTask(taskId))?.derived?.state).toBe('failed');
+    });
+
     it('never reruns a lost round its admission marked retry: terminal', async () => {
       const store = await makeStore();
       const clock = new TestClock(T0);
@@ -4518,8 +4543,7 @@ export function runOrchestratorStoreContract(
         // Issue #1546: `work-router.ts`'s `list` used to call this with
         // only `limit`, so anything past the newest `limit` native tasks
         // was invisible to every caller no matter how it filtered --
-        // including a caller (the session-expiry open-item sweep) looking
-        // for a specific still-open item that happened to predate a busy
+        // including a caller looking for a specific still-open item that happened to predate a busy
         // stretch of newer ones. `before` is the fix: page by the last
         // `workId` of the previous page until the store itself is
         // exhausted.

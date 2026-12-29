@@ -19,13 +19,9 @@ import { createConsoleHandler } from '@/lib/console-router';
 import { consoleViewer } from '@/lib/console-viewer';
 import { costBudgetResponse } from '@/lib/cost-budget-readout';
 import { getDecisionSnoozeStore } from '@/lib/decision-snooze-store';
-import {
-  controlPlaneRepositories,
-  controlPlaneRepository,
-} from '@/lib/deployment';
+import { controlPlaneRepositories } from '@/lib/deployment';
 import {
   githubActionsWorkSubject,
-  verifySessionExpiryOidcToken,
   verifyWorkApiOidcToken,
 } from '@/lib/github-actions-oidc';
 import {
@@ -117,8 +113,6 @@ async function handle(request: Request): Promise<Response> {
   let session: Session | null | undefined;
   const principal = await authenticateWorkRequest(request, {
     verifyGoogleIdToken,
-    verifySessionExpiryOidcToken: (token) =>
-      verifySessionExpiryOidcToken(token, controlPlaneRepository()),
     verifyGithubActionsWorkOidcToken: async (token) => {
       const identity = await verifyWorkApiOidcToken(
         token,
@@ -215,7 +209,7 @@ async function handle(request: Request): Promise<Response> {
         getSessionDoc: sessionForResume,
         readSessionDoc,
         now: () => new Date(),
-        routeGithubEvent: async (event, host) =>
+        routeGithubEvent: async (event, host, createdCommentId) =>
           routeAgentEventToSubscriptions(
             event,
             (await agentEventSubscriptionStore.listForKey(event.key)).filter(
@@ -230,6 +224,7 @@ async function handle(request: Request): Promise<Response> {
                 throw new Error('Host GitHub source cannot resume Work');
               },
             },
+            { createdCommentId, snapshot: true },
           ),
         routeEvent: async (event, origin) => {
           const routed = await routeAgentEvent(

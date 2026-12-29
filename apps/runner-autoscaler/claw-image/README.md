@@ -50,7 +50,8 @@ launcher normalizes it for this image
 
 The executor supplies `LCARS_CONSOLE_URL`, `LCARS_RUN_ID`, `LCARS_RUN_TOKEN` and
 `CLAW_TURN_DEADLINE_SECONDS` (below the pod deadline, which is below the
-lease). A definition asks for a turn of its own length with
+lease). A job brief's optional `timeoutMinutes` can shorten that absolute
+deadline, including setup. A definition asks for a turn of its own length with
 `agents.defaults.timeoutSeconds`, and the harness holds that to this deadline:
 a turn cannot outlast the Job it runs in. With a harness container it also
 supplies `CLAW_HARNESS_SOCKET`, and the table above describes the harness's

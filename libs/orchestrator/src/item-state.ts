@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 
-import { isEffectfulRun, MAX_AUTO_RETRIES, maxAutoRetries } from './decide';
+import { isEffectfulRun, maxAutoRetries } from './decide';
 import {
   deliveryWaiting,
   isLive,
@@ -79,7 +79,7 @@ export function deriveItemState(
   if (isEffectfulRun(latest) && retryBudget === 0) return 'failed';
   return task.consecutiveLost > retryBudget ||
     (latest.sourceRevision !== undefined &&
-      (latest.revisionAttempt ?? 1) > MAX_AUTO_RETRIES)
+      (latest.revisionAttempt ?? 1) > retryBudget)
     ? 'failed'
     : 'running';
 }

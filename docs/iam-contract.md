@@ -60,6 +60,22 @@ Every drift series carries `resource`, `expected` and `actual` labels, and the
 alert annotation prints them — so the next incident starts with an answer
 rather than a hypothesis.
 
+## Transcript and session-entry access
+
+Terraform's tests (`infra/terraform/tests/session_archive.tftest.hcl`) hold
+these boundaries. The `session-archive` bucket receives no transcripts yet.
+
+| Identity              | `session-archive` bucket                              | `session-transcripts` bucket                          | `sessions` entries |
+| --------------------- | ----------------------------------------------------- | ----------------------------------------------------- | ------------------ |
+| `agent-events-<host>` | Create, replace and delete under `hosts/<host>/` only | None                                                  | None               |
+| `host-telemetry`      | None                                                  | `cli-consented-v1/` copies, and the bucket's settings | Read and write     |
+| `telemetry-writer`    | Create, read and delete under `runs/` only            | All objects                                           | Read and write     |
+| Console               | List, read and delete                                 | List and read                                         | Read               |
+
+`host-telemetry` is the identity for enrolled hosts' hooks and transcript
+sharing. `telemetry-writer` is for runners: it also holds the `work.executor`
+grant, so no workstation holds its key.
+
 ## Changing the model
 
 Drift has exactly two causes, and the alert says which to look for: either the

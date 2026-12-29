@@ -40,9 +40,6 @@ export interface WorkAuthDeps {
   verifyGoogleIdToken: (
     token: string,
   ) => Promise<{ email: string; emailVerified: boolean }>;
-  /** GitHub Actions OIDC verifier for the session-expiry workflow
-   *  (`work-session-expiry.yml`), dispatched when a native item closes. */
-  verifySessionExpiryOidcToken: (token: string) => Promise<unknown>;
   /** Generic GitHub Actions Work API identity. Its verifier establishes the
    * signed repository and canonical Work-grant subject; this module only
    * resolves that subject through the ordinary grant model. */
@@ -151,20 +148,6 @@ export async function authenticateWorkRequest(
     } catch {
       // Not a Google-issued token for our audience -- fall through to the
       // one remaining GitHub Actions OIDC caller below.
-    }
-    try {
-      await deps.verifySessionExpiryOidcToken(token);
-      return {
-        principal: 'session:expiry',
-        subject: 'session:expiry',
-        scopes: new Set<WorkScope>(['work.reaper']),
-        pipelines: [],
-        via: 'oidc',
-      };
-    } catch {
-      // Not the dedicated read-only reaper identity either. A normal
-      // GitHub Actions caller may still resolve through a configured Work
-      // grant below.
     }
     try {
       const identity = await deps.verifyGithubActionsWorkOidcToken(token);

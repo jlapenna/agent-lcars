@@ -16,6 +16,7 @@ import {
   ItemPageContent,
 } from '../../item/item-page';
 import { getItem } from '../actions';
+import { ProposalReview } from '../workflows/proposal-review';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -76,6 +77,9 @@ export default consolePage<PageProps>({
           }
         : { status: 'ok', item };
 
+    const agent = item && 'agent' in item.spec ? item.spec.agent : undefined;
+    const report =
+      item?.state === 'done' ? item.runs.at(-1)?.result : undefined;
     const canDispatch =
       detail.status === 'ok' && detail.item !== undefined
         ? canCreateWork &&
@@ -89,14 +93,26 @@ export default consolePage<PageProps>({
           ? `Work item · ${id} · updated ${formatRelativeTime(detail.item.updatedAt)}`
           : `Work item · ${id}`,
       body: (
-        <ItemPageContent
-          detail={detail}
-          handoff={handoff}
-          canViewSessions={admin}
-          canOperate={canCreateWork}
-          canDispatch={canDispatch}
-          watchedRepos={canCreateWork ? getWatchedRepos() : []}
-        />
+        <>
+          {canCreateWork &&
+            agent?.endsWith('/planner') &&
+            report?.ok &&
+            report.summary === 'report' &&
+            report.message && (
+              <ProposalReview
+                repo={agent.split('/').slice(0, 2).join('/')}
+                report={report.message}
+              />
+            )}
+          <ItemPageContent
+            detail={detail}
+            handoff={handoff}
+            canViewSessions={admin}
+            canOperate={canCreateWork}
+            canDispatch={canDispatch}
+            watchedRepos={canCreateWork ? getWatchedRepos() : []}
+          />
+        </>
       ),
     };
   },

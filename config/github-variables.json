@@ -48,10 +48,6 @@
           "class": "shared-input",
           "required": true
         },
-        "GCP_TELEMETRY_WRITER_SA": {
-          "class": "shared-input",
-          "required": true
-        },
         "GCP_WEBHOOK_CONFIG_SA": {
           "class": "shared-input",
           "required": true

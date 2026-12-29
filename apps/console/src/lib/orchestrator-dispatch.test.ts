@@ -194,8 +194,7 @@ describe('drainOutbox settles outcome entries for every stored Work shape', () =
     });
     expect(result.failed).toEqual([]);
     expect(deliver).not.toHaveBeenCalled();
-    // The closed Goose item still owns its session expiry dispatch.
-    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 
@@ -529,125 +528,6 @@ describe('drainOutbox native outcome webhook delivery', () => {
   });
 });
 
-describe('drainOutbox native session expiry on item close', () => {
-  const WORK_ID = '01J5Z3K9QX8F0N2B4V6C8D1E4H';
-  const DISPATCH_URL = `https://api.github.com/repos/${process.env['AGENT_LCARS_CONTROL_PLANE_REPOSITORY']}/actions/workflows/work-session-expiry.yml/dispatches`;
-  const origin = { principal: 'test:expiry', channel: 'api' } as const;
-
-  function recordingFetch(status = 204) {
-    const calls: { url: string; body: unknown; auth: string | null }[] = [];
-    const fetchImpl = vi.fn(
-      async (url: RequestInfo | URL, init?: RequestInit) => {
-        calls.push({
-          url: String(url),
-          body: JSON.parse(String(init?.body)),
-          auth: new Headers(init?.headers).get('authorization'),
-        });
-        return new Response(status === 204 ? null : 'nope', { status });
-      },
-    ) as typeof fetch;
-    return { calls, fetchImpl };
-  }
-
-  it.each([
-    ['done', { ok: true }],
-    ['failed', { ok: false }],
-  ] as const)(
-    'dispatches the expiry workflow for an item that settles %s',
-    async (_state, result) => {
-      const { store, orchestrator } = fixture();
-      const run = await requestedWithOrigin(orchestrator, origin, WORK_ID);
-      await orchestrator.report(run.runId, result);
-      const { calls, fetchImpl } = recordingFetch();
-
-      const drained = await drainOutbox({
-        store,
-        orchestrator,
-        tokens,
-        fetchImpl,
-        now: () => NOW,
-      });
-
-      expect(drained.failed).toEqual([]);
-      expect(calls).toEqual([
-        {
-          url: DISPATCH_URL,
-          body: { ref: 'main', inputs: { item: WORK_ID } },
-          auth: 'Bearer test-token',
-        },
-      ]);
-    },
-  );
-
-  it('dispatches it when an operator cancels the live run', async () => {
-    const { store, orchestrator } = fixture();
-    const run = await requestedWithOrigin(orchestrator, origin, WORK_ID);
-    await orchestrator.cancel(run.runId, 'canceled by test');
-    const { calls, fetchImpl } = recordingFetch();
-
-    await drainOutbox({
-      store,
-      orchestrator,
-      tokens,
-      fetchImpl,
-      now: () => NOW,
-    });
-
-    expect(calls.map((call) => call.url)).toEqual([DISPATCH_URL]);
-  });
-
-  it('leaves a parked item open: its sessions keep no expiry', async () => {
-    const { store, orchestrator } = fixture();
-    const run = await requestedWithOrigin(orchestrator, origin, WORK_ID);
-    await orchestrator.report(run.runId, { ok: true, summary: 'park' });
-    const { calls, fetchImpl } = recordingFetch();
-
-    const drained = await drainOutbox({
-      store,
-      orchestrator,
-      tokens,
-      fetchImpl,
-      now: () => NOW,
-    });
-
-    expect(calls).toEqual([]);
-    expect(drained.failed).toEqual([]);
-  });
-
-  it('never lets a failed dispatch hold back the outcome webhook', async () => {
-    process.env['AGENT_LCARS_OUTCOME_WEBHOOKS'] = JSON.stringify({
-      slack: { url: 'https://bot.example/outcome', audience: 'bot' },
-    });
-    try {
-      const { store, orchestrator } = fixture();
-      const run = await requestedWithOrigin(
-        orchestrator,
-        { principal: 'svc:bot', channel: 'slack', thread: 'T1/C1/1.2' },
-        WORK_ID,
-      );
-      await orchestrator.report(run.runId, { ok: true });
-      const failing = recordingFetch(503);
-      const deliverOutcomeWebhook = vi.fn().mockResolvedValue(undefined);
-
-      const drained = await drainOutbox({
-        store,
-        orchestrator,
-        tokens,
-        fetchImpl: failing.fetchImpl,
-        deliverOutcomeWebhook,
-        now: () => NOW,
-      });
-
-      expect(failing.calls.map((call) => call.url)).toEqual([DISPATCH_URL]);
-      expect(deliverOutcomeWebhook).toHaveBeenCalledOnce();
-      expect(drained.reported).toEqual([run.runId]);
-      expect(drained.failed).toEqual([]);
-    } finally {
-      delete process.env['AGENT_LCARS_OUTCOME_WEBHOOKS'];
-    }
-  });
-});
-
 /** A minimal, valid `Run`, none of `outcomeCommentBody`'s callers'
  *  machinery -- it is a pure function of a `Run`, so this fixture skips
  *  the orchestrator entirely. */
@@ -812,22 +692,6 @@ describe('drainOutbox event-resume (#3570)', () => {
     const resumed = await f.store.readActiveRun({ workId: WORK_ID });
     expect(resumed).toMatchObject({ requestId: 'reply:c1' });
     expect(result.dispatched).toContain(resumed!.runId);
-  });
-
-  it('clears session expiry when an event reopens a closed item', async () => {
-    const f = fixture();
-    const first = await requestedWithOrigin(f.orchestrator, origin, WORK_ID);
-    await f.orchestrator.report(first.runId, { ok: false, summary: 'failed' });
-    await drainOutbox(deps(f));
-    await f.orchestrator.queueEventResume(
-      { workId: WORK_ID },
-      { deliveryId: 'sub:ev-1', notice: 'notice' },
-    );
-    const expireItemSessions = vi.fn(async () => undefined);
-    expect(
-      (await drainOutbox({ ...deps(f), expireItemSessions })).failed,
-    ).toEqual([]);
-    expect(expireItemSessions).toHaveBeenCalledWith(WORK_ID);
   });
 
   it('settles the entry while the Work is busy and resumes after the run settles', async () => {
@@ -1561,7 +1425,7 @@ describe('delayed failure outcome advice', () => {
   });
 });
 
-describe('native delivery finalization reuses terminal outcome and session expiry', () => {
+describe('native delivery finalization reuses terminal outcome', () => {
   const WORK_ID = '01J5Z3K9QX8F0N2B4V6C8D1E4H';
   const HEAD = 'a'.repeat(40),
     MERGE = 'b'.repeat(40);
@@ -1626,7 +1490,7 @@ describe('native delivery finalization reuses terminal outcome and session expir
     expect(f.deliver.mock.calls[0]?.[1]).not.toHaveProperty('eventId');
     return f;
   }
-  it('emits one distinct final native event and expiry after none runtime gating, preserving the original result', async () => {
+  it('emits one distinct final native event after none runtime gating, preserving the original result', async () => {
     const f = await waiting();
     const landing = await f.orchestrator.observeDelivery(
       f.run.runId,
@@ -1636,10 +1500,7 @@ describe('native delivery finalization reuses terminal outcome and session expir
     expect(isRefusal(landing)).toBe(false);
     const final = await drainOutbox(f.deps);
     expect(final.reported).toEqual([f.run.runId]);
-    expect(f.fetchImpl).toHaveBeenCalledOnce();
-    expect(String(vi.mocked(f.fetchImpl).mock.calls[0]?.[0])).toContain(
-      '/work-session-expiry.yml/dispatches',
-    );
+    expect(f.fetchImpl).not.toHaveBeenCalled();
     expect(f.deliver).toHaveBeenCalledTimes(2);
     expect(f.deliver.mock.calls[1]?.[1]).toMatchObject({
       eventId: `delivery-outcome/${f.run.runId}`,
@@ -1654,10 +1515,10 @@ describe('native delivery finalization reuses terminal outcome and session expir
     );
     await drainOutbox(f.deps);
     expect(f.deliver).toHaveBeenCalledTimes(2);
-    expect(f.fetchImpl).toHaveBeenCalledOnce();
+    expect(f.fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('emits one distinct final native event and expiry on merge, preserving the original result', async () => {
+  it('emits one distinct final native event on merge, preserving the original result', async () => {
     const f = await waiting();
     const landing = await f.orchestrator.observeDelivery(
       f.run.runId,
@@ -1668,10 +1529,7 @@ describe('native delivery finalization reuses terminal outcome and session expir
 
     const final = await drainOutbox(f.deps);
     expect(final.reported).toEqual([f.run.runId]);
-    expect(f.fetchImpl).toHaveBeenCalledOnce();
-    expect(String(vi.mocked(f.fetchImpl).mock.calls[0]?.[0])).toContain(
-      '/work-session-expiry.yml/dispatches',
-    );
+    expect(f.fetchImpl).not.toHaveBeenCalled();
     expect(f.deliver).toHaveBeenCalledTimes(2);
     expect(f.deliver.mock.calls[1]?.[1]).toMatchObject({
       eventId: `delivery-outcome/${f.run.runId}`,
@@ -1686,7 +1544,7 @@ describe('native delivery finalization reuses terminal outcome and session expir
     );
     await drainOutbox(f.deps);
     expect(f.deliver).toHaveBeenCalledTimes(2);
-    expect(f.fetchImpl).toHaveBeenCalledOnce();
+    expect(f.fetchImpl).not.toHaveBeenCalled();
   });
   it('retries final delivery with the same event identity without replaying the settled execution event', async () => {
     const f = await waiting();
@@ -1710,7 +1568,7 @@ describe('native delivery finalization reuses terminal outcome and session expir
     await drainOutbox(retry);
     expect(f.deliver).toHaveBeenCalledTimes(3);
   });
-  it('immediate native complete delivery emits one final marker and owns expiry once', async () => {
+  it('immediate native complete delivery emits one final marker', async () => {
     const f = await reported('complete');
     expect(f.decision.outbox.map((entry) => entry.entryId)).toContain(
       `outcome/${f.run.runId}`,
@@ -1725,11 +1583,11 @@ describe('native delivery finalization reuses terminal outcome and session expir
       eventId: `delivery-outcome/${f.run.runId}`,
       deliveryStage: 'complete',
     });
-    expect(f.fetchImpl).toHaveBeenCalledOnce();
+    expect(f.fetchImpl).not.toHaveBeenCalled();
     expect((await f.store.readRun(f.run.runId))!.result).toEqual(f.original);
     await drainOutbox(f.deps);
     expect(f.deliver).toHaveBeenCalledTimes(2);
-    expect(f.fetchImpl).toHaveBeenCalledOnce();
+    expect(f.fetchImpl).not.toHaveBeenCalled();
   });
   it('closed native monitor retires before any GitHub read and preserves accepted execution', async () => {
     const f = await waiting();
@@ -1981,7 +1839,7 @@ describe('native delivery finalization reuses terminal outcome and session expir
     expect((await f.store.readRun(f.run.runId))!.result).toEqual(f.original);
     expect((await f.store.readTask(f.run.task))!.task.closedAt).toBe(NOW);
   });
-  it('a later failed reply retains its ordinary expiry after an older completed delivery', async () => {
+  it('a later failed reply still settles after an older completed delivery', async () => {
     const f = await waiting();
     await f.orchestrator.observeDelivery(
       f.run.runId,
@@ -1993,7 +1851,7 @@ describe('native delivery finalization reuses terminal outcome and session expir
     f.deliver.mockClear();
     const later = await laterPark(f, false);
     await drainOutbox(f.deps);
-    expect(f.fetchImpl).toHaveBeenCalledOnce();
+    expect(f.fetchImpl).not.toHaveBeenCalled();
     expect(f.deliver).toHaveBeenCalledOnce();
     expect(f.deliver.mock.calls[0]?.[1]).toMatchObject({
       runId: later.runId,

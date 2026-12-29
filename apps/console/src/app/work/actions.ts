@@ -56,7 +56,6 @@ const evidenceIntentSchema = z.strictObject({
 const functionable = createServerFunctionable({ context });
 
 const createItemFn = functionable(workRouter.create);
-const updateItemFn = functionable(workRouter.update);
 const redispatchItemFn = functionable(workRouter.redispatch);
 const replyItemFn = functionable(workRouter.reply);
 const getItemFn = functionable(workRouter.get);
@@ -262,10 +261,25 @@ export async function cancelItem({
   })(workRouter.cancel);
   return inPlainWords(await cancel({ id }));
 }
-export async function updateItem(
-  input: ServerFunctionInput<typeof updateItemFn>,
-) {
-  return inPlainWords(await updateItemFn(input));
+export async function updateItem({
+  expected,
+  ...input
+}: {
+  id: string;
+  title: string;
+  description: string;
+  expected: { title: string; description: string };
+}) {
+  const update = createServerFunctionable({
+    context: async () => ({
+      ...(await context()),
+      expectedProse: {
+        title: expected.title,
+        description: expected.description,
+      },
+    }),
+  })(workRouter.update);
+  return inPlainWords(await update(input));
 }
 export async function redispatchItem(
   input: ServerFunctionInput<typeof redispatchItemFn>,

@@ -22,6 +22,7 @@ import { GithubDetailReply } from '../task/github-detail-reply';
 import { ReviewWait } from '../task/review-wait';
 import { getItem } from './actions';
 import { context } from './context';
+import { ConversationPosition } from './conversation-position';
 import { deliveryProgress } from './delivery-progress';
 import {
   deliveryRefs,
@@ -38,6 +39,7 @@ import { githubAttention, parkedQuestion } from './parked-handoff';
 import { AnswerAgent, ParkedQuestion, type Question } from './parked-question';
 import { RelatedWork } from './related-work';
 import { safeHttpUrl } from './safe-url';
+import { StatusSummary } from './status-summary';
 import { TaskStatus } from './task-status';
 import {
   OutputLinks,
@@ -206,6 +208,7 @@ function taskUpdate(
   eventWait?: string,
 ): {
   headline?: string;
+  fullUpdate?: string;
   featured?: Pull;
   review?: Pull;
   attention?: boolean;
@@ -227,13 +230,19 @@ function taskUpdate(
   }
   const message =
     latest?.result?.message && markdownText(latest.result.message);
-  if (summary) return { headline: markdownText(summary), attention: true };
+  if (summary)
+    return {
+      headline: markdownText(summary),
+      fullUpdate: summary,
+      attention: true,
+    };
   if (kind === 'task' && item?.state === 'parked')
     return {
       headline:
         message ||
         'The agent paused. Review the latest turn and reply to continue.',
       attention: true,
+      fullUpdate: message ? latest?.result?.message : undefined,
     };
   if (kind === 'task' && item?.state === 'failed')
     return {
@@ -245,6 +254,7 @@ function taskUpdate(
             ? 'Run failed. Reply with a correction.'
             : 'Run failed. Retry the request or reply with a correction.'),
       attention: true,
+      fullUpdate: message ? latest?.result?.message : undefined,
     };
 
   const open = deliveries.filter(
@@ -296,7 +306,7 @@ function taskUpdate(
     };
   if (kind === 'issue' && !message)
     return { headline: 'Review the request and start work from this issue.' };
-  return { headline: message };
+  return { headline: message, fullUpdate: latest?.result?.message };
 }
 
 async function Conversation({
@@ -337,7 +347,7 @@ async function Conversation({
   const refs = [...new Set(outputs)];
   const pulls = admin ? recentPulls(outputs) : [];
   const deliveries = await Promise.all(pulls.map(readDelivery));
-  const { headline, featured, review, attention } = taskUpdate(
+  const { headline, fullUpdate, featured, review, attention } = taskUpdate(
     question ? [] : deliveries,
     origin.kind,
     item,
@@ -385,22 +395,25 @@ async function Conversation({
       </div>
       <h2>{title}</h2>
       <div className="desk-task-layout">
-        <TaskStatus>
+        <TaskStatus
+          question={question && { id: origin.id, runId: question.runId }}
+        >
           {question ? (
-            <ParkedQuestion id={origin.id} question={question} label={label} />
+            <ParkedQuestion question={question} label={label} />
           ) : (
             headline && (
               <div className="desk-brief" data-attention={attention}>
-                <div className="desk-change">
-                  <small>
-                    {attention
+                <StatusSummary
+                  label={
+                    attention
                       ? item?.state === 'failed'
                         ? 'Failure'
                         : 'Needs attention'
-                      : 'What changed'}
-                  </small>
-                  <span>{headline.trim().slice(0, 320)}</span>
-                </div>
+                      : 'What changed'
+                  }
+                  preview={headline}
+                  text={fullUpdate ?? headline}
+                />
                 {featured ? (
                   <div className="desk-tools">
                     {inspect && (
@@ -490,12 +503,13 @@ async function Conversation({
             )}
           </div>
         </TaskStatus>
-        <section
-          className="desk-conversation"
-          aria-labelledby="conversation-start"
+        <ConversationPosition
+          key={origin.kind + ':' + origin.id}
+          task={origin.kind + ':' + origin.id}
+          enterLatest={Boolean(multipleRounds) && !attention && !question}
         >
           {conversation}
-        </section>
+        </ConversationPosition>
       </div>
     </section>
   );

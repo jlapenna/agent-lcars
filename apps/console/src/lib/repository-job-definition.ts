@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import { fitsWorkDescription } from '@agent-lcars/dispatch-contracts';
+import {
+  fitsWorkDescription,
+  isDispatchPipeline,
+} from '@agent-lcars/dispatch-contracts';
 import {
   auditTemplateSchema,
   type CredentialSet,
@@ -22,6 +25,7 @@ import {
   firestoreDocumentBytes,
 } from './firestore-document-size';
 import { jobWorkflowSchema, parseWorkflowScript } from './job-workflow-script';
+import { agentNameSchema } from './repository-agent-name';
 import { fileParameterRecipe } from './repository-job-recipe';
 
 const name = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
@@ -120,7 +124,24 @@ export const harnessJobExecutionSchema = z
       (exec.harness === 'claude' && !exec.fallbackHarnesses?.length),
     'Only the claude harness runs a workflow, without fallbacks',
   );
+const agentJobExecutionSchema = z
+  .strictObject({
+    agent: agentNameSchema,
+    prompt: z.literal('./prompt.md'),
+    profile: name,
+    timeout: harnessJobExecutionSchema.shape.timeout,
+    maxAttempts: harnessJobExecutionSchema.shape.maxAttempts,
+    priority,
+    resources: resourcesSchema,
+  })
+  .transform(({ agent, ...execution }) =>
+    isDispatchPipeline(agent)
+      ? harnessJobExecutionSchema.parse({ ...execution, harness: agent })
+      : { ...execution, agent },
+  );
+
 export type JobExecution =
+  | z.infer<typeof agentJobExecutionSchema>
   | z.infer<typeof gooseJobExecutionSchema>
   | z.infer<typeof harnessJobExecutionSchema>;
 export function isHarnessJobExecution(
@@ -162,7 +183,11 @@ export const repositoryJobSchema = z
         })
         .optional(),
     }),
-    execution: z.union([gooseJobExecutionSchema, harnessJobExecutionSchema]),
+    execution: z.union([
+      gooseJobExecutionSchema,
+      harnessJobExecutionSchema,
+      agentJobExecutionSchema,
+    ]),
     inputs: jobInputsSchema,
     followUp: auditTemplateSchema.optional(),
     parameters: z.array(recipeParameterSchema).max(32).optional(),
@@ -198,7 +223,19 @@ export const repositoryJobSchema = z
     ]),
   })
   .superRefine((job, ctx) => {
-    if (isHarnessJobExecution(job.execution)) {
+    if ('agent' in job.execution) {
+      if (
+        job.execution.profile !== 'repository' ||
+        job.execution.priority === 'normal' ||
+        job.result.contract !== 'report-v1' ||
+        job.followUp
+      )
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            'Custom agents require a background report-v1 job on the repository profile without follow-up',
+        });
+    } else if (isHarnessJobExecution(job.execution)) {
       if (job.execution.workflow && job.result.contract === 'deliverable-v1') {
         ctx.addIssue({
           code: 'custom',
@@ -411,7 +448,7 @@ export function parseJobDefinition(
   }
   let parameters: z.infer<typeof recipeParameterSchema>[];
   let workflow: JobDefinition['workflow'];
-  if (isHarnessJobExecution(job.execution)) {
+  if (!('recipe' in job.execution)) {
     if (!recipeText.trim()) throw new Error('Prompt must not be empty');
     const declared = job.parameters ?? [];
     const keys = new Set(declared.map((parameter) => parameter.key));
@@ -432,7 +469,7 @@ export function parseJobDefinition(
       )
     )
       throw new Error('Scheduled job parameters need defaults');
-    if (job.execution.workflow) {
+    if (isHarnessJobExecution(job.execution) && job.execution.workflow) {
       if (keys.has('repository') || 'repository' in job.inputs)
         throw new Error('repository is reserved in workflow args');
       workflow = parseWorkflowScript(recipeText);
@@ -500,7 +537,7 @@ export function parseJobDefinition(
       ...(builtin ? [builtin.manifest] : []),
     ]),
   });
-  if (isHarnessJobExecution(definition.job.execution)) {
+  if (!('recipe' in definition.job.execution)) {
     const sample = Object.fromEntries(
       definition.parameters.map((parameter) => [
         parameter.key,

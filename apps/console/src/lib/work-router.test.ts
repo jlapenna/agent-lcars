@@ -914,6 +914,26 @@ describe('claw work read and cancel rules', () => {
 });
 
 describe('items routes', () => {
+  it('refuses a stale editor even when both writes share a timestamp', async () => {
+    const ctx = context({
+      expectedProse: { title: spec.title, description: spec.description },
+    });
+    await call(ctx, 'PUT', `/items/${ID}`, { spec });
+    await ctx.runtime.orchestrator.report(`work:${ID}/r1`, { ok: false });
+    const path = `/items/${ID}`;
+    const first = { title: 'Concurrent edit', description: spec.description };
+    expect((await call(ctx, 'PATCH', path, first)).status).toBe(200);
+    expect(
+      (
+        await call(ctx, 'PATCH', path, {
+          title: spec.title,
+          description: 'Local edit',
+        })
+      ).status,
+    ).toBe(409);
+    expect((await call(ctx, 'GET', path)).json.spec).toMatchObject(first);
+  });
+
   it.each(['inbox-summary', 'handoff-summary'])(
     'exposes %s history while rejecting coding mutations',
     async (pipeline) => {
@@ -1550,7 +1570,7 @@ describe('items routes', () => {
     }
   });
 
-  describe('a work.reaper-only principal (the session-expiry workflow)', () => {
+  describe('a work.reaper-only principal', () => {
     it('refuses create/cancel/redispatch -- reaper is read-only', async () => {
       const ctx = context({ principal: reaperOnly });
       for (const [m, p, b] of [
@@ -2006,55 +2026,6 @@ describe('items routes', () => {
     },
   );
 
-  it('starts session expiry when it closes a parked item, but leaves a live run to the outbox', async () => {
-    const expireItemSessions = vi.fn().mockResolvedValue(undefined);
-    const base = context();
-    const ctx = context({
-      runtime: { ...base.runtime, expireItemSessions },
-    });
-    await call(ctx, 'PUT', `/items/${ID}`, { spec });
-    // Live run: cancelling it settles the run, whose outbox outcome
-    // dispatches the expiry (orchestrator-dispatch), not this handler.
-    await call(ctx, 'POST', `/items/${ID}/cancel`);
-    expect(expireItemSessions).not.toHaveBeenCalled();
-
-    const parked = context({
-      runtime: { ...context().runtime, expireItemSessions },
-    });
-    await call(parked, 'PUT', `/items/${ID}`, { spec });
-    await parked.runtime.orchestrator.report(`work:${ID}/r1`, {
-      ok: true,
-      summary: 'park',
-    });
-    const closed = await call(parked, 'POST', `/items/${ID}/cancel`);
-    expect(closed.json.state).toBe('canceled');
-    expect(expireItemSessions).toHaveBeenCalledExactlyOnceWith(ID);
-  });
-
-  it('clears the close stamp when a failed item is redispatched or a done item gets a reply', async () => {
-    const expireItemSessions = vi.fn().mockResolvedValue(undefined);
-    const ctx = context({
-      runtime: { ...context().runtime, expireItemSessions },
-    });
-    await call(ctx, 'PUT', `/items/${ID}`, { spec });
-    await ctx.runtime.orchestrator.report(`work:${ID}/r1`, {
-      ok: false,
-      summary: 'blocked',
-    });
-    expect((await call(ctx, 'POST', `/items/${ID}/redispatch`)).status).toBe(
-      200,
-    );
-    expect(expireItemSessions).toHaveBeenCalledExactlyOnceWith(ID);
-
-    await ctx.runtime.orchestrator.report(`work:${ID}/r2`, { ok: true });
-    expect((await call(ctx, 'GET', `/items/${ID}`)).json.state).toBe('done');
-    const reply = await call(ctx, 'POST', `/items/${ID}/reply`, {
-      text: 'one more thing',
-    });
-    expect(reply.status).toBe(200);
-    expect(expireItemSessions).toHaveBeenCalledTimes(2);
-  });
-
   it('creates an item with a long description and takes a long reply whole, refusing only past the byte budgets', async () => {
     const ctx = context();
     // Both past the retired 16,384-character cap.
@@ -2082,22 +2053,6 @@ describe('items routes', () => {
       spec: { ...spec, description: 'x'.repeat(WORK_PAYLOAD_MAX_BYTES) },
     });
     expect(tooLargeItem.status).toBe(400);
-  });
-
-  it('does not touch session expiry when a parked item is redispatched', async () => {
-    const expireItemSessions = vi.fn().mockResolvedValue(undefined);
-    const ctx = context({
-      runtime: { ...context().runtime, expireItemSessions },
-    });
-    await call(ctx, 'PUT', `/items/${ID}`, { spec });
-    await ctx.runtime.orchestrator.report(`work:${ID}/r1`, {
-      ok: true,
-      summary: 'park',
-    });
-    expect((await call(ctx, 'POST', `/items/${ID}/redispatch`)).status).toBe(
-      200,
-    );
-    expect(expireItemSessions).not.toHaveBeenCalled();
   });
 
   it('redispatches only a parked item', async () => {

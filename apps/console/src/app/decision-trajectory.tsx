@@ -4,35 +4,10 @@ import { Anchor, Group, Stack, Text, Title } from '@mantine/core';
 import { useEffect, useState } from 'react';
 
 import type { SessionTrajectoryPreview } from '../lib/session-transcript';
+import { FormAnswer, formAnswer } from './form-answer';
 import { LazyConsoleMarkdown } from './lazy-console-markdown';
 
 type Message = SessionTrajectoryPreview['messages'][number];
-
-function formReply(text: string) {
-  if (!text.startsWith('{')) return;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (
-      !value ||
-      typeof value !== 'object' ||
-      !('question' in value) ||
-      typeof value.question !== 'string' ||
-      !('values' in value) ||
-      !value.values ||
-      typeof value.values !== 'object' ||
-      Array.isArray(value.values) ||
-      Object.keys(value).some((key) => key !== 'question' && key !== 'values')
-    )
-      return;
-    const answers = Object.entries(value.values);
-    if (!answers.length || answers.some(([, v]) => typeof v !== 'string'))
-      return;
-    return { question: value.question, answers };
-  } catch {
-    // A clipped form or a literal JSON message is still readable as text.
-    return;
-  }
-}
 
 function Turn({
   message,
@@ -41,7 +16,7 @@ function Turn({
   message: Message;
   sessionHref: string;
 }) {
-  const reply = message.role === 'user' && formReply(message.text);
+  const reply = message.role === 'user' && formAnswer(message.text);
   return (
     <div className="decision-turn" data-speaker={message.role}>
       <Anchor
@@ -53,19 +28,11 @@ function Turn({
       </Anchor>
       <div className="conversation">
         {reply ? (
-          <>
+          <FormAnswer answer={reply}>
             <LazyConsoleMarkdown hideImages httpsOnly>
               {reply.question}
             </LazyConsoleMarkdown>
-            <dl>
-              {reply.answers.map(([name, value]) => (
-                <div key={name}>
-                  <dt>{name}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </>
+          </FormAnswer>
         ) : (
           <LazyConsoleMarkdown hideImages>{message.text}</LazyConsoleMarkdown>
         )}

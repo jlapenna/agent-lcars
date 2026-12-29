@@ -10,10 +10,9 @@ import {
   type WorkAnchor,
 } from '@agent-lcars/orchestrator';
 import type { SessionDoc } from '@agent-lcars/telemetry';
-import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
+import { latestRun } from '@agent-lcars/work/derive';
 
 import { issueReferenceForTask } from './issue-trackers';
-import { isClosedItemState } from './session-expiry';
 import {
   issueContinuation,
   sessionSelection,
@@ -67,9 +66,6 @@ export interface WorkEventResumeDeps {
   readonly sessionDocsForRuns?: (
     runIds: readonly string[],
   ) => Promise<SessionDoc[] | undefined>;
-  /** Clears the session expiry a closed item's sessions were stamped with,
-   * as a human reply does when it reopens one. */
-  readonly expireItemSessions?: (workId: string) => Promise<void>;
 }
 
 export type AdmitOutcome =
@@ -94,7 +90,6 @@ export async function admitWorkEventResume(
     return 'busy';
   const latest = latestRun(runs);
   if (latest === undefined) return 'nothing';
-  const before = deriveItemState(task, runs);
   const issue = issueReferenceForTask(task);
   const continuation = issue
     ? await issueContinuation(runs, deps.sessionDocsForRuns)
@@ -117,13 +112,7 @@ export async function admitWorkEventResume(
     ...native,
     continuation,
   });
-  if (!isRefusal(outcome)) {
-    // Reopening a done or failed item: its close stamped every session's
-    // expiry, which the workflow clears once it reads the item running.
-    if (isClosedItemState(before))
-      await deps.expireItemSessions?.(taskId.workId);
-    return 'admitted';
-  }
+  if (!isRefusal(outcome)) return 'admitted';
   switch (outcome.reason) {
     case 'task-busy':
       return 'busy';
