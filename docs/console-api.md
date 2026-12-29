@@ -62,7 +62,7 @@ misspells a repository must not receive every repository.
 with `total` for the whole match. When there are more, `next` holds the `cursor`
 for the following page; send the same filters with it. `repo` takes any
 repository here, because hosts archive sessions from repositories LCARS does not
-watch, and `host` takes a host's name. A session's `transcript` says whether the
+watch, and `host` takes a host's name, or `runner`. A session's `transcript` says whether the
 session archive holds it: `available` with `expiresAt`, `expired` or `deleted`.
 It is absent for a session that was never archived there.
 
