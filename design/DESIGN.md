@@ -200,8 +200,10 @@ page and scope. Retain the shared header's New work control. Desktop keeps
 the navigation and selectors directly visible.
 
 Human form replies show the question, chosen action and readable field
-values, never the serialized answer envelope. Keep unrecognized payloads
-as authored and retain the original data in Full details. Long tasks first
+values across Work, Full details, Inbox Recent messages and Sessions Latest,
+never the serialized answer envelope. Keep unrecognized payloads as authored
+and retain the original data under **Original reply** in Full details. Leave
+original session transcripts intact. Long tasks first
 open at their latest round; explicit links and a saved per-task reading
 position take precedence. An outstanding decision keeps its question and
 actions as the entry point. Refreshes and new rounds never force a reader to

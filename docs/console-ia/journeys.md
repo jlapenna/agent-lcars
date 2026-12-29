@@ -143,12 +143,16 @@ and actions precede the conversation in document order. Every action and
 piece of evidence remains reachable at short heights and browser zoom;
 neither layout pins a tall summary over the thread.
 
-**Readable replies and reading position.** Render a stored form answer as
+**Readable replies and reading position.** Work conversations, Full details,
+Inbox Recent messages and Sessions Latest use the same form-answer projection.
+Render a stored form answer as
 its question, optional selected action and labeled values, with readable
 boolean and multiple-choice values. Recognize only the published
 `question`/`action`/`values` envelope; ordinary text, unrelated JSON and
 malformed payloads retain their original text. This is a display projection:
-stored replies and the raw payload in Full details do not change.
+stored replies and original session transcripts do not change. Full details
+keeps a recognized envelope available in an **Original reply** disclosure;
+ordinary replies remain directly readable without an extra disclosure.
 On a first visit to a task with multiple rounds, enter at the latest round;
 an outstanding decision stays at its current question and actions.
 Keep earlier rounds above it in the same chronological column. An explicit

@@ -73,6 +73,12 @@ place through Show full update and Show less, and tall expanded panels use
 document scrolling. The developer prototype owns these content behaviors;
 the shared fleet prototype owns Work's compact navigation treatment.
 
+The form-answer presentation is also shared by Full details, Inbox Recent
+messages and Sessions Latest. Full details retains an Original reply
+disclosure for the exact stored envelope, and session transcripts retain
+their original content. Existing latest-message and opt-in Follow behaviors
+remain in place on those other surfaces.
+
 Completed tasks have one **Follow up** action. Its dialog keeps one instruction
 draft while choosing **Continue this task** (the default) or **Create a separate
 task**, shows the latest agent response, and names the submission **Continue
