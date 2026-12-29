@@ -866,12 +866,17 @@ test.describe('responsive decision inbox', () => {
     await expect(workspace.getByTestId('decision-mobile-identity')).toHaveText(
       `sprinkles / #${E2E_ITEM_NUMBERS.reviewRequested}`,
     );
-    const replyInput = workspace.getByPlaceholder(/Reply/);
+    const replyInput = workspace.getByRole('textbox', {
+      name: 'GitHub comment',
+    });
     await expect(replyInput).toBeVisible();
     expect((await replyInput.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     expect(
-      (await workspace.getByRole('button', { name: 'Reply' }).boundingBox())
-        ?.height,
+      (
+        await workspace
+          .getByRole('button', { name: 'Post comment' })
+          .boundingBox()
+      )?.height,
     ).toBeGreaterThanOrEqual(44);
     const backLink = workspace.getByRole('link', {
       name: 'Back to Inbox list',

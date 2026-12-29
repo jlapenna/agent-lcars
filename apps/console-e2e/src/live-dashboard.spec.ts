@@ -202,7 +202,9 @@ test.describe('live authoritative dashboards', () => {
     const selectedUrl = page.url();
     const identity = page.getByTestId('item-summary-identity');
     await expect(identity).toContainText(`#${E2E_ITEM_NUMBERS.humanNeeded}`);
-    const draft = page.getByTestId('decision-detail').getByPlaceholder(/Reply/);
+    const draft = page
+      .getByTestId('decision-detail')
+      .getByRole('textbox', { name: 'GitHub comment' });
     await draft.fill('Keep this GitHub comment under its original identity.');
     await updateDashboardAnchor({
       issue: E2E_ITEM_NUMBERS.runFailed,
@@ -235,7 +237,7 @@ test.describe('live authoritative dashboards', () => {
     );
     const selectedUrl = page.url();
     const detail = page.getByTestId('decision-detail');
-    const draft = detail.getByPlaceholder(/Reply/);
+    const draft = detail.getByRole('textbox', { name: 'GitHub comment' });
     await draft.fill('Never transfer this GitHub draft.');
     await updateDashboardAnchor({
       issue: E2E_ITEM_NUMBERS.humanNeeded,
@@ -255,14 +257,12 @@ test.describe('live authoritative dashboards', () => {
     await expect(draft).toHaveValue('Never transfer this GitHub draft.');
     await expect(draft).toBeFocused();
     await expect(page).toHaveURL(selectedUrl);
-    // An authorized plain comment remains possible on the original GitHub issue;
-    // leaving this queue does not grant or require an agent dispatch.
     await expect(
-      detail.getByRole('button', { name: 'Reply', exact: true }),
+      detail.getByRole('button', {
+        name: 'Post and hand off to claude',
+        exact: true,
+      }),
     ).toBeEnabled();
-    await expect(
-      detail.getByRole('button', { name: 'Reply & dispatch', exact: true }),
-    ).toHaveCount(0);
     await draft.fill('');
     await expect(
       page.getByText('Your pending reply is preserved.', { exact: false }),
@@ -274,8 +274,12 @@ test.describe('live authoritative dashboards', () => {
     await expect(page.getByTestId('item-summary-identity')).toContainText(
       `#${E2E_ITEM_NUMBERS.runFailed}`,
     );
-    await detail.getByRole('button', { name: 'Reply…', exact: true }).click();
-    await expect(detail.getByPlaceholder(/Reply/)).toHaveValue('');
+    await detail
+      .getByRole('button', { name: 'Reply on GitHub', exact: true })
+      .click();
+    await expect(
+      detail.getByRole('textbox', { name: 'GitHub comment' }),
+    ).toHaveValue('');
     await expect(page).toHaveURL(/repo=supersprinklesracing%2Fsprinkles/);
   });
 

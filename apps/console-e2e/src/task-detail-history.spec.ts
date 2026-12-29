@@ -28,6 +28,10 @@ test.afterAll(async () => {
 const journeys = [
   {
     name: 'native',
+    title: 'Reply',
+    field: 'Reply to the agent',
+    submit: 'Send reply',
+    notices: 0,
     path: `/work/${NATIVE_WORK_ID}`,
     issue: undefined,
     open: async (page: Page) => {
@@ -62,6 +66,10 @@ const journeys = [
   },
   {
     name: 'GitHub',
+    title: 'Reply on GitHub',
+    field: 'GitHub comment',
+    submit: 'Post and hand off to claude',
+    notices: 1,
     path: `/task/supersprinklesracing/sprinkles/${E2E_ITEM_NUMBERS.humanNeeded}`,
     issue: E2E_ITEM_NUMBERS.humanNeeded,
     open: (page: Page, path: string) => page.goto(path),
@@ -172,13 +180,25 @@ for (const journey of journeys) {
       }),
     ).toBeVisible();
     await page.goto(detailPath);
-    await page.getByRole('button', { name: 'Reply', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Reply' });
+    await page
+      .getByRole('button', { name: journey.title, exact: true })
+      .click();
+    const dialog = page.getByRole('dialog', {
+      name: journey.title,
+      exact: true,
+    });
     await expect(dialog).toContainText(journey.question);
+    await expect(
+      dialog.getByText(
+        `supersprinklesracing/sprinkles#${E2E_ITEM_NUMBERS.humanNeeded} under your GitHub username. Anyone who can read the issue can see it.`,
+      ),
+    ).toHaveCount(journey.notices);
     await dialog
-      .getByRole('textbox', { name: 'Reply to the agent', exact: true })
+      .getByRole('textbox', { name: journey.field, exact: true })
       .fill('Use thirty days and retain the audit trail.');
-    await dialog.getByRole('button', { name: 'Send reply' }).click();
+    await dialog
+      .getByRole('button', { name: journey.submit, exact: true })
+      .click();
     const { run, expected } = await journey.verifyReply(page);
     expect(run).toMatchObject(expected);
     const replyId = String(run?.runId);
