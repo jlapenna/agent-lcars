@@ -136,11 +136,11 @@ payload, or duplicated watch-subscription state is stored in `ArtifactRecord`:**
 | `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                               |
 | `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                           |
 | `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                      |
-| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed when the record is created                              |
+| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed at creation, even when absent                           |
 | `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                    |
 | `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                            |
 | `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                  |
-| `updatedAt`      | Server | Latest changed upsert timestamp                                                                                                                            |
+| `updatedAt`      | Server | Latest changed upsert timestamp; a passive capture of an existing record leaves it                                                                         |
 
 `ArtifactUpsertInput` (sent on upsert requests in §4.1–§4.2) consists strictly
 of the **Caller**-set fields above; all **Server**-set fields are derived
@@ -1021,15 +1021,29 @@ domain repository adds a lightweight registration call in its own PR:
 ## 12. One-time merge to one record per artifact
 
 Records written before the ID depended only on `uri` have no `usedBy` and are
-not listed. `tools/merge-artifact-records.mts` rewrites them: for each `uri`,
-the most recently updated record wins (a passive
-capture only when there is no other) and takes what it lacks from the older
-ones, every record's owner and job occurrence
-go into `usedBy`, and the other records are deleted. It only reports what it
-would change unless `--apply` is passed, and a second run changes nothing. An
-operator runs it once after the Console deploy.
+not listed. The Console merges them by itself: each maintenance tick (no new
+schedule) runs `mergeLegacyArtifacts`, which reads the collection in ID order in
+batches of 50 and stops starting batches after ten seconds. No operator runs a
+command.
 
-```sh
-pnpm exec tsx tools/merge-artifact-records.mts --project <project-id> --database <dispatch-database-id>
-pnpm exec tsx tools/merge-artifact-records.mts --project <project-id> --database <dispatch-database-id> --apply
-```
+For each `uri` with a legacy record, one transaction:
+
+- keeps the most recently updated record (a passive capture only when there is
+  no other), filling what it lacks from the older ones;
+- takes `files` and `totalFiles` from the latest publish, even when that
+  publish had none;
+- takes `repository` from the oldest record, absent if that one had none;
+- puts every record's owner and job occurrence into `usedBy`; and
+- writes the record under the `uri` ID and deletes the others.
+
+A merged record over the 32 KiB bound is not written: its old records are kept
+and the `uri` is logged.
+
+The position is stored in `artifact-merge/one-record`, so an interrupted merge
+resumes, and repeating any step changes nothing. A pass that merged something or
+had a failure is followed by another; the first pass with neither marks the
+merge done, and later ticks only read that document. The Console logs
+`agent-lcars: artifact merge` start, progress, completion (with the count of
+records left unmerged) and failure. A failure never fails the maintenance tick.
+Step 3 of #4597 removes this code once the completion log is seen in
+production.
