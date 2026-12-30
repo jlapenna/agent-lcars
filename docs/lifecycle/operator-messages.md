@@ -31,8 +31,13 @@ session with no recorded end. The gate reads the session's stored liveness,
 not the decayed display value: a session left quiet at its prompt is still
 messaged after the display has stopped showing it live, because the host is
 the final authority and reports `undeliverable` for a session it can no
-longer type into. A recorded end — `ended`, or a stored `stale` — is the
-only telemetry that closes the composer. A session takes one message at a
+longer type into. One process serves several conversations from one
+terminal, so a matching terminal is not yet the session: the host types
+only for the newest reporter from that pane and process and answers
+`undeliverable` (`conversation-switched`) when another conversation holds
+it, never typing a message into the conversation shown there. Messaging
+resumes when the session itself reports next. A recorded end — `ended`,
+or a stored `stale` — is the only telemetry that closes the composer. A session takes one message at a
 time: a second is refused while the first has no outcome and has not expired.
 The Console keeps one `sessionMessages/<sessionId>` document in the dispatch
 database with the session's last twenty messages (id, host, author login,

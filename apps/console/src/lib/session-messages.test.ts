@@ -693,6 +693,11 @@ describe('sessionMessageStatusLabel', () => {
       'Not typed: the session was busy until the message expired',
     ],
     ['undeliverable', 'terminal-gone', 'Not typed: its terminal has closed'],
+    [
+      'undeliverable',
+      'conversation-switched',
+      'Not typed: its terminal now shows another conversation',
+    ],
     ['undeliverable', 'something-new', 'Not typed: something-new'],
     [
       'refused',
