@@ -18,7 +18,7 @@ export const baseName = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);
 
 interface SessionFolder extends Pick<
   AvailableTranscriptArchive,
-  'folder' | 'mainFile' | 'expiresAt'
+  'folder' | 'mainFile' | 'uploadedAt' | 'expiresAt'
 > {
   mainName: string;
   /** False for a subagent stored with its parent. */
@@ -68,6 +68,7 @@ export function archivedSessionFiles(
   return {
     folder,
     mainFile,
+    uploadedAt: archive.uploadedAt,
     expiresAt: archive.expiresAt,
     ownsFolder,
     mainName:

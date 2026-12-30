@@ -34,6 +34,7 @@ import {
   readTranscriptSharingConsent,
   transcriptSharingPath,
 } from '../transcript-sharing-consent';
+import { archiveRequestHandler } from './archive-request-handler';
 import { bundleReplaced } from './bundle-watch';
 import type { ChildAgent } from './child-supervisor';
 import {
@@ -430,11 +431,14 @@ function spawnFlusherMode(mode: string, ...nodeArgs: string[]): ChildAgent {
     process.execPath,
     [...nodeArgs, flusherBundlePath(), mode],
     {
-      stdio: ['ignore', 'pipe', 'inherit'],
+      stdio: ['pipe', 'pipe', 'inherit'],
     },
   );
   const lines = readline.createInterface({ input: child.stdout });
+  // It may exit before a line reaches it.
+  child.stdin.on('error', () => undefined);
   return {
+    send: (line) => void child.stdin.write(`${line}\n`),
     onLine: (listener) => lines.on('line', listener),
     onExit: (listener) => {
       // `close`, not `exit`: every line it printed has been read by then.
@@ -602,6 +606,13 @@ export async function executeEventsAgentCommand(
     return 1;
   }
 
+  const archiving = new SessionArchiveSupervisor({
+    mode: () => archiveMode(proc.env, proc.home),
+    start: proc.startArchiver ?? spawnSessionArchiver,
+    metrics,
+    log,
+    now: Date.now,
+  });
   let stop: (() => Promise<void>) | undefined;
   let notices: NoticesServer | undefined;
   let stopReporting: (() => void) | undefined;
@@ -784,6 +795,13 @@ export async function executeEventsAgentCommand(
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       next: (message) => agent.handle(message),
     });
+    const archiveRequests = archiveRequestHandler({
+      host: config.host,
+      request: (request) => archiving.request(request),
+      log,
+      now: Date.now,
+      next: operatorMessages.handle,
+    });
     const handler = outlineJobHandler({
       host: config.host,
       ...(outline ? { outline } : {}),
@@ -795,7 +813,7 @@ export async function executeEventsAgentCommand(
       metrics,
       log,
       now: Date.now,
-      deliver: operatorMessages.handle,
+      deliver: archiveRequests,
     });
     if (outline) {
       handler.pump();
@@ -916,13 +934,6 @@ export async function executeEventsAgentCommand(
     consentStands: () =>
       readTranscriptSharingConsent(consentFile) !== undefined,
     start: proc.startSharer ?? spawnTranscriptSharer,
-    metrics,
-    log,
-    now: Date.now,
-  });
-  const archiving = new SessionArchiveSupervisor({
-    mode: () => archiveMode(proc.env, proc.home),
-    start: proc.startArchiver ?? spawnSessionArchiver,
     metrics,
     log,
     now: Date.now,

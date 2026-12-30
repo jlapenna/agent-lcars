@@ -30,6 +30,7 @@ export async function listSessionFiles(sessionId: string) {
   const resume = resumeFile && (await openTranscriptFile(resumeFile));
   return {
     main: mainName,
+    uploadedAt: session.uploadedAt,
     expiresAt: session.expiresAt,
     files: [
       { name: mainName, bytes: main.bytes },

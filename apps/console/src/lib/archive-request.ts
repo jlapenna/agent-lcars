@@ -1,0 +1,69 @@
+import 'server-only';
+
+import { logger } from '@agent-lcars/logging';
+import { isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
+import {
+  ARCHIVE_REQUEST_SOURCE,
+  ARCHIVE_REQUEST_TTL_MS,
+  archiveRequestSchema,
+} from '@agent-lcars/work';
+
+import { defaultAgentEventPublisher } from './agent-event-routing';
+import { readSessionDoc } from './work-sessions';
+
+const REPEAT_MS = 60_000;
+/** When each session was last asked for by this instance. */
+const askedAt = new Map<string, number>();
+
+export interface TranscriptRequest {
+  /** The host asked, absent when there is nothing newer to ask for. */
+  host?: string;
+  /** The present copy's time. */
+  uploadedAt?: string;
+}
+
+/** Asks a local session's host to upload it now, if it has activity newer than
+ * its archived copy. Undefined for an unknown session. */
+export async function requestTranscript(
+  sessionId: string,
+): Promise<TranscriptRequest | undefined> {
+  const session = await readSessionDoc(sessionId);
+  if (!session) return undefined;
+  const archive = session.transcriptArchive;
+  const present = archive?.status === 'available' && {
+    uploadedAt: archive.uploadedAt,
+  };
+  const now = Date.now();
+  const request = archiveRequestSchema.safeParse({
+    sessionId,
+    host: session.source === 'cli' ? session.host?.toLowerCase() : undefined,
+    expiresAt: new Date(now + ARCHIVE_REQUEST_TTL_MS).toISOString(),
+  }).data;
+  if (
+    !request ||
+    archive?.status === 'deleted' ||
+    // Stored with its parent, which is another session to the host.
+    isClaudeSubagentSessionId(sessionId) ||
+    (archive &&
+      Date.parse(session.lastActivityAt) <= Date.parse(archive.uploadedAt))
+  )
+    return { ...present };
+  for (const [id, at] of askedAt) if (now - at >= REPEAT_MS) askedAt.delete(id);
+  if (!askedAt.has(sessionId)) {
+    askedAt.set(sessionId, now);
+    try {
+      await defaultAgentEventPublisher.publish(
+        Buffer.from(JSON.stringify(request)),
+        { host: request.host, source: ARCHIVE_REQUEST_SOURCE },
+      );
+    } catch (error) {
+      askedAt.delete(sessionId);
+      logger.error(
+        'agent-lcars: failed to ask a host for a transcript: %s',
+        String(error),
+      );
+      return { ...present };
+    }
+  }
+  return { host: request.host, ...present };
+}

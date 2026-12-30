@@ -22,6 +22,7 @@ const HOUR = 60 * MINUTE;
 const START = Date.parse('2026-12-30T08:00:00.000Z');
 const SECRET = 'sk-secret-value-0123456789';
 const ID = '99929eb3-a69d-45aa-a3fa-2c2d34b0f151';
+const OTHER = '11129eb3-a69d-45aa-a3fa-2c2d34b0f151';
 const CODEX_ID = '01a2b44e-7770-7983-9e98-a483cf47cee6';
 
 let home: string;
@@ -213,6 +214,19 @@ describe('SessionArchiver', () => {
     now += MINUTE;
     await archiver().pass();
     expect(recorded).toHaveLength(2);
+  });
+
+  it('uploads a session somebody opened at once, and nothing else', async () => {
+    write(claudeMain, line(now), now);
+    write(`.claude/projects/p/${OTHER}.jsonl`, line(now), now);
+    exclusions = { repos: [], directories: ['/work'] };
+    await archiver().pass(new Set([ID]));
+    expect(recorded).toHaveLength(0);
+    exclusions = { repos: [], directories: [] };
+    const status = await archiver().pass(new Set([ID]));
+    expect(recorded.map(({ summary }) => summary.sessionId)).toEqual([ID]);
+    // Only a full pass proves that the archiver keeps up.
+    expect(status.lastSuccessAt).toBeUndefined();
   });
 
   it('waits longer to send a large session again', () => {

@@ -414,10 +414,31 @@ export const consoleContract = {
       .output(
         z.strictObject({
           main: z.string(),
+          uploadedAt: z.string(),
           expiresAt: z.string(),
           files: z.array(
             z.strictObject({ name: z.string(), bytes: z.number().int() }),
           ),
+        }),
+      ),
+    requestTranscript: consoleBase
+      .meta(
+        openapi({
+          method: 'POST',
+          path: '/views/sessions/{id}/transcript',
+          operationId: 'requestSessionTranscript',
+          summary: "Ask a local session's host to archive its latest activity",
+        }),
+      )
+      .errors({
+        NOT_FOUND: { message: 'No such session' },
+        SERVICE_UNAVAILABLE: { message: 'The session could not be read' },
+      })
+      .input(z.strictObject({ id: z.string().min(1).max(256) }))
+      .output(
+        z.strictObject({
+          host: z.string().optional(),
+          uploadedAt: z.string().optional(),
         }),
       ),
     deleteTranscript: consoleBase

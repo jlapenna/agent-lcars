@@ -28,7 +28,9 @@ import { SessionGap } from './session-gap';
 import type { SessionSource, SourceSession } from './source-session';
 import { withoutSubagents } from './sources';
 
-export const ARCHIVE_PASS_MS = 10 * 60 * 1000;
+export const ARCHIVE_PASS_MS = 60 * 60 * 1000;
+/** Sooner, after a pass that failed. */
+export const ARCHIVE_RETRY_MS = 10 * 60 * 1000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 
 export type ArchiveLog = (
@@ -82,13 +84,18 @@ const remote = async <T>(step: string, call: Promise<T>): Promise<T> => {
 export class SessionArchiver {
   constructor(private readonly deps: ArchiverDeps) {}
 
-  /** Uploads every session that is due. Never throws. */
-  async pass(): Promise<ArchiveStatus> {
+  /** Sessions of the last pass that changed while they were read. */
+  readonly moved = new Set<string>();
+
+  /** Uploads every session that is due, or only the `asked` ones, which need
+   * not wait. Never throws. */
+  async pass(asked?: ReadonlySet<string>): Promise<ArchiveStatus> {
     const { deps } = this;
     let state: ArchiveStatus['state'] = 'running';
     try {
-      if (!(await this.uploadDue())) state = 'failed';
-      else if (!deps.signal.aborted) deps.ledger.lastSuccessAt = deps.now();
+      if (!(await this.uploadDue(asked))) state = 'failed';
+      else if (!asked && !deps.signal.aborted)
+        deps.ledger.lastSuccessAt = deps.now();
       deps.ledger.save(deps.now());
     } catch (error) {
       state = 'failed';
@@ -121,19 +128,26 @@ export class SessionArchiver {
     }
   }
 
-  private due(): { session: SourceSession; since: number }[] {
+  private due(
+    asked?: ReadonlySet<string>,
+  ): { session: SourceSession; since: number }[] {
     const { deps } = this;
     return deps.sources
       .filter(({ agent }) => deps.agents.includes(agent))
       .flatMap((source) => this.list(source))
-      .filter(({ changedAt }) => changedAt >= deps.startedAfter.getTime())
+      .filter(
+        ({ sessionId, changedAt }) =>
+          changedAt >= deps.startedAfter.getTime() &&
+          (!asked || asked.has(sessionId)),
+      )
       .flatMap((session) => {
         const standing = deps.ledger.look(
           session,
           this.exclusionsKey,
           deps.now(),
         );
-        return standing.state === 'due'
+        return standing.state === 'due' ||
+          (asked && standing.state === 'waiting')
           ? [{ session, since: standing.since }]
           : [];
       })
@@ -184,8 +198,9 @@ export class SessionArchiver {
   }
 
   /** False when uploads do not work. */
-  private async uploadDue(): Promise<boolean> {
+  private async uploadDue(asked?: ReadonlySet<string>): Promise<boolean> {
     const { deps } = this;
+    this.moved.clear();
     this.listed = true;
     fs.rmSync(deps.stagingDirectory, { recursive: true, force: true });
     this.exclusionsKey = JSON.stringify(deps.readExclusions());
@@ -197,7 +212,7 @@ export class SessionArchiver {
     let consecutive = 0;
     let failed = 0;
     let uploaded = 0;
-    for (const { session } of this.due()) {
+    for (const { session } of this.due(asked)) {
       if (deps.signal.aborted) return true;
       const started = deps.now();
       const about = {
@@ -229,7 +244,7 @@ export class SessionArchiver {
           });
         } else if (outcome.kind === 'settled') {
           deps.ledger.settle(session, outcome.why, now);
-        }
+        } else this.moved.add(session.sessionId);
         deps.ledger.save(now);
       } catch (error) {
         if (error instanceof PassStopped) throw error;

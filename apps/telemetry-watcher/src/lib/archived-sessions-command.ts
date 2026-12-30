@@ -17,14 +17,18 @@ export const ARCHIVED_SESSIONS_USAGE =
 const PART_BYTES = 16 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
 
+const ANSWER_MS = 60 * 1000;
+const ANSWER_CHECK_MS = 3 * 1000;
+
 const listing = z.object({
+  uploadedAt: z.string().optional(),
   main: z.string(),
   files: z.array(z.object({ name: z.string(), bytes: z.number() })),
 });
 
 export interface ArchivedSessionsDeps extends Pick<
   WorkCommandDeps,
-  'fetchImpl' | 'origin' | 'token' | 'runId' | 'runToken'
+  'fetchImpl' | 'origin' | 'token' | 'runId' | 'runToken' | 'now' | 'sleep'
 > {
   /** Marks the entry with this host's telemetry key, in the flusher process,
    * which holds the database client. */
@@ -33,6 +37,8 @@ export interface ArchivedSessionsDeps extends Pick<
   output: Writable;
   err(line: string): void;
 }
+
+type RequestDeps = Omit<ArchivedSessionsDeps, 'mark' | 'now' | 'sleep'>;
 
 const sessionsPage = z.object({
   warnings: z.array(z.string()),
@@ -66,9 +72,9 @@ class CommandError extends Error {
 }
 
 async function request(
-  deps: Omit<ArchivedSessionsDeps, 'mark'>,
+  deps: RequestDeps,
   route: string,
-  method: 'GET' | 'DELETE' = 'GET',
+  method: 'GET' | 'POST' | 'DELETE' = 'GET',
   headers: Record<string, string> = {},
 ): Promise<Response> {
   const response = await deps.fetchImpl(
@@ -152,7 +158,7 @@ const LIST_FILTERS = [
 /** `lcars session list`. */
 export async function executeSessionListCommand(
   args: readonly string[],
-  deps: Omit<ArchivedSessionsDeps, 'mark'>,
+  deps: RequestDeps,
 ): Promise<number> {
   const query = new URLSearchParams();
   let json: boolean | undefined;
@@ -213,16 +219,64 @@ export async function executeSessionListCommand(
   }
 }
 
+const archivedFiles = async (deps: ArchivedSessionsDeps, sessionId: string) =>
+  listing.parse(
+    await (
+      await request(deps, `/${encodeURIComponent(sessionId)}/files`)
+    ).json(),
+  );
+
+/** Asks the session's host for newer activity and waits for it a while. The
+ * copy already archived is still good if this fails. */
+async function awaitLatest(
+  deps: ArchivedSessionsDeps,
+  sessionId: string,
+): Promise<void> {
+  let asked: { host?: string; uploadedAt?: string };
+  try {
+    asked = z
+      .object({
+        host: z.string().optional(),
+        uploadedAt: z.string().optional(),
+      })
+      .parse(
+        await (
+          await request(
+            deps,
+            `/${encodeURIComponent(sessionId)}/transcript`,
+            'POST',
+          )
+        ).json(),
+      );
+  } catch {
+    return;
+  }
+  const { host, uploadedAt } = asked;
+  if (!host) return;
+  deps.err(`Asked ${host} for the latest transcript…`);
+  const until = deps.now().getTime() + ANSWER_MS;
+  while (deps.now().getTime() < until) {
+    await deps.sleep(ANSWER_CHECK_MS);
+    try {
+      const latest = (await archivedFiles(deps, sessionId)).uploadedAt;
+      if (latest && latest !== uploadedAt) return;
+    } catch (error) {
+      // Not archived yet.
+      if (!(error instanceof CommandError && error.status === 404)) return;
+    }
+  }
+  deps.err(
+    `${host} has not sent a newer transcript.${uploadedAt ? ' This copy may be out of date.' : ''}`,
+  );
+}
+
 async function show(
   deps: ArchivedSessionsDeps,
   sessionId: string,
   output: string | undefined,
 ): Promise<void> {
-  const { main, files } = listing.parse(
-    await (
-      await request(deps, `/${encodeURIComponent(sessionId)}/files`)
-    ).json(),
-  );
+  await awaitLatest(deps, sessionId);
+  const { main, files } = await archivedFiles(deps, sessionId);
   if (output === undefined)
     return pipeline(fileBytes(deps, sessionId, main), deps.output, {
       end: false,

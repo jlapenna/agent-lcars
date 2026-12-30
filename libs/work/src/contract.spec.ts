@@ -1032,6 +1032,13 @@ describe('generateWorkOpenApi', () => {
         '410',
         '503',
       ],
+      'POST /views/sessions/{id}/transcript': [
+        '200',
+        '401',
+        '403',
+        '404',
+        '503',
+      ],
       'DELETE /views/sessions/{id}/transcript': [
         '200',
         '401',

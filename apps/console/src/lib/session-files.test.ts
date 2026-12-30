@@ -105,6 +105,7 @@ describe('session files', () => {
     };
     expect(await listSessionFiles('s1')).toEqual({
       main: 's1.jsonl',
+      uploadedAt: '2026-12-30T00:00:00.000Z',
       expiresAt: '2027-03-30T00:00:00.000Z',
       files: [
         { name: 's1.jsonl', bytes: 4 },

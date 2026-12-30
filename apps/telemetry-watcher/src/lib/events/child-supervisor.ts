@@ -11,6 +11,8 @@ export interface ChildAgent {
   /** One call per line the process prints. */
   onLine(listener: (line: string) => void): void;
   onExit(listener: () => void): void;
+  /** Writes one line to its standard input. */
+  send?(line: string): void;
   /** Ask it to stop. */
   stop(): void;
 }
@@ -78,6 +80,12 @@ export class ChildSupervisor {
 
   stop(): void {
     this.process?.stop();
+  }
+
+  /** False when it is not running. */
+  protected send(line: string): boolean {
+    this.process?.send?.(line);
+    return this.process !== undefined;
   }
 
   private failed(reason: string): void {

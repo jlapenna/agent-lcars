@@ -38,6 +38,7 @@ import {
 } from './session-header';
 import { SessionPlanPanel } from './session-plan-panel';
 import { sessionSubtitle } from './session-standing';
+import { TranscriptRequest } from './transcript-request';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -286,6 +287,19 @@ function SessionDetailViewContent({
                 agent={detail.doc.agent}
               />
             )}
+            {detail.doc.source === 'cli' &&
+              !detail.live &&
+              detail.doc.cliTranscriptArchive?.status !== 'available' && (
+                <TranscriptRequest
+                  key={detail.doc.sessionId}
+                  sessionId={detail.doc.sessionId}
+                  uploadedAt={
+                    detail.doc.transcriptArchive?.status === 'available'
+                      ? detail.doc.transcriptArchive.uploadedAt
+                      : undefined
+                  }
+                />
+              )}
             <ArchivedSessionTranscript
               doc={detail.doc}
               transcript={detail.transcript}

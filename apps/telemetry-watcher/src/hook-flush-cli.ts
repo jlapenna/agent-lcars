@@ -24,8 +24,6 @@ import {
   transcriptSharingPath,
 } from './lib/transcript-sharing-consent';
 
-const PARENT_CHECK_MS = 10_000;
-
 /** Runs until asked to stop, or until its parent is gone: a child must not go
  * on under nobody. */
 function childLifetime() {
@@ -90,15 +88,7 @@ void (async () => {
       // eslint-disable-next-line no-restricted-syntax -- loaded on demand: a hook flush must not evaluate the archiver.
       const { runSessionArchiver } = await import('./lib/archive/run-archiver');
       const { signal, sleep } = childLifetime();
-      await runSessionArchiver(signal, async (ms) => {
-        // Short sleeps, so that a lost parent is noticed.
-        for (
-          let left = ms;
-          left > 0 && !signal.aborted;
-          left -= PARENT_CHECK_MS
-        )
-          await sleep(Math.min(left, PARENT_CHECK_MS));
-      });
+      await runSessionArchiver(signal, sleep);
       process.exitCode = 0;
     } catch {
       process.stderr.write('Session archiver unavailable.\n');

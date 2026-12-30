@@ -18,6 +18,7 @@ import {
   sessionCardAsk,
 } from '../app/inbox-card';
 import { filterInboxCards, windowMs } from '../app/inbox-filter';
+import { requestTranscript, type TranscriptRequest } from './archive-request';
 import { SessionFilesError } from './archived-session-files';
 import { clearNeedsHumanLabel } from './backend-actions';
 import {
@@ -390,6 +391,22 @@ const views = {
       throw error.deleted ? errors.GONE() : errors.NOT_FOUND();
     }
   }),
+  requestTranscript: admin.views.requestTranscript.handler(
+    async ({ input, errors }) => {
+      let asked: TranscriptRequest | undefined;
+      try {
+        asked = await requestTranscript(input.id);
+      } catch (error) {
+        logger.error(
+          'agent-lcars: transcript request failed: %s',
+          String(error),
+        );
+        throw errors.SERVICE_UNAVAILABLE();
+      }
+      if (!asked) throw errors.NOT_FOUND();
+      return asked;
+    },
+  ),
   deleteTranscript: operator.views.deleteTranscript.handler(
     async ({ input, errors }) => {
       let files: number | undefined;

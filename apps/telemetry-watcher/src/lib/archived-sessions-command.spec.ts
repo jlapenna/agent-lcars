@@ -16,6 +16,8 @@ const TRANSCRIPT = '/api/work/v1/views/sessions/s1/transcript';
 
 let directory: string;
 let printed: string;
+let clock = 0;
+let whileAsleep: () => void = () => undefined;
 let errors: string[];
 let requests: string[];
 let answers: Record<string, (range: string) => Response>;
@@ -46,11 +48,18 @@ const run = (
       },
     }),
     err: (line) => errors.push(line),
+    now: () => new Date(clock),
+    sleep: async (ms) => {
+      clock += ms;
+      whileAsleep();
+    },
   });
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archived-sessions-'));
   printed = '';
+  clock = 0;
+  whileAsleep = () => undefined;
   errors = [];
   requests = [];
   mark.mockReset().mockReturnValue({ outcome: 'marked' });
@@ -73,6 +82,38 @@ beforeEach(() => {
   };
 });
 afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+describe('lcars session show, asking for the latest', () => {
+  const listed = (uploadedAt: string) => () =>
+    Response.json({
+      main: 's1.jsonl',
+      uploadedAt,
+      files: [{ name: 's1.jsonl', bytes: 4 }],
+    });
+
+  it('waits for the new copy', async () => {
+    answers[TRANSCRIPT] = () =>
+      Response.json({ host: 'pike', uploadedAt: 'old' });
+    answers[FILES] = listed('old');
+    whileAsleep = () => {
+      if (clock >= 9_000) answers[FILES] = listed('new');
+    };
+    expect(await run('show', ['s1'])).toBe(0);
+    expect(clock).toBe(9_000);
+    expect(printed).toBe('main');
+    expect(errors).toEqual(['Asked pike for the latest transcript…']);
+  });
+
+  it('shows the old copy when the host does not answer', async () => {
+    answers[TRANSCRIPT] = () =>
+      Response.json({ host: 'pike', uploadedAt: 'old' });
+    answers[FILES] = listed('old');
+    expect(await run('show', ['s1'])).toBe(0);
+    expect(clock).toBe(60_000);
+    expect(printed).toBe('main');
+    expect(errors.at(-1)).toContain('may be out of date');
+  });
+});
 
 describe('lcars session list', () => {
   const list = async (args: string[], answer: Response) => {
@@ -207,7 +248,7 @@ describe('lcars session show', () => {
     inParts(content, () => '"1"');
     expect(await run('show', ['s1'])).toBe(0);
     expect(printed === content.toString()).toBe(true);
-    expect(requests).toHaveLength(1 + 3);
+    expect(requests).toHaveLength(2 + 3);
   });
 
   it('never joins parts of two versions', async () => {
@@ -221,7 +262,7 @@ describe('lcars session show', () => {
       Response.json({ main: 'x', files: [{ name: '../escape', bytes: 1 }] });
     const output = path.join(directory, 'out');
     expect(await run('show', ['s1', '--output', output])).toBe(1);
-    expect(requests).toEqual([`GET ${FILES}`]);
+    expect(requests).toEqual([`POST ${TRANSCRIPT}`, `GET ${FILES}`]);
     expect(fs.readdirSync(directory)).toEqual([]);
   });
 
