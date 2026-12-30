@@ -7,6 +7,7 @@ import {
   dayLabel,
   FreshArtifactTable,
   QuietArtifactTable,
+  toolName,
 } from './artifact-table';
 
 // 9:00 AM on December 30 in Pacific time.
@@ -51,6 +52,16 @@ describe('dayLabel', () => {
     ['2025-12-30T20:00:00.000Z', 'Tuesday, December 30, 2025'],
   ])('names the Pacific day of %s %s', (at, label) => {
     expect(dayLabel(at, NOW)).toBe(label);
+  });
+});
+
+describe('toolName', () => {
+  it.each([
+    ['x1c', 'Replicator'],
+    ['new-tool', 'new-tool'],
+    ['constructor', 'constructor'],
+  ])('names %s %s', (provider, name) => {
+    expect(toolName(provider)).toBe(name);
   });
 });
 
