@@ -95,7 +95,10 @@ execution evidence opens on demand.
 Actions follow the exchange, then Deliverables, Source (including edit and
 source activity), Timeline, Runs, Session history and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
-wait) is absent rather than rendered differently.
+wait) is absent rather than rendered differently. External artifacts, here and
+on session and job pages, lists every artifact the item, session or occurrence
+used, including one another has since taken over
+([artifacts.md](../artifacts.md#32-owner-identity-and-owneridentitykey)).
 
 On a stopped native item, Escape, Close and outside clicks dismiss **Edit work
 item** locally. Reopening on the same page restores that item's unsaved fields.

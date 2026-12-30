@@ -120,7 +120,7 @@ payload, or duplicated watch-subscription state is stored in `ArtifactRecord`:**
 
 | Field            | Set by | Meaning                                                                                                                                                    |
 | ---------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`             | Server | Deterministic SHA-256 key over `[ownerIdentityKey, uri]` so revisions update one record in place                                                           |
+| `id`             | Server | SHA-256 of `uri` alone, so one artifact has one record whoever touches it                                                                                  |
 | `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                      |
 | `provider`       | Caller | Open storage/service provider slug                                                                                                                         |
 | `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                    |
@@ -134,17 +134,23 @@ payload, or duplicated watch-subscription state is stored in `ArtifactRecord`:**
 | `watchKey`       | Caller | Optional canonical `lcars://...` subscription address when watchable (live watch state lives in `agent-event-subscriptions`)                               |
 | `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                        |
 | `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                               |
-| `owner`          | Server | Authoritative session, native Work, or GitHub-anchored run owner (§3.2)                                                                                    |
-| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from `owner.jobOccurrence` for top-level indexing                                                           |
-| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry)                                                                |
+| `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                           |
+| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                      |
+| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed when the record is created                              |
 | `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                    |
+| `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                            |
 | `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                  |
 | `updatedAt`      | Server | Latest changed upsert timestamp                                                                                                                            |
 
 `ArtifactUpsertInput` (sent on upsert requests in §4.1–§4.2) consists strictly
 of the **Caller**-set fields above; all **Server**-set fields are derived
 authoritatively by LCARS and rejected or ignored if supplied by the caller.
-Compact list view `ArtifactSummary` omits `files` and `contentSha256`.
+Compact list view `ArtifactSummary` omits `files`, `contentSha256` and
+`usedBy`. An upsert may also carry `watch` (`true` for `--watch`, `false` for
+`--no-watch`); it steers §4.3 and is never stored. `lcars artifact register`
+(any `--source` other than a `publish`) keeps the stored `viewer`,
+`displayName`, `viewerUrl`, `watchKey`, `contentSha256`, `remoteRevision` and
+`files` it does not supply.
 
 **Quotas and size bounds:**
 
@@ -152,16 +158,13 @@ Compact list view `ArtifactSummary` omits `files` and `contentSha256`.
   `artifact-get` responses stay well below the local socket's 64 KiB frame cap.
 - Server enforces per-owner caps (`MAX_ARTIFACTS_PER_SESSION = 64`,
   `MAX_ARTIFACTS_PER_WORK = 64`, `MAX_ARTIFACTS_PER_GITHUB_ANCHOR = 64`),
-  returning `409 Conflict` when a new `uri` would exceed the cap (in-place
-  updates to an existing `uri` remain allowed).
-- Initial composite Firestore indexes cover only the queries consumed by the
-  initial Console and API views:
-  - `(owner.kind, owner.host, owner.sessionId, updatedAt desc)`
-  - `(owner.kind, owner.workId, updatedAt desc)`
-  - `(jobOccurrence, updatedAt desc)`
-    Additional indexes (such as `(owner.kind, owner.repo, owner.issue, updatedAt desc)`
-    or `(repository, updatedAt desc)`) are added only when a concrete query
-    consumes them.
+  returning `409 Conflict` when an owner not yet in a record's `usedBy` would
+  exceed its cap (updates to an artifact it already used remain allowed).
+  When `usedBy` is full, the oldest key other than the current owner's is
+  dropped.
+- Every owner list is one used-by lookup (`usedBy array-contains <key>`),
+  ordered newest-first in memory. The caps bound each result, so it needs no
+  composite index.
 
 ### 3.2 Owner identity and `ownerIdentityKey`
 
@@ -176,6 +179,13 @@ Artifact owners span three anchor shapes (matching
    present).
 3. **GitHub-anchored run without native `workId`:**
    `{ kind: 'github', repo, issue, latestRunId }` → `github:<repo>#<issue>`.
+
+`usedBy` holds these keys, plus `job:<jobOccurrence>` for a repository job
+run. An **explicit** registration (`publish`, `register`) makes the caller the
+current `owner` and adds it to `usedBy`. **Automatic capture**
+(`source: 'hook-passive'`) only adds to `usedBy`: it never changes the current
+owner, the record's other fields or a watch. A capture that creates the record
+makes the caller its owner and watches nothing.
 
 ### 3.3 URL credential and signed-URL hygiene
 
@@ -219,6 +229,9 @@ from the client:
   every artifact for a session is reachable and responses fit inside the
   existing 64 KiB socket frame cap without cursor machinery. Full `files[]`
   manifests are fetched per item via `artifact-get`.
+- `artifact-get` returns any record by `id`, so a session taking over an
+  artifact can read the last agent revision. `artifact-list` returns only
+  artifacts the session is in `usedBy` of.
 - **Same-user trust boundary and anti-enumeration:** matching `lcars watch` and
   `lcars comment`, the mode-`0600` socket inside a mode-`0700` directory
   authenticates the local OS user, while `lcars-events-agent` authenticates the
@@ -235,14 +248,14 @@ bearer tokens scoped by role such as `events.deliver` or `work.operator`),
 `runToken` (per-run worker token issued when a runner claims a run), and
 Auth.js browser sessions for Console users.
 
-| Route                                      | Auth scheme                                       | Caller & server-enforced scope                                                                                                                                                                                        |
-| ------------------------------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/work/v1/events/artifacts`       | `bearerAuth` (`events.deliver`)                   | `svc:agent-events-<host>` only. Derives `host` from `deliveryHost()`, requires `sessionLiveOnHost(host, sessionId)` (`403` otherwise), sets `repository` from stored session doc when present.                        |
-| `GET /api/work/v1/events/artifacts`        | `bearerAuth` (`events.deliver`)                   | `svc:agent-events-<host>` only. Lists bounded `ArtifactSummary` rows or fetches one `id` for a `sessionId` belonging to `deliveryHost()`.                                                                             |
-| `POST /api/work/v1/runs/{runId}/artifacts` | `runToken`                                        | Active claimed worker for `runId`. Derives `owner`, `jobOccurrence`, and `repository` strictly from the authoritative Run and Task records; returns `{ artifact: ArtifactSummary, canWatch: boolean }`.               |
-| `GET /api/work/v1/runs/{runId}/artifacts`  | `runToken`                                        | Active claimed worker for `runId`. Lists or fetches artifacts owned by this run's `workId` (or `github` anchor).                                                                                                      |
-| `GET /api/work/v1/artifacts`               | Auth.js session or `bearerAuth` (`work.operator`) | List endpoint; requires one owner filter (`workId`, `jobOccurrence`, `repo`+`issue`, or `host`+`sessionId`) and enforces the caller policy below.                                                                     |
-| `GET /api/work/v1/artifacts/{id}`          | Auth.js session or `bearerAuth` (`work.operator`) | Point lookup by `id` (no owner query filter required); loads the record and authorizes against `record.owner` and `record.repository` using the caller policy below, returning `403`/`404` without leaking existence. |
+| Route                                      | Auth scheme                                       | Caller & server-enforced scope                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/work/v1/events/artifacts`       | `bearerAuth` (`events.deliver`)                   | `svc:agent-events-<host>` only. Derives `host` from `deliveryHost()`, requires `sessionLiveOnHost(host, sessionId)` (`403` otherwise), sets `repository` from stored session doc when present.                                                                                                                                                |
+| `GET /api/work/v1/events/artifacts`        | `bearerAuth` (`events.deliver`)                   | `svc:agent-events-<host>` only. Lists bounded `ArtifactSummary` rows or fetches one `id` for a `sessionId` belonging to `deliveryHost()`.                                                                                                                                                                                                     |
+| `POST /api/work/v1/runs/{runId}/artifacts` | `runToken`                                        | Active claimed worker for `runId`. Derives `owner`, `jobOccurrence`, and `repository` strictly from the authoritative Run and Task records; returns `{ artifact: ArtifactSummary, canWatch: boolean }`. An existing record is updated only if it belongs to the run's repository or the run's owner is already in `usedBy` (`403` otherwise). |
+| `GET /api/work/v1/runs/{runId}/artifacts`  | `runToken`                                        | Active claimed worker for `runId`. Lists artifacts this run's Work (or `github` anchor) is in `usedBy` of; fetches by `id` any record the run may update.                                                                                                                                                                                     |
+| `GET /api/work/v1/artifacts`               | Auth.js session or `bearerAuth` (`work.operator`) | List endpoint; requires one owner filter (`workId`, `jobOccurrence`, `repo`+`issue`, or `host`+`sessionId`), matched against `usedBy`, and enforces the caller policy below.                                                                                                                                                                  |
+| `GET /api/work/v1/artifacts/{id}`          | Auth.js session or `bearerAuth` (`work.operator`) | Point lookup by `id` (no owner query filter required); loads the record and authorizes against `record.owner` and `record.repository` using the caller policy below, returning `403`/`404` without leaking existence.                                                                                                                         |
 
 Caller authorization policy for `GET /api/work/v1/artifacts` and
 `GET /api/work/v1/artifacts/{id}`:
@@ -257,9 +270,19 @@ Caller authorization policy for `GET /api/work/v1/artifacts` and
   owning session, Work item, `github` anchor, or `jobOccurrence` (`403`
   otherwise).
 
-All responses set `Cache-Control: no-store`.
+All responses set `Cache-Control: no-store`. A refused or failed write (`400`,
+`403`, `409`, or a store or watch error) is logged by the Console with an
+`agent-lcars: artifact` prefix.
 
 ### 4.3 Watch eligibility (`canWatch`) and Outline subscription reconciliation
+
+**The watch follows the current owner.** On an explicit registration by a
+caller that will watch (`canWatch`, and `watch` is `true`, or is unset outside
+a repository job occurrence), the Console ends the subscriptions on the
+record's `watchKey` held by every **other** session or Work item in `usedBy`.
+`--no-watch` and automatic capture end nothing. A key that covers more than one
+artifact (`hook:<name>`) stays with a holder that is still the current owner of
+another artifact with that key.
 
 Watch state has a **single source of truth**: `agent-event-subscriptions`
 ([event-subscriptions.md](event-subscriptions.md)). `ArtifactRecord` stores only
@@ -312,7 +335,9 @@ lcars artifact unpublish <name-or-url>
 # Read normalized human feedback (comments, anchors, prose diff)
 lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]
 
-# Attach an existing editor/viewer URL without uploading files (x1c, labels, future services)
+# Attach an existing editor/viewer URL without uploading files (x1c, labels, future services).
+# An Outline document (`--provider outline`) is watched by default, as `publish outline` does,
+# and is recorded under its document UUID.
 lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open]
 
 # Inspect registered artifacts
@@ -393,17 +418,14 @@ LCARS schema changes.
     inline code spans they wrap while leaving fenced code blocks and code-span
     interiors untouched, preserving bold prose and clean inline code with no
     stray `**` markers.
-  - **Human-edit conflict protection (per-owner, works across ephemeral runners):**
-    `ArtifactRecord` is the single source of truth for the Outline
-    `remoteRevision` and `contentSha256` from the agent's last write for that
-    `ownerIdentityKey`. Before `--replace`, `lcars` fetches `documents.info` and
-    compares against the current owner's recorded `remoteRevision` /
-    `contentSha256`: if `doc.revision` advanced and the current body digest
-    differs — or if the current owner has no prior `remoteRevision` on an
-    existing `--doc` (such as after a workstation-to-runner handoff) —
-    `--replace` fails closed and directs the agent to run
-    `lcars artifact feedback` and reconcile (or pass `--force-replace` once
-    reconciled).
+  - **Human-edit conflict protection (works across runners and handoffs):**
+    the one `ArtifactRecord` holds the Outline `remoteRevision` and
+    `contentSha256` from the last version **any** agent wrote. Before
+    `--replace`, `lcars` fetches `documents.info` and compares against them: if
+    `doc.revision` advanced and the current body digest differs (a human edit),
+    or if no agent revision is recorded or readable, `--replace` fails closed
+    and directs the agent to run `lcars artifact feedback` and reconcile (or
+    pass `--force-replace` once reconciled).
   - **No prose mutation for revision tracking:** `lcars` does not embed machine
     metadata inside human-editable Outline Markdown.
   - Credential: `OUTLINE_AGENT_API_KEY` from the environment, falling back on
@@ -755,7 +777,7 @@ nudges reuse each harness's existing synchronous channel after a tool call:
 | Decision                     | Chosen design                                                                                                                 | Rejected alternative(s)                                                                                 | Rejection rationale                                                                                                                                                       |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Content boundary**         | Zero-content Firestore pointers (`artifacts/{id}`); bytes and comments stay in LAN services                                   | Store artifact bytes, prose summaries, or comment mirrors in Firestore                                  | Duplicates LAN backup/auth surfaces, risks leaking private repo/personal content into GCP, and drifts from Outline/Garage truth.                                          |
-| **Firestore layout**         | Top-level `artifacts/{id}` collection keyed by `SHA-256([ownerIdentityKey, uri])`                                             | Subcollections under `sessions/{id}/artifacts` and `work/{id}/artifacts`                                | Splits queries across three parent collections (`session`, `work`, `github`), complicates `jobOccurrence` lookups, and requires duplicate security/index definitions.     |
+| **Firestore layout**         | Top-level `artifacts/{id}` collection keyed by `SHA-256(uri)` with a bounded `usedBy` list                                    | Subcollections under `sessions/{id}/artifacts` and `work/{id}/artifacts`                                | Splits queries across three parent collections (`session`, `work`, `github`), complicates `jobOccurrence` lookups, and requires duplicate security/index definitions.     |
 | **Watch state ownership**    | Single source of truth in `agent-event-subscriptions` (with `pending` Outline verification in `subscribe` + `observeOutline`) | Mirror `watchState` / `subscriptionId` on `ArtifactRecord` or sleep in a 15s CLI polling loop           | Mirrored watch fields go stale on `lcars watch`/`unwatch`; client polling adds latency and leaves direct `lcars watch` callers with the same `503` race.                  |
 | **Anchor storage**           | Inline-code `lcars-anchor:{...}` token inside Outline ProseMirror comments                                                    | Separate LCARS annotation database or HTML comments in Markdown                                         | Separate DB violates zero-content boundary and disconnects pins from Outline's comment UI; HTML comments are stripped by ProseMirror.                                     |
 | **Untrusted HTML isolation** | Cookie-less `share.lan.jlapenna.net` opaque-origin sandbox + one-shot `postMessage` load + host overlay                       | `srcdoc` iframe with no page-level CSP on Outline's origin, or iframe-to-parent `pick` RPC              | `srcdoc` inherits parent CSP, forcing Outline's authenticated origin to drop CSP; untrusted `pick` RPC expands XSS/spoofing surface without solving scroll safely.        |
@@ -770,14 +792,15 @@ nudges reuse each harness's existing synchronous channel after a tool call:
 | **Pending Outline subscription authorization bypass** | A caller subscribing to a non-agent-created human Outline doc could receive private comment events before Pike responds.                            | `routeEvent` strictly blocks delivery to `pending` subscriptions until `observeOutline` confirms `agentCreated === true`; `pending` entries count against existing session/work subscription caps and expire after a 5-minute TTL.                                      |
 | **Credential leakage via signed URLs**                | Presigned Garage S3 URLs or tokenized links stored in Firestore would expose bearer credentials in Console/API responses.                           | Both CLI and server reject URLs with userinfo or credential/presigned query parameters with `400` (never silently stripping).                                                                                                                                           |
 | **Cross-origin sandbox XSS / auth redirect**          | An opaque-origin iframe cannot send Authelia cookies and must not read Outline session cookies or accept untrusted `postMessage` frames.            | Homelab serves the static sandbox bootstrap page without Authelia auth and pinned to Outline via `frame-ancestors`; sandbox verifies `event.origin` and `event.source === window.parent` and accepts only a single `postMessage` load.                                  |
-| **Human-edit overwrites across resumed runs**         | A resumed Work run on a new ephemeral runner lacks local CLI state and could overwrite human edits in Outline.                                      | Store `remoteRevision` and `contentSha256` per `ownerIdentityKey` on `ArtifactRecord`; `--replace` fails closed on revision mismatch or missing prior `remoteRevision` unless `--force-replace` is passed.                                                              |
+| **Human-edit overwrites across resumed runs**         | A resumed Work run on a new ephemeral runner lacks local CLI state and could overwrite human edits in Outline.                                      | Store `remoteRevision` and `contentSha256` of the last agent write on the artifact's one `ArtifactRecord`; `--replace` fails closed on revision mismatch or missing prior `remoteRevision` unless `--force-replace` is passed.                                          |
 | **Hook latency / `PostToolUse` timeout**              | Hashing large files or spawning `git` on every tool call could breach Codex/Claude hook timeouts.                                                   | Fast-path exit on non-matching tool names before the privacy gate; cap synchronous SHA-256 hashing at `4 MiB` (falling back to `(size, mtimeMs)`).                                                                                                                      |
 | **Isolated HTML scroll offset**                       | Parent `#overlay` cannot inspect an opaque-origin iframe's scroll position, so `viewport` pins shift if the user scrolls inside an HTML attachment. | Documented as a known v1 trade-off of strict CSP isolation; interactive multi-section documents should use native Outline prose or a dedicated native renderer.                                                                                                         |
 
 ## 11. Detailed Implementation Plan
 
 Each phase ships as a self-contained, verifiable pull request (or pair of PRs
-when spanning repositories) in sequence:
+when spanning repositories) in sequence. This is the plan as built; §3–§4 are
+the current contract where they differ (record IDs, indexes and owner queries).
 
 ### Phase 1 — Pointer contract, store, dual-path routes, socket, pending Outline watch & Console UI (`jlapenna/agent-lcars`)
 
@@ -994,3 +1017,17 @@ domain repository adds a lightweight registration call in its own PR:
   a workstation, a publish from an Ovis pane against an Ovis that does not
   list the origin opens nothing and exits `0`; once Ovis and Homelab allow the
   origin, the same publish shows the Outline document beside the pane.
+
+## 12. One-time merge to one record per artifact
+
+Records written before the ID depended only on `uri` have no `usedBy` and are
+not listed. `tools/merge-artifact-records.mts` rewrites them: for each `uri`,
+the most recently updated record wins, every record's owner and job occurrence
+go into `usedBy`, and the other records are deleted. It only reports what it
+would change unless `--apply` is passed, and a second run changes nothing. An
+operator runs it once after the Console deploy.
+
+```sh
+pnpm exec tsx tools/merge-artifact-records.mts --project <project-id> --database <dispatch-database-id>
+pnpm exec tsx tools/merge-artifact-records.mts --project <project-id> --database <dispatch-database-id> --apply
+```
