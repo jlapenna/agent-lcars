@@ -126,7 +126,13 @@ Decisions the prototype already carries:
 - Jobs exposes a Credentials administration view for secret metadata, version
   upload/promotion and credential-set consumers. The prototype uses only
   simulated values; production requires the explicit secrets administration grant.
-- Work includes an Issue sources sub-page for GitHub and Linear, with source links, current status, target repository, existing Work links, bounded refresh and explicit Run controls. Source refresh never dispatches work.
+- Work includes an Issue sources sub-page for GitHub and Linear. Each row
+  uses one stable identity/actions grid: source link, title, state, repository
+  and related Work at the leading edge; session choice and primary **Run
+  source** aligned at the trailing edge. **New work draft** is secondary and
+  opens an editable source-linked task. Phones stack these areas deliberately.
+  Grants, admission checks and fresh-session/agent choices remain in force.
+  Source refresh never dispatches work.
 - Jobs is a Work sub-page, not a destination
   ([`docs/console-information-architecture.md`](../docs/console-information-architecture.md)).
   Home, Items, Workflows, Schedules, Jobs, Issue sources and Performance share the Work sub-navigation.
@@ -305,3 +311,33 @@ shared `agent-lcars` project.
 The subset fonts (Antonio, IBM Plex Sans/Mono) are redistributed from
 [Google Fonts](https://fonts.google.com/) under the SIL Open Font License 1.1.
 See [`assets/fonts/FONT-LICENSES.md`](assets/fonts/FONT-LICENSES.md).
+
+### Shared readability contract
+
+The header's sole h1 shows the full meaningful route/detail title in normal
+flow. It wraps and grows instead of truncating. Reserve commands as a group;
+at narrow widths the full freshness state, time and Pacific zone sit below
+the title and commands. Verify 320/390/768/820/1024/1280px and short heights in
+both schemes. The one elbow and phone New work menu placement stay shared.
+
+Work's enduring request, status, action and delivery regions use the shared
+ground and Work route tokens; only active/hover/selected states use tint.
+Conversation prose, including Full details, stays within 72ch while code and
+tables can use their own width. The actual wide-content scroller is named,
+keyboard-focusable and outlined with shared focus tokens, with a scroll hint
+only while needed. Inline prose/metadata links remain underlined.
+
+Below 1024px and on coarse pointers, real controls and choice labels have
+44px targets. Jobs Repository sources and Settings notification text wrap
+without clipping. Warning text uses scheme-aware ink; numeric columns align
+right; operator dates show Pacific with an exact machine-readable instant.
+Banner, rail and main landmarks remain coherent. Credentials demonstrates
+loading, empty, denied and unavailable reads; generic errors retain Retry and
+an identifier without guessing a cause. See DESIGN.md for the owning rules.
+
+`artifacts.html` remains the canonical Artifacts list: new feedback first,
+listening only where feedback is new, quiet records grouped by Pacific day,
+repository/session provenance, tool/version, updated time and public-copy
+state. The shared-frame prototype links to that same screen rather than
+maintaining the retired six-column list. No previews, comment counts, search
+backend, row menus or Console artifact detail page are implied.

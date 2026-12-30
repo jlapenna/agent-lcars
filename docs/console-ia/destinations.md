@@ -60,6 +60,14 @@ The row shows all seven sub-pages to every visitor and marks the current one;
 and says so when a login lacks it: Jobs needs `work.operator` with the `goose`
 pipeline, its credentials view `secrets.admin`.
 
+Issue sources keeps each source's reference, title, state, repository and related
+Work together in a consistent identity area. Its aligned action area contains
+the existing agent/session choices and primary **Run source** action. The
+secondary **New work draft** opens an editable task with its source context;
+it is distinct from direct admission. On phones these areas stack in that
+order. Grants and admission checks remain authoritative, and refresh never
+dispatches work.
+
 Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.

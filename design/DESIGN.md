@@ -135,8 +135,9 @@ Scope control rules by **position**, not by component class. The header's
 utility slot is fed by different components on different routes; a rule keyed
 on where a control is cannot be missed by the next component that lands there.
 
-The header's utility slot is one row of equal blocks. Its commands and the
-identity avatar share one height: `--lcars-control-h` from 64em, where the
+The header's utility slot reserves a non-shrinking command area. Commands
+wrap as a group when the title needs another row; labels and the sole h1
+remain fully readable. Its commands and the identity avatar share one height: `--lcars-control-h` from 64em, where the
 icon-only menu trigger and the avatar are squares of that size, and
 `--lcars-target-min` below 64em.
 
@@ -191,8 +192,14 @@ actions before the conversation in one column, with document scrolling and
 no tall sticky summary. Interactive screens and presentation surfaces keep
 the conversation column's width rather than being squeezed into the status
 panel; an interactive exchange may span the workspace before its history.
-Reserve accent color for the next action and status. Keep long conversations
-readable and actions within reach.
+Enduring Work regions (request, current update, actions and delivery stages)
+use the shared ground and Work destination tokens, including accent ink and
+hairlines. Periwinkle-derived local palettes and permanent panel tints are
+not a second Work theme. Use state tint only for hover, selection or an
+active control. Reserve accent color for the next action and status. Keep
+long conversations readable and actions within reach. The 72ch prose measure
+also applies to Full details, Inbox and session conversations; code, tables
+and presentations keep their own available width.
 
 Below 48em, fold Work's secondary pages and its queue/repository controls
 behind separate labeled disclosures. Their closed labels name the current
@@ -316,6 +323,17 @@ and grows with the rail if navigation wraps. Never restore a fixed desktop
 height or place navigation beside the title: long session titles and refresh
 metadata must not squeeze each other out of the frame.
 
+The shared header shows the full meaningful route or detail title in its
+sole h1, without ellipsis, line clamping or a tooltip-only substitute. Let
+titles wrap and the header grow at 320, 390, 768, 820, 1024 and 1280px; reserve
+space for commands without clipping either area. On narrow layouts, place
+the complete freshness state and time on a full-width line below the title
+and command row. Never shorten away the time or its Pacific zone. Long
+detail titles stay readable in normal flow, including at short heights;
+a tall header scrolls with the page rather than obscuring the workspace.
+Use one banner for the header and a named complementary rail/readout region,
+with one main landmark and the existing destination navigation and skip link.
+
 The rail names the active workspace and numbers its modules from 01. A
 separate, outlined link at the trailing edge switches workspaces. Developer
 shows Work, Inbox, Sessions and Artifacts. Diagnostics shows Bridge, Agents, Shuttlebay
@@ -353,6 +371,45 @@ loads still stream page skeletons.
 The required E2E lane consumes `mobile-header-every-page.spec.ts`, which checks
 actual control bounds, elbow clearance, body inset, and document overflow
 across destinations and detail views at phone, tablet, and desktop widths.
+
+## Readable controls and evidence
+
+- Warning text, count, preview, Details and expanded content use scheme-aware
+  warning **ink** at 4.5:1 or better on the actual ground. Keep the warning
+  block hue for the spine. Inbox scope uses dim ink. Focus always uses the
+  shared scheme-aware amber token and geometry, including Jobs rows and tabs.
+- Underline inline navigation persistently in prose and metadata. Table title
+  links retain their existing row treatment; do not turn metadata into buttons.
+- Below 64em and for coarse pointers, real buttons, selects, segmented labels
+  and checkbox/radio labels have at least 44px targets. Density changes row
+  padding independently. Long Jobs source actions and Settings notification
+  labels wrap at natural height within their available width.
+- Give the **actual overflowing element** for code, tables and graphs a
+  keyboard focus stop, visible shared ring and useful accessible name. Add
+  a concise sideways-scroll hint only while content extends. Avoid focusable
+  outer wrappers around inaccessible nested scrollers. Preserve semantic code
+  and tables, arrow scrolling and the prose measure; never hide page overflow.
+- Ledger identity references and repository badges wrap within their cell.
+  Wide tables retain a realistic minimum width in their own scroller; paired
+  ledgers stack when each lacks room. Align corresponding quantity headings
+  and cells right with tabular figures; explanatory coverage stays prose.
+- Display operator-facing timestamps in America/Los_Angeles with PST/PDT,
+  retaining the exact instant in `time[datetime]` or the Event log. Accounting
+  windows and cron expressions keep their declared zone and precision.
+- Name informative graphics with a valid image role, or hide them when adjacent
+  text supplies the same information. Lists use valid native list semantics.
+- Credentials distinguishes Loading registry, empty data, denied access and
+  unavailable data. Refresh failures retain previously read metadata; only
+  dependent operations become unavailable. Generic route errors say the view
+  could not load, keep Retry and an identifier, and name no speculative cause.
+
+Issue sources uses a consistent identity/actions grid: source reference,
+title, state, repository and related Work occupy the identity area; session
+choice and **Run source** occupy an aligned action area. Run source is the
+direct admission primary. **New work draft** is a secondary, editable start
+with its source retained, never a competing direct Run control. Stack the
+action area deliberately on phones and retain grants, admission checks and
+agent/fresh-session choices. Refresh never dispatches.
 
 ## The trap: variables you cannot win
 
