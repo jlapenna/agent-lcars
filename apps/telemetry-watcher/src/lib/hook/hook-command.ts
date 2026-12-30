@@ -792,12 +792,14 @@ async function handleRuntimeHook(
           by: SESSION_ITSELF,
           interrupted: payload.hookEventName === 'Interrupt',
         });
-      // Only a session that already reports has a stored doc to keep alive.
-      // What it asks, and that it waits, stays on this host.
+      // What it asks, and that it waits, stays on this host. An `end` alone
+      // introduces no session, and a host that lists nothing reports nothing.
       if (
         payload.isSubagent ||
         attention ||
-        !readHookSessionState(stateDirectory, payload.sessionId)
+        (config.repos.length === 0 && config.workspaces.length === 0) ||
+        (kind === 'end' &&
+          !readHookSessionState(stateDirectory, payload.sessionId))
       ) {
         log(
           'skipped-unlisted',
@@ -808,6 +810,8 @@ async function handleRuntimeHook(
       outside = true;
       payload = {
         ...payload,
+        cwd: undefined,
+        model: undefined,
         blockAsk: undefined,
         asksOpenQuestion: undefined,
         stopFailureReason: undefined,
@@ -946,10 +950,10 @@ async function handleRuntimeHook(
       log('superseded', `session=${sessionTag} event=${payload.hookEventName}`);
       return { action: 'ignored', detail: 'superseded' };
     }
-    if (outside && !state) {
-      log('skipped-unlisted', `session=${sessionTag} no state`);
-      return { action: 'skipped-unlisted' };
-    }
+    // From outside, an event also says that the session exists, for the case
+    // that nothing is stored: it started there, and any earlier event may
+    // have been dropped from the spool. The flusher ignores it otherwise.
+    const introduces = outside && kind !== 'end';
     if (parentLiveness && !state) {
       // Nothing stored for the parent to apply liveness on top of; never
       // start a summary-less parent from a child's tool call.
@@ -1054,7 +1058,13 @@ async function handleRuntimeHook(
       now,
       herdrPaneIsStale(deps, state),
     );
-    let summary: SessionSummary | undefined;
+    let summary: SessionSummary | undefined = introduces
+      ? {
+          ...zeroSummary(agent, payload.sessionId, now, payload),
+          host: config.host,
+          ...(herdrPane.herdrPaneId && { herdrPaneId: herdrPane.herdrPaneId }),
+        }
+      : undefined;
     if (!livenessOnly && (reduced || kind !== 'end')) {
       const base =
         reduced ?? zeroSummary(agent, payload.sessionId, now, payload);
@@ -1177,6 +1187,7 @@ async function handleRuntimeHook(
         clientVersion: HOOK_CLIENT_VERSION,
       },
       ...(summary && { summary }),
+      ...(introduces && { introduces }),
       ...(kind === 'blocked' && {
         blocked: {
           reason: payload.blockReason ?? 'unknown',

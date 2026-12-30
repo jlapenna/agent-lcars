@@ -67,6 +67,9 @@ export interface SessionEventV1 {
    * lifecycle-only event (an `end` after the transcript is gone) can still
    * be applied on top of the stored doc. */
   summary?: SessionSummary;
+  /** The `summary` only says that the session exists: it works where nothing
+   * else about it may be reported. It counts only while nothing is stored. */
+  introduces?: true;
   /** A definite terminal observation carried by a summary-less event, which
    * has no summary to hold it: `paneId` replaces the stored pane, absent
    * clears it. Omitted when the hook observed nothing. */

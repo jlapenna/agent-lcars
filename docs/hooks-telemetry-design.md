@@ -271,16 +271,22 @@ Pipeline per invocation, target under 300 ms for the hot path:
 1. Parse stdin. Unknown `hook_event_name` → exit 0.
 2. **Privacy gate.** Resolve `git -C <cwd> config --get remote.origin.url`
    and match `owner/name` against `~/.config/agent-lcars/config.json`
-   `repos: ["jlapenna/*", ...]`. No match → write no telemetry, except the
-   liveness of a session that already reports (below). A cwd
+   `repos: ["jlapenna/*", ...]`. No match → report only that the session
+   exists and is alive (below). A cwd
    outside every checkout ships without a repo only when it is at or below a
-   configured `workspaces` root; otherwise it is dropped the same way. A
+   configured `workspaces` root; otherwise it counts as no match. A
    session that shipped under a repository and then moved to a workspace
    root ships summary-less liveness events applied on top of its stored doc (a definite herdr pane observation rides on the event as `herdrPane`). One
-   that moved to an unlisted checkout ships the same events from its own
+   that works in an unlisted checkout ships liveness events from its own
    start, prompt, tool, stop and end hooks: they say that it is alive, and
    never name the directory or repository, or carry any text. A failed turn
-   there ships as a plain `stop`. The repository decides what is reported
+   there ships as a plain `stop`. Every one of these events but `end` also
+   introduces the session, marked `introduces`: its id, agent, host, terminal
+   and time, with no directory, repository, model, title, usage or transcript
+   content. The flusher uses that only when nothing is stored, so a session
+   that starts in such a place gets a record, also when its first events were
+   dropped from the spool, and a stored record is never replaced. A host whose
+   config lists no repository and no workspace reports nothing. The repository decides what is reported
    about a session, never whether it is still there. A
    session's own blocked and answered events pass the full gate. When an event
    comes from outside it, the session's local state is marked, and the reports that
@@ -1290,10 +1296,9 @@ of several open prompts is answered the extension reports one that still waits.
   agent side fails, and a dropped event only delays a doc update because the
   next event re-sends the full summary.
 - **Privacy gate.** Hooks fire for every project on the workstation. The gate
-  runs before any read of `transcript_path`, and the test suite includes a
-  non-allowlisted cwd fixture asserting zero network and zero spool writes for
-  a session with no state. A session that already reports sends only its
-  liveness from there (4.1 step 2).
+  runs before any read of `transcript_path`, and the test suite includes
+  non-allowlisted cwd fixtures asserting that only the session's existence and
+  liveness are written from there (4.1 step 2).
 - **Missed `SessionEnd`.** Tolerated by `displayLiveness` ageing (4.3); the
   session shows as `idle`, then as `stale`, and never as `ended`. A
   QueueExecutor worker that dies (node reboot, OOM, eviction) never runs
