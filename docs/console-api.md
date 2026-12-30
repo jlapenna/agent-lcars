@@ -67,15 +67,22 @@ session archive holds it: `available` with `expiresAt`, `expired` or `deleted`.
 It is absent for a session that was never archived there.
 
 `/views/sessions/{id}` returns the latest
-transcript page. Views are read-only, except for deleting a transcript.
+transcript page. Views are read-only, except for deleting a
+transcript and asking a host for a newer one.
 
 `/views/sessions/{id}/files` lists the files the
 [session archive](../apps/telemetry-watcher/README.md#session-archive) keeps for
-a session: `{ main, expiresAt, files: [{ name, bytes }] }`, where `main` names
+a session: `{ main, uploadedAt, expiresAt, files: [{ name, bytes }] }`, where `main` names
 the transcript. A runner session's resumable copy is listed too. A Claude Code
 subagent lists only its own transcript, because its other files belong to its
 parent. The answer is 404 for a session that was never archived or whose files
 expired, and 410 for a deleted one.
+
+`POST /views/sessions/{id}/transcript` asks a local session's host to upload the
+session now, if it has activity newer than the archived copy. It answers
+`{ host, uploadedAt }`: `host` is absent when nothing was asked, and `uploadedAt`
+is the present copy's time. A new copy has arrived when `uploadedAt` in the list
+of files changes. A session is asked for once a minute at most.
 
 `/views/sessions/{id}/files/{name}` answers with that file itself, streamed, as
 an attachment. `X-LCARS-File-Bytes` holds the file's size. The Console's host
