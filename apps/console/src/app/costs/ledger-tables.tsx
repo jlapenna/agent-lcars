@@ -368,7 +368,7 @@ function LedgerTable({
     <DataTable
       minWidth={640}
       visibleFrom="sm"
-      scrollLabel={`Costs by ${label.toLowerCase()}`}
+      scrollLabel={`${label} spending rows`}
     >
       <TableThead>
         <TableTr>

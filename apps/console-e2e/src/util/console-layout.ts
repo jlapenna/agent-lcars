@@ -156,8 +156,8 @@ export async function expectLcarsPanelSpines(panels: Locator) {
 /** Mobile routes reuse the title-inside-the-elbow desktop composition. */
 export async function expectMobileBridgeHeader(header: Locator) {
   await expect(header).toBeVisible();
-  await expect(header).toHaveCSS('height', '74px');
-  expect((await header.boundingBox())?.height).toBe(74);
+  await expect(header).toHaveCSS('min-height', '74px');
+  expect((await header.boundingBox())?.height).toBeGreaterThanOrEqual(74);
 
   const elbow = await header.evaluate((element) => {
     const headerStyle = getComputedStyle(element);
@@ -175,12 +175,29 @@ export async function expectMobileBridgeHeader(header: Locator) {
     }
 
     const frameElbow = getComputedStyle(element, '::before');
+    const frameBounds = element.getBoundingClientRect();
+    const clippedText = [
+      ...element.querySelectorAll(
+        '.lcars-header-title, .console-live-status--compact',
+      ),
+    ].some((node) => {
+      const bounds = node.getBoundingClientRect();
+      if (bounds.width === 0 || bounds.height === 0) return false;
+      return (
+        node.scrollWidth > node.clientWidth + 1 ||
+        bounds.top < frameBounds.top ||
+        bounds.bottom > frameBounds.bottom ||
+        bounds.left < frameBounds.left ||
+        bounds.right > frameBounds.right
+      );
+    });
     const titleBounds = title.getBoundingClientRect();
     const commandBounds = commandRow.getBoundingClientRect();
     const pixels = (property: string) =>
       Number.parseFloat(headerStyle.getPropertyValue(property));
 
     return {
+      clippedText,
       hasUtilities: element.hasAttribute('data-has-utilities'),
       armWidth: pixels('--lcars-elbow-arm'),
       railWidth: pixels('--lcars-elbow-rail'),
@@ -196,6 +213,7 @@ export async function expectMobileBridgeHeader(header: Locator) {
     };
   });
 
+  expect(elbow.clippedText).toBe(false);
   expect(elbow.armWidth).toBe(10);
   expect(elbow.railWidth).toBe(44);
   expect(elbow.innerRadius).toBeGreaterThan(elbow.armWidth);

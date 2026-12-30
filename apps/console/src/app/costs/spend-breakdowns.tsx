@@ -31,14 +31,20 @@ function BreakdownRows({
   title,
   label,
   rows,
+  remaining = false,
 }: {
+  remaining?: boolean;
   title: string;
   label: string;
   rows: SpendBreakdown[];
 }) {
   return (
     <>
-      <DataTable minWidth={720} visibleFrom="sm" scrollLabel={title}>
+      <DataTable
+        minWidth={720}
+        visibleFrom="sm"
+        scrollLabel={`${label} cost rows${remaining ? ' (remaining)' : ''}`}
+      >
         <TableThead>
           <TableTr>
             <TableTh>{label}</TableTh>
@@ -92,6 +98,7 @@ function Breakdown({
         data-testid="spend-breakdown-remainder"
       >
         <BreakdownRows
+          remaining
           title={`${title} (remaining)`}
           label={label}
           rows={rows.slice(TOP_ROWS)}

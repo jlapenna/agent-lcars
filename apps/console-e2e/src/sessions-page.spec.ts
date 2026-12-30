@@ -93,31 +93,39 @@ test.describe('/sessions workspace @smoke', () => {
     ).toBeVisible();
   });
 
-  test('expands the title on a sufficiently wide desktop before falling back to a safe ellipsis', async ({
+  test('keeps full session titles readable as the shared header reflows', async ({
     page,
   }) => {
     await page.goto(`/sessions/${E2E_ISSUE_AGENT_SESSION_ID}`);
-
     const header = page.locator(
       '.console-header[data-current="sessions"]:not([data-streaming-fallback])',
     );
     const title = header.locator('.lcars-header-title');
-
-    await expectDesktopBridgeHeader(header);
-    await expect(title).toHaveCSS('text-overflow', 'ellipsis');
-    await expect(title).toHaveCSS('white-space', 'nowrap');
-    expect(
-      await title.evaluate(
-        (element) => element.scrollWidth > element.clientWidth,
-      ),
-    ).toBe(true);
-
-    await page.setViewportSize({ width: 2560, height: 1080 });
-    await expect
-      .poll(() =>
-        title.evaluate((element) => element.scrollWidth <= element.clientWidth),
-      )
-      .toBe(true);
+    for (const width of [1280, 2560, 820, 390]) {
+      await page.setViewportSize({ width, height: 1080 });
+      await expect(title).toHaveCSS('white-space', 'normal');
+      await expect(title).toHaveCSS('overflow', 'visible');
+      expect(
+        await title.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth + 1,
+        ),
+      ).toBe(true);
+      const bounds = await title.evaluate((element) => {
+        const frame = element
+          .closest('.console-header')
+          ?.getBoundingClientRect();
+        if (!frame) throw new Error('Session title has no header');
+        const box = element.getBoundingClientRect();
+        return {
+          titleTop: box.top,
+          titleBottom: box.bottom,
+          frameTop: frame.top,
+          frameBottom: frame.bottom,
+        };
+      });
+      expect(bounds.titleTop).toBeGreaterThanOrEqual(bounds.frameTop);
+      expect(bounds.titleBottom).toBeLessThanOrEqual(bounds.frameBottom);
+    }
   });
 
   test('shows that CLI transcript archival is disabled without session consent', async ({
@@ -289,8 +297,8 @@ test.describe('/sessions workspace @smoke', () => {
       }),
     ).toBeVisible();
     await expect(header.locator('.lcars-header-title')).toHaveCSS(
-      'text-overflow',
-      'ellipsis',
+      'white-space',
+      'normal',
     );
     await expect(page.getByTestId('session-header')).toBeVisible();
     expect(

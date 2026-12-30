@@ -13,7 +13,7 @@ test.describe('audit regressions @design-audit', () => {
     await page.setViewportSize({ width: 768, height: 900 });
     await page.goto('/costs');
     const ledger = page
-      .getByRole('region', { name: 'Costs by issue', exact: true })
+      .getByRole('region', { name: 'Issue spending rows', exact: true })
       .first();
     await expect(ledger).toBeVisible();
     const references = ledger.locator('.ledger-issue-identity');

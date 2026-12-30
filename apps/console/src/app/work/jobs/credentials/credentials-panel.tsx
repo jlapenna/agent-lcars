@@ -21,6 +21,29 @@ import { ConsoleWorkspace } from '../../../console-workspace';
 import { DataTable } from '../../../data-table';
 import { OpsPanel } from '../../../ops-primitives';
 
+class CredentialRequestError extends Error {
+  constructor(readonly status: number) {
+    super('Credential request failed');
+  }
+}
+
+function registryFailure(error: unknown) {
+  if (
+    error instanceof CredentialRequestError &&
+    (error.status === 401 || error.status === 403)
+  ) {
+    return {
+      state: 'denied' as const,
+      message:
+        'Credential registry access denied. Check your administration grant.',
+    };
+  }
+  return {
+    state: 'unavailable' as const,
+    message: 'Credential registry unavailable. Try Refresh to read it again.',
+  };
+}
+
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api/work/v1/credentials${path}`, {
     method: body === undefined ? 'GET' : 'POST',
@@ -32,10 +55,7 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
           body: JSON.stringify(body),
         }),
   });
-  if (!response.ok)
-    throw new Error(
-      'Credential operation refused. Check access, the registered secret and the submitted definition.',
-    );
+  if (!response.ok) throw new CredentialRequestError(response.status);
   return response.json() as Promise<T>;
 }
 async function readRegistry() {
@@ -50,6 +70,9 @@ async function readRegistry() {
 export function JobCredentialsPanel() {
   const [registry, setRegistry] =
     useState<Awaited<ReturnType<typeof readRegistry>>>();
+  const [readState, setReadState] = useState<
+    'loading' | 'ready' | 'denied' | 'unavailable'
+  >('loading');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,37 +89,65 @@ export function JobCredentialsPanel() {
     let active = true;
     void readRegistry()
       .then((result) => {
-        if (active) setRegistry(result);
+        if (active) {
+          setRegistry(result);
+          setReadState('ready');
+        }
       })
-      .catch(() => {
-        if (active)
-          setError(
-            'Credential registry could not be loaded. Check your administration grant and the secret-store configuration.',
-          );
+      .catch((error: unknown) => {
+        if (active) {
+          const failure = registryFailure(error);
+          setReadState(failure.state);
+          setError(failure.message);
+        }
       });
     return () => {
       active = false;
     };
   }, []);
-  async function act(work: () => Promise<unknown>, success: string) {
+  async function act(
+    work: (() => Promise<unknown>) | undefined,
+    success: string,
+  ) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await work();
-      setRegistry(await readRegistry());
-      setNotice(success);
-    } catch {
-      setError(
-        'Credential operation refused. Check access, the registered secret and the submitted definition.',
-      );
+      if (work) {
+        try {
+          await work();
+        } catch (error) {
+          setError(
+            error instanceof CredentialRequestError &&
+              (error.status === 401 || error.status === 403)
+              ? 'Credential operation access denied. Check your administration grant.'
+              : 'Credential operation refused. Check access, the registered secret and the submitted definition.',
+          );
+          return;
+        }
+      }
+      setReadState('loading');
+      try {
+        setRegistry(await readRegistry());
+        setReadState('ready');
+        setNotice(success);
+      } catch (error) {
+        if (work) setNotice(success);
+        const failure = registryFailure(error);
+        setReadState(failure.state);
+        setError(
+          `${failure.message}${registry ? ' Previously read metadata is shown; dependent actions are unavailable until a successful refresh.' : ''}`,
+        );
+      }
     } finally {
       lock.current = false;
       setBusy(false);
     }
   }
+  const registryReady = readState === 'ready';
+  const dependentDisabled = busy || !registryReady;
   const secretOptions = registry?.secrets.map((secret) => secret.name) ?? [];
   return (
     <ConsoleWorkspace variant="detail" ariaLabel="Job credentials">
@@ -105,14 +156,16 @@ export function JobCredentialsPanel() {
         <Button
           variant="light"
           disabled={busy}
-          onClick={() => void act(async () => undefined, 'Registry refreshed')}
+          onClick={() => void act(undefined, 'Registry refreshed')}
         >
           Refresh
         </Button>
       </Group>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
-      {!registry && !error && <p role="status">Loading credential registry…</p>}
+      {readState === 'loading' && (
+        <p role="status">Loading credential registry…</p>
+      )}
       <OpsPanel title="Secrets" className="ops-panel--stacked">
         <p>
           Values are accepted when uploading a version and are never shown in
@@ -201,7 +254,7 @@ export function JobCredentialsPanel() {
         <Stack>
           <Select
             label="Registered secret"
-            disabled={busy || !registry}
+            disabled={dependentDisabled}
             data={secretOptions}
             value={selected || null}
             onChange={(next) => {
@@ -214,6 +267,7 @@ export function JobCredentialsPanel() {
           <form
             onSubmit={(event) => {
               event.preventDefault();
+              if (dependentDisabled || !selected) return;
               const submitted = value;
               setValue('');
               void act(async () => {
@@ -235,7 +289,7 @@ export function JobCredentialsPanel() {
                 value={value}
                 onChange={(event) => setValue(event.currentTarget.value)}
               />
-              <Button type="submit" disabled={busy || !registry || !selected}>
+              <Button type="submit" disabled={dependentDisabled || !selected}>
                 Upload version
               </Button>
             </Stack>
@@ -248,8 +302,7 @@ export function JobCredentialsPanel() {
           <Group>
             <Button
               disabled={
-                busy ||
-                !registry ||
+                dependentDisabled ||
                 !selected ||
                 !/^[1-9][0-9]*$/u.test(version)
               }
@@ -264,7 +317,7 @@ export function JobCredentialsPanel() {
             </Button>
             <Button
               variant="light"
-              disabled={busy || !registry || !selected}
+              disabled={dependentDisabled || !selected}
               onClick={() =>
                 void act(
                   () => api(`/secrets/${selected}/disable`, {}),
@@ -276,7 +329,7 @@ export function JobCredentialsPanel() {
             </Button>
             <Button
               variant="light"
-              disabled={busy || !registry || !selected}
+              disabled={dependentDisabled || !selected}
               onClick={() =>
                 void act(
                   () => api(`/secrets/${selected}/enable`, {}),
@@ -297,7 +350,10 @@ export function JobCredentialsPanel() {
           Set revisions are immutable. Grants authorize an exact repository,
           job, profile and set revision.
         </p>
-        <DataTable minWidth={600} scrollLabel="Credential sets and job access">
+        <DataTable
+          minWidth={600}
+          scrollLabel="Credential set definitions and consumers"
+        >
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Set</Table.Th>
@@ -343,6 +399,7 @@ export function JobCredentialsPanel() {
         <form
           onSubmit={(event) => {
             event.preventDefault();
+            if (dependentDisabled) return;
             void act(
               () => api(`/${operation}`, JSON.parse(definition)),
               operation === 'sets'
@@ -369,7 +426,7 @@ export function JobCredentialsPanel() {
               value={definition}
               onChange={(event) => setDefinition(event.currentTarget.value)}
             />
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={dependentDisabled}>
               Save definition
             </Button>
           </Stack>

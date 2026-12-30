@@ -48,7 +48,7 @@ describe('credential registry read states', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('retains known metadata when refreshing fails', async () => {
+  it('retains metadata and disables dependent operations until a successful refresh', async () => {
     const secrets: JobSecretRecord[] = [
       {
         name: 'deploy-token',
@@ -67,12 +67,31 @@ describe('credential registry read states', () => {
     expect(
       await screen.findByRole('cell', { name: 'deploy-token', exact: true }),
     ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'Registered secret' }),
+    );
+    fireEvent.click(
+      await screen.findByRole('option', { name: 'deploy-token', exact: true }),
+    );
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Version to promote' }),
+      { target: { value: '1' } },
+    );
+    for (const name of [
+      'Upload version',
+      'Promote version',
+      'Disable delivery',
+      'Enable delivery',
+      'Save definition',
+    ]) {
+      expect(screen.getByRole('button', { name, exact: true })).toBeEnabled();
+    }
     request.mockRejectedValue(new Error('read unavailable'));
     fireEvent.click(
       screen.getByRole('button', { name: 'Refresh', exact: true }),
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Credential operation refused',
+      'Credential registry unavailable',
     );
     expect(
       screen.getByRole('cell', { name: 'deploy-token', exact: true }),
@@ -80,6 +99,36 @@ describe('credential registry read states', () => {
     expect(
       screen.queryByText('No secrets registered.'),
     ).not.toBeInTheDocument();
+    for (const name of [
+      'Upload version',
+      'Promote version',
+      'Disable delivery',
+      'Enable delivery',
+      'Save definition',
+    ]) {
+      expect(screen.getByRole('button', { name, exact: true })).toBeDisabled();
+    }
+    expect(
+      screen.getByRole('button', { name: 'Register', exact: true }),
+    ).toBeEnabled();
+    request.mockImplementation(
+      async (input: string) =>
+        new Response(JSON.stringify(input.endsWith('/secrets') ? secrets : [])),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Refresh', exact: true }),
+    );
+    expect(await screen.findByText('Registry refreshed')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    for (const name of [
+      'Upload version',
+      'Promote version',
+      'Disable delivery',
+      'Enable delivery',
+      'Save definition',
+    ]) {
+      expect(screen.getByRole('button', { name, exact: true })).toBeEnabled();
+    }
   });
 
   it('keeps a failed read distinct from empty data and permits a read-only retry', async () => {
@@ -87,13 +136,16 @@ describe('credential registry read states', () => {
     vi.stubGlobal('fetch', request);
     renderPanel();
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Credential registry could not be loaded',
+      'Credential registry unavailable',
     );
     expect(
       screen.queryByText('No secrets registered.'),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Upload version' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Save definition' }),
     ).toBeDisabled();
     expect(
       screen.getByRole('button', { name: 'Register', exact: true }),
@@ -105,4 +157,31 @@ describe('credential registry read states', () => {
     expect(await screen.findByText('No secrets registered.')).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+  it.each([401, 403, 503])(
+    'distinguishes denied reads from unavailable reads (%s)',
+    async (status) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('{}', { status })),
+      );
+      renderPanel();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        status === 503
+          ? 'Credential registry unavailable'
+          : 'Credential registry access denied',
+      );
+      expect(
+        screen.queryByText('No secrets registered.'),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Save definition' }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole('button', { name: 'Upload version' }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole('button', { name: 'Refresh', exact: true }),
+      ).toBeEnabled();
+    },
+  );
 });
