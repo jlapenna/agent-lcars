@@ -17,7 +17,8 @@ import { ArchiveLedger } from './ledger';
 import type { SessionSource } from './source-session';
 import { sessionSources } from './sources';
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const START = Date.parse('2026-12-30T08:00:00.000Z');
 const SECRET = 'sk-secret-value-0123456789';
 const ID = '99929eb3-a69d-45aa-a3fa-2c2d34b0f151';
@@ -189,20 +190,46 @@ describe('SessionArchiver', () => {
     expect(JSON.stringify(logs)).not.toContain('hello');
   });
 
-  it('waits for six quiet hours, or until a change has waited a day', async () => {
+  it('waits for ten quiet minutes, or until a change has waited four hours', async () => {
     write(claudeMain, line(now), now);
-    expect((await archiver().pass()).waitingSince['claude-code']).toBe(0);
     const first = now;
-    for (let hour = 1; hour < 24; hour++) {
-      now = first + hour * HOUR;
+    for (let minutes = 9; minutes < 4 * 60; minutes += 9) {
+      now = first + minutes * MINUTE;
+      await archiver().pass();
       fs.appendFileSync(path.join(home, claudeMain), line(now));
       fs.utimesSync(path.join(home, claudeMain), now / 1000, now / 1000);
-      await archiver().pass();
     }
-    expect(uploads.size).toBe(0);
-    now = first + 24 * HOUR;
+    expect(recorded).toHaveLength(0);
+    now = first + 4 * HOUR;
     await archiver().pass();
-    expect(uploads.size).toBe(1);
+    expect(recorded).toHaveLength(1);
+
+    now += MINUTE;
+    fs.appendFileSync(path.join(home, claudeMain), line(now));
+    fs.utimesSync(path.join(home, claudeMain), now / 1000, now / 1000);
+    now += 9 * MINUTE;
+    await archiver().pass();
+    expect(recorded).toHaveLength(1);
+    now += MINUTE;
+    await archiver().pass();
+    expect(recorded).toHaveLength(2);
+  });
+
+  it('waits longer to send a large session again', () => {
+    const session = {
+      agent: 'claude-code' as const,
+      sessionId: ID,
+      main: { path: '/s', name: 's.jsonl', modifiedAt: now },
+      companions: [],
+      changedAt: now,
+      version: 'first',
+    };
+    ledger.uploaded(session, 30_000_000, now);
+    const changed = { ...session, version: 'changed' };
+    const stateAfter = (minutes: number) =>
+      ledger.look(changed, '', now + minutes * MINUTE).state;
+    expect(stateAfter(59)).toBe('waiting');
+    expect(stateAfter(60)).toBe('due');
   });
 
   it('uploads a resumed session again and an unchanged one never', async () => {

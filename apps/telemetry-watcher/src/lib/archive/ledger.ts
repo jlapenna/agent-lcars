@@ -11,10 +11,14 @@ import { writeJsonAtomic } from '../atomic-file';
 import type { SourceSession } from './source-session';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
 /** Upload once a session has been quiet this long… */
-export const QUIET_MS = 6 * 60 * 60 * 1000;
+const QUIET_MS = 10 * MINUTE_MS;
+/** …or longer for a large one that was uploaded before, as all of it is sent
+ * again… */
+const QUIET_MS_PER_MB = 2 * MINUTE_MS;
 /** …or once its oldest change has waited this long. */
-export const MAX_WAIT_MS = DAY_MS;
+const MAX_WAIT_MS = 4 * 60 * MINUTE_MS;
 const GAP_RECHECK_MS = DAY_MS;
 
 export const GAP_REASONS = [
@@ -31,6 +35,7 @@ const sessionRecord = z.object({
   /** The source version last uploaded. */
   uploaded: z.string().optional(),
   uploadedAt: z.number().optional(),
+  uploadedBytes: z.number().optional(),
   gap: z
     .object({
       reason: z.enum(GAP_REASONS),
@@ -111,14 +116,19 @@ export class ArchiveLedger {
       return { state: 'gap', reason: gap.reason };
     const changedAt = Math.min(session.changedAt, now);
     const since = (next.waitingSince ??= changedAt);
-    const due = now - changedAt >= QUIET_MS || now - since >= MAX_WAIT_MS;
+    const quiet = Math.max(
+      QUIET_MS,
+      ((next.uploadedBytes ?? 0) / 1e6) * QUIET_MS_PER_MB,
+    );
+    const due = now - changedAt >= quiet || now - since >= MAX_WAIT_MS;
     return { state: due ? 'due' : 'waiting', since };
   }
 
-  uploaded(session: SourceSession, now: number): void {
+  uploaded(session: SourceSession, bytes: number, now: number): void {
     this.sessions.set(sessionKey(session), {
       uploaded: session.version,
       uploadedAt: now,
+      uploadedBytes: bytes,
       seenAt: now,
     });
   }

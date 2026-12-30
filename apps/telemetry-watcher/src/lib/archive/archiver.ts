@@ -209,7 +209,7 @@ export class SessionArchiver {
         const outcome = await this.archive(session, redactor);
         const now = deps.now();
         if (outcome.kind === 'uploaded') {
-          deps.ledger.uploaded(session, now);
+          deps.ledger.uploaded(session, outcome.bytes, now);
           consecutive = 0;
           uploaded += 1;
           deps.log({
