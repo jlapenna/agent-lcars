@@ -271,13 +271,19 @@ Pipeline per invocation, target under 300 ms for the hot path:
 1. Parse stdin. Unknown `hook_event_name` → exit 0.
 2. **Privacy gate.** Resolve `git -C <cwd> config --get remote.origin.url`
    and match `owner/name` against `~/.config/agent-lcars/config.json`
-   `repos: ["jlapenna/*", ...]`. No match → exit 0 and write nothing. A cwd
+   `repos: ["jlapenna/*", ...]`. No match → write no telemetry, except the
+   liveness of a session that already reports (below). A cwd
    outside every checkout ships without a repo only when it is at or below a
    configured `workspaces` root; otherwise it is dropped the same way. A
    session that shipped under a repository and then moved to a workspace
-   root ships summary-less liveness events applied on top of its stored doc (a definite herdr pane observation rides on the event as `herdrPane`). A
-   session's own prompt, answer and failure events pass the same gate. When one
-   of its events is refused, its local state is marked, and the reports that
+   root ships summary-less liveness events applied on top of its stored doc (a definite herdr pane observation rides on the event as `herdrPane`). One
+   that moved to an unlisted checkout ships the same events from its own
+   start, prompt, tool, stop and end hooks: they say that it is alive, and
+   never name the directory or repository, or carry any text. A failed turn
+   there ships as a plain `stop`. The repository decides what is reported
+   about a session, never whether it is still there. A
+   session's own blocked and answered events pass the full gate. When an event
+   comes from outside it, the session's local state is marked, and the reports that
    name no directory of their own, from its terminal (4.8) and from its
    subagents, are refused until a later admitted event of the session itself clears the mark. This replaces the checkout-root path allowlist with the same
    identity the daemon already resolves per tick (`SessionSummary.repo`).
@@ -379,8 +385,13 @@ to a private temp file and passes its path as `transcript_path` to
 The console already recomputes display state with `displayLiveness(stored,
 lastActivityAt, now, observedAt)`: a stored `live`/`idle` whose
 `observedAt` is older than 10 min falls through to the age-based
-`idle`/`ended`. A crashed CLI that never sends `end` therefore ages out
-exactly as a lost daemon heartbeat does today, with no code change. The
+`idle`, and after an hour without activity to `stale`: nobody knows whether it
+is still open. Time alone never makes a session `ended`; only a recorded end
+does. A `stale` display is not active, so a crashed CLI that never sends `end`
+stops holding issue ownership after that hour. It is a display value:
+subscribing to events and publishing artifacts ask only whether the stored
+session recorded its end (`sessionLiveOnHost`). Messaging a session keeps the
+hour ([operator messages](lifecycle/operator-messages.md)). The
 `/proc` cwd scan and `heartbeatReceived` → `stale` path were deleted with the
 daemon. Liveness is derived from `SessionEventV1.kind` via
 `livenessForSessionEvent(kind)`. Section 4.8 covers `blocked` and
@@ -1280,9 +1291,11 @@ of several open prompts is answered the extension reports one that still waits.
   next event re-sends the full summary.
 - **Privacy gate.** Hooks fire for every project on the workstation. The gate
   runs before any read of `transcript_path`, and the test suite includes a
-  non-allowlisted cwd fixture asserting zero network and zero spool writes.
+  non-allowlisted cwd fixture asserting zero network and zero spool writes for
+  a session with no state. A session that already reports sends only its
+  liveness from there (4.1 step 2).
 - **Missed `SessionEnd`.** Tolerated by `displayLiveness` ageing (4.3); the
-  only visible effect is `idle` instead of `ended` for up to 10 min. A
+  session shows as `idle`, then as `stale`, and never as `ended`. A
   QueueExecutor worker that dies (node reboot, OOM, eviction) never runs
   `runner finalize` either. When the executor's exit report gets `lost` back
   from the Work API, it sets `liveness: ended` on that run's `live`/`idle`
