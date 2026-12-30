@@ -112,19 +112,25 @@ data without session links. Job previews remain definition-only.
 
 ## Artifacts
 
-Artifacts (`/artifacts`) is in the Developer workspace, after Sessions. It is a
-list of pointers: a row opens the artifact in its own tool, never a Console
-viewer. Each row shows the artifact, tool, version, feedback, listening and
-public copy. The last links to the copy and says whether it was made from the
-current version ("Current", or "Out of date" with the version), and is blank
-without one. Rows with new feedback
-come first, then the most recently updated. The toolbar filters by new
-feedback, tool and public, and **Next page** follows the list's cursor. On a
-phone each row is two lines: the title, then tool, version, feedback and
-listening, then the public copy when there is one. A tool that sends no feedback shows "Not reported", never "None".
+Artifacts (`/artifacts`) is in the Developer workspace, after Sessions
+([`artifacts.html`](../../design/artifacts.html)). It is a list of pointers: a
+row opens the artifact in its own tool, never a Console viewer. A row shows the
+artifact, what made it (repository, then the session or Work title), the tool
+and version, and when it was updated, in Pacific time.
+
+**New feedback** is its own panel at the top. Only its rows say whether anyone
+is listening, and those with nobody listening come first with the page's one
+red label. The rest follow newest first, grouped by day, and mark only what is
+public: a link to the copy, which says when it was made from an older version.
+A quiet row never says that nobody listens or that its tool reports no
+feedback, because most rows would.
+
+The toolbar has two toggles, New feedback and Public, with their totals, and
+the tool; a phone shows all three. **Show 30 older** extends the list in place.
+On a phone a row is the title, then what made it, then tool, version and time.
 The meanings are in
 [artifacts.md](../artifacts.md#81-the-artifacts-page-new-feedback-and-listening).
-The External artifacts sections on other pages draw the same rows' feedback and
+The External artifacts sections on other pages say each row's feedback and
 listening.
 
 ## Settings

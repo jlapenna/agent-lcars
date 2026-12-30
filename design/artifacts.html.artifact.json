@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "artifacts.html",
+  "entry": "artifacts.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": ["html", "pdf", "zip"],
+  "createdAt": "2026-12-30T11:28:31.253Z",
+  "updatedAt": "2026-12-30T11:28:31.253Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}
