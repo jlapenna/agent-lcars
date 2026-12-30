@@ -128,7 +128,12 @@ export function ArtifactPreviewToggle({
   if (kind === 'other') return null;
 
   return (
-    <Box>
+    <Box
+      miw={0}
+      maw="100%"
+      w={open ? '100%' : undefined}
+      style={{ flexBasis: open ? '100%' : undefined }}
+    >
       <Anchor
         component="button"
         type="button"
