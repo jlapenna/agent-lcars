@@ -166,7 +166,7 @@ test.describe('audit regressions @design-audit', () => {
     });
   });
 
-  test('keeps tablet form fields at the shared touch minimum', async ({
+  test('keeps tablet form fields and navigation at the shared touch minimum', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 768, height: 900 });
@@ -177,6 +177,16 @@ test.describe('audit regressions @design-audit', () => {
     });
     await expect(repository).toBeVisible();
     expect((await repository.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    const navigation = page.locator('.console-header .lcars-nav-pill:visible');
+    await expect(navigation).toHaveCount(4);
+    expect(
+      await navigation.evaluateAll((links) =>
+        links.every((link) => {
+          const box = link.getBoundingClientRect();
+          return box.width >= 44 && box.height >= 44;
+        }),
+      ),
+    ).toBe(true);
   });
 });
 
