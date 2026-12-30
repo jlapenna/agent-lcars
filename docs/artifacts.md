@@ -823,10 +823,10 @@ viewer of its own for it, and a record with no `viewerUrl` does not open.
 
 **API.** `GET /api/work/v1/artifacts` rows are `ArtifactSummary` plus:
 
-| Field       | Values                        | Meaning                                                                           |
-| ----------- | ----------------------------- | --------------------------------------------------------------------------------- |
-| `feedback`  | `new`, `none`, `not-reported` | New human feedback, none since the last agent activity, or a tool that sends none |
-| `listening` | `watching`, `pending`, `none` | Read at request time from the stored event subscriptions on `watchKey`            |
+| Field       | Values                        | Meaning                                                                            |
+| ----------- | ----------------------------- | ---------------------------------------------------------------------------------- |
+| `feedback`  | `new`, `none`, `not-reported` | New human feedback, none since the last agent activity, or a tool that sends none  |
+| `listening` | `watching`, `pending`, `none` | Read at request time from the event subscriptions on `watchKey` and their sessions |
 
 With no owner filter it takes `feedback=new`, `provider=<slug>` (the tool),
 `public=true`, `limit` (default 20, at most 64) and `cursor`. Rows with new
@@ -854,8 +854,10 @@ retry keeps that time.
 
 **Listening** is `watching` when a subscription on the record's `watchKey` is
 active, `pending` when the only ones are still awaiting activation, and `none`
-otherwise, including a record with no `watchKey`. It is never copied onto the
-record.
+otherwise, including a record with no `watchKey`. A session with a recorded end
+is not listening, although its subscription stays until a delivery fails. A
+quiet session still is: it can be waiting at its prompt. It is never copied onto
+the record.
 
 **New feedback.** A tool sends feedback when its `watchKey` is
 `outline:doc:<uuid>` for a document an agent created, or an object-level hook
