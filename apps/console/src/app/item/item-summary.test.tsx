@@ -187,7 +187,7 @@ describe('WorkItemSummary', () => {
         'effective provider codex',
       );
       expect(screen.getByRole('status')).toHaveTextContent(
-        'requested by jlapenna at 2026-10-09T01:00:00Z',
+        'requested by jlapenna at Oct 8, 2026, 6:00 PM PDT',
       );
       expect(screen.getByRole('status').querySelector('time')).toHaveAttribute(
         'datetime',

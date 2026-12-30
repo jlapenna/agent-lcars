@@ -3,6 +3,7 @@
 import { Button } from '@mantine/core';
 import { type ReactNode, useState, useTransition } from 'react';
 
+import { PacificTime } from '../pacific-time';
 import type { deliveryProgress } from './delivery-progress';
 import { inspectDeployment } from './deployment-action';
 import { safeHttpUrl } from './safe-url';
@@ -92,14 +93,7 @@ export function Deployment({
         <div className="desk-proof" role="status">
           <strong>{result.state}</strong> · {descriptions[result.state]}{' '}
           {result.sha && <code>{result.sha.slice(0, 10)}</code>}{' '}
-          {result.at && (
-            <time dateTime={result.at}>
-              {new Date(result.at).toLocaleString('en-US', {
-                timeZone: 'UTC',
-                timeZoneName: 'short',
-              })}
-            </time>
-          )}{' '}
+          {result.at && <PacificTime value={result.at} />}{' '}
           {href && (
             <a href={href} target="_blank" rel="noreferrer">
               Deployment evidence ↗

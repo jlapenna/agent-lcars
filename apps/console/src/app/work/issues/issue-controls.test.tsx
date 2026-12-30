@@ -52,7 +52,7 @@ describe('RunIssue', () => {
       </MantineProvider>,
     );
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Run source' })).toBeEnabled();
   });
 
   it('binds a new session to one GitHub Run command and its retries', async () => {
@@ -70,7 +70,7 @@ describe('RunIssue', () => {
         />
       </MantineProvider>,
     );
-    const run = screen.getByRole('button', { name: 'Run' });
+    const run = screen.getByRole('button', { name: 'Run source' });
     const fresh = screen.getByRole('checkbox', { name: /Start a new session/ });
     await act(async () => {
       fireEvent.click(run);
@@ -116,7 +116,7 @@ describe('RunIssue', () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Run source' }));
     });
 
     await waitFor(() =>
@@ -147,7 +147,7 @@ describe('RunIssue', () => {
     );
 
     expect(screen.getByLabelText('Target repository')).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Run source' })).toBeDisabled();
 
     rerender(
       <MantineProvider>
@@ -160,7 +160,7 @@ describe('RunIssue', () => {
     );
 
     expect(screen.queryByLabelText('Target repository')).toBeNull();
-    const runButton = screen.getByRole('button', { name: 'Run' });
+    const runButton = screen.getByRole('button', { name: 'Run source' });
     expect(runButton).toBeEnabled();
 
     await act(async () => {
@@ -193,7 +193,7 @@ describe('RunIssue', () => {
     );
 
     expect(screen.queryByLabelText('Target repository')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Run source' })).toBeEnabled();
 
     rerender(
       <MantineProvider>
@@ -207,11 +207,11 @@ describe('RunIssue', () => {
 
     const repoSelect = screen.getByLabelText('Target repository');
     expect(repoSelect).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Run source' })).toBeDisabled();
 
     fireEvent.change(repoSelect, { target: { value: 'jlapenna/homelab' } });
     expect(repoSelect).toHaveValue('jlapenna/homelab');
-    const runButton = screen.getByRole('button', { name: 'Run' });
+    const runButton = screen.getByRole('button', { name: 'Run source' });
     expect(runButton).toBeEnabled();
 
     await act(async () => {

@@ -3,8 +3,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   formatCompactRelativeTime,
   formatCost,
+  formatPacificTime,
   formatRelativeTime,
 } from './format';
+
+describe('Pacific operator timestamps', () => {
+  it('keeps the local date and winter zone when UTC falls on the following day', () => {
+    expect(formatPacificTime('2026-12-16T05:39:00Z')).toBe(
+      'Dec 15, 2026, 9:39 PM PST',
+    );
+  });
+  it('uses daylight time in summer', () => {
+    expect(formatPacificTime('2026-07-15T19:30:00Z')).toBe(
+      'Jul 15, 2026, 12:30 PM PDT',
+    );
+  });
+});
 
 describe('relative deadlines', () => {
   beforeEach(() => {

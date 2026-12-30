@@ -376,3 +376,62 @@ tbody tr:hover {
     font: 400 var(--text-sm)/var(--leading-body) var(--f-body);
   }
 }
+
+/* Actual evidence viewports, rather than an outer wrapper, own keyboard scroll. */
+.lcars-scroll {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow: auto;
+}
+.lcars-scroll[data-overflow] {
+  padding-block: var(--space-1);
+}
+.lcars-scroll:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+.lcars-scroll-hint {
+  margin-block: var(--space-1);
+  color: var(--ink-dim);
+  font-size: var(--text-sm);
+}
+.lcars-scroll > table:has(thead th:nth-child(5)) {
+  min-inline-size: 42rem;
+}
+.lcars-inline-links a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.lcars-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.lcars-choice > input {
+  flex: none;
+}
+@media (width < 64em), (pointer: coarse) {
+  :root {
+    --control-h: var(--target-min);
+    --control-h-lg: var(--target-min);
+    --control-h-sm: var(--target-min);
+  }
+  :is(
+    button,
+    select,
+    input:not([type='checkbox']):not([type='radio']),
+    summary,
+    .lcars-choice
+  ) {
+    min-block-size: var(--target-min);
+  }
+  :is(button, summary) {
+    min-inline-size: var(--target-min);
+  }
+  label:has(> :is(input[type='checkbox'], input[type='radio'])) {
+    min-block-size: var(--target-min);
+    align-content: center;
+  }
+}

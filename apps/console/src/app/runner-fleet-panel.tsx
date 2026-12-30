@@ -56,6 +56,7 @@ function Slots({
   return (
     <div
       className="ops-slots"
+      role="img"
       aria-label={`${busy} busy, ${idle} idle, ${pending} pending${max !== undefined ? ` of ${max}` : ''}`}
     >
       {squares.slice(0, SLOT_LIMIT).map((state, i) => (

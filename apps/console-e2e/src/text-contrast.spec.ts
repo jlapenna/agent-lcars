@@ -7,6 +7,7 @@ import {
 
 import { E2E_CLI_SESSION_IDS, usePopulatedFixtures } from './seed';
 import { setE2eAdminUser } from './util/e2e-test-utils';
+import { contrastFailures } from './util/text-contrast';
 
 /**
  * Every visible text node must clear WCAG AA against the background actually
@@ -42,113 +43,6 @@ const ROUTES = [
 ] as const;
 
 const SCHEMES = ['dark', 'light'] as const;
-
-interface Failure {
-  text: string;
-  ratio: number;
-  required: number;
-  fontSize: number;
-  foreground: string;
-  background: string;
-  selector: string;
-}
-
-async function contrastFailures(page: Page): Promise<Failure[]> {
-  return page.evaluate(() => {
-    // Computed colours arrive in two serialisations: `rgb(r g b)` on 0-255,
-    // and `color(srgb r g b)` on 0-1 whenever the value came from
-    // `color-mix()`. Reading the second as 0-255 makes every tinted surface
-    // look near-black and manufactures failures.
-    const parse = (value: string): number[] => {
-      const parts = (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
-      if (parts.length < 3) return [0, 0, 0];
-      return /^color\(/.test(value)
-        ? parts.map((channel) => Math.round(channel * 255))
-        : parts;
-    };
-    const alphaOf = (value: string): number => {
-      const parts = value.match(/[\d.]+/g) ?? [];
-      return parts.length > 3 ? Number(parts[3]) : 1;
-    };
-    const over = (fg: number[], alpha: number, bg: number[]): number[] =>
-      fg.map((channel, i) => Math.round(channel * alpha + bg[i] * (1 - alpha)));
-
-    // Composite every translucent layer down to an opaque colour. A
-    // blockquote tinted `rgba(96,112,138,0.07)` is 7% grey over what is under
-    // it; treating any non-zero alpha as opaque compares text against solid
-    // grey-6 and invents failures.
-    const backgroundBehind = (element: Element): number[] => {
-      const layers: Array<[number[], number]> = [];
-      let node: Element | null = element;
-      while (node && node !== document.documentElement) {
-        const colour = getComputedStyle(node).backgroundColor;
-        const alpha = colour ? alphaOf(colour) : 0;
-        if (colour && alpha > 0) {
-          if (alpha >= 0.999) {
-            return layers.reduceRight(
-              (bg, [fg, a]) => over(fg, a, bg),
-              parse(colour),
-            );
-          }
-          layers.push([parse(colour), alpha]);
-        }
-        node = node.parentElement;
-      }
-      return layers.reduceRight(
-        (bg, [fg, a]) => over(fg, a, bg),
-        parse(getComputedStyle(document.body).backgroundColor),
-      );
-    };
-
-    const luminance = (rgb: number[]): number => {
-      const [r, g, b] = rgb.map((channel) => {
-        const c = channel / 255;
-        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const ratioOf = (a: number[], b: number[]): number => {
-      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-      return (hi + 0.05) / (lo + 0.05);
-    };
-
-    const failures = [];
-    for (const element of document.querySelectorAll('*')) {
-      const text = [...element.childNodes]
-        .filter((node) => node.nodeType === Node.TEXT_NODE)
-        .map((node) => node.textContent?.trim() ?? '')
-        .join(' ')
-        .trim();
-      if (text.length < 2) continue;
-
-      const style = getComputedStyle(element);
-      if (style.visibility === 'hidden' || style.display === 'none') continue;
-      if (Number.parseFloat(style.opacity) < 0.5) continue;
-      const box = element.getBoundingClientRect();
-      if (box.width < 4 || box.height < 4) continue;
-
-      const fontSize = Number.parseFloat(style.fontSize);
-      const weight = Number.parseInt(style.fontWeight, 10) || 400;
-      // WCAG "large text": >= 24px, or >= 18.66px bold.
-      const large = fontSize >= 24 || (fontSize >= 18.66 && weight >= 700);
-      const required = large ? 3 : 4.5;
-      const ratio = ratioOf(parse(style.color), backgroundBehind(element));
-
-      if (ratio < required) {
-        failures.push({
-          text: text.slice(0, 40),
-          ratio: Number(ratio.toFixed(2)),
-          required,
-          fontSize: Math.round(fontSize),
-          foreground: style.color,
-          background: `rgb(${backgroundBehind(element).join(', ')})`,
-          selector: element.className.toString().slice(0, 40),
-        });
-      }
-    }
-    return failures;
-  });
-}
 
 async function seedContrastRoute(request: APIRequestContext, name: string) {
   if (

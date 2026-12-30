@@ -26,7 +26,6 @@ import { ToolbarFoldToggle } from './console-toolbar';
 import { DecisionRow } from './decision-row';
 import { DecisionTrajectory } from './decision-trajectory';
 import { DecisionSlaMeta } from './decision-waiting';
-import { formatAbsoluteLocal } from './format';
 import {
   type InboxCard,
   inboxCardAgent,
@@ -48,6 +47,7 @@ import {
 } from './inbox-filter';
 import { InboxMobileCommandDeck } from './inbox-mobile-command-deck';
 import { NativeDecisionDetail } from './native-decision';
+import { PacificTime } from './pacific-time';
 import { PersistedDetails } from './persisted-details';
 import { actionTypeMeta, INBOX_FILTER_REASONS } from './queue-reason';
 import { RelativeTime } from './relative-time';
@@ -789,10 +789,7 @@ export function QueueWorkspace({
                           size="xs"
                           c="dimmed"
                         >
-                          Until{' '}
-                          <time dateTime={entry.expiresAt}>
-                            {formatAbsoluteLocal(entry.expiresAt)}
-                          </time>
+                          Until <PacificTime value={entry.expiresAt} />
                         </Text>
                       </Text>
                       <Button

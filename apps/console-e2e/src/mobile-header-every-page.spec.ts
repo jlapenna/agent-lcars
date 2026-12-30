@@ -20,6 +20,7 @@ const TABLET_VIEWPORT = { width: 768, height: 1024 } as const;
    bug lived in the gap between them. */
 const DESKTOP_VIEWPORTS = [
   { width: 768, height: 1024 },
+  { width: 820, height: 900 },
   { width: 1024, height: 800 },
   { width: 1280, height: 900 },
 ] as const;
@@ -120,8 +121,18 @@ async function expectOneSharedMobileHeader(page: Page, current: string) {
     return {
       outsideFrame: controls.some(
         (box) =>
-          box.top < bounds.top + arm + 4 || box.bottom > bounds.bottom - 4,
+          box.top < bounds.top + arm + 4 ||
+          box.bottom > bounds.bottom - 4 ||
+          box.left < bounds.left ||
+          box.right > bounds.right,
       ),
+      clippedText: Array.from(
+        element.querySelectorAll(
+          '.lcars-header-title, .console-live-status--compact',
+        ),
+      )
+        .filter((node) => node.getBoundingClientRect().width > 0)
+        .some((node) => node.scrollWidth > node.clientWidth + 1),
       overlapping: controls.some((box, index) =>
         controls
           .slice(index + 1)
@@ -152,6 +163,10 @@ async function expectOneSharedMobileHeader(page: Page, current: string) {
   }
 
   expect(geometry.outsideFrame).toBe(false);
+  expect(
+    geometry.clippedText,
+    'The full title and freshness must remain readable',
+  ).toBe(false);
   expect(geometry.overlapping).toBe(false);
   await expect(page.locator('.console-page-content')).toHaveCSS(
     'padding-top',
@@ -180,8 +195,26 @@ async function expectOneSharedMobileHeader(page: Page, current: string) {
   const widths = await page.evaluate(() => ({
     document: document.documentElement.scrollWidth,
     viewport: window.innerWidth,
+    overflowing: Array.from(document.querySelectorAll('body *'))
+      .filter(
+        (element) =>
+          element.children.length === 0 &&
+          element.getBoundingClientRect().width > 0 &&
+          element.getBoundingClientRect().right > innerWidth + 1,
+      )
+      .map((element) => ({
+        tag: element.tagName,
+        class: element.className,
+        text: element.textContent?.slice(0, 90),
+        right: element.getBoundingClientRect().right,
+        width: element.getBoundingClientRect().width,
+      }))
+      .slice(-15),
   }));
-  expect(widths.document).toBeLessThanOrEqual(widths.viewport);
+  expect(
+    widths.document,
+    JSON.stringify(widths.overflowing),
+  ).toBeLessThanOrEqual(widths.viewport);
 }
 
 /* The three-dots overflow menu is the one constant control in the header's
@@ -229,6 +262,38 @@ const WORK_SUBPAGES = [
 usePopulatedFixtures();
 
 test.describe('shared mobile header on every console page and view @mobile-layout', () => {
+  for (const width of [820, 1280]) {
+    test(`keeps Bridge content reachable in a ${width}px by 236px window`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 236 });
+      await setE2eAdminUser(page);
+      await page.goto('/');
+      await expectOneSharedMobileHeader(page, 'deck');
+      const skip = page.getByRole('link', {
+        name: 'Skip to content',
+        exact: true,
+      });
+      await skip.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('main')).toBeFocused();
+      await expect(page.getByRole('main')).toBeInViewport();
+    });
+  }
+
+  test('keeps the fallback-font Bridge header inside its frame', async ({
+    page,
+  }) => {
+    await page.route('**/*.woff2', (route) => route.abort());
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await setE2eAdminUser(page);
+    await page.goto('/');
+    await expectOneSharedMobileHeader(page, 'deck');
+    await expect(
+      page.getByRole('heading', { name: 'Bridge', exact: true }),
+    ).toBeInViewport();
+  });
+
   for (const width of [768, 1024, 1280]) {
     test(`keeps New work in the header from ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });

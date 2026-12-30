@@ -1,6 +1,8 @@
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
+import { DataTable } from './data-table';
+
 interface MdastNode {
   type: string;
   value?: string;
@@ -76,8 +78,29 @@ export function ConsoleMarkdown({
   return (
     <div className="lcars-markdown">
       <ReactMarkdown
-        components={
-          httpsOnly
+        components={{
+          /* eslint-disable jsx-a11y/no-noninteractive-tabindex -- These named regions are the actual horizontal scrollports and need keyboard focus. */
+          pre: ({ children: content }) => (
+            <pre
+              role="region"
+              aria-label="Code block; scroll sideways for more"
+              tabIndex={0}
+            >
+              {content}
+            </pre>
+          ),
+          table: ({ children: content }) => (
+            <div
+              className="lcars-markdown__table-scroll"
+              role="region"
+              aria-label="Table; scroll sideways for more"
+              tabIndex={0}
+            >
+              <DataTable>{content}</DataTable>
+            </div>
+          ),
+          /* eslint-enable jsx-a11y/no-noninteractive-tabindex */
+          ...(httpsOnly
             ? {
                 a: ({ href, children: label, ...props }) =>
                   href ? (
@@ -88,8 +111,8 @@ export function ConsoleMarkdown({
                     <>{label}</>
                   ),
               }
-            : undefined
-        }
+            : {}),
+        }}
         disallowedElements={hideImages ? ['img'] : undefined}
         remarkPlugins={[remarkGfm, remarkDropHtmlComments]}
         urlTransform={httpsOnly ? safeHttpsUrlTransform : undefined}

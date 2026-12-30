@@ -4,6 +4,7 @@ import { ArtifactList } from '@/components/artifact-list';
 import type { CatalogJob, JobOccurrence } from '@/lib/repository-job-store';
 
 import { StateMark } from '../../ops-primitives';
+import { PacificTime } from '../../pacific-time';
 import { JobRunTimeline } from './job-run-timeline';
 import styles from './jobs.module.css';
 
@@ -86,12 +87,7 @@ export function RunResult({
         <div>
           <dt>Requested</dt>
           <dd>
-            <time dateTime={occurrence.createdAt}>
-              {new Date(occurrence.createdAt).toLocaleString('en-US', {
-                timeZone: 'UTC',
-                timeZoneName: 'short',
-              })}
-            </time>
+            <PacificTime value={occurrence.createdAt} />
           </dd>
         </div>
         <div>

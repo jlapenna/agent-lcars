@@ -31,23 +31,29 @@ function BreakdownRows({
   title,
   label,
   rows,
+  remaining = false,
 }: {
+  remaining?: boolean;
   title: string;
   label: string;
   rows: SpendBreakdown[];
 }) {
   return (
     <>
-      <DataTable minWidth={600} visibleFrom="sm">
+      <DataTable
+        minWidth={720}
+        visibleFrom="sm"
+        scrollLabel={`${label} cost rows${remaining ? ' (remaining)' : ''}`}
+      >
         <TableThead>
           <TableTr>
             <TableTh>{label}</TableTh>
-            <TableTh>Sessions</TableTh>
-            <TableTh>Reported</TableTh>
-            <TableTh>Estimated</TableTh>
-            <TableTh>Unpriced</TableTh>
-            <TableTh>Merged PRs</TableTh>
-            <TableTh>Cost / merged PR</TableTh>
+            <TableTh className="data-table__num">Sessions</TableTh>
+            <TableTh className="data-table__num">Reported</TableTh>
+            <TableTh className="data-table__num">Estimated</TableTh>
+            <TableTh className="data-table__num">Unpriced</TableTh>
+            <TableTh className="data-table__num">Merged PRs</TableTh>
+            <TableTh className="data-table__num">Cost / merged PR</TableTh>
           </TableTr>
         </TableThead>
         <TableTbody>
@@ -92,6 +98,7 @@ function Breakdown({
         data-testid="spend-breakdown-remainder"
       >
         <BreakdownRows
+          remaining
           title={`${title} (remaining)`}
           label={label}
           rows={rows.slice(TOP_ROWS)}

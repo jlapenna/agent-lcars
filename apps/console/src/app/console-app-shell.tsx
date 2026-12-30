@@ -24,7 +24,11 @@ import { ConsolePageShell } from './console-page-shell';
 function ConsoleRail({ area }: { area: ConsoleArea }) {
   return (
     <>
-      <div className="lcars-rail-head">
+      <div
+        className="lcars-rail-head"
+        role="complementary"
+        aria-label="Console identity"
+      >
         <Link
           href={CONSOLE_DESTINATIONS[area][0].href}
           prefetch={false}

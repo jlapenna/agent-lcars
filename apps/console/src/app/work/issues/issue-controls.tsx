@@ -181,7 +181,7 @@ export function RunIssue({
             })
           }
         >
-          Run
+          Run source
         </Button>
       </Group>
       {error ? (

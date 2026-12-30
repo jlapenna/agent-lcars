@@ -7,6 +7,21 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['minute', 60],
 ];
 
+const pacificTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+
+/** The same readable instant on the server and client, with its Pacific zone. */
+export function formatPacificTime(iso: string): string {
+  return pacificTime.format(new Date(iso));
+}
+
 // Client callers also import non-Intl helpers from this module.
 let rtf: Intl.RelativeTimeFormat | undefined;
 
@@ -77,12 +92,9 @@ export function formatAbsoluteLocal(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** "Dec 28, 2026, 9:47 AM" in the runtime's time zone: client only. */
+/** A readable start time with an explicit Pacific zone. */
 export function formatStartTime(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  return formatPacificTime(iso);
 }
 
 /** Compact duration for run rows: "42s", "4m 32s", "1h 12m". */

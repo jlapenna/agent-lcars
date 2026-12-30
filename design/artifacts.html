@@ -385,6 +385,7 @@ tbody tr:hover {
   }
 }
 
+
 </style>
 <style>
 /* ==== Console frame, as in fleet-console.html ==== */
@@ -506,7 +507,7 @@ thead + tbody .day th { padding-top: var(--space-3); }
   .day, .day th { display: block; }
   /* A separator hangs in the gap before its item, so one at the start of a
      line falls outside the row and is clipped. */
-  .row { display: flex; flex-wrap: wrap; column-gap: var(--space-3); overflow-x: clip; padding: var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); }
+  .row { display: flex; flex-wrap: wrap; column-gap: var(--space-3); padding: var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); }
   .row td, .row td.time { padding: 0; border: 0; text-align: left; }
   .row td:is(.title, .from, .loud) { flex: 0 0 100%; }
   .row td.title { line-height: 1.4; font-size: var(--text-lg); }
@@ -514,7 +515,7 @@ thead + tbody .day th { padding-top: var(--space-3); }
   .row td.status:empty { display: none; }
   .row td.status:not(.loud) { order: 1; }
   .row td:is(.time, .status:not(.loud)) { position: relative; }
-  .row td:is(.time, .status:not(.loud))::before { content: "·"; position: absolute; right: 100%; width: var(--space-3); text-align: center; }
+  .row td:is(.time, .status:not(.loud))::before { content: none; }
   .status > * { margin-right: 0; }
   .loud > * { margin-right: var(--space-3); }
   .older { flex-wrap: wrap; }
@@ -567,6 +568,33 @@ thead + tbody .day th { padding-top: var(--space-3); }
 .mock select { min-height: var(--target-min); font-size: var(--text-lg); }
 .toast { position: fixed; z-index: 20; left: 50%; bottom: var(--space-4); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: var(--space-3) var(--space-4); background: var(--surface-raised); border: 1px dashed var(--control-border); font-size: var(--text-md); }
 .toast:empty { display: none; }
+/* Shared header behavior; the artifact list, grouping and provenance stay intact. */
+.title-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; }
+.title-row h1 { min-width: 0; overflow-wrap: anywhere; white-space: normal; line-height: var(--leading-tight); }
+.utilities { flex-shrink: 0; min-width: max-content; }
+.header-freshness { margin-top: var(--space-2); color: var(--ink-dim); font: 400 var(--text-sm)/var(--leading-body) var(--f-mono); overflow-wrap: anywhere; }
+.header-freshness time { display: inline-block; }
+.menu { max-width: calc(100vw - 32px); max-height: 70dvh; overflow-y: auto; }
+.menu .menu-new-work { display: none; }
+.row td { min-width: 0; }
+#new-work-dialog { box-sizing: border-box; margin: 0; border: 0; padding: var(--space-4); background: var(--surface); color: var(--ink); width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; }
+#new-work-form { max-width: 56rem; margin: auto; display: grid; gap: var(--space-4); }
+#new-work-form label { display: grid; gap: var(--space-2); min-width: 0; }
+#new-work-form :is(textarea,select) { box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--target-min); padding: var(--space-3); font: 400 var(--text-lg)/var(--leading-body) var(--f-body); border: 1px solid var(--control-border); border-radius: 0; color: var(--ink); background: var(--surface); }
+#new-work-description { height: 40dvh; resize: vertical; }
+.dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+#new-work-form > .btn { justify-self: start; min-height: var(--target-min); }
+@media (width < 64em), (pointer: coarse) {
+ :is(button,select,summary) { min-height: var(--target-min); min-width: var(--target-min); }
+ .header::before { bottom: 0; height: auto; }
+}
+@media (width < 48em) {
+ #new-work { display: none; }
+ .menu .menu-new-work { display: flex; }
+ .title-row { gap: var(--space-2); }
+ .header-freshness { margin-left: 0; padding-block: var(--space-2); }
+ .strip { display: none; }
+}
 </style>
 </head>
 <body data-accent="gold">
@@ -583,19 +611,19 @@ thead + tbody .day th { padding-top: var(--space-3); }
 
 <div class="page">
   <aside class="rail-head" aria-label="Agent LCARS"><div class="rail-brand">Agent<br>LCARS</div></aside>
-  <div class="rail-body" aria-hidden="true">
+  <aside class="rail-body" aria-label="Workspace readouts">
     <div class="rail-block queue"><b>03</b><span>Queue depth</span></div>
     <div class="rail-block fill"><b>21</b><span>Merged · 24h</span></div>
     <div class="rail-block end"><b>2026.364</b></div>
-  </div>
+  </aside>
 
   <header class="header" data-od-id="console-header">
     <div class="arm" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="title-row">
       <h1 data-od-id="page-title">Artifacts</h1>
       <div class="utilities">
-        <div class="sync">Loaded 9:41 AM</div>
-        <button class="btn btn-primary" type="button" data-sim="open the New work form" data-od-id="new-work">New work</button>
+
+        <button class="btn btn-primary" type="button" id="new-work" data-od-id="new-work" aria-haspopup="dialog">New work</button>
         <button class="btn btn-secondary refresh" type="button" aria-label="Refresh" data-sim="reload the list">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 5v3h3M4 13a8 8 0 0 0 14.9 3.9M20 19v-3h-3"/></svg><span>Refresh</span>
         </button>
@@ -604,14 +632,17 @@ thead + tbody .day th { padding-top: var(--space-3); }
         </button>
         <div class="av" role="img" aria-label="Signed in as operator">OP</div>
         <div class="menu" id="menu" hidden>
+          <button type="button" id="menu-new-work" class="menu-new-work" data-od-id="menu-new-work" aria-haspopup="dialog">New work</button>
           <nav class="phone" aria-label="Destinations">
             <a href="#" data-sim="open Work">Work</a><a href="#" data-sim="open Inbox">Inbox</a><a href="#" data-sim="open Sessions">Sessions</a><a href="#" aria-current="page">Artifacts</a><a href="#" data-sim="open Diagnostics">Diagnostics</a>
           </nav>
+          <button type="button" id="scheme-toggle">Switch to light mode</button>
           <button type="button" id="density" aria-pressed="false">Compact tables <span>Off</span></button>
           <a href="#" data-sim="open Settings">Settings</a>
         </div>
       </div>
     </div>
+    <div class="header-freshness">Snapshot · loaded <time datetime="2026-12-30T09:41:00-08:00">9:41 AM PST</time></div>
     <div class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     <nav class="nav" aria-label="Destinations" data-od-id="destination-rail">
       <span>Developer</span>
@@ -621,7 +652,7 @@ thead + tbody .day th { padding-top: var(--space-3); }
       <a href="#" data-accent="gold" aria-current="page"><small>04</small>Artifacts</a>
       <a href="#" class="switch" data-sim="open Diagnostics">Diagnostics →</a>
     </nav>
-    <div class="strip">03 queue&nbsp;· 21 merged 24h&nbsp;· loaded 9:41 AM</div>
+    <div class="strip">03 queue&nbsp;· 21 merged 24h&nbsp;· loaded 9:41 AM PST</div>
   </header>
 
   <main class="body" id="main-content" tabindex="-1">
@@ -635,6 +666,7 @@ thead + tbody .day th { padding-top: var(--space-3); }
     </section>
   </main>
 </div>
+<dialog id="new-work-dialog" aria-labelledby="new-work-title" data-od-id="new-work-dialog"><form method="dialog" id="new-work-form"><div class="dialog-heading"><h2 id="new-work-title">New work</h2><button class="btn btn-secondary" value="close" formnovalidate>Close</button></div><p id="new-work-context">Editable draft · simulated</p><label for="new-work-description">Description<textarea id="new-work-description" required autofocus></textarea></label><label for="new-work-repository">Repository<select id="new-work-repository"></select></label><button class="btn btn-primary" value="start">Start work</button><p class="dim">Local prototype · no work will be submitted.</p></form></dialog>
 <div class="toast" role="status" id="toast"></div>
 
 <script>
@@ -695,7 +727,7 @@ const ROWS = [
       { fb: tool === 'labels' || tool === 'garage' ? 'na' : 'none', ear: i % 11 === 3 ? 'no' : 'yes', pub: tool === 'outline' && i % 60 === 21 ? 1 : undefined }]);
   }
 })();
-const DATA = ROWS.map(([title, tool, v, day, time, repo, from, o = {}]) => ({ title, tool, v, day, time, repo, from, fb: 'none', ear: 'yes', ...o }));
+const DATA = ROWS.map(([title, tool, v, day, time, repo, from, o = {}], index) => ({ id: `artifact-${index + 1}`, title, tool, v, day, time, repo, from, fb: 'none', ear: 'yes', ...o }));
 
 const PAGE = 30, $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -717,8 +749,9 @@ function status(a) {
 }
 /* A no-break space keeps each " · " at the end of its line, never the start. */
 const text = (s) => esc(s).replaceAll(' · ', '\u00a0· ');
-const row = (a, lit) => `<tr class="row" role="row"><td class="title" role="cell"><a class="open" href="#" data-sim="open “${esc(a.title)}” in ${TOOLS[a.tool]}">${text(a.title)}</a></td><td class="status${/class="(unheard|copy)/.test(status(a)) ? ' loud' : ''}" role="cell">${status(a)}</td><td class="from" role="cell">${text(`${a.repo} · ${a.from}`)}</td><td class="tool" role="cell">${TOOLS[a.tool]} v${a.v}</td><td class="time" role="cell">${lit ? `${a.day ? `${dayName(a.day)} ` : ''}${a.time}` : a.time}</td></tr>`;
-const table = (label, body, hideHead) => `<table role="table" aria-label="${label}"><colgroup><col><col class="c-status"><col class="c-from"><col class="c-tool"><col class="c-time"></colgroup><thead role="rowgroup"${hideHead ? ' class="sr-only"' : ''}><tr role="row"><th role="columnheader">Artifact</th><th role="columnheader">${hideHead ? 'Status' : 'Public'}</th><th role="columnheader">Made by</th><th role="columnheader">Tool</th><th role="columnheader" class="time">Updated</th></tr></thead>${body}</table>`;
+const artifactInstant = (a) => { const [,h,m,p] = a.time.match(/(\d+):(\d+) (.)/); const d = new Date(Date.UTC(2026,11,30-a.day,(+h % 12)+(p === 'P' ? 12 : 0)+8,+m)); return d.toISOString(); };
+const row = (a, lit) => `<tr class="row" role="row" data-od-id="${a.id}"><td class="title" role="cell"><a class="open" href="#" data-sim="open “${esc(a.title)}” in ${TOOLS[a.tool]}">${text(a.title)}</a></td><td class="status${/class="(unheard|copy)/.test(status(a)) ? ' loud' : ''}" role="cell">${status(a)}</td><td class="from" role="cell">${text(`${a.repo} · ${a.from}`)}</td><td class="tool" role="cell">${TOOLS[a.tool]} v${a.v}</td><td class="time" role="cell"><time datetime="${artifactInstant(a)}" title="${dayName(a.day)} ${a.time} PST">${lit ? `${a.day ? `${dayName(a.day)} ` : ''}${a.time}` : a.time}</time></td></tr>`;
+const table = (label, body, hideHead) => `<table role="table" aria-label="${label}"><colgroup><col><col class="c-status"><col class="c-from"><col class="c-tool"><col class="c-time"></colgroup><thead role="rowgroup"${hideHead ? ' class="sr-only"' : ''}><tr role="row"><th role="columnheader">Artifact</th><th role="columnheader">${hideHead ? 'Listening' : 'Public'}</th><th role="columnheader">Made by</th><th role="columnheader">Tool</th><th role="columnheader" class="time">Updated · Pacific</th></tr></thead>${body}</table>`;
 const message = (title, text, id, label, cls = '') => `<div class="panel message ${cls}" role="status"><h2>${title}</h2>${text ? `<p>${text}</p>` : ''}<button class="btn btn-secondary" type="button" id="${id}">${label}</button></div>`;
 
 function render() {
@@ -729,7 +762,7 @@ function render() {
   $('#f-new').setAttribute('aria-pressed', filter.fresh);
   $('#f-public').setAttribute('aria-pressed', filter.pub);
   $('#f-tool').value = filter.tool;
-  if (failed) { $('#content').innerHTML = message('Could not load artifacts', 'The server did not answer.', 'retry', 'Try again', 'failed'); return; }
+  if (failed) { $('#content').innerHTML = message('Could not load artifacts', 'This view could not be loaded. Error ID: DEMO-ARTIFACTS.', 'retry', 'Try again', 'failed'); return; }
 
   const hits = all.filter((a) => (!filter.fresh || a.fb === 'new') && (!filter.pub || isPublic(a)) && (!filter.tool || a.tool === filter.tool));
   if (!hits.length) { $('#content').innerHTML = message('Nothing matches', '', 'clear', 'Clear filters'); return; }
@@ -756,7 +789,7 @@ function say(text) { $('#toast').textContent = text; clearTimeout(timer); timer 
 function setState(next) {
   state = next; shown = PAGE;
   Object.assign(filter, next === 'nomatch' ? { fresh: true, pub: false, tool: 'labels' } : { fresh: false, pub: false, tool: '' });
-  $('#state').value = next; history.replaceState(null, '', '#' + next); render();
+  $('#state').value = next; try { history.replaceState(null, '', '#' + next); } catch {} render();
 }
 function change(patch) { Object.assign(filter, patch); shown = PAGE; render(); }
 function menu(open) { $('#menu').hidden = !open; $('#menu-btn').setAttribute('aria-expanded', open); }
@@ -784,6 +817,17 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#menu').hidden) { menu(false); $('#menu-btn').focus(); } });
 const start = location.hash.slice(1);
 setState(['quiet', 'nomatch', 'failed'].includes(start) ? start : 'ordinary');
+
+const createDialog = $('#new-work-dialog');
+let createReturnFocus;
+$('#new-work-repository').innerHTML = [...new Set(DATA.map(a=>a.repo))].map(repo=>`<option>${esc(repo)}</option>`).join('');
+for(const id of ['new-work','menu-new-work']) $('#'+id).addEventListener('click', () => {
+ createReturnFocus = id==='menu-new-work' ? $('#menu-btn') : $('#new-work');
+ menu(false); createDialog.showModal(); $('#new-work-description').focus();
+});
+createDialog.addEventListener('close', () => { if(createDialog.returnValue==='start') say('Simulated: work queued locally. No backend request sent.'); (innerWidth<768 ? $('#menu-btn') : createReturnFocus).focus(); });
+$('#scheme-toggle').onclick=()=>{ const light=document.documentElement.dataset.mantineColorScheme!=='light';document.documentElement.dataset.mantineColorScheme=light?'light':'dark';$('#scheme-toggle').textContent=`Switch to ${light?'dark':'light'} mode`; };
+matchMedia('(min-width:48em)').addEventListener('change',()=>{ if(document.activeElement=== $('#menu-new-work')) {menu(false);$('#new-work').focus();} });
 </script>
 </body>
 </html>

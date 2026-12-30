@@ -5,6 +5,7 @@ import { useState, useTransition } from 'react';
 
 import type { EffectiveReviewPolicy } from '@/lib/review-policy';
 
+import { PacificTime } from '../pacific-time';
 import { useHydrated } from '../use-hydrated';
 import { saveReviewPolicy } from './review-policy-actions';
 
@@ -80,9 +81,14 @@ export function ReviewPolicyForm({
     >
       <Stack gap="sm">
         <Text size="sm">
-          {policy.updatedBy
-            ? `Revision ${policy.revision} saved by ${policy.updatedBy} at ${policy.updatedAt}.`
-            : 'Revision 0. Using App Hosting rollout defaults.'}
+          {policy.updatedBy ? (
+            <>
+              Revision {policy.revision} saved by {policy.updatedBy} at{' '}
+              <PacificTime value={policy.updatedAt} />.
+            </>
+          ) : (
+            'Revision 0. Using App Hosting rollout defaults.'
+          )}
         </Text>
         <Text size="sm">
           Effective policy currently has automatic code reviews{' '}

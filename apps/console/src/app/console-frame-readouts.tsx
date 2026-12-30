@@ -106,7 +106,7 @@ function useRailFigures(area: ConsoleArea) {
 export function RailReadouts({ area }: { area: ConsoleArea }) {
   const { blocks, now } = useRailFigures(area);
   return (
-    <div className="lcars-rail-body" aria-label="Fleet readouts" role="group">
+    <div className="lcars-rail-body" aria-label="Fleet readouts" role="region">
       {blocks.map((block) => (
         <div
           key={block.key}
@@ -147,8 +147,8 @@ export function ReadoutStrip({ area }: { area: ConsoleArea }) {
   return (
     <div
       className="lcars-readout-strip"
+      role="region"
       aria-label="Fleet readouts, compact"
-      role="group"
       data-figures={maintainer && area === 'Diagnostics' ? '' : undefined}
     >
       {now ? (
@@ -205,8 +205,15 @@ export function RailEnvironment() {
   );
 }
 
+const headerClock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles',
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+  timeZoneName: 'short',
+});
 function clockTime(at: number): string {
-  return new Date(at).toLocaleTimeString('en-GB', { hour12: false });
+  return headerClock.format(at);
 }
 
 /** "■ LIVE · synced 14:32:08" for routes with a live stream; otherwise the
@@ -216,7 +223,7 @@ export function ConsoleLiveStatus({
   compact = false,
 }: {
   dataAt?: string;
-  /** One line under the title where the header's sync block does not fit
+  /** A full-width line below the title where the header's sync block does not fit
    * (below 80em): the same status, without the refresh hint. */
   compact?: boolean;
 } = {}) {
@@ -280,13 +287,14 @@ export function ConsoleLiveStatus({
       ) : at !== undefined ? (
         <span>
           {' · '}
-          {mode === undefined ? 'loaded' : 'synced'} {clockTime(at)}
+          {mode === undefined ? 'loaded' : 'synced'}{' '}
+          <time dateTime={new Date(at).toISOString()}>{clockTime(at)}</time>
         </span>
       ) : mode === undefined ? (
         // The load time is read after mount; its slot is held so the
         // header's commands do not slide when it fills.
         <span className="console-live-status__reserve" aria-hidden="true">
-          {' · loaded 00:00:00'}
+          {' · loaded 12:00:00 PM PST'}
         </span>
       ) : null}
       {compact ? null : (

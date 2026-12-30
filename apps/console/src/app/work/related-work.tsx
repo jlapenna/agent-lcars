@@ -11,6 +11,7 @@ export function RelatedWork({
   failures,
   message,
   retired,
+  draftLabel,
 }: {
   repos: WatchedRepo[];
   repository: string;
@@ -20,14 +21,17 @@ export function RelatedWork({
   failures?: string[];
   message?: string;
   retired?: boolean;
+  draftLabel?: string;
 }) {
   if (!repos.some((repo) => repoKey(repo) === repository)) return null;
   const fix = !!failures?.length;
-  const label = fix
-    ? 'Request a fix'
-    : kind === 'task'
-      ? 'Follow up'
-      : 'Start from ' + kind;
+  const label =
+    draftLabel ??
+    (fix
+      ? 'Request a fix'
+      : kind === 'task'
+        ? 'Follow up'
+        : 'Start from ' + kind);
   const source =
     kind === 'task'
       ? 'Work item ' + id

@@ -7,6 +7,7 @@ import type { ActionItem } from '../../lib/action-items';
 import { type ItemAnchor, itemHref } from '../../lib/item-href';
 import { repoDisplayName, repoKey } from '../../lib/watched-repo';
 import { ITEM_STATE_TONE, StateMark, type StateTone } from '../ops-primitives';
+import { PacificTime } from '../pacific-time';
 import { RelativeTime } from '../relative-time';
 
 export interface ItemSummaryProps {
@@ -179,7 +180,7 @@ export function ProviderRoutingNotice({ work }: { work: SummarizedWork }) {
       {' · requested by '}
       {routing.actor}
       {' at '}
-      <time dateTime={routing.requestedAt}>{routing.requestedAt}</time>
+      <PacificTime value={routing.requestedAt} />
       {routing.status === 'refused' &&
         (routing.reason === 'run-newer-than-label'
           ? ' · Reapply the intended label to confirm this change for the current work.'

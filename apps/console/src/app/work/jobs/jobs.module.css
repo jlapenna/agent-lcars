@@ -37,8 +37,8 @@
   max-width: 65ch;
 }
 .body :is(button, a, input, select, summary):focus-visible {
-  outline: 2px solid var(--lcars-warning);
-  outline-offset: 3px;
+  outline: var(--lcars-focus-width) solid var(--lcars-focus);
+  outline-offset: var(--lcars-focus-offset);
 }
 .body :global(.mantine-Button-root),
 .toolbar :global(.mantine-Button-root) {
@@ -353,6 +353,11 @@
   }
   .toolbar > :global(.mantine-Button-root) {
     flex: 1;
+  }
+  .toolbar > :global(.mantine-Button-root):last-child {
+    flex: 1 1 100%;
+    width: 100%;
+    padding-block: 10px;
   }
   .facts > div {
     grid-template-columns: minmax(0, 0.65fr) minmax(0, 1fr);

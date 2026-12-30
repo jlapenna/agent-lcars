@@ -7,6 +7,7 @@ import type {
 } from '@agent-lcars/work/derive';
 import { Anchor, Group, Stack, Text } from '@mantine/core';
 
+import { formatPacificTime } from '../format';
 import {
   sessionContinuity,
   sessionExplanation,
@@ -87,8 +88,7 @@ function Attempt({
           Run {parseRunGeneration(run.runId) ?? run.runId}
         </Anchor>
         <Text size="xs" c="dimmed" component="time" dateTime={run.createdAt}>
-          {new Date(run.createdAt).toISOString().slice(0, 16).replace('T', ' ')}{' '}
-          UTC
+          {formatPacificTime(run.createdAt)}
         </Text>
         <Text size="sm" fw={500}>
           {evidence?.label ??
