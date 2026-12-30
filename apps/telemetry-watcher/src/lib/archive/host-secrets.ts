@@ -145,6 +145,40 @@ const dotenvSecrets = (contents: string) =>
     value ? namedSecret(name, value) : [],
   );
 
+const QUOTED = /'([^']*)'[^\S\n]*|"((?:\\[^]|[^"\\])*)"[^\S\n]*/gu;
+const UNIT_ASSIGNMENT = new RegExp(
+  String.raw`^[^\S\n]*(\w+)[^\S\n]*=[^\S\n]*((?:${QUOTED.source})*)((?:\\[^]|[^\\\n])*)`,
+  'gmu',
+);
+
+/** systemd's `EnvironmentFile=` rules differ from `.env` files in quotes,
+ * backslashes, continued lines and `#`, which starts a comment only at the
+ * start of a line. */
+const unitEnvironmentSecrets = (contents: string) =>
+  [...contents.matchAll(UNIT_ASSIGNMENT)].flatMap((match) => {
+    const [, name = '', quoted = ''] = match;
+    // Without the spaces at its end, unless they are escaped.
+    const [plain = ''] =
+      /^(?:\\[^]|[^\\\s]|\s+(?!\s|$))*/u.exec(match.at(-1) ?? '') ?? [];
+    if (/^['"]/u.test(plain)) throw new Error('a quote is not closed');
+    const value =
+      [...quoted.matchAll(QUOTED)]
+        .map(
+          ([, single, double = '']) =>
+            single ??
+            double.replaceAll(/\\([\\"`$\n])/gu, (_, escaped: string) =>
+              escaped === '\n' ? '' : escaped,
+            ),
+        )
+        .join('') +
+      plain.replaceAll(/\\([^])/gu, (_, escaped: string) =>
+        escaped === '\n' ? '' : escaped,
+      );
+    const secrets = namedSecret(name, value);
+    // The assignment as written too, for a session that printed the file.
+    return secrets.length > 0 ? [...secrets, match[0].trim()] : [];
+  });
+
 /** Secrets written into an agent's settings, rather than named there and kept
  * elsewhere. `resolve` replaces a setting before it is judged. */
 const configuredSecrets = (
@@ -264,6 +298,8 @@ export function loadHostSecrets(
     ]),
     [path.join(home, '.config/gh/hosts.yml'), ghTokens],
     [path.join(openclaw, '.env'), dotenvSecrets],
+    [path.join(openclaw, 'gateway.systemd.env'), unitEnvironmentSecrets],
+    [path.join(openclaw, 'node.systemd.env'), unitEnvironmentSecrets],
     [path.join(openclaw, 'openclaw.json'), configuredSecrets],
     [path.join(openclaw, 'credentials/browser-extension-relay.secret'), signIn],
   ];

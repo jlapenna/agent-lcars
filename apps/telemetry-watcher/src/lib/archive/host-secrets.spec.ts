@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
+import { secretByteRedactor } from '../runner-secrets';
 import { loadHostSecrets } from './host-secrets';
 
 let home: string;
@@ -103,6 +104,66 @@ it('finds the secret inside an address or a header', () => {
   // A password that looks like a header, or like a scope name.
   expect(secrets('orchard breeze')).toEqual(['orchard breeze']);
   expect(secrets('admin:orchard')).toEqual(['admin:orchard']);
+});
+
+it("reads the files OpenClaw's services load as systemd does", () => {
+  write(
+    '.openclaw/gateway.systemd.env',
+    String.raw`# A_KEY=commented-out
+OPENCLAW_LOG_LEVEL=information
+A_TOKEN=abc\#defghijk
+B_TOKEN=plain-token#rest
+C_TOKEN="gateway-key"
+D_TOKEN='single \ quoted'
+E_TOKEN="with \"quotes\" and \$ and \d"
+F_TOKEN=continued-\
+on-the-next-line
+G_TOKEN="joined-"'parts'
+H_TOKEN=ends-continued\
+
+I_TOKEN=ends-in-spaces  
+`,
+  );
+  write('.openclaw/node.systemd.env', 'NODE_TOKEN=node-token\n');
+  const secrets = load();
+  expect(
+    secrets.filter((secret) => !/^\w+_TOKEN=/u.test(secret)).sort(),
+  ).toEqual(
+    [
+      'ends-continued',
+      'ends-in-spaces',
+      'abc#defghijk',
+      'plain-token#rest',
+      'gateway-key',
+      String.raw`single \ quoted`,
+      String.raw`with "quotes" and $ and \d`,
+      'continued-on-the-next-line',
+      'joined-parts',
+      'node-token',
+    ].sort(),
+  );
+  const redact = (value: unknown): unknown =>
+    JSON.parse(
+      secretByteRedactor(secrets)(
+        Buffer.from(JSON.stringify(value)),
+      ).toString(),
+    );
+  expect(redact({ text: 'gateway-key', other: 'abc#defghijk' })).toEqual({
+    text: '[REDACTED]',
+    other: '[REDACTED]',
+  });
+  const printed = fs.readFileSync(
+    path.join(home, '.openclaw/gateway.systemd.env'),
+    'utf8',
+  );
+  expect(redact({ printed })).toEqual({
+    printed: expect.stringMatching(
+      /^# A_KEY=commented-out\nOPENCLAW_LOG_LEVEL=information\n(?:\[REDACTED\]\s*){9}$/u,
+    ),
+  });
+
+  write('.openclaw/node.systemd.env', 'NODE_TOKEN="node-token\n');
+  expect(() => load()).toThrow('sign-in file cannot be read: node.systemd.env');
 });
 
 it('judges a setting by its name and the names above it', () => {

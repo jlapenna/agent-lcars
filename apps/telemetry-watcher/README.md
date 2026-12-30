@@ -340,7 +340,7 @@ While it is being rolled out, `src/lib/archive/rollout.ts` lists which hosts and
 agents may upload, and the date sessions must have started after. A host that
 is not listed uploads nothing and reports the state `dry_run`.
 
-Every ten minutes the archiver looks at each enabled agent's own storage. It
+Every hour the archiver looks at each enabled agent's own storage. It
 does not depend on hooks.
 
 | Agent       | Read from                                                            | Uploaded                                                     |
@@ -397,7 +397,8 @@ Secrets removed are GitHub token shapes, the private keys in the LCARS key
 files, the values in the sign-in files of Claude Code, Codex, OpenCode,
 Antigravity, Pi, OpenClaw and the GitHub CLI, and the secrets written into the
 settings of OpenCode, Antigravity, Pi and OpenClaw, including one-word files that
-OpenCode's settings name with `{file:…}`. This is best effort: a secret that
+OpenCode's settings name with `{file:…}` and the environment files OpenClaw's
+services load. This is best effort: a secret that
 settings only name by its environment variable is not known. If one of those
 files exists but cannot be read, nothing is uploaded.
 
