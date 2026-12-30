@@ -16,6 +16,7 @@ export function ConsoleToolbar({
   preserve = {},
   children,
   folded = 0,
+  foldable = true,
   primary,
 }: {
   /** The route path the form submits to. */
@@ -26,6 +27,8 @@ export function ConsoleToolbar({
   /** How many of the folded filters (the selects and More filters) narrow
    * the view: the phone toggle's count before hydration. */
   folded?: number;
+  /** False for a band short enough to show every control on a phone. */
+  foldable?: boolean;
   /** The route's one primary action, docked to the trailing edge. */
   primary?: ReactNode;
 }) {
@@ -60,7 +63,7 @@ export function ConsoleToolbar({
         role="search"
         aria-label="Filters"
       >
-        <ToolbarFoldToggle active={active} />
+        {foldable && <ToolbarFoldToggle active={active} />}
         {Object.entries(preserve).map(([name, value]) =>
           value === undefined ? null : (
             <input key={name} type="hidden" name={name} value={value} />
@@ -152,6 +155,38 @@ export function ToolbarSelect({
         </option>
       ))}
     </select>
+  );
+}
+
+/** One on/off filter: checked, it submits `name=value`; the count is what it
+ * would show. */
+export function ToolbarToggle({
+  name,
+  value,
+  label,
+  count,
+  checked,
+}: {
+  name: string;
+  value: string;
+  label: string;
+  count?: number;
+  checked: boolean;
+}) {
+  const ref = useMarkFormHydrated<HTMLInputElement>();
+  return (
+    <label className="console-toolbar__field console-toolbar__check">
+      <input
+        ref={ref}
+        type="checkbox"
+        name={name}
+        value={value}
+        defaultChecked={checked}
+        onChange={(event) => submitClosestForm(event.currentTarget)}
+      />
+      {label}
+      {count !== undefined && <span>{count}</span>}
+    </label>
   );
 }
 
