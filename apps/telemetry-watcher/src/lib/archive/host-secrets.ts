@@ -146,31 +146,44 @@ const dotenvSecrets = (contents: string) =>
   );
 
 /** Secrets written into an agent's settings, rather than named there and kept
- * elsewhere. */
-const configuredSecrets = (contents: string) =>
-  documentSecrets(JSON5.parse(contents), /^(?:headers|env)$/u);
+ * elsewhere. `resolve` replaces a setting before it is judged. */
+const configuredSecrets = (
+  contents: string,
+  resolve = (_name: string, value: string) => value,
+) =>
+  documentSecrets(
+    JSON5.parse(contents, (name, value: unknown) =>
+      typeof value === 'string' ? resolve(name, value) : value,
+    ),
+    /^(?:headers|env|environment)$/u,
+  );
 
 /** Pi's settings may instead give a command to run or a variable's name. */
 const piSecrets = (contents: string) =>
-  configuredSecrets(contents).filter(
-    (value) => !/^(?:!.*|[A-Z][A-Z\d_]*)$/su.test(value),
+  configuredSecrets(contents, (_name, value) =>
+    /^(?:!.*|[A-Z][A-Z\d]*_[A-Z\d_]*)$/su.test(value) ? '' : value,
   );
 
 /** OpenCode's settings can also name a file to insert, which may be a prompt:
- * only one word is a secret. */
+ * several lines count only under a telling name. */
 const openCodeSecrets =
   (directory: string, home: string) =>
-  (contents: string): string[] => [
-    ...configuredSecrets(contents),
-    ...[...contents.matchAll(/\{file:([^}]+)\}/gu)].flatMap((match) => {
-      const file = (match[1] ?? '').trim().replace(/^~(?=\/)/u, home);
-      const values = readSecrets(path.resolve(directory, file), (text) =>
-        /^\S+$/u.test(text.trim()) ? [text.trim(), ...signIn(text)] : [],
-      );
-      if (!values) throw new Error('a file it names cannot be read');
-      return values;
-    }),
-  ];
+  (contents: string): string[] => {
+    const words: string[] = [];
+    const settings = configuredSecrets(contents, (name, value) =>
+      value.replaceAll(/\{file:([^}]+)\}/gu, (_match, named: string) => {
+        const file = named.trim().replace(/^~(?=\/)/u, home);
+        const read = readSecrets(path.resolve(directory, file), (text) => [
+          text.trim(),
+        ]);
+        if (!read) throw new Error('a file it names cannot be read');
+        const [text = ''] = read;
+        if (/^\S+$/u.test(text)) words.push(text);
+        return isTelling(name) || !text.includes('\n') ? text : '';
+      }),
+    );
+    return [...words, ...settings];
+  };
 
 const ghTokens = (contents: string) =>
   [...contents.matchAll(/^\s*oauth_token:\s*["']?([^\s"']+)/gmu)].flatMap(
@@ -199,16 +212,15 @@ export function loadHostSecrets(
 ): string[] {
   const openclaw = openclawStateDirectory(env, home);
   const opencode = hostOpenCodeDatabase(env, home);
-  const openCodeSettings = [
+  const openCodeDirectories = [
     path.join(home, '.config/opencode'),
     path.join(env['XDG_CONFIG_HOME'] || path.join(home, '.config'), 'opencode'),
     env['OPENCODE_CONFIG_DIR'],
-  ].flatMap((directory) =>
-    directory
-      ? ['config.json', 'opencode.json', 'opencode.jsonc'].map((name) =>
-          path.join(directory, name),
-        )
-      : [],
+  ].flatMap((directory) => directory || []);
+  const openCodeSettings = openCodeDirectories.flatMap((directory) =>
+    ['config.json', 'opencode.json', 'opencode.jsonc'].map((name) =>
+      path.join(directory, name),
+    ),
   );
   if (env['OPENCODE_CONFIG']) openCodeSettings.push(env['OPENCODE_CONFIG']);
   const files: [string, (contents: string) => string[]][] = [
@@ -242,7 +254,10 @@ export function loadHostSecrets(
     [path.join(home, '.gemini/config/mcp_config.json'), configuredSecrets],
     [path.join(home, '.pi/agent/auth.json'), signIn],
     [path.join(home, '.pi/agent/models.json'), piSecrets],
-    [path.join(home, '.config/opencode/service.json'), signIn],
+    ...openCodeDirectories.map((directory): [string, typeof signIn] => [
+      path.join(directory, 'service.json'),
+      signIn,
+    ]),
     ...openCodeSettings.map((file): [string, typeof signIn] => [
       file,
       openCodeSecrets(path.dirname(file), home),
