@@ -7,6 +7,21 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['minute', 60],
 ];
 
+const pacificTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+
+/** The same readable instant on the server and client, with its Pacific zone. */
+export function formatPacificTime(iso: string): string {
+  return pacificTime.format(new Date(iso));
+}
+
 // Client callers also import non-Intl helpers from this module.
 let rtf: Intl.RelativeTimeFormat | undefined;
 

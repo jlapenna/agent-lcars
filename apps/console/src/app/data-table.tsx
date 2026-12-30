@@ -51,12 +51,14 @@ export function DataTable({
   if (minWidth === undefined) return table;
   return (
     <TableScrollContainer
+      type="native"
       minWidth={minWidth}
       visibleFrom={visibleFrom}
       className="data-table-scroll"
-      {...(scrollLabel === undefined
-        ? {}
-        : { role: 'region', 'aria-label': scrollLabel, tabIndex: 0 })}
+      role="region"
+      aria-label={scrollLabel ?? rest['aria-label'] ?? 'Scrollable table'}
+      tabIndex={0}
+      title="Scroll sideways to read all columns"
     >
       {table}
     </TableScrollContainer>

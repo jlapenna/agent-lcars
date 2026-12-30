@@ -9,6 +9,7 @@ import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { LiveDashboard } from '../../live-dashboard';
 import { OpsPanel, StateMark } from '../../ops-primitives';
+import { PacificTime } from '../../pacific-time';
 import { context } from '../context';
 import { WorkSubnav } from '../work-subnav';
 import { getWorkflow, listWorkflows } from './actions';
@@ -193,7 +194,7 @@ async function Content({ query, isAdmin }: Access) {
               {view.plan.title}
             </Link>
             <Text size="sm" c="dimmed">
-              {progress(view.steps)} · {view.updatedAt}
+              {progress(view.steps)} · <PacificTime value={view.updatedAt} />
             </Text>
           </Group>
         ))}

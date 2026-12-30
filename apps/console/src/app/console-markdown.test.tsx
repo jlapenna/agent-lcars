@@ -1,9 +1,33 @@
+import { MantineProvider } from '@mantine/core';
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { ConsoleMarkdown } from './console-markdown';
 
 describe('ConsoleMarkdown', () => {
+  it('exposes code and table scrollports as named keyboard-focusable regions', () => {
+    const { getByRole } = render(
+      <MantineProvider>
+        <ConsoleMarkdown>
+          {
+            '```text\nvery wide evidence\n```\n\n| Column | Value |\n| --- | --- |\n| Label | Evidence |'
+          }
+        </ConsoleMarkdown>
+      </MantineProvider>,
+    );
+    const code = getByRole('region', {
+      name: 'Code block; scroll sideways for more',
+    });
+    code.focus();
+    expect(code).toHaveFocus();
+    expect(code).toHaveTextContent('very wide evidence');
+    const table = getByRole('region', {
+      name: 'Table; scroll sideways for more',
+    });
+    table.focus();
+    expect(table).toHaveFocus();
+    expect(table.querySelector('table')).toBeInTheDocument();
+  });
   it('hides block and inline HTML comments as GitHub does', () => {
     const { container } = render(
       <ConsoleMarkdown>

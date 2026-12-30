@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 import { parse } from 'yaml';
 
 import { resetCliSessions } from './seed';
@@ -307,6 +307,21 @@ for (const width of [390, 1280]) {
 test('registry and selected detail fit phone, tablet and desktop in both themes', async ({
   page,
 }) => {
+  const ring = async (control: Locator) => {
+    await control.focus();
+    return control.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const parser = document.createElement('canvas').getContext('2d');
+      if (!parser) throw new Error('Color parser unavailable');
+      parser.fillStyle = style.outlineColor;
+      return {
+        color: parser.fillStyle,
+        width: style.outlineWidth,
+        offset: style.outlineOffset,
+        style: style.outlineStyle,
+      };
+    });
+  };
   await page.route('**/api/work/v1/jobs', (route) =>
     route.fulfill({ json: catalog() }),
   );
@@ -333,6 +348,41 @@ test('registry and selected detail fit phone, tablet and desktop in both themes'
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+      const sources = page.getByRole('button', {
+        name: 'Repository sources',
+        exact: true,
+      });
+      expect(
+        await sources.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth + 1,
+        ),
+      ).toBe(true);
+      await page.keyboard.press('Tab');
+      const sharedRing = await page.locator('html').evaluate((element) => {
+        const style = getComputedStyle(element);
+        const parser = document.createElement('canvas').getContext('2d');
+        if (!parser) throw new Error('Color parser unavailable');
+        parser.fillStyle = style.getPropertyValue('--lcars-focus').trim();
+        return {
+          color: parser.fillStyle,
+          width: style.getPropertyValue('--lcars-focus-width').trim(),
+          offset: style.getPropertyValue('--lcars-focus-offset').trim(),
+          style: 'solid',
+        };
+      });
+      await expect
+        .poll(() =>
+          ring(
+            page
+              .getByRole('banner')
+              .getByRole('button', { name: 'Refresh', exact: true }),
+          ),
+        )
+        .toEqual(sharedRing);
+      const row = page.getByRole('button', {
+        name: /Frontend performance quality.*jlapenna\/agent-lcars/,
+      });
+      await expect.poll(() => ring(row)).toEqual(sharedRing);
       await page
         .getByRole('button', {
           name: /Frontend performance quality.*jlapenna\/agent-lcars/,
@@ -347,6 +397,17 @@ test('registry and selected detail fit phone, tablet and desktop in both themes'
       await page
         .getByRole('button', { name: 'Definition & recipe', exact: true })
         .click();
+      await page.keyboard.press('Tab');
+      await expect
+        .poll(() =>
+          ring(
+            page.getByRole('button', {
+              name: 'Definition & recipe',
+              exact: true,
+            }),
+          ),
+        )
+        .toEqual(sharedRing);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,

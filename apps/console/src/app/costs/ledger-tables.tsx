@@ -90,7 +90,7 @@ function IssueCell({ row }: { row: IssueLedgerRow }) {
   return (
     <Group
       gap={6}
-      wrap="nowrap"
+      wrap="wrap"
       className="ledger-issue-identity"
       title={`${repo.owner}/${repo.name}`}
     >
@@ -213,17 +213,19 @@ export function LedgerRow(props: LedgerRowProps) {
             props.week.isoWeek
           )}
         </TableTd>
-        <TableTd>{row.sessions}</TableTd>
-        <TableTd>{row.turns}</TableTd>
-        <TableTd>{row.tokens.toLocaleString('en-US')}</TableTd>
-        <TableTd>
+        <TableTd className="data-table__num">{row.sessions}</TableTd>
+        <TableTd className="data-table__num">{row.turns}</TableTd>
+        <TableTd className="data-table__num">
+          {row.tokens.toLocaleString('en-US')}
+        </TableTd>
+        <TableTd className="data-table__num">
           <CostCell row={row} />
         </TableTd>
       </TableTr>
     );
   }
   return (
-    <article
+    <div
       className="ledger-card"
       role="listitem"
       data-testid={`${testId}-compact`}
@@ -238,7 +240,7 @@ export function LedgerRow(props: LedgerRowProps) {
       <Text className="ledger-card__cost">
         <CostCell row={row} />
       </Text>
-    </article>
+    </div>
   );
 }
 
@@ -248,11 +250,15 @@ function BreakdownTableRow({ row }: { row: SpendBreakdown }) {
       <TableTd>
         <span className="spend-identity">{row.key}</span>
       </TableTd>
-      <TableTd>{row.sessions}</TableTd>
-      <TableTd>{money(row.reportedCostUsd)}</TableTd>
-      <TableTd>{money(row.estimatedCostUsd)}</TableTd>
-      <TableTd>{row.unpricedSessions}</TableTd>
-      <TableTd>
+      <TableTd className="data-table__num">{row.sessions}</TableTd>
+      <TableTd className="data-table__num">
+        {money(row.reportedCostUsd)}
+      </TableTd>
+      <TableTd className="data-table__num">
+        {money(row.estimatedCostUsd)}
+      </TableTd>
+      <TableTd className="data-table__num">{row.unpricedSessions}</TableTd>
+      <TableTd className="data-table__num">
         {row.mergedPRs}
         {row.unknownPRs || row.unqualifiedPRReferences ? (
           <span className="data-table__aside">
@@ -262,7 +268,7 @@ function BreakdownTableRow({ row }: { row: SpendBreakdown }) {
           </span>
         ) : null}
       </TableTd>
-      <TableTd>
+      <TableTd className="data-table__num">
         {money(row.costPerMergedDeliverableUsd)}
         {row.costEstimated ? ' est.' : ''}
         {partial(row)}
@@ -273,7 +279,7 @@ function BreakdownTableRow({ row }: { row: SpendBreakdown }) {
 
 function BreakdownCard({ row }: { row: SpendBreakdown }) {
   return (
-    <article
+    <div
       className="ledger-card"
       role="listitem"
       data-testid={`spend-breakdown-card-${row.key}`}
@@ -295,7 +301,7 @@ function BreakdownCard({ row }: { row: SpendBreakdown }) {
           {partial(row)}
         </Text>
       </div>
-    </article>
+    </div>
   );
 }
 
@@ -309,7 +315,7 @@ function RepositorySpendRowView({
   const today = todayUnavailable ? '—' : money(row.todayUsd, row.estimated);
   if (form === 'card') {
     return (
-      <article role="listitem" className="spend-by-repo__card">
+      <div role="listitem" className="spend-by-repo__card">
         <span className="spend-by-repo__repo">
           <RepoName repo={row.repo} />
         </span>
@@ -320,7 +326,7 @@ function RepositorySpendRowView({
             ? ' · seven-day figures unavailable'
             : ` · ${row.sessions7d} sessions${row.unpriced > 0 ? ` (${row.unpriced} unpriced)` : ''} · ${money(row.perSessionUsd, row.estimated)} / session`}
         </Text>
-      </article>
+      </div>
     );
   }
   return (
@@ -359,14 +365,18 @@ function LedgerTable({
   children: ReactNode;
 }) {
   return (
-    <DataTable minWidth={360} visibleFrom="sm">
+    <DataTable
+      minWidth={640}
+      visibleFrom="sm"
+      scrollLabel={`Costs by ${label.toLowerCase()}`}
+    >
       <TableThead>
         <TableTr>
           <TableTh>{label}</TableTh>
-          <TableTh>Sessions</TableTh>
-          <TableTh>Turns</TableTh>
-          <TableTh>Cost-weighted tokens</TableTh>
-          <TableTh>Cost</TableTh>
+          <TableTh className="data-table__num">Sessions</TableTh>
+          <TableTh className="data-table__num">Turns</TableTh>
+          <TableTh className="data-table__num">Cost-weighted tokens</TableTh>
+          <TableTh className="data-table__num">Cost</TableTh>
         </TableTr>
       </TableThead>
       <TableTbody>{children}</TableTbody>

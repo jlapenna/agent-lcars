@@ -2,6 +2,7 @@ import { expect, type Route, test } from '@playwright/test';
 
 import { usePopulatedFixtures } from './seed';
 import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
+import { contrastFailures } from './util/text-contrast';
 
 useE2eAdminBeforeEach();
 
@@ -281,6 +282,19 @@ test.describe('Shuttlebay live stream', () => {
     await expect(warnings.locator('.lcars-disclosure__content')).toContainText(
       'Runner capacity status is stale.',
     );
+    for (const scheme of ['light', 'dark']) {
+      await page.evaluate(
+        (value) =>
+          document.documentElement.setAttribute(
+            'data-mantine-color-scheme',
+            value,
+          ),
+        scheme,
+      );
+      expect(
+        await contrastFailures(page, '[data-testid="data-warnings"]'),
+      ).toEqual([]);
+    }
     await expect(executor).toHaveCount(0);
 
     // HTTP denial closes EventSource permanently; the application's bounded

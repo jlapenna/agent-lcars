@@ -12,7 +12,7 @@
   --fg: var(--ink);
   --muted: var(--ink-dim);
   --border: var(--hairline);
-  --accent: var(--periwinkle);
+  --accent: var(--violet);
   --font-body: var(--f-body);
   --font-display: var(--f-display);
   --font-mono: var(--f-mono);
@@ -69,8 +69,8 @@ p { text-wrap: pretty }
 .btn svg { width: 16px; height: 16px }
 .btn.btn-primary { background: var(--accent); color: var(--ink-on-accent); border-color: transparent; font-weight: 600 }
 .btn.btn-primary:hover { background: var(--accent-hover); color: var(--ink-on-accent) }
-.btn.btn-secondary { background: var(--surface-tint); color: var(--fg); border-color: var(--edge) }
-.btn.btn-secondary:hover, .btn-ghost:hover { border-color: var(--muted); color: var(--ink-on-muted) }
+.btn.btn-secondary { background: var(--surface); color: var(--fg); border-color: var(--edge) }
+.btn.btn-secondary:hover, .btn-ghost:hover { background: var(--surface-tint-strong); border-color: var(--control-border); color: var(--fg) }
 .btn-ghost { color: var(--muted) }
 .icon { padding: 0; width: 36px; flex: none }
 .icon svg { width: 20px; height: 20px }
@@ -107,7 +107,7 @@ p { text-wrap: pretty }
 kbd { border: 1px solid var(--edge); padding: 0 5px; font-weight: 500 }
 .new kbd { margin-left: auto; border-color: color-mix(in srgb, currentColor 45%, transparent) }
 .navlink { display: flex; min-height: 36px; align-items: center; gap: 10px; padding: 6px 12px; font-weight: 500; color: var(--muted); width: 100%; overflow-wrap: anywhere }
-.navlink:hover, .menu-item:hover { background: var(--surface-tint-strong); color: var(--ink-on-muted) }
+.navlink:hover, .menu-item:hover { background: var(--surface-tint-strong); color: var(--fg) }
 .navlink[aria-current] { color: var(--ink-on-accent); background: var(--accent) }
 .navlink[aria-current]:hover { background: var(--accent-hover) }
 .navlink .num, .navlink svg:last-child:not(:first-child) { margin-left: auto }
@@ -122,7 +122,7 @@ kbd { border: 1px solid var(--edge); padding: 0 5px; font-weight: 500 }
 .destinations .navlink:hover { background: var(--accent-hover); color: var(--ink-on-accent) }
 .destinations [aria-current]:hover { text-decoration: underline; text-underline-offset: 4px }
 .rail-body :focus-visible { outline-offset: -3px }
-.rail-body :is(.btn-primary, [aria-current], .destinations a:hover):focus-visible { outline-color: var(--ink-on-accent) }
+.rail-body :is(.btn-primary, [aria-current], .destinations a:hover):focus-visible { outline-color: var(--focus) }
 .repo-head { margin: 24px 12px 8px; color: var(--fg); font: 600 var(--text-lg)/1.3 var(--font-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase }
 .repos { margin-bottom: 24px }
 .repos .navlink { font-weight: 400 }
@@ -149,7 +149,7 @@ main { padding-bottom: 64px; container-type: inline-size }
 .results .group-head { border-color: var(--teal) }
 .count { font-weight: 500; color: var(--muted); min-width: 22px; padding: 2px 6px; border-radius: var(--radius); text-align: center }
 .needs h2 { font-size: var(--text-2xl) }
-.needs .group-head { border-color: var(--gold); color: var(--fg); background: var(--surface-tint) }
+.needs .group-head { border-color: var(--gold); color: var(--fg); background: var(--surface) }
 .needs .count { padding: 0 10px; font-size: var(--text-lg); background: var(--gold); color: var(--ink-on-accent) }
 .group-head svg { margin-left: auto; color: var(--muted); width: 16px }
 [aria-expanded=false].group-head svg { transform: rotate(-90deg) }
@@ -347,7 +347,7 @@ a.pull, button.pull { position: relative }
 .avatar .signal { width: 22px; gap: 2px }
 .result { padding-top: 24px }
 .result h3 { font-weight: 600; margin-bottom: 4px }
-pre { padding: 16px; border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: var(--surface-tint); font: var(--text-md)/1.8 var(--font-mono) }
+pre { padding: 16px; border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: var(--surface); font: var(--text-md)/1.8 var(--font-mono) }
 .add { color: var(--ok) }
 .wrap { overflow-wrap: anywhere }
 dialog { background: var(--float); color: var(--fg); border: 1px solid var(--edge); padding: 0; max-height: 90dvh; width: min(536px, 94vw); max-width: 100%; border-radius: var(--radius) }
@@ -440,9 +440,19 @@ summary:hover { color: var(--fg) }
   #scope svg { width: 13px }
   .topnav-inner { gap: 2px }
 }
+
+/* Work content keeps shared route roles; its superseded frame stays a demo. */
+.topnav h1 { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.topnav-inner { flex-wrap: wrap; }
+#scope { max-width: 100%; }
+.phone-new-work { display: none; }
+.task-status, .change, .turn, .result, .stages li, pre { background: var(--surface); }
+:is(.turn,.change,.evidence,.source-note,.meta p) a { text-decoration: underline; text-underline-offset: .2em; }
+@media (width < 48em) { #quick { display: none !important; } .phone-new-work { display: flex; } }
+@media (height < 46em) { .topnav { position: relative; } .task-status.fits { position: static; } }
 </style>
 </head>
-<body>
+<body data-accent="violet">
 <a class="lcars-skip-link" data-od-id="skip" href="#main-content">Skip to content</a>
 <aside id="rail" data-od-id="sidebar" aria-label="Workspace navigation"></aside>
 <div id="workspace">
@@ -574,7 +584,7 @@ const deliveries={
   418:{implementation:'Complete',review:'Unknown',checks:'Failed',merge:'Blocked',
     failedCheck:{name:'Windows worktree tests',reason:'Branch detection returned an empty name for a linked checkout on Windows.'}},
   96:{implementation:'Complete',review:'Approved',checks:'Passed',merge:'Merged',
-    evidence:{revision:'a70c349',at:'2026-12-22T18:42:00Z',date:'22 Dec 2026 · 18:42 UTC',
+    evidence:{revision:'a70c349',at:'2026-12-22T18:42:00Z',date:'December 22, 2026 · 10:42 AM PST',
       observation:'The running sync-padd uploader reported the merge revision. A partial download stayed out of the upload queue until it was renamed.'}}
 };
 const storageKey = 'lcars.developer-work.v5';
@@ -852,7 +862,7 @@ function update(t){
 function detail(t){
   const artifact=t.pr?'Pull request #'+t.pr:'Report';
   const summary=output?`${artifact} · ${t.title}`:t.title;
-  const result=t.pr?`<div class="stack result"><h3>Changes</h3><code>${t.file}</code><pre><span class="failed">− ${escapeText(t.before)}</span>\n<span class="add">+ ${escapeText(t.after)}</span></pre></div>`:
+  const result=t.pr?`<div class="stack result"><h3>Changes</h3><code>${t.file}</code><pre class="lcars-scroll" data-scroll-label="Code example"><span class="failed">− ${escapeText(t.before)}</span>\n<span class="add">+ ${escapeText(t.after)}</span></pre></div>`:
     `<div class="stack result">${(t.report||[]).map(([heading,text])=>`<div><h3>${heading}</h3><p>${text}</p></div>`).join('')}</div>`;
   return `<nav class="task-nav" aria-label="Task navigation" data-od-id="task-nav"><a class="back btn btn-ghost" data-od-id="back-list" href="${escapeText(url())}">${icon('back')}Back to ${active==='overview'?'work':views[active].toLowerCase()}</a>
       ${queueControls(t)}</nav>
@@ -989,7 +999,7 @@ function toggleMenu(button){
   menuButton=button;
   const link=(action,label,glyph,key='')=>`<button data-od-id="option-${action}" class="row menu-item" data-action="${action}">${icon(glyph)}${label}${key?`<kbd>${key}</kbd>`:''}</button>`;
   menu.innerHTML=button.id==='scope'?['All repositories',...repos].map((name,i)=>`<a class="row menu-item" data-od-id="choose-${i}" href="${escapeText(url(active,i-1))}">${name}${i-1===repo?icon('check'):''}</a>`).join(''):
-    `<div class="menu-info">Local demo · Example data</div>${selected&&!output?link('add-round','Add a sample round','progress'):''}${link('search','Search work','search','/')}${link('reset','Reset demo','retry')}`;
+    `<button class="row menu-item phone-new-work" data-action="create" data-od-id="phone-new-work">New work</button><div class="menu-info">Local demo · Example data</div>${selected&&!output?link('add-round','Add a sample round','progress'):''}${link('search','Search work','search','/')}${link('reset','Reset demo','retry')}`;
   menu.hidden=false;
   button.setAttribute('aria-expanded','true');
   const box=button.getBoundingClientRect();
@@ -1283,6 +1293,30 @@ render(performance.getEntriesByType?.('navigation')?.[0]?.type!=='reload');
 // The bundled faces can change line lengths after the first draw.
 document.fonts?.ready.then(()=>{if(selected&&!output&&reading[selected.id])moveTo(reading[selected.id])});
 
+
+function prepareEvidence(root = document) {
+  root.querySelectorAll('table:not(.record-table):not(.host-table):not(.sess)').forEach(table => {
+    if (table.parentElement.classList.contains('lcars-scroll')) return;
+    const viewport = document.createElement('div'); viewport.className = 'lcars-scroll';
+    viewport.dataset.scrollLabel = (table.closest('section')?.querySelector('h2,h3')?.textContent || 'Data') + ' table';
+    table.before(viewport); viewport.append(table);
+  });
+  root.querySelectorAll('pre').forEach(pre => { pre.classList.add('lcars-scroll'); pre.dataset.scrollLabel = 'Code or original reply'; });
+  root.querySelectorAll('.lcars-scroll').forEach(viewport => {
+    const overflowing = !viewport.closest('details:not([open])') && viewport.getClientRects().length > 0 && viewport.clientWidth > 0 && viewport.scrollWidth > viewport.clientWidth + 1;
+    viewport.toggleAttribute('data-overflow', overflowing);
+    if (overflowing) {
+      viewport.tabIndex = 0; viewport.setAttribute('role','region'); viewport.setAttribute('aria-label',viewport.dataset.scrollLabel || 'Scrollable evidence');
+      if (!viewport.nextElementSibling?.classList.contains('lcars-scroll-hint')) { const hint=document.createElement('p');hint.className='lcars-scroll-hint';hint.textContent='Scroll sideways for more · focus here and use arrow keys';viewport.after(hint); }
+    } else { viewport.removeAttribute('tabindex');viewport.removeAttribute('role');viewport.removeAttribute('aria-label');if(viewport.nextElementSibling?.classList.contains('lcars-scroll-hint')) viewport.nextElementSibling.remove(); }
+  });
+}
+let evidenceFrame;
+const evidenceObserver = new MutationObserver(() => { cancelAnimationFrame(evidenceFrame); evidenceFrame=requestAnimationFrame(()=>prepareEvidence()); });
+evidenceObserver.observe(main, {childList:true,subtree:true});
+window.addEventListener('resize',()=>prepareEvidence());
+document.addEventListener('toggle',()=>prepareEvidence(),true);
+prepareEvidence();
 </script>
 </body>
 </html>

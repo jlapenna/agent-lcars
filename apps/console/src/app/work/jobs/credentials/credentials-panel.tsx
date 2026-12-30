@@ -112,12 +112,13 @@ export function JobCredentialsPanel() {
       </Group>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      {!registry && !error && <p role="status">Loading credential registry…</p>}
       <OpsPanel title="Secrets" className="ops-panel--stacked">
         <p>
           Values are accepted when uploading a version and are never shown in
           this list.
         </p>
-        <DataTable minWidth={700}>
+        <DataTable minWidth={700} scrollLabel="Registered secrets">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Name</Table.Th>
@@ -200,7 +201,7 @@ export function JobCredentialsPanel() {
         <Stack>
           <Select
             label="Registered secret"
-            disabled={busy}
+            disabled={busy || !registry}
             data={secretOptions}
             value={selected || null}
             onChange={(next) => {
@@ -234,7 +235,7 @@ export function JobCredentialsPanel() {
                 value={value}
                 onChange={(event) => setValue(event.currentTarget.value)}
               />
-              <Button type="submit" disabled={busy || !selected}>
+              <Button type="submit" disabled={busy || !registry || !selected}>
                 Upload version
               </Button>
             </Stack>
@@ -246,7 +247,12 @@ export function JobCredentialsPanel() {
           />
           <Group>
             <Button
-              disabled={busy || !selected || !/^[1-9][0-9]*$/u.test(version)}
+              disabled={
+                busy ||
+                !registry ||
+                !selected ||
+                !/^[1-9][0-9]*$/u.test(version)
+              }
               onClick={() =>
                 void act(
                   () => api(`/secrets/${selected}/promote`, { version }),
@@ -258,7 +264,7 @@ export function JobCredentialsPanel() {
             </Button>
             <Button
               variant="light"
-              disabled={busy || !selected}
+              disabled={busy || !registry || !selected}
               onClick={() =>
                 void act(
                   () => api(`/secrets/${selected}/disable`, {}),
@@ -270,7 +276,7 @@ export function JobCredentialsPanel() {
             </Button>
             <Button
               variant="light"
-              disabled={busy || !selected}
+              disabled={busy || !registry || !selected}
               onClick={() =>
                 void act(
                   () => api(`/secrets/${selected}/enable`, {}),
@@ -291,7 +297,7 @@ export function JobCredentialsPanel() {
           Set revisions are immutable. Grants authorize an exact repository,
           job, profile and set revision.
         </p>
-        <DataTable minWidth={600}>
+        <DataTable minWidth={600} scrollLabel="Credential sets and job access">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Set</Table.Th>
@@ -331,6 +337,9 @@ export function JobCredentialsPanel() {
             ))}
           </Table.Tbody>
         </DataTable>
+        {registry && registry.sets.length === 0 && (
+          <p>No credential sets registered.</p>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();

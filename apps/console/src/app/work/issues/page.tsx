@@ -1,5 +1,5 @@
 import { isDispatchPipeline } from '@agent-lcars/dispatch-contracts';
-import { Anchor, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Stack, Text } from '@mantine/core';
 import type { Session } from 'next-auth';
 
 import { getWatchedRepos } from '@/lib/github-client';
@@ -110,12 +110,10 @@ async function IssuesContent({
                           pipeline,
                         }));
                 return (
-                  <Group
+                  <div
                     key={source.issue.url}
                     data-testid={`issue-source-${source.issue.identifier}`}
-                    justify="space-between"
-                    align="flex-start"
-                    wrap="wrap"
+                    className="issue-source-row"
                   >
                     <Stack gap={4}>
                       <Anchor
@@ -136,28 +134,31 @@ async function IssuesContent({
                           .join(', ') || 'Unassigned'}
                       </Text>
                     </Stack>
-                    {canRun && reference.tracker === 'github' && (
-                      <RelatedWork
-                        repos={watchedRepos}
-                        repository={reference.repo}
-                        kind="issue"
-                        id={reference.repo + '#' + reference.issue}
-                        title={source.issue.title}
-                      />
-                    )}
-                    {source.workId ? (
-                      <Anchor href={`/work/${source.workId}`}>
-                        Open Work →
-                      </Anchor>
-                    ) : canRun ? (
-                      <RunIssue
-                        issue={reference}
-                        sourceUrl={source.issue.url}
-                        repository={source.repo}
-                        choices={choices}
-                      />
-                    ) : null}
-                  </Group>
+                    <div className="issue-source-actions">
+                      {source.workId ? (
+                        <Anchor href={`/work/${source.workId}`}>
+                          Open Work →
+                        </Anchor>
+                      ) : canRun ? (
+                        <RunIssue
+                          issue={reference}
+                          sourceUrl={source.issue.url}
+                          repository={source.repo}
+                          choices={choices}
+                        />
+                      ) : null}
+                      {canRun && reference.tracker === 'github' && (
+                        <RelatedWork
+                          draftLabel="New work draft"
+                          repos={watchedRepos}
+                          repository={reference.repo}
+                          kind="issue"
+                          id={reference.repo + '#' + reference.issue}
+                          title={source.issue.title}
+                        />
+                      )}
+                    </div>
+                  </div>
                 );
               })}
               {page.nextCursor ? (

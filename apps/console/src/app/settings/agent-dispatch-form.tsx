@@ -9,6 +9,7 @@ import { useState, useTransition } from 'react';
 
 import type { AgentDispatchSetting } from '@/lib/agent-dispatch';
 
+import { PacificTime } from '../pacific-time';
 import { useHydrated } from '../use-hydrated';
 import { saveAgentDispatch } from './agent-dispatch-actions';
 
@@ -64,9 +65,14 @@ export function AgentDispatchForm({
           again. Runs already started go on.
         </Text>
         <Text size="sm">
-          {setting.updatedBy
-            ? `Revision ${setting.revision} saved by ${setting.updatedBy} at ${setting.updatedAt}.`
-            : 'Revision 0. Never saved.'}
+          {setting.updatedBy ? (
+            <>
+              Revision {setting.revision} saved by {setting.updatedBy} at{' '}
+              <PacificTime value={setting.updatedAt} />.
+            </>
+          ) : (
+            'Revision 0. Never saved.'
+          )}
         </Text>
         {DISPATCH_PIPELINES.map((pipeline) => (
           <NativeSelect

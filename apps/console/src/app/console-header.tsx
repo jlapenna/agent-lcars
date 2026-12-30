@@ -84,6 +84,7 @@ export function ConsoleHeader({
       gap="md"
       mb="xl"
       className="console-header"
+      role="banner"
       data-current={current}
       data-has-utilities={utilities ? '' : undefined}
       // Destination names take the full marquee size; a drill-down's content
@@ -105,7 +106,6 @@ export function ConsoleHeader({
             <Text c="dimmed" mt={4} truncate="end">
               {subtitle}
             </Text>
-            <ConsoleLiveStatus dataAt={dataAt} compact />
           </div>
         </Group>
 
@@ -116,6 +116,10 @@ export function ConsoleHeader({
           <span className="lcars-header-bar-segment" data-accent="amber" />
           <span className="lcars-header-bar-segment" data-accent="teal" />
         </div>
+      </div>
+
+      <div className="console-header-freshness">
+        <ConsoleLiveStatus dataAt={dataAt} compact />
       </div>
 
       <div className="lcars-command-row">

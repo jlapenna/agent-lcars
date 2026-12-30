@@ -89,6 +89,7 @@ function PhaseBlocks({ run }: { run: AgentRun }) {
   return (
     <div
       className="ops-phase"
+      role="img"
       aria-label={
         phase
           ? `Phase ${index + 1} of ${PHASES.length}: ${EXECUTION_PHASE_LABELS[phase]}`
@@ -392,6 +393,7 @@ export function DispatchRow({
                 href={`/sessions/${encodeURIComponent(session.sessionId)}`}
                 size="xs"
                 data-testid="live-run-session-link"
+                underline="always"
               >
                 session
               </Anchor>

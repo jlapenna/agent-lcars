@@ -153,6 +153,7 @@ async function WorkBody({
             {hiddenInternal} internal {hiddenInternal === 1 ? 'item' : 'items'}{' '}
             hidden.{' '}
             <Anchor
+              underline="always"
               href={workListHref({
                 ...query,
                 cursor: undefined,

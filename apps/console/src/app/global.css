@@ -5,7 +5,7 @@
 
 /* ---- Focus & motion baseline ---- */
 
-:focus-visible {
+:root :focus-visible {
   /* One focus ring for the whole console, deliberately NOT the route accent:
      a focus indicator that changes colour per destination is harder to find,
      and on the gold route it would land on its own accent-tinted controls.
@@ -305,7 +305,7 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 }
 
 .lcars-data-warnings > .lcars-disclosure__summary {
-  color: var(--mantine-color-yellow-4);
+  color: var(--lcars-warning-ink);
 }
 
 .decision-muted-items > .lcars-disclosure__summary {
@@ -449,6 +449,7 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 .lcars-header-copy {
   min-width: 0;
   max-width: 100%;
+  width: 100%;
 }
 
 .lcars-header-bar {
@@ -524,7 +525,7 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 }
 
 .console-live-status[data-tone='warn'] b {
-  color: var(--lcars-warning);
+  color: var(--lcars-warning-ink);
 }
 
 .console-live-status[data-tone='loading'] b {
@@ -1112,19 +1113,29 @@ body:has(.console-header:not([data-streaming-fallback]))
 }
 
 /* Below 80em the header's sync block does not fit, so the same status rides
-   one line under the title (console-frame-readouts.tsx, compact): every width
+   a full-width line below the title (console-frame-readouts.tsx, compact): every width
    says whether the page is live, as the mockup's header does. */
 .console-live-status--compact {
   display: block;
   max-width: 100%;
   margin-top: 4px;
-  overflow: hidden;
+  overflow: visible;
   font-size: 0.6875rem;
   text-align: left;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.console-header-freshness {
+  min-width: 0;
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 
 @media (min-width: 80em) {
+  .console-header-freshness {
+    display: none;
+  }
   .console-page-shell[data-frame='rail'] .console-live-status--compact {
     display: none;
   }
@@ -1448,6 +1459,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 :root[data-mantine-color-scheme='dark'] {
+  --lcars-warning-ink: var(--lcars-gold);
   --lcars-surface: var(--mantine-color-dark-9);
   --lcars-surface-raised: var(--mantine-color-dark-8);
   --lcars-hairline: var(--mantine-color-dark-6);
@@ -1489,6 +1501,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 :root[data-mantine-color-scheme='light'] {
+  --lcars-warning-ink: color-mix(in srgb, var(--lcars-warning) 55%, black);
   /* `var(--mantine-color-white)`, not `gray-0`, and that is load-bearing.
      MantineProvider injects a runtime <style> derived from `theme.white`
      that sets `--mantine-color-body: <theme.white>` for the LIGHT scheme
@@ -1631,6 +1644,7 @@ a.lcars-readout .lcars-readout__detail {
 
 .console-page-content {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   padding: var(--lcars-content-gutter);
   padding-inline-start: var(--lcars-content-start);
@@ -2037,12 +2051,30 @@ a.lcars-readout .lcars-readout__detail {
   white-space: nowrap;
 }
 
-/* Phone touch targets for every toolbar control (44px, as every other
-   phone control). */
-@media (max-width: 47.99em) {
+/* Touch targets cover tablet fields and portalled dialogs as well as phones. */
+@media (max-width: 63.99em), (pointer: coarse) {
   :is(.console-toolbar__field, .console-toolbar__segmented label) {
     min-width: 44px;
     min-height: 44px;
+  }
+  :is(
+    .mantine-Input-input,
+    .mantine-Button-root,
+    .mantine-ActionIcon-root,
+    .mantine-SegmentedControl-label
+  ) {
+    min-height: var(--lcars-target-min);
+  }
+  :is(.mantine-Checkbox-label, .mantine-Radio-label) {
+    display: flex;
+    align-items: center;
+    min-height: var(--lcars-target-min);
+  }
+}
+
+@media (pointer: coarse) {
+  :root {
+    --lcars-control-h: var(--lcars-target-min);
   }
 }
 
@@ -2052,6 +2084,39 @@ a.lcars-readout .lcars-readout__detail {
    spacing on the page ground. */
 .console-workspace__section + .console-workspace__section {
   border-top: 1px solid var(--lcars-hairline);
+}
+
+.issue-source-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  gap: 16px 24px;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--lcars-hairline);
+  overflow-wrap: anywhere;
+}
+.issue-source-row > * {
+  min-width: 0;
+}
+.issue-source-row:not(:has(.issue-source-actions > *)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.issue-source-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
+.issue-source-actions > * {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 63.99em) {
+  .issue-source-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .issue-source-actions {
+    align-items: flex-start;
+  }
 }
 
 /* ---- Shuttlebay runner fleet ---- */
@@ -2176,13 +2241,13 @@ a.lcars-readout .lcars-readout__detail {
   margin-block-end: 0;
 }
 
-.conversation .lcars-markdown :is(pre, table) {
+.lcars-markdown :is(pre, .lcars-markdown__table-scroll) {
   max-width: 100%;
   overflow-x: auto;
 }
 
 .conversation .lcars-markdown table {
-  display: block;
+  display: table;
   width: fit-content;
   overflow-wrap: normal;
   border-collapse: collapse;
@@ -2692,13 +2757,32 @@ a.lcars-readout .lcars-readout__detail {
 
 .ledger-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 36rem), 1fr));
   gap: clamp(18px, 3vw, 32px);
   padding: 16px;
 }
 
 .ledger-section {
   min-width: 0;
+}
+
+.ledger-issue-identity {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ledger-issue-identity > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.ledger-issue-identity .mantine-Badge-root {
+  height: auto;
+  padding-block: 3px;
+}
+.ledger-issue-identity .mantine-Badge-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 
 /* The deliverables panel sits outside the ledger grid; it keeps the same
@@ -2756,6 +2840,23 @@ a.lcars-readout .lcars-readout__detail {
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
+}
+
+.decision-notifications > :not(.mantine-VisuallyHidden-root) {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.decision-notifications .mantine-Button-root {
+  height: auto;
+  max-width: 100%;
+}
+.decision-notifications :is(.mantine-Button-inner, .mantine-Button-label) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 4px;
 }
 
 .decision-notifications__toggle {
@@ -3387,7 +3488,9 @@ a.lcars-readout .lcars-readout__detail {
     grid-template-columns: minmax(0, 1fr) max-content;
     /* Title/actions first, destination rail second: navigation never steals
        the title's width or forces utilities to wrap into the elbow. */
-    grid-template-rows: minmax(44px, auto) auto;
+    grid-template-rows: minmax(44px, auto) auto auto;
+    min-width: 0;
+    max-width: 100%;
     padding: calc(var(--lcars-elbow-arm) + 12px) 16px 16px
       var(--lcars-content-start);
     box-sizing: border-box;
@@ -3447,11 +3550,11 @@ a.lcars-readout .lcars-readout__detail {
     display: block !important;
     width: 100%;
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
     font-size: clamp(1.35rem, 2.2vw, 1.75rem);
-    line-height: 1;
+    line-height: 1.2;
     color: var(--lcars-ink) !important;
   }
 
@@ -3466,7 +3569,7 @@ a.lcars-readout .lcars-readout__detail {
 
   .console-header[data-current] .lcars-nav {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
     align-items: center;
     flex-wrap: wrap;
     gap: 4px;
@@ -3722,7 +3825,7 @@ a.lcars-readout .lcars-readout__detail {
     grid-column: 2;
     grid-row: 1;
     grid-template-columns: minmax(0, 1fr) max-content;
-    grid-template-rows: var(--lcars-rail-arm) auto auto auto;
+    grid-template-rows: var(--lcars-rail-arm) auto auto auto auto;
     gap: 0 24px;
     padding: 0 0 18px;
   }
@@ -3779,7 +3882,7 @@ a.lcars-readout .lcars-readout__detail {
     .lcars-header-title {
     font-size: 2.875rem;
     font-weight: 700;
-    line-height: 0.95;
+    line-height: 1.1;
   }
 
   .console-page-shell[data-frame='rail']
@@ -3803,7 +3906,7 @@ a.lcars-readout .lcars-readout__detail {
     .lcars-header-bar {
     display: flex;
     grid-column: 1 / -1;
-    grid-row: 3;
+    grid-row: 4;
     margin: 16px 0 12px;
   }
 
@@ -3817,7 +3920,11 @@ a.lcars-readout .lcars-readout__detail {
   .console-page-shell[data-frame='rail']
     .console-header[data-current]
     .lcars-nav {
-    grid-row: 4;
+    grid-row: 5;
+  }
+
+  .console-page-shell[data-frame='rail'] .console-header-freshness {
+    grid-row: 3;
   }
 
   /* Square modules, the label docked to the trailing edge and the rail
@@ -3899,7 +4006,8 @@ a.lcars-readout .lcars-readout__detail {
 
   /* Mobile uses the same title-inside-the-elbow composition as desktop. The
      destination rail moves into the existing overflow menu, preserving a
-     useful title bay and 44px controls even at 320px without a second row. */
+     useful title bay and 44px commands at 320px. Freshness has its own line,
+     and the header grows when a meaningful title wraps. */
   .console-header[data-current] {
     --lcars-elbow-arm: 10px;
     --lcars-elbow-rail: 44px;
@@ -3908,7 +4016,7 @@ a.lcars-readout .lcars-readout__detail {
     display: grid;
     position: relative;
     grid-template-columns: minmax(0, 1fr) max-content;
-    height: var(--lcars-mobile-header-height);
+    height: auto;
     min-height: var(--lcars-mobile-header-height);
     margin: 0 !important;
     gap: 0;
@@ -3942,8 +4050,10 @@ a.lcars-readout .lcars-readout__detail {
   .console-header[data-current] .lcars-header {
     display: flex;
     min-width: 0;
-    align-items: center;
-    padding: 10px 4px 8px 3.25rem;
+    grid-column: 1;
+    grid-row: 1;
+    align-items: flex-start;
+    padding: 20px 8px 4px 3.25rem;
   }
 
   .console-header[data-current] .lcars-header::before {
@@ -3959,12 +4069,12 @@ a.lcars-readout .lcars-readout__detail {
     display: block !important;
     width: 100%;
     max-width: 100%;
-    overflow: hidden;
+    overflow: visible;
     color: var(--lcars-ink) !important;
     font-size: clamp(1rem, 5vw, 1.25rem);
-    line-height: 1;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .console-header[data-current] .lcars-header .mantine-Text-root,
@@ -3975,11 +4085,14 @@ a.lcars-readout .lcars-readout__detail {
   .console-header[data-current] .lcars-command-row {
     position: relative;
     min-width: 0;
-    height: var(--lcars-mobile-header-height);
+    height: auto;
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
     align-items: center;
     justify-content: flex-end;
     gap: 0;
-    padding: 10px 8px 0 4px;
+    padding: 20px 8px 4px 4px;
     background: linear-gradient(
       to bottom,
       var(--lcars-accent) 0 var(--lcars-elbow-arm),
@@ -3989,6 +4102,10 @@ a.lcars-readout .lcars-readout__detail {
 
   .console-header[data-current] .lcars-nav {
     display: none;
+  }
+
+  .console-header-freshness {
+    padding: 0 8px 10px 3.25rem;
   }
 
   /* Error and not-found shells intentionally have no utility cluster. Keep
@@ -4284,7 +4401,7 @@ a.lcars-readout .lcars-readout__detail {
   .decision-mobile-scope {
     min-width: 0;
     overflow: hidden;
-    color: var(--mantine-color-dark-2);
+    color: var(--lcars-ink-dim);
     font-family: var(--font-display), sans-serif;
     font-size: 0.625rem;
     letter-spacing: 0.05em;
@@ -5665,23 +5782,6 @@ a.lcars-readout .lcars-readout__detail {
 }
 /* Work Home's lists and task conversation, inside the shared workspace. */
 .desk {
-  --desk-accent: color-mix(
-    in srgb,
-    var(--lcars-periwinkle) 60%,
-    var(--lcars-ink)
-  );
-  --desk-ground: var(--lcars-surface);
-  --desk-panel: color-mix(
-    in srgb,
-    var(--lcars-periwinkle) 8%,
-    var(--desk-ground)
-  );
-  --desk-hover: color-mix(
-    in srgb,
-    var(--lcars-periwinkle) 16%,
-    var(--desk-panel)
-  );
-  --desk-edge: color-mix(in srgb, var(--lcars-ink-dim) 21%, var(--desk-ground));
   font-size: var(--lcars-text-base);
   overflow-wrap: anywhere;
 }
@@ -5778,7 +5878,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 .desk-list section {
   margin-bottom: 28px;
-  --mark: var(--desk-accent);
+  --mark: var(--lcars-accent-ink);
 }
 .desk-list section[data-group='review'] {
   --mark: var(--lcars-gold);
@@ -5811,7 +5911,7 @@ a.lcars-readout .lcars-readout__detail {
   line-height: 1.2;
   padding-block: 6px;
   color: var(--lcars-ink);
-  background: var(--desk-panel);
+  background: var(--lcars-surface);
 }
 .desk-list section[data-group='review']:not([data-empty]) h2 span {
   padding: 0 10px;
@@ -5829,7 +5929,7 @@ a.lcars-readout .lcars-readout__detail {
 .desk-failures summary {
   cursor: pointer;
   padding: 14px 8px;
-  border-bottom: 1px solid var(--desk-edge);
+  border-bottom: 1px solid var(--lcars-hairline);
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
@@ -5845,12 +5945,12 @@ a.lcars-readout .lcars-readout__detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 3px 16px;
-  border-bottom: 1px solid var(--desk-edge);
+  border-bottom: 1px solid var(--lcars-hairline);
   padding: 10px 8px 10px calc(var(--lcars-spine-width) + 12px);
 }
 .desk-row:hover,
 .desk-row:focus-visible {
-  background: var(--desk-panel);
+  background: var(--lcars-surface);
 }
 .desk-meta {
   display: flex;
@@ -5935,7 +6035,7 @@ a.lcars-readout .lcars-readout__detail {
     sans-serif;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  background: color-mix(in srgb, var(--lcars-gold) 52%, var(--desk-ground));
+  background: color-mix(in srgb, var(--lcars-gold) 52%, var(--lcars-surface));
   color: var(--lcars-ink-on-muted);
 }
 .desk-row:hover .desk-verb {
@@ -5981,7 +6081,7 @@ a.lcars-readout .lcars-readout__detail {
 .desk a:is(.desk-back, .desk-search, .thread-output),
 .desk-task a {
   display: inline-block;
-  color: var(--desk-accent);
+  color: var(--lcars-accent-ink);
   padding-block: 6px;
 }
 .desk a:is(.desk-back, .desk-search, .thread-output):hover,
@@ -6019,6 +6119,9 @@ a.lcars-readout .lcars-readout__detail {
 .desk-conversation > h3 {
   margin-top: 0;
 }
+.conversation
+  .lcars-markdown
+  > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6),
 .desk-conversation
   .lcars-markdown
   > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
@@ -6082,8 +6185,8 @@ a.lcars-readout .lcars-readout__detail {
   top: 0;
   z-index: 2;
   padding: 14px 16px;
-  background: var(--desk-panel);
-  border: 1px solid var(--desk-edge);
+  background: var(--lcars-surface);
+  border: 1px solid var(--lcars-hairline);
   margin-bottom: 24px;
 }
 .desk-actions[data-question='true'] {
@@ -6110,7 +6213,7 @@ a.lcars-readout .lcars-readout__detail {
   display: none;
 }
 .desk-outputs {
-  border-bottom: 1px solid var(--desk-edge);
+  border-bottom: 1px solid var(--lcars-hairline);
   margin-bottom: 22px;
   padding-bottom: 16px;
 }
@@ -6136,7 +6239,7 @@ a.lcars-readout .lcars-readout__detail {
   display: flex;
   flex-wrap: wrap;
   gap: 0 20px;
-  border-top: 1px solid var(--desk-edge);
+  border-top: 1px solid var(--lcars-hairline);
   font-size: var(--lcars-text-md);
 }
 .desk-actions:has(.desk-jumps) {
@@ -6147,7 +6250,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 .thread-history > li {
   padding: 18px 0;
-  border-bottom: 1px solid var(--desk-edge);
+  border-bottom: 1px solid var(--lcars-hairline);
 }
 .thread-meta {
   display: flex;
@@ -6161,7 +6264,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 .thread-request {
   padding: 14px 20px;
-  background: var(--desk-panel);
+  background: var(--lcars-surface);
   margin-left: 8%;
 }
 .thread-response {
@@ -6171,7 +6274,7 @@ a.lcars-readout .lcars-readout__detail {
 .thread-request > strong,
 .thread-response > strong {
   display: block;
-  color: var(--desk-accent);
+  color: var(--lcars-accent-ink);
   font-size: var(--lcars-text-md);
   margin-bottom: 4px;
 }
@@ -6184,13 +6287,13 @@ a.lcars-readout .lcars-readout__detail {
   align-items: baseline;
   gap: 12px;
   padding: 10px 8px 10px calc(var(--lcars-spine-width) + 12px);
-  border-bottom: 1px solid var(--desk-edge);
+  border-bottom: 1px solid var(--lcars-hairline);
 }
 .desk-pulls a:hover {
-  background: var(--desk-panel);
+  background: var(--lcars-surface);
 }
 .desk-pulls b {
-  color: var(--desk-accent);
+  color: var(--lcars-accent-ink);
   font-family: var(--font-mono), monospace;
 }
 .desk-pulls small {
@@ -6239,14 +6342,14 @@ a.lcars-readout .lcars-readout__detail {
 .desk-triage {
   max-width: 54rem;
   margin: 0 auto 16px;
-  border-bottom: 1px solid var(--desk-edge);
+  border-bottom: 1px solid var(--lcars-hairline);
   padding-bottom: 12px;
 }
 .desk-triage .mantine-Switch-root {
   margin-inline-start: auto;
 }
 .desk-brief {
-  border-inline-start: 6px solid var(--desk-accent);
+  border-inline-start: 6px solid var(--lcars-accent-ink);
   padding-inline-start: 14px;
   margin: 0 0 16px;
   overflow-wrap: anywhere;
@@ -6263,7 +6366,7 @@ a.lcars-readout .lcars-readout__detail {
   display: block;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--desk-accent);
+  color: var(--lcars-accent-ink);
 }
 .desk-question {
   display: grid;
@@ -6280,7 +6383,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 .desk-comment {
   padding-top: var(--lcars-space-2);
-  border-top: 1px solid var(--desk-edge);
+  border-top: 1px solid var(--lcars-hairline);
 }
 .desk-comment > p {
   margin: var(--lcars-space-1) 0 0;
@@ -6344,9 +6447,9 @@ a.lcars-readout .lcars-readout__detail {
   display: grid;
   align-content: start;
   gap: 4px;
-  border-top: 6px solid var(--desk-accent);
+  border-top: 6px solid var(--lcars-accent-ink);
   padding: 8px 10px;
-  background: var(--desk-panel);
+  background: var(--lcars-surface);
 }
 .desk-stages
   li:is(
@@ -6354,7 +6457,7 @@ a.lcars-readout .lcars-readout__detail {
     [data-state='Awaiting merge'],
     [data-state='Unverified']
   ) {
-  border-color: var(--desk-edge);
+  border-color: var(--lcars-hairline);
 }
 .desk-stages
   li:is(
@@ -6382,7 +6485,7 @@ a.lcars-readout .lcars-readout__detail {
 .desk-context:not(:empty) {
   padding-bottom: 16px;
   margin-bottom: 18px;
-  border-bottom: 1px solid var(--desk-edge);
+  border-bottom: 1px solid var(--lcars-hairline);
 }
 .desk-stages li {
   font-size: var(--lcars-text-md);
@@ -6402,7 +6505,7 @@ a.lcars-readout .lcars-readout__detail {
     align-items: center;
     justify-content: space-between;
     border-top: 0;
-    border-left: 4px solid var(--desk-edge);
+    border-left: 4px solid var(--lcars-hairline);
     padding: 5px 10px;
   }
   .desk-triage .mantine-Button-root,
@@ -6559,7 +6662,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .artifact-table__copy[data-out-of-date] {
-  color: var(--lcars-warning);
+  color: var(--lcars-warning-ink);
   font-weight: 500;
 }
 

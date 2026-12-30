@@ -503,12 +503,14 @@ test.describe('native Work mutation journeys', () => {
         exact: true,
       }),
     ).toBeVisible();
-    await issueRow.getByRole('button', { name: 'Start from issue' }).click();
+    await issueRow.getByRole('button', { name: 'New work draft' }).click();
     await expect(
       page.getByRole('dialog').getByLabel('Description', { exact: true }),
     ).toHaveValue(/sprinkles\/issues\/9004/);
     await page.keyboard.press('Escape');
-    await issueRow.getByRole('button', { name: 'Run', exact: true }).click();
+    await issueRow
+      .getByRole('button', { name: 'Run source', exact: true })
+      .click();
     await expect(page).toHaveURL('/task/supersprinklesracing/sprinkles/9004');
     await expect(
       page.getByText('supersprinklesracing/sprinkles#9004/r1', {

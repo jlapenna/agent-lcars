@@ -33,7 +33,7 @@ function ErrorContent({
           <Text c="dimmed" size="lg" ta="center" maw={500}>
             {isStaleDeploy
               ? 'The console was redeployed under this tab. Reload the page to pick up the latest version.'
-              : 'The console hit an error rendering this page - likely a GitHub API hiccup. Try again, or check the server logs if it keeps happening.'}
+              : 'This view could not be loaded. Try again, or investigate using the error ID when one is shown.'}
           </Text>
         </Stack>
 
