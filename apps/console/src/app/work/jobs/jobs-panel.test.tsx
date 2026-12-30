@@ -192,6 +192,9 @@ it('shows the scheduled trigger, work report and job outcome with links to the e
     screen.getByRole('link', { name: 'Open follow-up workflow' }),
   ).toHaveAttribute('href', '/work/workflows?id=01J5Z3K9QX8F0N2B4V6C8D1E3H');
   expect(await timeline.findByText('All backups passed.')).toBeVisible();
+  expect(
+    screen.getByText('Dec 20, 2026, 5:00 PM PST', { selector: 'time' }),
+  ).toHaveAttribute('datetime', '2026-12-21T01:00:00Z');
   expect(timeline.getByText('The schedule triggered this run')).toBeVisible();
   expect(timeline.queryByText('Work was requested')).toBeNull();
   expect(timeline.getByText('The job completed successfully')).toBeVisible();

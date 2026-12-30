@@ -65,12 +65,16 @@ it.each([
 it('preserves recorded workflow links after verification', async () => {
   vi.mocked(inspectDeployment).mockResolvedValueOnce({
     state: 'Verified',
+    at: '2026-07-01T01:30:00Z',
     sha,
     href,
   });
   showDelivery(true);
   fireEvent.click(screen.getByRole('button', { name: 'Verify deployment' }));
   expect(await screen.findByRole('status')).toHaveTextContent('Verified');
+  expect(
+    screen.getByText('Jun 30, 2026, 6:30 PM PDT', { selector: 'time' }),
+  ).toHaveAttribute('datetime', '2026-07-01T01:30:00Z');
   expect(screen.getByRole('link', { name: 'Recorded workflow' })).toBeVisible();
 });
 

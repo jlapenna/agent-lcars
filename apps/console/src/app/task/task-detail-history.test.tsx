@@ -86,6 +86,9 @@ describe('Session history', () => {
       screen.getByRole('region', { name: 'Session history' }),
     );
     expect(panel.getByText('Latest · codex · 2 runs')).toBeVisible();
+    expect(
+      panel.getByText('Oct 8, 2026, 5:30 PM PDT', { selector: 'time' }),
+    ).toHaveAttribute('datetime', '2026-10-09T00:30:00Z');
     expect(panel.getByText(confirmed.label)).toBeVisible();
     expect(panel.getByRole('link', { name: 'Transcript' })).toHaveAttribute(
       'href',
