@@ -366,7 +366,8 @@ to private scratch space, which is deleted afterwards:
   results) are each up to 128 MiB.
 
 A session is uploaded when it changed since its last upload and has been quiet
-for six hours, or when its oldest change has waited 24 hours. All its files are
+for ten minutes. One already uploaded waits two minutes for each MB of its last
+upload, if that is longer. No change waits more than four hours. All its files are
 uploaded again together, so they expire together. One session is handled at a
 time:
 
