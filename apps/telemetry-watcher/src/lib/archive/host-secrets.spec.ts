@@ -125,6 +125,82 @@ it('judges a setting by its name and the names above it', () => {
   expect(() => load()).toThrow('sign-in file cannot be read: auth.json');
 });
 
+it('covers what OpenCode, Antigravity and Pi keep in their settings', () => {
+  write('.config/opencode/service.json', '{"password":"service-password"}');
+  write('.config/opencode/key', 'key-from-a-file\n');
+  write(
+    '.config/opencode/prompt.txt',
+    'You are a careful reviewer.\nSee https://example.com/guide.',
+  );
+  write('.config/opencode/pem', 'BEGIN KEY\nsecond line');
+  write('.config/opencode/header', 'Bearer header-from-a-file');
+  write('xdg/opencode/service.json', '{"password":"other-service-password"}');
+  write(
+    '.config/opencode/opencode.jsonc',
+    `{
+      // comment
+      "provider": { "a": { "options": {
+        "apiKey": "{file:~/.config/opencode/key}",
+        "baseURL": "https://llm.example/v1"
+      } } },
+      "agent": { "r": { "prompt": "{file:./prompt.txt}" } },
+      "mcp": { "m": { "headers": {
+        "Authorization": "Bearer {env:SOME_KEY}",
+        "X-Api-Key": "written-out-key",
+        "X-Auth-Token": "{file:header}"
+      } }, "n": {
+        "privateKey": "{file:pem}",
+        "environment": { "PLAIN": "random0value1under2it" }
+      } }
+    }`,
+  );
+  write(
+    '.gemini/config/mcp_config.json',
+    '{"mcpServers":{"o":{"headers":{"Authorization":"Bearer outline-key"}}}}',
+  );
+  write(
+    '.pi/agent/models.json',
+    JSON.stringify({
+      providers: {
+        a: {
+          apiKey: '!secrets get SOME_KEY',
+          compat: { maxTokensField: 'max_tokens' },
+        },
+        b: { apiKey: 'SOME_API_KEY' },
+        c: { apiKey: 'pi-literal-key' },
+        d: { apiKey: 'UPPERCASEKEY1234' },
+      },
+    }),
+  );
+  write('extra/opencode.json', '{"provider":{"apiKey":"extra-settings-key"}}');
+  expect(
+    load({
+      OPENCODE_CONFIG_DIR: path.join(home, 'extra'),
+      XDG_CONFIG_HOME: path.join(home, 'xdg'),
+    }).sort(),
+  ).toEqual([
+    'BEGIN KEY\nsecond line',
+    'Bearer header-from-a-file',
+    'Bearer outline-key',
+    'UPPERCASEKEY1234',
+    'extra-settings-key',
+    'header-from-a-file',
+    'key-from-a-file',
+    'other-service-password',
+    'outline-key',
+    'pi-literal-key',
+    'random0value1under2it',
+    'service-password',
+    'written-out-key',
+  ]);
+});
+
+it('takes a credential written as JSON for a secret, not for a reference', () => {
+  const json = '{"client_id":"app","client_secret":"example-password"}';
+  write('.openclaw/.env', `SERVICE_SECRET='${json}'\nOTHER_KEY='\${NAME}'\n`);
+  expect(load()).toEqual([json]);
+});
+
 it('stops on a file it cannot understand, without quoting it', () => {
   write('events.json', '{"private_key": "PEM-PRIVATE');
   expect(() => load()).toThrow(/^sign-in file cannot be read: events\.json$/u);
