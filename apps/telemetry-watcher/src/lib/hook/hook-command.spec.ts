@@ -2503,6 +2503,24 @@ describe('blocked sessions and failed stops', () => {
     expect(state()?.outsideAt).toBe('2026-10-10T12:05:00.000Z');
   });
 
+  it('keeps the end when a failure from an unlisted checkout is recorded after it', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    await run(home, '12:01:00', 'SessionEnd', {}, 'claude', 'someone');
+    await run(
+      home,
+      '12:01:00',
+      'StopFailure',
+      { error: 'rate_limit' },
+      'claude',
+      'someone',
+    );
+    expect(kinds(home).at(-1)).toBe('end');
+    expect(kinds(home)).not.toContain('stop');
+    for (const event of spooledEvents(home))
+      expect(event.stopFailure).toBeUndefined();
+  });
+
   it('never starts a session from an unlisted checkout', async () => {
     const home = tempHome();
     for (const event of ['SessionStart', 'UserPromptSubmit', 'Stop'] as const)

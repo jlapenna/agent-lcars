@@ -668,7 +668,7 @@ async function handleRuntimeHook(
         `session=${payload.sessionId.slice(0, 8)}`,
       );
   }
-  const observedKind: SessionEventKind | undefined =
+  const kind: SessionEventKind | undefined =
     payload.hookEventName === children?.event
       ? 'stop'
       : HARNESS_ATTENTION[runtime].failedStop === 'stop-reason' &&
@@ -676,7 +676,7 @@ async function handleRuntimeHook(
           payload.reason === 'ERROR'
         ? 'stop-failed'
         : HOOK_EVENT_KINDS[payload.hookEventName];
-  if (!observedKind) {
+  if (!kind) {
     log('ignored', `event=${payload.hookEventName}`);
     return { action: 'ignored', detail: payload.hookEventName };
   }
@@ -684,7 +684,6 @@ async function handleRuntimeHook(
     log('ignored', 'missing child identity');
     return { action: 'ignored', detail: 'missing child identity' };
   }
-  let kind: SessionEventKind = observedKind;
   let codexParentId: string | undefined;
   let claudeSubagent:
     { parentId: string; agentId: string; childSessionId: string } | undefined;
@@ -807,7 +806,6 @@ async function handleRuntimeHook(
         return { action: 'skipped-unlisted' };
       }
       outside = true;
-      if (kind === 'stop-failed') kind = 'stop';
       payload = {
         ...payload,
         blockAsk: undefined,
@@ -911,6 +909,7 @@ async function handleRuntimeHook(
       kind,
       at: now,
       by: payload.agentId ?? SESSION_ITSELF,
+      outside,
       ...(payload.durationMs !== undefined && {
         durationMs: payload.durationMs,
       }),
@@ -1145,12 +1144,19 @@ async function handleRuntimeHook(
     // Claude Code runs a failed turn's hook beside its SessionEnd hook, so
     // either can be recorded first. A failure that comes second is added to
     // the end: the session must not read as idle again.
+    // From outside the allowlist the failure ships as a plain stop, decided
+    // only here so that its order against the end stays the same.
     const recordedKind =
-      kind === 'stop-failed' && state?.lastKind === 'end' ? 'end' : kind;
+      kind === 'stop-failed' && state?.lastKind === 'end'
+        ? 'end'
+        : kind === 'stop-failed' && outside
+          ? 'stop'
+          : kind;
     // `claude -p` can kill the failed turn's hook before it records anything,
     // but waits for SessionEnd, when the transcript already names the error.
-    const stopFailureReason =
-      kind === 'stop-failed'
+    const stopFailureReason = outside
+      ? undefined
+      : kind === 'stop-failed'
         ? (payload.stopFailureReason ?? 'unknown')
         : kind === 'end' && state?.lastKind !== 'stop-failed'
           ? own?.turnFailure
