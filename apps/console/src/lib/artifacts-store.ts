@@ -4,12 +4,14 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { required } from '@agent-lcars/util-server';
 import {
+  type ArtifactMarks,
   type ArtifactOwner,
   type ArtifactRecord,
   artifactRecordByteLength,
   artifactRecordId,
   type ArtifactSummary,
   type ArtifactUpsertInput,
+  canonicalWatchKey,
   DEFAULT_ARTIFACT_LIST_LIMIT,
   jobUsedByKey,
   MAX_ARTIFACT_LIST_LIMIT,
@@ -21,6 +23,7 @@ import {
   ownerIdentityKey,
   planArtifactMerge,
   type StoredArtifact,
+  type StoredArtifactRecord,
   toArtifactSummary,
 } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
@@ -58,9 +61,20 @@ export interface UpsertArtifactResult {
 export interface ArtifactStore {
   upsert(params: UpsertArtifactParams): Promise<UpsertArtifactResult>;
   /** `uri` lets a record the sweep has not reached be found (§12). */
-  get(id: string, uri?: string): Promise<ArtifactRecord | undefined>;
+  get(id: string, uri?: string): Promise<StoredArtifactRecord | undefined>;
   /** Artifacts `key` (see `usedBy`) worked on, newest first. */
   listUsedBy(key: string, limit?: number): Promise<ArtifactSummary[]>;
+  /** `listUsedBy` with the marks a listing needs. */
+  recordsUsedBy(key: string, limit?: number): Promise<StoredArtifactRecord[]>;
+  /** Every record, for the Artifacts list (§8.1). */
+  listAll(): Promise<StoredArtifactRecord[]>;
+  /** Moves `mark` forward to `at` on every record watching the object key
+   * `watchKey`, however its address is spelled. */
+  markActivity(
+    watchKey: string,
+    mark: keyof ArtifactMarks,
+    at: string,
+  ): Promise<void>;
   /** Records `holder` owns, including ones the §12 merge has not reached. */
   listOwnedBy(holder: WatchHolder): Promise<OwnedArtifact[]>;
 }
@@ -165,6 +179,25 @@ function addUsedBy(
   return next;
 }
 
+/** An address with options is kept as sent, because the publisher subscribes
+ * with the stored value. */
+function storedWatchKey(watchKey: string | undefined): string | undefined {
+  if (watchKey === undefined || watchKey.includes('?')) return watchKey;
+  return canonicalWatchKey(watchKey) ?? watchKey;
+}
+
+/** The schemes of the addresses that differ from their object key. */
+const WATCH_ADDRESS_PREFIXES = ['lcars://', 'https://'];
+
+function watches(
+  record: Pick<ArtifactRecord, 'watchKey'>,
+  key: string,
+): boolean {
+  return (
+    record.watchKey !== undefined && canonicalWatchKey(record.watchKey) === key
+  );
+}
+
 /** What an explicit registration that uploads nothing leaves as stored. */
 function registeredFields(
   input: ArtifactUpsertInput,
@@ -187,8 +220,8 @@ function registeredFields(
 
 function buildRecord(
   params: UpsertArtifactParams,
-  existing: ArtifactRecord | undefined,
-): { record: ArtifactRecord; unchanged: boolean } {
+  existing: StoredArtifactRecord | undefined,
+): { record: StoredArtifactRecord; unchanged: boolean } {
   const caller = params.owner;
   const callerKey = ownerIdentityKey(caller);
   if (
@@ -201,7 +234,7 @@ function buildRecord(
     );
   }
   const nowIso = params.now.toISOString();
-  let record: ArtifactRecord;
+  let record: StoredArtifactRecord;
   if (existing !== undefined && params.input.source === 'hook-passive') {
     record = {
       ...existing,
@@ -224,7 +257,11 @@ function buildRecord(
       ...fields,
       id: artifactRecordId(fields.uri),
       // Fixed once set, so a caller cannot point a handoff at another watch.
-      watchKey: existing?.watchKey ?? fields.watchKey,
+      watchKey: existing?.watchKey ?? storedWatchKey(fields.watchKey),
+      feedbackAt: existing?.feedbackAt,
+      repliedAt: publishedNewVersion(params.input, existing)
+        ? later(existing?.repliedAt, nowIso)
+        : existing?.repliedAt,
       revision,
       files: fields.files.map((entry) => stripUndefined({ ...entry })),
       owner: caller,
@@ -255,16 +292,34 @@ function buildRecord(
 }
 
 function newestFirst(
-  records: ArtifactRecord[],
+  records: StoredArtifactRecord[],
   limit: number | undefined,
-): ArtifactSummary[] {
+): StoredArtifactRecord[] {
   return records
     .sort(
       (a, b) =>
         b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
     )
-    .slice(0, clampLimit(limit))
-    .map(toArtifactSummary);
+    .slice(0, clampLimit(limit));
+}
+
+/** A publish that creates the artifact or changes its content. A publish of
+ * an existing record that sends no hash or revision shows no new version. */
+function publishedNewVersion(
+  input: ArtifactUpsertInput,
+  existing: ArtifactRecord | undefined,
+): boolean {
+  if (input.source !== 'cli') return false;
+  const { contentSha256, remoteRevision } = input;
+  if (existing === undefined) return true;
+  return (
+    (contentSha256 !== undefined && contentSha256 !== existing.contentSha256) ||
+    (remoteRevision !== undefined && remoteRevision !== existing.remoteRevision)
+  );
+}
+
+function later(current: string | undefined, at: string): string {
+  return current !== undefined && current > at ? current : at;
 }
 
 export type MergeOutcome = 'merged' | 'unchanged' | 'too-large';
@@ -324,7 +379,7 @@ export class FirestoreArtifactStore implements ArtifactStore {
     return this.firestore().runTransaction(async (tx) => {
       const existingSnap = await tx.get(ref);
       const existing = existingSnap.exists
-        ? (existingSnap.data() as ArtifactRecord)
+        ? (existingSnap.data() as StoredArtifactRecord)
         : undefined;
       const { record, unchanged } = buildRecord({ ...params, owner }, existing);
       if (!existing?.usedBy.includes(ownerKey)) {
@@ -338,20 +393,68 @@ export class FirestoreArtifactStore implements ArtifactStore {
     });
   }
 
-  async get(id: string, uri?: string): Promise<ArtifactRecord | undefined> {
+  async get(
+    id: string,
+    uri?: string,
+  ): Promise<StoredArtifactRecord | undefined> {
     if (uri !== undefined) await mergeLegacyArtifact(this.firestore(), uri);
     const snap = await this.collection().doc(id).get();
-    return snap.exists ? (snap.data() as ArtifactRecord) : undefined;
+    return snap.exists ? (snap.data() as StoredArtifactRecord) : undefined;
   }
 
   async listUsedBy(key: string, limit?: number): Promise<ArtifactSummary[]> {
+    return (await this.recordsUsedBy(key, limit)).map(toArtifactSummary);
+  }
+
+  async recordsUsedBy(
+    key: string,
+    limit?: number,
+  ): Promise<StoredArtifactRecord[]> {
     // The per-owner caps bound the result, so it is sorted here and needs no
     // composite index.
     const snap = await this.usedByQuery(key).get();
     return newestFirst(
-      snap.docs.map((doc) => doc.data() as ArtifactRecord),
+      snap.docs.map((doc) => doc.data() as StoredArtifactRecord),
       limit,
     );
+  }
+
+  async listAll(): Promise<StoredArtifactRecord[]> {
+    const snap = await this.collection().get();
+    return snap.docs.map((doc) => {
+      const data = doc.data() as StoredArtifactRecord;
+      // A record the §12 merge has not reached has no `usedBy`.
+      return { ...data, usedBy: data.usedBy ?? [] };
+    });
+  }
+
+  async markActivity(
+    watchKey: string,
+    mark: keyof ArtifactMarks,
+    at: string,
+  ): Promise<void> {
+    await this.firestore().runTransaction(async (tx) => {
+      // The key itself, then every longer spelling an address can take.
+      const queries = [
+        this.collection().where('watchKey', '==', watchKey),
+        ...WATCH_ADDRESS_PREFIXES.map((prefix) =>
+          this.collection()
+            .where('watchKey', '>=', prefix)
+            .where('watchKey', '<', `${prefix}\uf8ff`),
+        ),
+      ];
+      const found = await Promise.all(queries.map((query) => tx.get(query)));
+      for (const doc of found.flatMap((snapshot) => snapshot.docs)) {
+        const data = doc.data() as StoredArtifactRecord;
+        const current = data[mark];
+        if (
+          watches(data, watchKey) &&
+          (current === undefined || current < at)
+        ) {
+          tx.update(doc.ref, { [mark]: at });
+        }
+      }
+    });
   }
 
   async listOwnedBy(holder: WatchHolder): Promise<OwnedArtifact[]> {
@@ -366,9 +469,9 @@ export class FirestoreArtifactStore implements ArtifactStore {
 }
 
 export class MemoryArtifactStore implements ArtifactStore {
-  readonly documents = new Map<string, ArtifactRecord>();
+  readonly documents = new Map<string, StoredArtifactRecord>();
 
-  private usedByRecords(key: string): ArtifactRecord[] {
+  private usedByRecords(key: string): StoredArtifactRecord[] {
     return [...this.documents.values()].filter((doc) =>
       doc.usedBy.includes(key),
     );
@@ -392,13 +495,38 @@ export class MemoryArtifactStore implements ArtifactStore {
     };
   }
 
-  async get(id: string): Promise<ArtifactRecord | undefined> {
+  async get(id: string): Promise<StoredArtifactRecord | undefined> {
     const found = this.documents.get(id);
     return found === undefined ? undefined : structuredClone(found);
   }
 
   async listUsedBy(key: string, limit?: number): Promise<ArtifactSummary[]> {
+    return (await this.recordsUsedBy(key, limit)).map(toArtifactSummary);
+  }
+
+  async recordsUsedBy(
+    key: string,
+    limit?: number,
+  ): Promise<StoredArtifactRecord[]> {
     return newestFirst(structuredClone(this.usedByRecords(key)), limit);
+  }
+
+  async listAll(): Promise<StoredArtifactRecord[]> {
+    return structuredClone([...this.documents.values()]);
+  }
+
+  async markActivity(
+    watchKey: string,
+    mark: keyof ArtifactMarks,
+    at: string,
+  ): Promise<void> {
+    for (const [id, record] of this.documents) {
+      const current = record[mark];
+      if (!watches(record, watchKey)) continue;
+      if (current === undefined || current < at) {
+        this.documents.set(id, { ...record, [mark]: at });
+      }
+    }
   }
 
   async listOwnedBy(holder: WatchHolder): Promise<OwnedArtifact[]> {

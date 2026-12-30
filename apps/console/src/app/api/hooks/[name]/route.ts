@@ -3,6 +3,7 @@ import {
   routeAgentEventToSubscriptions,
 } from '@/lib/agent-event-routing';
 import { agentEventSubscriptionStore } from '@/lib/agent-event-store';
+import { artifactStore } from '@/lib/artifacts-store';
 import {
   hookDeliveryStore,
   HookRateLimiter,
@@ -27,6 +28,8 @@ export async function POST(
     limiter,
     now: Date.now,
     subscriptions: agentEventSubscriptionStore,
+    markFeedback: (watchKey, at) =>
+      artifactStore.markActivity(watchKey, 'feedbackAt', at),
     route: async (event, candidates) => {
       const runtime = createOrchestratorRuntime();
       const routed = await routeAgentEventToSubscriptions(event, candidates, {

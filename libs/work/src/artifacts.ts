@@ -5,6 +5,8 @@ import { z } from 'zod';
 import {
   agentEventSessionIdSchema,
   agentEventWorkIdSchema,
+  parseAgentEventKey,
+  parseSubscriptionAddress,
 } from './agent-events';
 
 /**
@@ -287,6 +289,51 @@ export const artifactRecordSchema = z.strictObject({
 });
 export type ArtifactRecord = z.infer<typeof artifactRecordSchema>;
 
+/** Times the Console keeps beside a record and never returns (§8.1). Each
+ * only moves forward. */
+export interface ArtifactMarks {
+  /** The latest accepted human comment or edit. */
+  readonly feedbackAt?: string;
+  /** The latest agent reply, edit or published version. */
+  readonly repliedAt?: string;
+}
+export type StoredArtifactRecord = ArtifactRecord & ArtifactMarks;
+
+export function toArtifactRecord({
+  feedbackAt: _feedbackAt,
+  repliedAt: _repliedAt,
+  ...record
+}: StoredArtifactRecord): ArtifactRecord {
+  return record;
+}
+
+export function hasNewFeedback({ feedbackAt, repliedAt }: ArtifactMarks) {
+  return (
+    feedbackAt !== undefined &&
+    (repliedAt === undefined || feedbackAt > repliedAt)
+  );
+}
+
+/** The object key of a watch address. A record keeps the address as
+ * registered, options and all; every lookup compares this key. */
+export function canonicalWatchKey(watchKey: string): string | undefined {
+  const address = parseSubscriptionAddress({ key: watchKey });
+  if (!address.ok) return undefined;
+  const parsed = parseAgentEventKey(address.value.key);
+  return parsed.ok ? parsed.value.key : address.value.key;
+}
+
+/** The key a tool reports human feedback on; undefined when it sends none. */
+export function artifactFeedbackKey(
+  watchKey: string | undefined,
+): string | undefined {
+  const key = watchKey === undefined ? undefined : canonicalWatchKey(watchKey);
+  return key !== undefined &&
+    /^(?:outline:doc:[0-9a-f-]{36}|hook:[a-z][a-z0-9-]*:.+)$/u.test(key)
+    ? key
+    : undefined;
+}
+
 export const artifactSummarySchema = artifactRecordSchema.omit({
   files: true,
   contentSha256: true,
@@ -294,15 +341,26 @@ export const artifactSummarySchema = artifactRecordSchema.omit({
 });
 export type ArtifactSummary = z.infer<typeof artifactSummarySchema>;
 
-export function toArtifactSummary(record: ArtifactRecord): ArtifactSummary {
+export function toArtifactSummary(
+  record: StoredArtifactRecord,
+): ArtifactSummary {
   const {
     files: _files,
     contentSha256: _sha,
     usedBy: _usedBy,
+    feedbackAt: _feedbackAt,
+    repliedAt: _repliedAt,
     ...summary
   } = record;
   return summary;
 }
+
+/** A row of `GET /artifacts` (§8.1). */
+export const artifactListingSchema = artifactSummarySchema.extend({
+  feedback: z.enum(['new', 'none', 'not-reported']),
+  listening: z.enum(['watching', 'pending', 'none']),
+});
+export type ArtifactListing = z.infer<typeof artifactListingSchema>;
 
 export function ownerIdentityKey(owner: ArtifactOwner): string {
   switch (owner.kind) {

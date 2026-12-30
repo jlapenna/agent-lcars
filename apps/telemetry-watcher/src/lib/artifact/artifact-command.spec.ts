@@ -1488,3 +1488,30 @@ describe('one record per artifact', () => {
     expect(text).toBe('A person changed this');
   });
 });
+
+describe('lcars artifact list --all', () => {
+  it('pages the whole list with the operator credentials', async () => {
+    const out: string[] = [];
+    const fetchImpl = vi.fn(
+      async (_url: string | URL | Request) =>
+        new Response(JSON.stringify({ artifacts: [], next: 'abc' })),
+    );
+    const code = await executeArtifactCommand(
+      ['list', '--all', '--feedback', 'new', '--public-only', '--json'],
+      {
+        env: {
+          LCARS_API_URL: 'https://lcars.example.net',
+          LCARS_API_TOKEN: 'token',
+        },
+        stdout: (line) => out.push(line),
+        stderr: () => undefined,
+        fetchImpl,
+      },
+    );
+    expect(code).toBe(0);
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toBe(
+      'https://lcars.example.net/api/work/v1/artifacts?feedback=new&public=true&limit=20',
+    );
+    expect(JSON.parse(out[0] ?? '')).toEqual({ artifacts: [], next: 'abc' });
+  });
+});

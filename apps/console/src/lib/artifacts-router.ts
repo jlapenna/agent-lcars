@@ -12,11 +12,12 @@ import {
   type ArtifactOwner,
   type ArtifactRecord,
   artifactsContract,
+  canonicalWatchKey,
   DEFAULT_ARTIFACT_LIST_LIMIT,
   jobUsedByKey,
   MAX_ARTIFACT_LIST_LIMIT,
   ownerIdentityKey,
-  parseSubscriptionAddress,
+  toArtifactRecord,
   toArtifactSummary,
 } from '@agent-lcars/work';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
@@ -29,6 +30,11 @@ import {
   sessionLiveOnHost,
 } from './agent-event-subscriptions-router';
 import {
+  listAllArtifacts,
+  type OutlineDocumentReader,
+  toArtifactListings,
+} from './artifacts-listing';
+import {
   ArtifactForbiddenError,
   ArtifactLimitError,
   type ArtifactStore,
@@ -36,6 +42,7 @@ import {
   runMayUpdate,
   type UpsertArtifactResult,
 } from './artifacts-store';
+import { isAdminGithubLogin } from './deployment';
 import { runTokenMatches } from './run-token';
 import type { WorkPrincipal } from './work-auth';
 
@@ -51,6 +58,7 @@ export interface ArtifactsContext {
   readTask?: (anchor: Run['task']) => Promise<{ task?: unknown } | undefined>;
   getSessionDoc: (sessionId: string) => Promise<SessionDoc | undefined>;
   now: () => Date;
+  outlineDocument: OutlineDocumentReader;
 }
 
 const os = implement(artifactsContract).$context<ArtifactsContext>();
@@ -173,30 +181,28 @@ function ownerFromRun(
   };
 }
 
+/** A current `work.operator` grant, or a signed-in login on the admin list as
+ * it is now. A session alone outlives a revoked grant. */
 function authorizeReadCaller(context: ArtifactsContext): {
   sourceRepository?: string;
 } {
   const { principal, viewerLogin } = context;
-  if (principal !== undefined) {
-    if (principal.scopes.has('work.operator')) {
-      return {
-        ...(principal.sourceRepository === undefined
-          ? {}
-          : { sourceRepository: principal.sourceRepository }),
-      };
-    }
-    if (principal.via === 'session') {
-      return {};
-    }
-    throw new ORPCError('FORBIDDEN', {
-      message: 'Principal may not read artifacts',
+  if (principal?.scopes.has('work.operator')) {
+    return {
+      ...(principal.sourceRepository === undefined
+        ? {}
+        : { sourceRepository: principal.sourceRepository }),
+    };
+  }
+  if (principal === undefined && viewerLogin === undefined) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'Authentication required to read artifacts',
     });
   }
-  if (viewerLogin !== undefined) {
-    return {};
-  }
-  throw new ORPCError('UNAUTHORIZED', {
-    message: 'Authentication required to read artifacts',
+  // `viewerLogin` is set only for a session, never for a bearer token.
+  if (viewerLogin !== undefined && isAdminGithubLogin(viewerLogin)) return {};
+  throw new ORPCError('FORBIDDEN', {
+    message: 'Principal may not read artifacts',
   });
 }
 
@@ -223,12 +229,6 @@ async function requireLiveSession(
     });
   }
   return { host, now, doc };
-}
-
-/** Different spellings of one subscription address share this key. */
-function canonicalWatchKey(watchKey: string): string | undefined {
-  const address = parseSubscriptionAddress({ key: watchKey });
-  return address.ok ? address.value.key : undefined;
 }
 
 /** The watch follows the current owner (docs/artifacts.md §4.3): every other
@@ -360,7 +360,9 @@ export const artifactsRouter = os.router({
       // agent revision.
       if (input.id !== undefined) {
         return {
-          artifact: (await context.store.get(input.id, input.uri)) ?? null,
+          artifact: await context.store
+            .get(input.id, input.uri)
+            .then((found) => (found ? toArtifactRecord(found) : null)),
         };
       }
       const artifacts = await context.store.listUsedBy(
@@ -404,7 +406,7 @@ export const artifactsRouter = os.router({
       return {
         artifact:
           found !== undefined && runMayUpdate(found, ownerKey, repository)
-            ? found
+            ? toArtifactRecord(found)
             : null,
       };
     }
@@ -422,11 +424,37 @@ export const artifactsRouter = os.router({
       input.host !== undefined || input.sessionId !== undefined;
     const count =
       Number(hasWork) + Number(hasJob) + Number(hasGithub) + Number(hasSession);
-    if (count !== 1) {
+    if (count > 1) {
       throw errors.BAD_REQUEST({
         message:
-          'Exactly one owner filter (workId, jobOccurrence, repo+issue, or host+sessionId) is required',
+          'At most one owner filter (workId, jobOccurrence, repo+issue, or host+sessionId) is allowed',
       });
+    }
+    const listFilters = [
+      input.feedback,
+      input.provider,
+      input.public,
+      input.cursor,
+    ];
+    if (count === 1 && listFilters.some((value) => value !== undefined)) {
+      throw errors.BAD_REQUEST({
+        message:
+          'feedback, provider, public and cursor apply only without an owner filter',
+      });
+    }
+    if (count === 0) {
+      const page = await listAllArtifacts(context, {
+        visible: (record) => recordVisibleToCaller(record, sourceRepository),
+        newFeedback: input.feedback === 'new',
+        provider: input.provider,
+        publicOnly: input.public === 'true',
+        limit: input.limit,
+        cursor: input.cursor,
+      });
+      if (page === undefined) {
+        throw errors.BAD_REQUEST({ message: 'Invalid cursor' });
+      }
+      return page;
     }
     if (hasGithub && (input.repo === undefined || input.issue === undefined)) {
       throw errors.BAD_REQUEST({
@@ -461,7 +489,7 @@ export const artifactsRouter = os.router({
             : `session:${input.host?.toLowerCase()}:${input.sessionId}`;
     // One owner's list can span repositories, so the limit applies after the
     // visibility filter.
-    let artifacts = await context.store.listUsedBy(
+    let artifacts = await context.store.recordsUsedBy(
       usedByKey,
       sourceRepository === undefined ? input.limit : MAX_ARTIFACT_LIST_LIMIT,
     );
@@ -494,7 +522,10 @@ export const artifactsRouter = os.router({
       }
     }
     return {
-      artifacts: artifacts.slice(0, input.limit ?? DEFAULT_ARTIFACT_LIST_LIMIT),
+      artifacts: await toArtifactListings(
+        artifacts.slice(0, input.limit ?? DEFAULT_ARTIFACT_LIST_LIMIT),
+        context,
+      ),
     };
   }),
 
@@ -514,7 +545,7 @@ export const artifactsRouter = os.router({
         message: 'Repository-bound caller cannot access this artifact',
       });
     }
-    return { artifact: found };
+    return { artifact: toArtifactRecord(found) };
   }),
 });
 

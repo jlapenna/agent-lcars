@@ -128,6 +128,7 @@ export const CONSOLE_VIEWS = [
   { view: 'agents', page: '/agents', path: '/views/agents' },
   { view: 'sessions', page: '/sessions', path: '/views/sessions' },
   { view: 'session', page: '/sessions/[id]', path: '/views/sessions/{id}' },
+  { view: 'artifacts', page: '/artifacts', path: '/artifacts' },
   { view: 'shuttlebay', page: '/shuttlebay', path: '/views/shuttlebay' },
   { view: 'costs', page: '/costs', path: '/views/costs' },
   { view: 'settings', page: '/settings', path: '/views/settings' },

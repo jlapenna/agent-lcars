@@ -30,6 +30,14 @@ Every Inbox change also needs `work.operator`, and an answer is admitted under
 the caller's own pipeline grants. A cookie caller must send the Console's
 `Origin`.
 
+## Artifacts
+
+The `/artifacts` page reads `GET /artifacts` with no owner filter, so it is a
+resource of its own rather than a view. Its filters, fields and paging are in
+[artifacts.md](artifacts.md#81-the-artifacts-page-new-feedback-and-listening).
+It follows that route's own callers (a browser session or `work.operator`), not
+the `console.admin` rule above. `GET /views` lists it.
+
 ## Views
 
 `GET /views` lists every Console view with the API path that serves it. Work,

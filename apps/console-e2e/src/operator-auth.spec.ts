@@ -135,6 +135,7 @@ test.describe('Work operator access', () => {
       'Shuttlebay',
       'Agents',
       'Sessions',
+      'Artifacts',
       'Costs',
     ]) {
       await expect(
@@ -152,6 +153,7 @@ test.describe('Work operator access', () => {
       '/agents',
       '/shuttlebay',
       '/sessions',
+      '/artifacts',
       '/costs',
       '/sessions/unknown',
       '/task/owner/repo/1',
@@ -232,7 +234,7 @@ test.describe('Work operator access', () => {
       page
         .getByRole('navigation', { name: 'Console sections' })
         .getByRole('link'),
-    ).toHaveCount(4);
+    ).toHaveCount(5);
     await page.getByRole('link', { name: 'Diagnostics', exact: true }).click();
     await expect(page).toHaveURL('/');
     await page.getByRole('link', { name: 'Developer', exact: true }).click();

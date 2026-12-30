@@ -65,6 +65,12 @@ const AUTHENTICATED_VIEWS = [
   },
   { name: 'Costs', path: '/costs', current: 'costs', overflowMenu: true },
   {
+    name: 'Artifacts',
+    path: '/artifacts',
+    current: 'artifacts',
+    overflowMenu: true,
+  },
+  {
     name: 'Settings',
     path: '/settings',
     current: 'settings',
@@ -387,7 +393,7 @@ test.describe('shared mobile header on every console page and view @mobile-layou
       );
       const links = diagnostic
         ? ['Bridge', 'Agents', 'Shuttlebay', 'Costs', 'Developer']
-        : ['Work', 'Inbox', 'Sessions', 'Diagnostics'];
+        : ['Work', 'Inbox', 'Sessions', 'Artifacts', 'Diagnostics'];
 
       test(`fits ${view.name} in a ${viewport.width}px viewport`, async ({
         page,

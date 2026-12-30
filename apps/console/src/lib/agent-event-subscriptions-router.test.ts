@@ -35,6 +35,7 @@ function outlineFixture() {
     wasRouted: vi.fn(async () => false),
     markRouted: vi.fn(async () => undefined),
     saveNotice: vi.fn(async () => undefined),
+    receivedAt: vi.fn(async () => Date.now()),
     notice: vi.fn(async () => undefined),
     document: vi.fn(async (id) => documents.get(id)),
     observe: vi.fn(async (id, agentCreated) => {

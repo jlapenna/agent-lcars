@@ -5,6 +5,7 @@ import type { SessionDoc } from '@agent-lcars/telemetry';
 import {
   artifactRecordId,
   type ArtifactUpsertInput,
+  hasNewFeedback,
   MAX_ARTIFACTS_PER_SESSION,
 } from '@agent-lcars/work';
 import { describe, expect, it } from 'vitest';
@@ -153,6 +154,7 @@ describe('artifacts router & store', () => {
       store,
       subscriptions,
       readRun: async () => undefined,
+      outlineDocument: async () => undefined,
       getSessionDoc: async (id) => sessions.get(id),
       now: () => NOW,
     };
@@ -205,6 +207,7 @@ describe('artifacts router & store', () => {
       store,
       subscriptions,
       readRun: async () => undefined,
+      outlineDocument: async () => undefined,
       getSessionDoc: async (id) => (id === 's1' ? doc : undefined),
       now: () => NOW,
     };
@@ -242,6 +245,7 @@ describe('artifacts router & store', () => {
       subscriptions,
       readRun: async (id) =>
         id === 'run-1' ? workRun : id === 'run-goose' ? gooseRun : undefined,
+      outlineDocument: async () => undefined,
       getSessionDoc: async () => undefined,
       now: () => NOW,
     };
@@ -283,6 +287,7 @@ describe('artifacts router & store', () => {
       store,
       subscriptions,
       readRun: async () => undefined,
+      outlineDocument: async () => undefined,
       getSessionDoc: async () => undefined,
       now: () => NOW,
     });
@@ -294,6 +299,7 @@ describe('artifacts router & store', () => {
       store,
       subscriptions,
       readRun: async () => undefined,
+      outlineDocument: async () => undefined,
       getSessionDoc: async () => undefined,
       now: () => NOW,
     });
@@ -315,6 +321,7 @@ describe('artifacts router & store', () => {
       store,
       subscriptions,
       readRun: async () => undefined,
+      outlineDocument: async () => undefined,
       getSessionDoc: async () => sessionDoc,
       now: () => NOW,
     });
@@ -325,6 +332,7 @@ describe('artifacts router & store', () => {
       store,
       subscriptions,
       readRun: async () => undefined,
+      outlineDocument: async () => undefined,
       getSessionDoc: async () => sessionDoc,
       now: () => NOW,
     });
@@ -361,6 +369,7 @@ describe('artifacts router & store', () => {
       store,
       subscriptions: watches,
       readRun: async () => undefined,
+      outlineDocument: async () => undefined,
       getSessionDoc: async (id) => liveSessionDoc(id, 'pike'),
       now: () => NOW,
     };
@@ -497,6 +506,7 @@ describe('artifacts router & store', () => {
       store,
       subscriptions: watches,
       readRun: async () => foreign,
+      outlineDocument: async () => undefined,
       getSessionDoc: async () => undefined,
       now: () => NOW,
     };
@@ -558,6 +568,7 @@ describe('artifacts router & store', () => {
         store,
         subscriptions,
         readRun: async () => foreign,
+        outlineDocument: async () => undefined,
         getSessionDoc: async () => undefined,
         now: () => NOW,
       },
@@ -665,5 +676,280 @@ describe('artifacts router & store', () => {
     await register(ctx, 'b', { watchKey: PR });
     expect([...watches.documents.keys()]).toEqual(['watch-pr']);
     expect((await store.get(artifactRecordId(URI)))?.watchKey).toBe(DOC_KEY);
+  });
+
+  describe('the whole list (§8.1)', () => {
+    type Page = {
+      artifacts: {
+        externalId: string;
+        feedback: string;
+        listening: string;
+      }[];
+      next?: string;
+      providers: string[];
+    };
+
+    async function seed(store: MemoryArtifactStore | FirestoreArtifactStore) {
+      const add = (
+        externalId: string,
+        minute: number,
+        overrides: Partial<ArtifactUpsertInput> = {},
+        repository = 'jlapenna/agent-lcars',
+      ) =>
+        store.upsert({
+          input: sampleInput({
+            externalId,
+            viewerUrl: undefined,
+            ...overrides,
+          }),
+          owner: { kind: 'session', host: 'pike', sessionId: 's1' },
+          repository,
+          now: new Date(NOW.getTime() + minute * 60_000),
+        });
+      await add('doc-old', 1);
+      await add('doc-new', 2);
+      await add('trace', 3, { provider: 'garage', watchKey: undefined });
+      await add('site', 4, { provider: 'public' }, 'jlapenna/homelab');
+    }
+
+    function context(
+      store: ArtifactsContext['store'],
+      watches = new MemoryAgentEventSubscriptionStore(),
+      principal = operatorPrincipal(),
+    ): ArtifactsContext {
+      return {
+        principal,
+        store,
+        subscriptions: watches,
+        readRun: async () => undefined,
+        getSessionDoc: async () => undefined,
+        outlineDocument: async () => undefined,
+        now: () => NOW,
+      };
+    }
+
+    const list = async (ctx: ArtifactsContext, query = '') =>
+      (await (await call('GET', `/artifacts${query}`, ctx)).json()) as Page;
+    const ids = (page: Page) => page.artifacts.map((a) => a.externalId);
+
+    it.each([
+      ['memory', () => new MemoryArtifactStore()],
+      [
+        'Firestore',
+        () => {
+          const db = fakeFirestore();
+          return new FirestoreArtifactStore(() => db.firestore);
+        },
+      ],
+    ])(
+      'puts new feedback first and pages without gaps (%s)',
+      async (_name, make) => {
+        const store = make();
+        await seed(store);
+        await store.markActivity(
+          'outline:doc:doc-old',
+          'feedbackAt',
+          // After the publish that would otherwise answer it.
+          new Date(NOW.getTime() + 600_000).toISOString(),
+        );
+        const ctx = context(store);
+        const first = await list(ctx, '?limit=3');
+        expect(ids(first)).toEqual(['doc-old', 'site', 'trace']);
+        expect(first.providers).toEqual(['garage', 'outline', 'public']);
+        const second = await list(ctx, `?limit=3&cursor=${first.next}`);
+        expect(ids(second)).toEqual(['doc-new']);
+        expect(second.next).toBeUndefined();
+        // Neither time is returned.
+        expect(JSON.stringify(first)).not.toContain('feedbackAt');
+      },
+    );
+
+    it('filters by new feedback, tool and public', async () => {
+      const store = new MemoryArtifactStore();
+      await seed(store);
+      const ctx = context(store);
+      expect(ids(await list(ctx, '?feedback=new'))).toEqual([]);
+      expect(ids(await list(ctx, '?provider=garage'))).toEqual(['trace']);
+      expect(ids(await list(ctx, '?public=true'))).toEqual(['site']);
+      expect((await call('GET', '/artifacts?cursor=nope', ctx)).status).toBe(
+        400,
+      );
+      expect(
+        (await call('GET', '/artifacts?workId=w&feedback=new', ctx)).status,
+      ).toBe(400);
+    });
+
+    it("shows a repository-bound caller only its repository's records", async () => {
+      const store = new MemoryArtifactStore();
+      await seed(store);
+      const page = await list(
+        context(
+          store,
+          new MemoryAgentEventSubscriptionStore(),
+          operatorPrincipal('jlapenna/homelab'),
+        ),
+      );
+      expect(ids(page)).toEqual(['site']);
+      expect(page.providers).toEqual(['public']);
+    });
+  });
+
+  it('reads listening from subscriptions and says when a tool reports nothing', async () => {
+    const store = new MemoryArtifactStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    const uuid = '11111111-2222-3333-4444-555555555555';
+    for (const [externalId, watchKey] of [
+      [uuid, `outline:doc:${uuid}`],
+      ['trace', undefined],
+    ] as const) {
+      await store.upsert({
+        input: sampleInput({ externalId, watchKey, viewerUrl: undefined }),
+        owner: { kind: 'session', host: 'pike', sessionId: 'a' },
+        now: NOW,
+      });
+    }
+    await watch(
+      watches,
+      'w',
+      { type: 'session', host: 'pike', sessionId: 'a' },
+      `outline:doc:${uuid}`,
+    );
+    const read = async (agentCreated: boolean) => {
+      const response = await call('GET', '/artifacts', {
+        principal: operatorPrincipal(),
+        store,
+        subscriptions: watches,
+        readRun: async () => undefined,
+        getSessionDoc: async () => undefined,
+        outlineDocument: async () => ({ agentCreated }),
+        now: () => NOW,
+      });
+      const { artifacts } = (await response.json()) as {
+        artifacts: {
+          externalId: string;
+          feedback: string;
+          listening: string;
+        }[];
+      };
+      return Object.fromEntries(
+        artifacts.map((a) => [a.externalId, [a.feedback, a.listening]]),
+      );
+    };
+    expect(await read(true)).toEqual({
+      [uuid]: ['none', 'watching'],
+      trace: ['not-reported', 'none'],
+    });
+    expect((await read(false))[uuid]).toEqual(['not-reported', 'watching']);
+  });
+
+  it('clears feedback on a new published version only', async () => {
+    const store = new MemoryArtifactStore();
+    const publish = (overrides: Partial<ArtifactUpsertInput>, minute: number) =>
+      store.upsert({
+        input: sampleInput(overrides),
+        owner: { kind: 'session', host: 'pike', sessionId: 'a' },
+        now: new Date(NOW.getTime() + minute * 60_000),
+      });
+    const fresh = async () =>
+      hasNewFeedback((await store.get(artifactRecordId(URI))) ?? {});
+    await publish({}, 0);
+    await store.markActivity(
+      DOC_KEY,
+      'feedbackAt',
+      new Date(NOW.getTime() + 60_000).toISOString(),
+    );
+    await publish({}, 2);
+    await publish({ source: 'register', contentSha256: undefined }, 3);
+    expect(await fresh()).toBe(true);
+    await publish({ contentSha256: SHA_2, remoteRevision: 2 }, 4);
+    expect(await fresh()).toBe(false);
+  });
+
+  it('counts no new version for a publish of an existing record that sends none', async () => {
+    const store = new MemoryArtifactStore();
+    const publish = (source: 'cli' | 'register') =>
+      store.upsert({
+        input: sampleInput({ source, contentSha256: undefined }),
+        owner: { kind: 'session', host: 'pike', sessionId: 'a' },
+        now: NOW,
+      });
+    await publish('register');
+    await store.markActivity(
+      DOC_KEY,
+      'feedbackAt',
+      new Date(NOW.getTime() - 60_000).toISOString(),
+    );
+    await publish('cli');
+    expect(hasNewFeedback((await store.get(artifactRecordId(URI))) ?? {})).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['memory', () => new MemoryArtifactStore()],
+    [
+      'Firestore',
+      () => {
+        const db = fakeFirestore();
+        return new FirestoreArtifactStore(() => db.firestore);
+      },
+    ],
+  ])(
+    'keeps a watch address as registered and looks it up by its object key (%s)',
+    async (_name, make) => {
+      const store = make();
+      const watches = new MemoryAgentEventSubscriptionStore();
+      const address = 'lcars://hook/bambu/job-7?exclude-self=true';
+      const { record } = await store.upsert({
+        input: sampleInput({ watchKey: address }),
+        owner: { kind: 'session', host: 'pike', sessionId: 'a' },
+        now: NOW,
+      });
+      expect(record.watchKey).toBe(address);
+      await watch(
+        watches,
+        'w',
+        { type: 'session', host: 'pike', sessionId: 'a' },
+        'hook:bambu:job-7',
+      );
+      await store.markActivity(
+        'hook:bambu:job-7',
+        'feedbackAt',
+        new Date(NOW.getTime() + 60_000).toISOString(),
+      );
+      const response = await call('GET', '/artifacts', {
+        principal: operatorPrincipal(),
+        store,
+        subscriptions: watches,
+        readRun: async () => undefined,
+        getSessionDoc: async () => undefined,
+        outlineDocument: async () => undefined,
+        now: () => NOW,
+      });
+      expect(await response.json()).toMatchObject({
+        artifacts: [{ feedback: 'new', listening: 'watching' }],
+      });
+    },
+  );
+
+  it('lets a session without a grant read only as a current admin', async () => {
+    const context: ArtifactsContext = {
+      store: new MemoryArtifactStore(),
+      subscriptions,
+      readRun: async () => undefined,
+      getSessionDoc: async () => undefined,
+      outlineDocument: async () => undefined,
+      now: () => NOW,
+    };
+    for (const path of ['/artifacts', '/artifacts?workId=w']) {
+      expect(
+        (await call('GET', path, { ...context, viewerLogin: 'revoked' }))
+          .status,
+      ).toBe(403);
+    }
+    expect(
+      (await call('GET', '/artifacts', { ...context, viewerLogin: 'jlapenna' }))
+        .status,
+    ).toBe(200);
   });
 });

@@ -118,29 +118,29 @@ Stored in LCARS's named Firestore dispatch database (the database configured
 for Work, runs, and sessions). **No prose summary, comment text, anchor
 payload, or duplicated watch-subscription state is stored in `ArtifactRecord`:**
 
-| Field            | Set by | Meaning                                                                                                                                                                                      |
-| ---------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`             | Server | SHA-256 of `uri` alone, so one artifact has one record whoever touches it                                                                                                                    |
-| `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                                                        |
-| `provider`       | Caller | Open storage/service provider slug                                                                                                                                                           |
-| `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                                                      |
-| `displayName`    | Caller | Optional human badge label (Console falls back to `viewer ?? provider`)                                                                                                                      |
-| `externalId`     | Caller | Provider-scoped stable identifier                                                                                                                                                            |
-| `title`          | Caller | Single-line human-readable title                                                                                                                                                             |
-| `revision`       | Server | Monotonic positive integer incremented transactionally when `contentSha256` changes                                                                                                          |
-| `contentSha256`  | Caller | Optional aggregate digest of published inputs; identical digest makes re-upsert a no-op                                                                                                      |
-| `remoteRevision` | Caller | Optional provider revision counter (e.g. Outline `doc.revision`) from the agent's last write, enabling human-edit conflict checks across ephemeral runners                                   |
-| `viewerUrl`      | Caller | Optional sanitized `https://` browser review/editor URL (omitted for raw Garage prefixes)                                                                                                    |
-| `watchKey`       | Caller | Optional canonical `lcars://...` subscription address when watchable, set by the first registration that supplies one and then fixed (live watch state lives in `agent-event-subscriptions`) |
-| `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                                                          |
-| `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                                                                 |
-| `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                                                             |
-| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                                                        |
-| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed at creation, even when absent                                                             |
-| `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                                                      |
-| `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                                                              |
-| `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                                                    |
-| `updatedAt`      | Server | Latest changed upsert timestamp; a passive capture of an existing record leaves it                                                                                                           |
+| Field            | Set by | Meaning                                                                                                                                                                             |
+| ---------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | Server | SHA-256 of `uri` alone, so one artifact has one record whoever touches it                                                                                                           |
+| `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                                               |
+| `provider`       | Caller | Open storage/service provider slug                                                                                                                                                  |
+| `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                                             |
+| `displayName`    | Caller | Optional human badge label (Console falls back to `viewer ?? provider`)                                                                                                             |
+| `externalId`     | Caller | Provider-scoped stable identifier                                                                                                                                                   |
+| `title`          | Caller | Single-line human-readable title                                                                                                                                                    |
+| `revision`       | Server | Monotonic positive integer incremented transactionally when `contentSha256` changes                                                                                                 |
+| `contentSha256`  | Caller | Optional aggregate digest of published inputs; identical digest makes re-upsert a no-op                                                                                             |
+| `remoteRevision` | Caller | Optional provider revision counter (e.g. Outline `doc.revision`) from the agent's last write, enabling human-edit conflict checks across ephemeral runners                          |
+| `viewerUrl`      | Caller | Optional sanitized `https://` browser review/editor URL (omitted for raw Garage prefixes)                                                                                           |
+| `watchKey`       | Caller | Optional subscription address when watchable, as registered, set by the first registration that supplies one and then fixed (live watch state lives in `agent-event-subscriptions`) |
+| `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                                                 |
+| `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                                                        |
+| `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                                                    |
+| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                                               |
+| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed at creation, even when absent                                                    |
+| `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                                             |
+| `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                                                     |
+| `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                                           |
+| `updatedAt`      | Server | Latest changed upsert timestamp; a passive capture of an existing record leaves it                                                                                                  |
 
 `ArtifactUpsertInput` (sent on upsert requests in §4.1–§4.2) consists strictly
 of the **Caller**-set fields above; all **Server**-set fields are derived
@@ -255,7 +255,7 @@ Auth.js browser sessions for Console users.
 | `GET /api/work/v1/events/artifacts`        | `bearerAuth` (`events.deliver`)                   | `svc:agent-events-<host>` only. Lists bounded `ArtifactSummary` rows or fetches one `id` for a `sessionId` belonging to `deliveryHost()`.                                                                                                                                                                                                     |
 | `POST /api/work/v1/runs/{runId}/artifacts` | `runToken`                                        | Active claimed worker for `runId`. Derives `owner`, `jobOccurrence`, and `repository` strictly from the authoritative Run and Task records; returns `{ artifact: ArtifactSummary, canWatch: boolean }`. An existing record is updated only if it belongs to the run's repository or the run's owner is already in `usedBy` (`403` otherwise). |
 | `GET /api/work/v1/runs/{runId}/artifacts`  | `runToken`                                        | Active claimed worker for `runId`. Lists artifacts this run's Work (or `github` anchor) is in `usedBy` of; fetches by `id` any record the run may update.                                                                                                                                                                                     |
-| `GET /api/work/v1/artifacts`               | Auth.js session or `bearerAuth` (`work.operator`) | List endpoint; requires one owner filter (`workId`, `jobOccurrence`, `repo`+`issue`, or `host`+`sessionId`), matched against `usedBy`, and enforces the caller policy below.                                                                                                                                                                  |
+| `GET /api/work/v1/artifacts`               | Auth.js session or `bearerAuth` (`work.operator`) | List endpoint. With one owner filter (`workId`, `jobOccurrence`, `repo`+`issue`, or `host`+`sessionId`) it matches `usedBy`; with none it lists every artifact the caller may see, one page at a time (§8.1). Enforces the caller policy below.                                                                                               |
 | `GET /api/work/v1/artifacts/{id}`          | Auth.js session or `bearerAuth` (`work.operator`) | Point lookup by `id` (no owner query filter required); loads the record and authorizes against `record.owner` and `record.repository` using the caller policy below, returning `403`/`404` without leaking existence.                                                                                                                         |
 
 Caller authorization policy for `GET /api/work/v1/artifacts` and
@@ -266,10 +266,9 @@ Caller authorization policy for `GET /api/work/v1/artifacts` and
   artifacts; repository-bound principals (such as GitHub OIDC) enforce
   `record.repository === caller.repository` and return `403` on repo-less
   records.
-- **Signed-in Console viewer without `work.operator`:** permitted only when
-  Console's existing viewer role authorizes that user to read the artifact's
-  owning session, Work item, `github` anchor, or `jobOccurrence` (`403`
-  otherwise).
+- **Signed-in Console viewer without `work.operator`:** permitted only when the
+  login is on the admin list as it is now (`403` otherwise). A session outlives
+  a revoked grant, so signing in alone reads nothing.
 
 All responses set `Cache-Control: no-store`. A refused or failed write (`400`,
 `403`, `409`, or a store or watch error) is logged by the Console with an
@@ -347,7 +346,7 @@ lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]
 # and is recorded under its document UUID.
 lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open]
 
-# Inspect registered artifacts
+# Inspect registered artifacts (`list --all` pages every one you may see, §8.1)
 lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--json]
 lcars artifact list --public [--json]
 lcars artifact get <id> [--json]
@@ -756,8 +755,7 @@ nudges reuse each harness's existing synchronous channel after a tool call:
 - **Viewer-agnostic `ArtifactList`:** renders `ArtifactSummary` /
   `ArtifactRecord` items with loading, empty, `403` forbidden, and
   LAN-unreachable states, showing `displayName ?? viewer ?? provider`,
-  `v<revision>` when `revision > 1`, and live watch state derived from active
-  `agent-event-subscriptions` matching `watchKey`. Never iframes arbitrary LAN
+  `v<revision>`, and the feedback and listening of §8.1. Never iframes arbitrary LAN
   URLs inside Console.
 - **Console views:** session list row (`apps/console/src/app/session-row.tsx`),
   session detail header (`apps/console/src/app/sessions/[id]/session-header.tsx`),
@@ -778,6 +776,71 @@ nudges reuse each harness's existing synchronous channel after a tool call:
     and watch-retry code, narrowing to routing guidance on `lcars artifact`.
   - `~/.claude/settings.json` `.md` `jq` `PostToolUse` hook (`jlapenna/homegit`)
     → removed once four-harness `lcars hook` artifact nudges roll out.
+
+### 8.1 The Artifacts page, new feedback and listening
+
+The Console's **Artifacts** page (`/artifacts`, Developer workspace) lists every
+record. A row opens the artifact in its own tool (`viewerUrl`); LCARS has no
+viewer of its own for it, and a record with no `viewerUrl` does not open.
+
+**API.** `GET /api/work/v1/artifacts` rows are `ArtifactSummary` plus:
+
+| Field       | Values                        | Meaning                                                                           |
+| ----------- | ----------------------------- | --------------------------------------------------------------------------------- |
+| `feedback`  | `new`, `none`, `not-reported` | New human feedback, none since the last agent activity, or a tool that sends none |
+| `listening` | `watching`, `pending`, `none` | Read at request time from the stored event subscriptions on `watchKey`            |
+
+With no owner filter it takes `feedback=new`, `provider=<slug>` (the tool),
+`public=true`, `limit` (default 20, at most 64) and `cursor`. Rows with new
+feedback come first, then the most recently updated. `next` is the cursor for
+the following page and is absent on the last one; `providers` lists the tools
+among the records the caller may see. A repository-bound caller sees only its
+repository's records. The Console reads and orders the whole collection for each
+page: one small pointer per artifact, with no composite index.
+
+`public=true` keeps artifacts that are on the internet: today those of provider
+`public`. The **public copy** of another artifact is recorded from step 3, and
+the column is blank until then.
+
+`lcars artifact list --all [--feedback new] [--provider <name>] [--public-only]
+[--limit <n>] [--cursor <cursor>]` reads the same list with the operator
+credentials.
+
+A `watchKey` is the subscription address as registered, options included.
+Listening and feedback compare its object key, so `lcars://hook/x/y?…` and
+`hook:x:y` are the same object.
+
+A hook event without `occurredAt` happened when its id was first received; a
+retry keeps that time.
+
+**Listening** is `watching` when a subscription on the record's `watchKey` is
+active, `pending` when the only ones are still awaiting activation, and `none`
+otherwise, including a record with no `watchKey`. It is never copied onto the
+record.
+
+**New feedback.** A tool sends feedback when its `watchKey` is
+`outline:doc:<uuid>` for a document an agent created, or an object-level hook
+key (`hook:<name>:<object>`). Every other record, including an Outline
+document LCARS has seen to be someone else's, is `not-reported`. The record
+keeps two times, neither returned by the API: the latest human feedback and the
+latest agent activity. Feedback is `new` while the first is later than the
+second. Each only moves forward, by event time (never later than when the
+Console first received the event, even for a publisher whose clock is ahead), so
+a late or repeated event never brings back an older state. No
+comment is counted and no content is stored.
+
+- **Sets it:** an Outline source report with outcome `accepted`, or a hook event
+  on the exact object-level key, whether or not anything is subscribed.
+- **Clears it:** an Outline `own-change` report (the agent's reply or edit), or
+  a publish (`source: cli`) that creates the artifact or changes its content
+  hash or remote revision. A publish of an existing record that sends neither
+  clears nothing. LCARS's own "session has ended" comment does not:
+  the Console remembers the ID of each such comment it queues and ignores its
+  reports.
+
+A mark that cannot be written is logged with the `agent-lcars: artifact`
+prefix and does not hold up delivery of the event. A comment that arrives before
+the artifact is registered marks nothing. Marking never changes `updatedAt`.
 
 ## 9. Alternatives Considered
 

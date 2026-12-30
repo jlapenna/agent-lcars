@@ -32093,7 +32093,7 @@
     "/artifacts": {
       "get": {
         "operationId": "listArtifacts",
-        "summary": "List artifact summaries for an owner filter",
+        "summary": "List artifacts for one owner filter, or every visible artifact",
         "tags": ["artifacts"],
         "parameters": [
           {
@@ -32165,6 +32165,46 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 64
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "feedback",
+            "schema": {
+              "type": "string",
+              "const": "new"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "public",
+            "schema": {
+              "type": "string",
+              "const": "true"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -32348,6 +32388,14 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "feedback": {
+                            "type": "string",
+                            "enum": ["new", "none", "not-reported"]
+                          },
+                          "listening": {
+                            "type": "string",
+                            "enum": ["watching", "pending", "none"]
                           }
                         },
                         "required": [
@@ -32361,9 +32409,20 @@
                           "owner",
                           "source",
                           "createdAt",
-                          "updatedAt"
+                          "updatedAt",
+                          "feedback",
+                          "listening"
                         ],
                         "additionalProperties": false
+                      }
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "providers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       }
                     }
                   },
@@ -32374,7 +32433,7 @@
             }
           },
           "400": {
-            "description": "Exactly one owner filter is required",
+            "description": "Invalid artifact filters",
             "content": {
               "application/json": {
                 "schema": {

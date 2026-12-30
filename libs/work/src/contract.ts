@@ -39,7 +39,9 @@ import {
   ARTIFACT_ID_PATTERN,
   ARTIFACT_REPO_PATTERN,
   artifactIdSchema,
+  artifactListingSchema,
   artifactRecordSchema,
+  artifactSlugSchema,
   artifactSummarySchema,
   artifactUpsertInputSchema,
   artifactUriSchema,
@@ -2917,11 +2919,12 @@ export const artifactsContract = {
         method: 'GET',
         path: '/artifacts',
         operationId: 'listArtifacts',
-        summary: 'List artifact summaries for an owner filter',
+        summary:
+          'List artifacts for one owner filter, or every visible artifact',
       }),
     )
     .errors({
-      BAD_REQUEST: { message: 'Exactly one owner filter is required' },
+      BAD_REQUEST: { message: 'Invalid artifact filters' },
       UNAUTHORIZED: { message: 'Authentication required' },
       FORBIDDEN: { message: 'Access to requested artifacts denied' },
     })
@@ -2934,9 +2937,20 @@ export const artifactsContract = {
         host: z.string().regex(ARTIFACT_HOST_PATTERN).optional(),
         sessionId: agentEventSessionIdSchema.optional(),
         limit: artifactListLimitSchema.optional(),
+        /** The rest apply only without an owner filter. */
+        feedback: z.literal('new').optional(),
+        provider: artifactSlugSchema.optional(),
+        public: z.literal('true').optional(),
+        cursor: z.string().max(512).optional(),
       }),
     )
-    .output(z.strictObject({ artifacts: z.array(artifactSummarySchema) })),
+    .output(
+      z.strictObject({
+        artifacts: z.array(artifactListingSchema),
+        next: z.string().optional(),
+        providers: z.array(z.string()).optional(),
+      }),
+    ),
   get: artifactsBase
     .meta(
       openapi({

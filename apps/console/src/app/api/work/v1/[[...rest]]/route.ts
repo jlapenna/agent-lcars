@@ -173,6 +173,7 @@ async function handle(request: Request): Promise<Response> {
         ...(viewerLogin === undefined ? {} : { viewerLogin }),
         ...(bearerToken === undefined ? {} : { bearerToken }),
         store: artifactStore,
+        outlineDocument: (documentId) => outlineEventStore.document(documentId),
         subscriptions: agentEventSubscriptionStore,
         readRun: (runId) => runtime.store.readRun(runId),
         readTask: (anchor) => runtime.store.readTask(anchor),
@@ -196,6 +197,7 @@ async function handle(request: Request): Promise<Response> {
           ? {
               outline: {
                 store: outlineEventStore,
+                artifacts: artifactStore,
                 publish: publishOutlineSourceJob,
                 drain: async () => {
                   await runtime.drain();

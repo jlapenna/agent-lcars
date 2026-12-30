@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 
-import type { OutlineSourceJob, OutlineSourceReport } from '@agent-lcars/work';
+import {
+  outlineFallbackCommentId,
+  type OutlineSourceJob,
+  type OutlineSourceReport,
+} from '@agent-lcars/work';
 
 import type { OutlineSourceApi } from './outline-client';
 
@@ -85,7 +89,7 @@ export class OutlineSource {
         throw new Error('Outline fallback document is not agent-created');
       // Outline's Comment model requires UUIDv4. Keep the job's identity and
       // use its same deterministic bits for both comment reads and writes.
-      const commentId = `${job.id.slice(0, 14)}4${job.id.slice(15)}`;
+      const commentId = outlineFallbackCommentId(job.id);
       let parentCommentId: string | undefined;
       if (job.parentCommentId) {
         const parent = await deps.api.comment(job.parentCommentId);

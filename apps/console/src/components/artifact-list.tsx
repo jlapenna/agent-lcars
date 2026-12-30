@@ -1,10 +1,11 @@
 'use client';
 
-import type { ArtifactSummary } from '@agent-lcars/work';
+import type { ArtifactListing } from '@agent-lcars/work';
 import { Anchor, Badge, Group, Loader, Stack, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
 
 import { ArtifactPreviewToggle } from '../app/artifact-viewer';
+import { DataTable } from '../app/data-table';
 
 export type ArtifactListFilter =
   | {
@@ -14,7 +15,9 @@ export type ArtifactListFilter =
     }
   | { readonly kind: 'work'; readonly workId: string }
   | { readonly kind: 'job'; readonly jobOccurrence: string }
-  | { readonly kind: 'github'; readonly repo: string; readonly issue: number };
+  | { readonly kind: 'github'; readonly repo: string; readonly issue: number }
+  /** Every artifact, drawn as the Artifacts page's table. */
+  | { readonly kind: 'all' };
 
 export interface ArtifactListProps {
   readonly filter: ArtifactListFilter;
@@ -26,22 +29,21 @@ export interface ArtifactListProps {
     readonly name: string;
     readonly href: string;
   }[];
-  /** Optional map of active `watchKey` -> `'watching' | 'pending'` derived
-   * from live `agent-event-subscriptions`. */
-  readonly watchStates?: Readonly<Record<string, 'watching' | 'pending'>>;
-  /** Optional preloaded artifacts (for tests or SSR hydration). */
-  readonly initialArtifacts?: readonly ArtifactSummary[];
+  /** Optional preloaded artifacts (SSR, or the page's own read). */
+  readonly initialArtifacts?: readonly ArtifactListing[];
 }
 
 type LoadState =
   | { readonly status: 'loading' }
-  | { readonly status: 'ok'; readonly artifacts: readonly ArtifactSummary[] }
+  | { readonly status: 'ok'; readonly artifacts: readonly ArtifactListing[] }
   | { readonly status: 'forbidden' }
   | { readonly status: 'error'; readonly message: string };
 
 function filterQuery(filter: ArtifactListFilter): string {
   const params = new URLSearchParams();
   switch (filter.kind) {
+    case 'all':
+      break;
     case 'session':
       params.set('host', filter.host);
       params.set('sessionId', filter.sessionId);
@@ -60,12 +62,114 @@ function filterQuery(filter: ArtifactListFilter): string {
   return params.toString();
 }
 
+const FEEDBACK_LABEL: Record<ArtifactListing['feedback'], string> = {
+  new: 'New feedback',
+  none: 'None',
+  'not-reported': 'Not reported',
+};
+
+const LISTENING_LABEL: Record<ArtifactListing['listening'], string> = {
+  watching: 'Listening',
+  pending: 'Pending',
+  none: 'No',
+};
+
+/** The phone's second line has no column heads to name the value. */
+const PHONE_LISTENING_LABEL: Record<ArtifactListing['listening'], string> = {
+  watching: 'Listening',
+  pending: 'Pending watch',
+  none: 'Not listening',
+};
+
+function FeedbackValue({
+  feedback,
+}: {
+  feedback: ArtifactListing['feedback'];
+}) {
+  return feedback === 'new' ? (
+    <Badge size="xs" variant="filled">
+      {FEEDBACK_LABEL.new}
+    </Badge>
+  ) : (
+    <Text span size="xs" c="dimmed">
+      {FEEDBACK_LABEL[feedback]}
+    </Text>
+  );
+}
+
+/** A row opens the artifact in its own tool. */
+function ArtifactTitle({
+  artifact,
+  className,
+}: {
+  artifact: ArtifactListing;
+  className?: string;
+}) {
+  return artifact.viewerUrl ? (
+    <Anchor
+      href={artifact.viewerUrl}
+      target="_blank"
+      rel="noreferrer"
+      size="sm"
+      className={className}
+    >
+      {artifact.title} ↗
+    </Anchor>
+  ) : (
+    <Text size="sm">{artifact.title}</Text>
+  );
+}
+
+function ArtifactTable({
+  artifacts,
+}: {
+  artifacts: readonly ArtifactListing[];
+}) {
+  return (
+    <DataTable className="artifact-table" data-testid="artifact-table">
+      <thead>
+        <tr>
+          <th>Artifact</th>
+          <th>Tool</th>
+          <th>Version</th>
+          <th>Feedback</th>
+          <th>Listening</th>
+          <th>Public copy</th>
+        </tr>
+      </thead>
+      <tbody>
+        {artifacts.map((artifact) => (
+          <tr key={artifact.id} data-testid="artifact-list-item">
+            <td>
+              <ArtifactTitle
+                artifact={artifact}
+                className="artifact-table__link"
+              />
+            </td>
+            <td>{artifact.provider}</td>
+            <td>v{artifact.revision}</td>
+            <td
+              data-label={artifact.feedback === 'new' ? undefined : 'Feedback'}
+            >
+              <FeedbackValue feedback={artifact.feedback} />
+            </td>
+            <td data-phone={PHONE_LISTENING_LABEL[artifact.listening]}>
+              <span>{LISTENING_LABEL[artifact.listening]}</span>
+            </td>
+            {/* Blank until public copies are recorded. */}
+            <td data-public-copy />
+          </tr>
+        ))}
+      </tbody>
+    </DataTable>
+  );
+}
+
 export function ArtifactList({
   filter,
   heading,
   compact = false,
   legacyFiles = [],
-  watchStates,
   initialArtifacts,
 }: ArtifactListProps) {
   const query = filterQuery(filter);
@@ -93,7 +197,7 @@ export function ArtifactList({
           setState({ status: 'error', message: `HTTP ${res.status}` });
           return;
         }
-        const data = (await res.json()) as { artifacts?: ArtifactSummary[] };
+        const data = (await res.json()) as { artifacts?: ArtifactListing[] };
         setState({
           status: 'ok',
           artifacts: Array.isArray(data.artifacts) ? data.artifacts : [],
@@ -166,6 +270,10 @@ export function ArtifactList({
 
   const { artifacts } = state;
 
+  if (filter.kind === 'all') {
+    return <ArtifactTable artifacts={artifacts} />;
+  }
+
   if (compact) {
     return (
       <Group gap="xs" wrap="wrap" data-testid="artifact-list-compact">
@@ -206,10 +314,6 @@ export function ArtifactList({
       {artifacts.map((artifact) => {
         const badgeLabel =
           artifact.displayName ?? artifact.viewer ?? artifact.provider;
-        const watchState =
-          artifact.watchKey !== undefined
-            ? watchStates?.[artifact.watchKey]
-            : undefined;
         return (
           <Group
             key={artifact.id}
@@ -221,32 +325,16 @@ export function ArtifactList({
             <Badge size="xs" variant="light">
               {badgeLabel}
             </Badge>
-            {artifact.revision > 1 && (
-              <Badge size="xs" variant="outline">
-                v{artifact.revision}
-              </Badge>
-            )}
-            {watchState && (
-              <Badge
-                size="xs"
-                variant="dot"
-                color={watchState === 'watching' ? 'teal' : 'yellow'}
-              >
-                {watchState}
-              </Badge>
-            )}
-            {artifact.viewerUrl ? (
-              <Anchor
-                href={artifact.viewerUrl}
-                target="_blank"
-                rel="noreferrer"
-                size="sm"
-              >
-                {artifact.title} ↗
-              </Anchor>
-            ) : (
-              <Text size="sm">{artifact.title}</Text>
-            )}
+            <Badge size="xs" variant="outline">
+              v{artifact.revision}
+            </Badge>
+            <ArtifactTitle artifact={artifact} />
+            <Text size="xs" c="dimmed">
+              Feedback: <FeedbackValue feedback={artifact.feedback} />
+            </Text>
+            <Text size="xs" c="dimmed">
+              Listening: {LISTENING_LABEL[artifact.listening]}
+            </Text>
             {artifact.totalFiles > 0 && (
               <Text size="xs" c="dimmed">
                 ({artifact.totalFiles}{' '}

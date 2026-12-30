@@ -7,6 +7,7 @@ export type NavKey =
   // (/work/schedules, /work/jobs, /work/issues) set it as current too.
   | 'work'
   | 'sessions'
+  | 'artifacts'
   | 'costs'
   // Settings is reached from the console menu, not the rail, so it has no
   // entry in CONSOLE_DESTINATIONS and takes the default accent.
@@ -29,6 +30,12 @@ export const CONSOLE_DESTINATIONS: Record<ConsoleArea, readonly Destination[]> =
       { key: 'work', href: '/work', label: 'Work', accent: 'violet' },
       { key: 'inbox', href: '/inbox', label: 'Inbox', accent: 'blue' },
       { key: 'sessions', href: '/sessions', label: 'Sessions', accent: 'teal' },
+      {
+        key: 'artifacts',
+        href: '/artifacts',
+        label: 'Artifacts',
+        accent: 'gold',
+      },
     ],
     Diagnostics: [
       { key: 'deck', href: '/', label: 'Bridge', accent: 'amber' },

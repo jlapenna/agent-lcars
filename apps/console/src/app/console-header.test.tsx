@@ -198,7 +198,7 @@ describe('ConsoleNavRail (standalone)', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Console sections' });
     const links = within(nav).getAllByRole('link');
-    expect(links).toHaveLength(4);
+    expect(links).toHaveLength(5);
     // Jobs is a Work sub-page, not a destination.
     expect(
       within(nav).queryByRole('link', { name: 'Jobs' }),

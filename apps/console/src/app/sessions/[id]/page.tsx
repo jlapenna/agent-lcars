@@ -1,7 +1,7 @@
 import { logger } from '@agent-lcars/logging';
 import type { SessionDoc } from '@agent-lcars/telemetry';
 import {
-  type ArtifactSummary,
+  type ArtifactListing,
   type HandoffRecord,
   ownerIdentityKey,
 } from '@agent-lcars/work';
@@ -9,6 +9,10 @@ import { Code, Stack, Text } from '@mantine/core';
 import { notFound } from 'next/navigation';
 
 import { anchorSessionReads } from '../../../lib/anchor-sessions';
+import {
+  artifactListingDeps,
+  toArtifactListings,
+} from '../../../lib/artifacts-listing-runtime';
 import { artifactStore } from '../../../lib/artifacts-store';
 import { readSessionHandoffs } from '../../../lib/handoffs';
 import type { QuickTaskSourceIdentity } from '../../../lib/quick-task-evidence';
@@ -166,7 +170,7 @@ interface SessionDetailViewProps {
   messages?: SessionMessagePanel;
   handoffs?: HandoffRecord[];
   latest?: SessionLatestMessage[];
-  artifacts?: ArtifactSummary[];
+  artifacts?: ArtifactListing[];
 }
 
 /** The session's repository: the quick task's initial repository and the
@@ -209,16 +213,17 @@ function sessionSourceIdentities(
 /** A failed read never takes the page down: the list then loads itself. */
 async function readSessionArtifacts(
   doc: SessionDoc,
-): Promise<ArtifactSummary[] | undefined> {
+): Promise<ArtifactListing[] | undefined> {
   if (doc.source !== 'cli' || !doc.host) return undefined;
   try {
-    return await artifactStore.listUsedBy(
+    const records = await artifactStore.recordsUsedBy(
       ownerIdentityKey({
         kind: 'session',
         host: doc.host.toLowerCase(),
         sessionId: doc.sessionId,
       }),
     );
+    return await toArtifactListings(records, artifactListingDeps);
   } catch (error) {
     logger.error(
       'agent-lcars: artifacts unreadable for session %s: %s',
