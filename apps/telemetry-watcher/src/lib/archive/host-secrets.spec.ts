@@ -105,6 +105,15 @@ it('finds the secret inside an address or a header', () => {
   expect(secrets('admin:orchard')).toEqual(['admin:orchard']);
 });
 
+it("removes the secrets OpenClaw's services load", () => {
+  write(
+    '.openclaw/gateway.systemd.env',
+    'LITELLM_API_KEY=gateway-key\nOPENCLAW_LOG_LEVEL=information\n',
+  );
+  write('.openclaw/node.systemd.env', 'NODE_TOKEN=node-token\n');
+  expect(load().sort()).toEqual(['gateway-key', 'node-token']);
+});
+
 it('judges a setting by its name and the names above it', () => {
   write('.openclaw/.env', 'MAIL_PASS=short-pw\nAPI_KEY_2=numbered-key\n');
   write(

@@ -263,7 +263,13 @@ export function loadHostSecrets(
       openCodeSecrets(path.dirname(file), home),
     ]),
     [path.join(home, '.config/gh/hosts.yml'), ghTokens],
-    [path.join(openclaw, '.env'), dotenvSecrets],
+    // The last two are what its systemd units load.
+    ...['.env', 'gateway.systemd.env', 'node.systemd.env'].map(
+      (name): [string, typeof dotenvSecrets] => [
+        path.join(openclaw, name),
+        dotenvSecrets,
+      ],
+    ),
     [path.join(openclaw, 'openclaw.json'), configuredSecrets],
     [path.join(openclaw, 'credentials/browser-extension-relay.secret'), signIn],
   ];
