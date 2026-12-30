@@ -6468,15 +6468,27 @@ a.lcars-readout .lcars-readout__detail {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    column-gap: var(--mantine-spacing-xs);
+    column-gap: 8px;
     min-height: 44px;
   }
 
   .artifact-table tbody td {
     display: block;
     border: 0;
-    padding-block: 2px;
+    padding: 2px 0;
     white-space: nowrap;
+  }
+
+  .artifact-table tbody td:not(:first-child) {
+    font-size: var(--mantine-font-size-xs);
+  }
+
+  .artifact-table tbody td[data-phone] > span {
+    display: none;
+  }
+
+  .artifact-table tbody td[data-phone]::after {
+    content: attr(data-phone);
   }
 
   .artifact-table tbody td:first-child {

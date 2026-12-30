@@ -74,6 +74,13 @@ const LISTENING_LABEL: Record<ArtifactListing['listening'], string> = {
   none: 'No',
 };
 
+/** The phone's second line has no column heads to name the value. */
+const PHONE_LISTENING_LABEL: Record<ArtifactListing['listening'], string> = {
+  watching: 'Listening',
+  pending: 'Pending watch',
+  none: 'Not listening',
+};
+
 function FeedbackValue({
   feedback,
 }: {
@@ -141,11 +148,13 @@ function ArtifactTable({
             </td>
             <td>{artifact.provider}</td>
             <td>v{artifact.revision}</td>
-            <td data-label="Feedback">
+            <td
+              data-label={artifact.feedback === 'new' ? undefined : 'Feedback'}
+            >
               <FeedbackValue feedback={artifact.feedback} />
             </td>
-            <td data-label="Listening">
-              {LISTENING_LABEL[artifact.listening]}
+            <td data-phone={PHONE_LISTENING_LABEL[artifact.listening]}>
+              <span>{LISTENING_LABEL[artifact.listening]}</span>
             </td>
             {/* Blank until public copies are recorded. */}
             <td data-public-copy />
