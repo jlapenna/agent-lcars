@@ -222,11 +222,17 @@ with:
 | `triggers`    | Replaces the built-in's triggers whole; `triggers: { manual: true }` drops its schedule.                                                                                                       |
 | `execution`   | Replaces any of `agent`, `profile`, `timeout` and `maxAttempts`. Legacy provider overrides are still accepted.                                                                                 |
 
-Built-ins accept fixed coding agents and pools. Selecting a pool replaces
-the whole built-in provider selection. Setting a fixed agent on a pooled
-built-in pins that agent. A legacy explicit fallback list replaces inherited
-alternatives and an empty list clears them. On a legacy fixed-provider
-built-in, changing just the primary removes it from the inherited list.
+The built-ins that open PRs (`ci-times`, `dev-speed`, `session-review`) use
+the [proprietary pool](#named-agents). `hindsight-dream` and
+`skill-regressions` default to OpenCode. Switching a job to a pool starts a
+new baseline on its first successful run.
+
+An execution override can select a different pool or pin a fixed coding
+agent. Other overrides leave the provider selection alone. For compatibility,
+a legacy fallback list without a primary on one of the three PR jobs keeps
+its original Codex primary and exactly the supplied alternatives. An empty
+list pins Codex alone. A pool and a fallback list cannot appear together
+in an override.
 
 No other field is accepted beside `uses`. The built-in keeps its resources,
 concurrency, state and result contract.
@@ -853,8 +859,9 @@ without an operator. repo-tools reports Claude and Antigravity quota stops as
 
 The approved `jlapenna/agent-lcars` job `spec-drift` carries an `audit-v1`
 template in `job.yaml` under `followUp`. Its scheduled `report-v1` inventory
-requires `job-artifacts` and either Codex or the `proprietary` pool. Both
-forms require the Codex grant. The target comes from the job.
+uses `job-artifacts` and the `proprietary` pool. The Codex grant remains
+required regardless of which member runs the inventory. A fixed Codex
+target is also accepted for this binding.
 Only a scheduled successful native report with the pinned revision as its
 inspected HEAD can start the workflow. Use the same atomic handoff, authority
 checks and occurrence link as frontend scans. No model output can choose a
