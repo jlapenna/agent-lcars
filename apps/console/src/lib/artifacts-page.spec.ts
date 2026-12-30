@@ -1,3 +1,4 @@
+import { logger } from '@agent-lcars/logging';
 import type { VersionedTask } from '@agent-lcars/orchestrator';
 import type { SessionDoc } from '@agent-lcars/telemetry';
 import type { StoredArtifactRecord } from '@agent-lcars/work';
@@ -143,7 +144,7 @@ describe('readArtifactsPage', () => {
     expect(page.quiet[0]?.ownerTitle).toBe('Publish it');
     expect(page.quiet[1]?.ownerTitle).toBe('Fix the widget');
 
-    const logged = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const logged = vi.spyOn(logger, 'error').mockReturnValue(undefined);
     const untitled = await readArtifactsPage(
       await deps({
         getSessionDocs: async () => {

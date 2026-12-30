@@ -1,3 +1,4 @@
+import { logger } from '@agent-lcars/logging';
 import { Button, Group, Text } from '@mantine/core';
 
 import { artifactsPageDeps } from '../../lib/artifacts-listing-runtime';
@@ -130,7 +131,7 @@ async function ArtifactsBody({ filters }: { filters: Filters }) {
   };
   const page = await readArtifactsPage(artifactsPageDeps, query).catch(
     (error: unknown) => {
-      console.error('agent-lcars: failed to list artifacts:', error);
+      logger.error('agent-lcars: failed to list artifacts:', error);
       return undefined;
     },
   );

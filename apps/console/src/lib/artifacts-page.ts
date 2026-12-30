@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { logger } from '@agent-lcars/logging';
 import { taskKey, type VersionedTask } from '@agent-lcars/orchestrator';
 import type { SessionDoc } from '@agent-lcars/telemetry';
 import {
@@ -77,7 +78,7 @@ async function ownerTitles(
     if (owner.kind === 'work') workIds.add(owner.workId);
   }
   const unread = (error: unknown) => {
-    console.error('agent-lcars: artifact owner titles unavailable:', error);
+    logger.error('agent-lcars: artifact owner titles unavailable:', error);
     return undefined;
   };
   const [docs, tasks] = await Promise.all([
