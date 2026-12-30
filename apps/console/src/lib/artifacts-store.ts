@@ -288,6 +288,18 @@ interface PublicCopyPlan {
   readonly record: StoredArtifactRecord;
 }
 
+/** `owner`'s records after the plan's deletion, which its cap counts. */
+function countAfter(
+  plan: PublicCopyPlan,
+  own: StoredArtifactRecord | undefined,
+  ownerKey: string,
+  count: number,
+): number {
+  return plan.deleteId !== undefined && own?.usedBy.includes(ownerKey)
+    ? count - 1
+    : count;
+}
+
 function planPublicCopy(
   params: UpsertArtifactParams,
   { holders, own, original }: PublicCopyRecords,
@@ -315,7 +327,7 @@ function planPublicCopy(
   // The schema requires `viewerUrl` with `copyOf`.
   if (original === undefined || input.viewerUrl === undefined) {
     throw new ArtifactNotFoundError(
-      `No artifact is registered as ${input.copyOf}`,
+      `No artifact is registered as ${input.copyOf.uri}`,
     );
   }
   assertRunMayUpdate(params, original);
@@ -325,7 +337,8 @@ function planPublicCopy(
     publicCopy: {
       name: input.externalId,
       url: input.viewerUrl,
-      revision: original.revision,
+      // A version published during the upload is not in the copy.
+      revision: Math.min(input.copyOf.revision, original.revision),
     },
     usedBy: addUsedBy(original.usedBy, owner, ownerIdentityKey(original.owner)),
     updatedAt: nowIso,
@@ -465,7 +478,7 @@ export class FirestoreArtifactStore implements ArtifactStore {
       const records = {
         holders: held.docs.map((doc) => doc.data() as StoredArtifactRecord),
         own: await read(input.uri),
-        original: await read(input.copyOf),
+        original: await read(input.copyOf?.uri),
       };
       const plan = planPublicCopy(params, records);
       if (
@@ -473,7 +486,10 @@ export class FirestoreArtifactStore implements ArtifactStore {
         !records.original.usedBy.includes(ownerKey)
       ) {
         const counted = await tx.get(this.usedByQuery(ownerKey).count());
-        assertUnderCap(owner, counted.data().count);
+        assertUnderCap(
+          owner,
+          countAfter(plan, records.own, ownerKey, counted.data().count),
+        );
       }
       for (const record of plan.writes) {
         tx.set(collection.doc(record.id), record);
@@ -610,7 +626,7 @@ export class MemoryArtifactStore implements ArtifactStore {
       const original =
         input.copyOf === undefined
           ? undefined
-          : this.documents.get(artifactRecordId(input.copyOf));
+          : this.documents.get(artifactRecordId(input.copyOf.uri));
       const plan = planPublicCopy(
         { ...params, owner },
         {
@@ -620,7 +636,15 @@ export class MemoryArtifactStore implements ArtifactStore {
         },
       );
       if (original !== undefined && !original.usedBy.includes(ownerKey)) {
-        assertUnderCap(owner, this.usedByRecords(ownerKey).length);
+        assertUnderCap(
+          owner,
+          countAfter(
+            plan,
+            existing,
+            ownerKey,
+            this.usedByRecords(ownerKey).length,
+          ),
+        );
       }
       for (const record of plan.writes) {
         this.documents.set(record.id, structuredClone(record));

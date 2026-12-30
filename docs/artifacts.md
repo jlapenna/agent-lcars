@@ -149,7 +149,7 @@ authoritatively by LCARS and rejected or ignored if supplied by the caller.
 Compact list view `ArtifactSummary` omits `files`, `contentSha256` and
 `usedBy`. An upsert may also carry `watch` (`true` for `--watch`, `false` for
 `--no-watch`); it steers §4.3 and is never stored. A public publish may carry
-`copyOf` (the original's `uri`) and `unpublish` sends `unpublished: true`
+`copyOf` (the original's `uri` and `revision`) and `unpublish` sends `unpublished: true`
 (§5.3); neither is stored. `lcars artifact register`
 (any `--source` other than a `publish`) keeps the stored `viewer`,
 `displayName`, `viewerUrl`, `contentSha256`, `remoteRevision` and `files` it
@@ -497,7 +497,8 @@ its own.
   is not found, is itself a public item, or the caller cannot register
   artifacts.
 - The Console stores `publicCopy` on the original: the folder `name`, the
-  copy's `url`, and the original's current `revision`. It adds the caller to
+  copy's `url`, and the original's `revision` as the CLI read it before the
+  upload, so a version published meanwhile shows the copy as out of date. It adds the caller to
   `usedBy` and sets `updatedAt`. It changes no other field: the current owner,
   version, files and watch stay as they were. A dispatched run may do this only
   to a record it may update (§4.2).

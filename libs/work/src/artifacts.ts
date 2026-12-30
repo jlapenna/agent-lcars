@@ -229,8 +229,14 @@ export const artifactUpsertInputSchema = z
     /** `--watch` (true) or `--no-watch` (false); unset follows the default.
      * Steers the watch move and is never stored. */
     watch: z.boolean().optional(),
-    /** The original a public publish was made from (§5.3); never stored. */
-    copyOf: artifactUriSchema.optional(),
+    /** The original a public publish was made from, at the `revision` read
+     * before the upload (§5.3); never stored as sent. */
+    copyOf: z
+      .strictObject({
+        uri: artifactUriSchema,
+        revision: z.number().int().positive(),
+      })
+      .optional(),
     /** `unpublish`: the public item is gone (§5.3); never stored. */
     unpublished: z.literal(true).optional(),
   })
@@ -245,7 +251,7 @@ export const artifactUpsertInputSchema = z
     }
     if (
       input.copyOf !== undefined &&
-      (input.copyOf.startsWith('lcars://artifact/public/') ||
+      (input.copyOf.uri.startsWith('lcars://artifact/public/') ||
         input.viewerUrl === undefined ||
         input.unpublished)
     ) {

@@ -246,7 +246,10 @@ describe('lcars artifact publish public', () => {
     const recording = (provider: string) =>
       ({
         mode: 'session',
-        get: async () => ({ ok: true, artifact: { uri, provider } }),
+        get: async () => ({
+          ok: true,
+          artifact: { uri, provider, revision: 3 },
+        }),
         upsert: async (input: ArtifactUpsertInput) => {
           recorded.push(artifactUpsertInputSchema.parse(input));
           return { ok: true, canWatch: true, artifact: {} };
@@ -275,7 +278,10 @@ describe('lcars artifact publish public', () => {
     expect(await run(recording('outline'), 'unpublish', 'plan')).toBe(0);
     expect(bucket.objects.size).toBe(0);
     expect(recorded).toMatchObject([
-      { copyOf: uri, viewerUrl: 'https://pub.jlapenna.net/plan/a.txt' },
+      {
+        copyOf: { uri, revision: 3 },
+        viewerUrl: 'https://pub.jlapenna.net/plan/a.txt',
+      },
       { uri: 'lcars://artifact/public/plan', unpublished: true },
       { uri: 'lcars://artifact/public/plan', unpublished: true },
     ]);

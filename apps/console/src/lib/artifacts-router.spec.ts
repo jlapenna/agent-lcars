@@ -581,6 +581,10 @@ describe('artifacts router & store', () => {
         remoteRevision: undefined,
         ...overrides,
       });
+    const from = ({ uri }: ArtifactUpsertInput, revision = 1) => ({
+      uri,
+      revision,
+    });
     const unpublish = (name: string) =>
       copy(name, {
         unpublished: true,
@@ -624,7 +628,7 @@ describe('artifacts router & store', () => {
       await write('s1', original);
       const before = (await store.get(originalId))!;
 
-      const res = await write('s2', copy('plan', { copyOf: original.uri }));
+      const res = await write('s2', copy('plan', { copyOf: from(original) }));
       expect(res.status).toBe(200);
       expect(await store.listAll()).toHaveLength(1);
       expect(await store.get(originalId)).toEqual({
@@ -650,6 +654,29 @@ describe('artifacts router & store', () => {
       expect(await publicIds()).toEqual([]);
     });
 
+    it('keeps the version read before the upload', async () => {
+      const { store, write } = setup();
+      await write('s1', original);
+      await write('s2', sampleInput({ contentSha256: SHA_2 }));
+      await write('s1', copy('plan', { copyOf: from(original, 1) }));
+      expect(await store.get(originalId)).toMatchObject({
+        revision: 2,
+        publicCopy: { revision: 1 },
+      });
+    });
+
+    it('turns a standalone item into a copy at the owner cap', async () => {
+      const { store, write } = setup();
+      await write('s2', original);
+      for (let i = 0; i < MAX_ARTIFACTS_PER_SESSION - 1; i += 1) {
+        await write('s1', sampleInput({ externalId: `doc-${i}` }));
+      }
+      await write('s1', copy('plan'));
+      const res = await write('s1', copy('plan', { copyOf: from(original) }));
+      expect(res.status).toBe(200);
+      expect((await store.get(originalId))!.publicCopy?.name).toBe('plan');
+    });
+
     it('moves a public name to whichever record published it last', async () => {
       const { store, write, publicIds } = setup();
       const other = sampleInput({
@@ -662,9 +689,9 @@ describe('artifacts router & store', () => {
       expect(await publicIds()).toEqual([ownId]);
 
       // Naming an original drops the item's own record.
-      await write('s1', copy('plan', { copyOf: original.uri }));
+      await write('s1', copy('plan', { copyOf: from(original) }));
       expect(await store.get(ownId)).toBeUndefined();
-      await write('s1', copy('plan', { copyOf: other.uri }));
+      await write('s1', copy('plan', { copyOf: from(other) }));
       expect((await store.get(originalId))!.publicCopy).toBeUndefined();
       expect(await publicIds()).toEqual([artifactRecordId(other.uri)]);
 
@@ -681,13 +708,13 @@ describe('artifacts router & store', () => {
     it('refuses an unknown original or name, and a run of another repository', async () => {
       const { store, write, context } = setup();
       expect(
-        (await write('s1', copy('plan', { copyOf: original.uri }))).status,
+        (await write('s1', copy('plan', { copyOf: from(original) }))).status,
       ).toBe(400);
       expect((await write('s1', unpublish('plan'))).status).toBe(400);
       expect(await store.listAll()).toEqual([]);
 
       await write('s1', original);
-      await write('s1', copy('plan', { copyOf: original.uri }));
+      await write('s1', copy('plan', { copyOf: from(original) }));
       const foreign: ArtifactsContext = {
         ...context('pike'),
         principal: undefined,
@@ -698,7 +725,7 @@ describe('artifacts router & store', () => {
           }),
       };
       for (const artifact of [
-        copy('other', { copyOf: original.uri }),
+        copy('other', { copyOf: from(original) }),
         unpublish('plan'),
         copy('plan'),
       ]) {

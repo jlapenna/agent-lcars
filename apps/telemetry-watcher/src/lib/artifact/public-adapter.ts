@@ -226,12 +226,12 @@ async function stagePublicFiles(
   return { names, hasPage: names.includes('index.html') };
 }
 
-/** The `uri` of the original a copy is made from, checked before anything
+/** The original a copy is made from and its version now, read before anything
  * becomes public. */
-async function originalUri(
+async function readOriginal(
   from: string,
   transport: ArtifactTransport,
-): Promise<string> {
+): Promise<{ uri: string; revision: number }> {
   if (transport.mode !== 'run' && transport.mode !== 'session') {
     throw new Error(
       '--from needs an LCARS session or run to record the copy; nothing was published',
@@ -252,7 +252,8 @@ async function originalUri(
   if (found.artifact.provider === 'public') {
     throw new Error(`${from} is itself a public item; nothing was published`);
   }
-  return found.artifact.uri;
+  const { uri: originalUri, revision } = found.artifact;
+  return { uri: originalUri, revision };
 }
 
 export async function publishPublic(
@@ -267,7 +268,7 @@ export async function publishPublic(
   const copyOf =
     options.from === undefined
       ? undefined
-      : await originalUri(options.from, deps.transport);
+      : await readOriginal(options.from, deps.transport);
 
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-public-'));
   try {
