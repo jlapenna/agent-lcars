@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { SessionDoc } from '@agent-lcars/telemetry';
 import {
   artifactFeedbackKey,
   type ArtifactListing,
@@ -13,7 +14,10 @@ import {
   toArtifactSummary,
 } from '@agent-lcars/work';
 
-import type { AgentEventSubscriptionStore } from './agent-event-store';
+import type {
+  AgentEventSubscriptionStore,
+  StoredAgentEventSubscription,
+} from './agent-event-store';
 import type { ArtifactStore } from './artifacts-store';
 
 export type OutlineDocumentReader = (
@@ -23,7 +27,22 @@ export type OutlineDocumentReader = (
 export interface ArtifactListingDeps {
   readonly subscriptions: Pick<AgentEventSubscriptionStore, 'listForKey'>;
   readonly outlineDocument: OutlineDocumentReader;
+  /** The session as stored, without the display's decay to `stale`. */
+  readonly getSessionDoc: (
+    sessionId: string,
+  ) => Promise<SessionDoc | undefined>;
   readonly now: () => Date;
+}
+
+/** A subscription outlives its session until a delivery fails, so one whose
+ * session recorded its end hears nothing. */
+async function canHear(
+  { target }: StoredAgentEventSubscription,
+  deps: ArtifactListingDeps,
+): Promise<boolean> {
+  if (target.type !== 'session') return true;
+  const liveness = (await deps.getSessionDoc(target.sessionId))?.liveness;
+  return liveness !== 'ended' && liveness !== 'stale';
 }
 
 async function listeningState(
@@ -32,7 +51,9 @@ async function listeningState(
 ): Promise<ArtifactListing['listening']> {
   const key = watchKey === undefined ? undefined : canonicalWatchKey(watchKey);
   if (key === undefined) return 'none';
-  const subscriptions = await deps.subscriptions.listForKey(key);
+  const stored = await deps.subscriptions.listForKey(key);
+  const hears = await Promise.all(stored.map((s) => canHear(s, deps)));
+  const subscriptions = stored.filter((_, index) => hears[index]);
   if (subscriptions.some((s) => !isPendingSubscription(s))) return 'watching';
   const now = deps.now().getTime();
   return subscriptions.some((s) => !isPendingSubscriptionExpired(s, now))

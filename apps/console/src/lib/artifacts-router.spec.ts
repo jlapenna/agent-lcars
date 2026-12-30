@@ -902,6 +902,49 @@ describe('artifacts router & store', () => {
     expect((await read(false))[uuid]).toEqual(['not-reported', 'watching']);
   });
 
+  it.each([
+    ['ended', 'none'],
+    ['stale', 'none'],
+    ['idle', 'watching'],
+    [undefined, 'watching'],
+  ] as const)(
+    'lists a subscription of a session stored as %s as %s',
+    async (liveness, listening) => {
+      const store = new MemoryArtifactStore();
+      const watches = new MemoryAgentEventSubscriptionStore();
+      const owner = { kind: 'session', host: 'pike', sessionId: 'a' } as const;
+      await store.upsert({
+        input: sampleInput({ watchKey: 'hook:bambu:job-7' }),
+        owner,
+        now: NOW,
+      });
+      await watch(
+        watches,
+        'w',
+        { type: 'session', host: 'pike', sessionId: 'a' },
+        'hook:bambu:job-7',
+      );
+      const response = await call('GET', '/artifacts', {
+        principal: operatorPrincipal(),
+        store,
+        subscriptions: watches,
+        readRun: async () => undefined,
+        // Quiet for a day: only a recorded end stops it listening.
+        getSessionDoc: async () =>
+          liveness && {
+            ...liveSessionDoc('a', 'pike'),
+            liveness,
+            lastActivityAt: new Date(NOW.getTime() - 86_400_000).toISOString(),
+          },
+        outlineDocument: async () => undefined,
+        now: () => NOW,
+      });
+      expect(await response.json()).toMatchObject({
+        artifacts: [{ listening }],
+      });
+    },
+  );
+
   it('clears feedback on a new published version only', async () => {
     const store = new MemoryArtifactStore();
     const publish = (overrides: Partial<ArtifactUpsertInput>, minute: number) =>
