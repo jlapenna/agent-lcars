@@ -324,12 +324,10 @@ describe('lcars hook claude', () => {
       expect(scope(home)?.leftScope).toBe(true);
     });
 
-    it('marks a session that starts in an unlisted checkout, before it has any state', async () => {
+    it('marks a session that starts in an unlisted checkout, from its first event', async () => {
       const home = tempHome();
       await run(home, 'SessionStart', START, UNLISTED);
-      expect(
-        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID),
-      ).toBeUndefined();
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
       await run(home, 'PostToolUse');
       expect(scope(home)).toEqual({ leftScope: true, repos: [] });
     });
@@ -422,8 +420,12 @@ describe('lcars hook claude', () => {
     });
   });
 
-  it('skips sessions whose repository is not allowlisted, without touching state', async () => {
+  it('reports nothing from a host that lists no repository and no workspace', async () => {
     const home = tempHome();
+    fs.writeFileSync(
+      path.join(home, '.config/agent-lcars/config.json'),
+      JSON.stringify({ repos: [] }),
+    );
     const d = deps(home, payload('PostToolUse'), {
       resolveGitRepo: async () => ({ owner: 'someone', name: 'private' }),
     });
@@ -625,46 +627,50 @@ describe('lcars hook claude', () => {
       expect(deliverables?.commitShas).toEqual([]);
     });
 
+    function expectIntroductionOnly(home: string) {
+      const events = spooledEvents(home);
+      expect(events.map((event) => event.introduces)).toEqual([true]);
+      // No directory, repository, title or usage.
+      for (const field of ['cwd', 'repo', 'title', 'model', 'lastToolCall'])
+        expect(events[0].summary).not.toHaveProperty(field);
+      expect(events[0].summary?.turns).toBe(0);
+    }
+
     it.each([
       ['no workspace is configured', [], 'p'],
       ['the cwd is a sibling sharing the root prefix', ['~/p'], 'p2'],
       ['the root is relative', ['p'], 'p'],
-    ])('skips it when %s', async (_case, workspaces, dir) => {
+    ])('only introduces it when %s', async (_case, workspaces, dir) => {
       const home = workspaceHome(workspaces);
       const d = deps(
         home,
         payload('PostToolUse', { cwd: path.join(home, dir) }),
         outsideGit,
       );
-      expect((await executeHookCommand(['claude'], d)).action).toBe(
-        'skipped-unlisted',
-      );
-      expect(spooledEvents(home)).toEqual([]);
+      expect((await executeHookCommand(['claude'], d)).action).toBe('spooled');
+      expectIntroductionOnly(home);
     });
 
-    it('keeps an unresolvable checkout under a workspace root private', async () => {
+    it('only introduces a session in an unresolvable checkout under a workspace root', async () => {
       const home = workspaceHome(['~']);
       const d = deps(
         home,
         payload('PostToolUse', { cwd: path.join(home, 'p/local-only') }),
         { resolveGitRepo: async () => undefined },
       );
-      expect((await executeHookCommand(['claude'], d)).action).toBe(
-        'skipped-unlisted',
-      );
-      expect(spooledEvents(home)).toEqual([]);
+      expect((await executeHookCommand(['claude'], d)).action).toBe('spooled');
+      expectIntroductionOnly(home);
     });
 
-    it('keeps an unlisted repository under a workspace root private', async () => {
+    it('only introduces a session in an unlisted repository under a workspace root', async () => {
       const home = workspaceHome(['~']);
       const d = deps(
         home,
         payload('PostToolUse', { cwd: path.join(home, 'p/private') }),
         { resolveGitRepo: async () => ({ owner: 'someone', name: 'private' }) },
       );
-      expect((await executeHookCommand(['claude'], d)).action).toBe(
-        'skipped-unlisted',
-      );
+      expect((await executeHookCommand(['claude'], d)).action).toBe('spooled');
+      expectIntroductionOnly(home);
     });
   });
 
@@ -1278,11 +1284,12 @@ describe('lcars hook opencode', () => {
       const d = deps(
         home,
         opencodePayload('Stop', { transcript_path: snapshot, cwd }),
-        // An unlisted repo exits before the transcript is read.
+        // From an unlisted repo the transcript is never read.
         cwd ? {} : { resolveGitRepo: async () => undefined },
       );
       const result = await executeHookCommand(['opencode'], d);
-      expect(result.action).toBe(cwd ? 'spooled' : 'skipped-unlisted');
+      expect(result.action).toBe('spooled');
+      expect(spooledEvents(home)[0].introduces).toBe(cwd ? undefined : true);
       expect(fs.existsSync(scratch)).toBe(false);
     }
   });
@@ -2521,12 +2528,56 @@ describe('blocked sessions and failed stops', () => {
       expect(event.stopFailure).toBeUndefined();
   });
 
-  it('never starts a session from an unlisted checkout', async () => {
-    const home = tempHome();
-    for (const event of ['SessionStart', 'UserPromptSubmit', 'Stop'] as const)
+  it.each(['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop'] as const)(
+    'introduces a session that starts in an unlisted checkout by its %s, and says nothing else',
+    async (event) => {
+      const home = tempHome();
+      const secret = {
+        cwd: '/home/someone/private-checkout',
+        prompt: 'secret',
+        model: 'secret-model',
+      };
+      await run(home, '12:00:00', event, secret, 'claude', 'someone');
+      await run(home, '12:01:00', 'Stop', secret, 'claude', 'someone');
+      const [first, second, ...rest] = spooledEvents(home);
+      expect(rest).toEqual([]);
+      expect(first.introduces).toBe(true);
+      expect(first.summary).toEqual({
+        sessionId: SESSION_ID,
+        source: 'cli',
+        agent: 'claude-code',
+        host: 'laforge',
+        startedAt: '2026-10-10T12:00:00.000Z',
+        lastActivityAt: '2026-10-10T12:00:00.000Z',
+        turns: 0,
+        toolCallCounts: {},
+        tokens: {
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheCreationTokens: 0,
+          cacheReadTokens: 0,
+        },
+        deliverables: { prNumbers: [], commitShas: [] },
+      });
+      expect(second.summary).toBeUndefined();
+      expect(second.introduces).toBeUndefined();
+      expect(JSON.stringify([first, second])).not.toMatch(
+        /private|someone|secret/u,
+      );
       expect(
-        (await run(home, '12:00:00', event, {}, 'claude', 'someone')).action,
-      ).toBe('skipped-unlisted');
+        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID)?.outsideAt,
+      ).toBe('2026-10-10T12:01:00.000Z');
+    },
+  );
+
+  it('introduces no session by an end, a block or a subagent from an unlisted checkout', async () => {
+    const home = tempHome();
+    for (const [event, extra] of [
+      ['SessionEnd', {}],
+      ['PermissionRequest', {}],
+      ['PostToolUse', { agent_id: 'child-a' }],
+    ] as const)
+      await run(home, '12:00:00', event, extra, 'claude', 'someone');
     expect(spooledEvents(home)).toEqual([]);
   });
 

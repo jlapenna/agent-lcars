@@ -122,7 +122,9 @@ export function sessionWriteForEvent(
   now: string,
 ): SessionWrite | undefined {
   const summary =
-    event.summary ?? (existing ? lifecycleSummary(existing, event) : undefined);
+    existing && (event.introduces || !event.summary)
+      ? lifecycleSummary(existing, event)
+      : event.summary;
   if (!summary) return undefined;
   const blocked = event.kind === 'blocked' || event.blocked !== undefined;
   const liveness = blocked ? 'blocked' : livenessForSessionEvent(event.kind);
