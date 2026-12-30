@@ -157,7 +157,9 @@ const UNIT_ASSIGNMENT = new RegExp(
 const unitEnvironmentSecrets = (contents: string) =>
   [...contents.matchAll(UNIT_ASSIGNMENT)].flatMap((match) => {
     const [, name = '', quoted = ''] = match;
-    const plain = (match.at(-1) ?? '').trimEnd();
+    // Without the spaces at its end, unless they are escaped.
+    const [plain = ''] =
+      /^(?:\\[^]|[^\\\s]|\s+(?!\s|$))*/u.exec(match.at(-1) ?? '') ?? [];
     if (/^['"]/u.test(plain)) throw new Error('a quote is not closed');
     const value =
       [...quoted.matchAll(QUOTED)]
@@ -172,7 +174,9 @@ const unitEnvironmentSecrets = (contents: string) =>
       plain.replaceAll(/\\([^])/gu, (_, escaped: string) =>
         escaped === '\n' ? '' : escaped,
       );
-    return namedSecret(name, value);
+    const secrets = namedSecret(name, value);
+    // The assignment as written too, for a session that printed the file.
+    return secrets.length > 0 ? [...secrets, match[0].trim()] : [];
   });
 
 /** Secrets written into an agent's settings, rather than named there and kept

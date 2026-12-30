@@ -119,12 +119,19 @@ E_TOKEN="with \"quotes\" and \$ and \d"
 F_TOKEN=continued-\
 on-the-next-line
 G_TOKEN="joined-"'parts'
+H_TOKEN=ends-continued\
+
+I_TOKEN=ends-in-spaces  
 `,
   );
   write('.openclaw/node.systemd.env', 'NODE_TOKEN=node-token\n');
   const secrets = load();
-  expect(secrets.sort()).toEqual(
+  expect(
+    secrets.filter((secret) => !/^\w+_TOKEN=/u.test(secret)).sort(),
+  ).toEqual(
     [
+      'ends-continued',
+      'ends-in-spaces',
       'abc#defghijk',
       'plain-token#rest',
       'gateway-key',
@@ -135,11 +142,24 @@ G_TOKEN="joined-"'parts'
       'node-token',
     ].sort(),
   );
-  const line = JSON.stringify({ text: 'gateway-key', other: 'abc#defghijk' });
-  const redacted = secretByteRedactor(secrets)(Buffer.from(line));
-  expect(JSON.parse(redacted.toString())).toEqual({
+  const redact = (value: unknown): unknown =>
+    JSON.parse(
+      secretByteRedactor(secrets)(
+        Buffer.from(JSON.stringify(value)),
+      ).toString(),
+    );
+  expect(redact({ text: 'gateway-key', other: 'abc#defghijk' })).toEqual({
     text: '[REDACTED]',
     other: '[REDACTED]',
+  });
+  const printed = fs.readFileSync(
+    path.join(home, '.openclaw/gateway.systemd.env'),
+    'utf8',
+  );
+  expect(redact({ printed })).toEqual({
+    printed: expect.stringMatching(
+      /^# A_KEY=commented-out\nOPENCLAW_LOG_LEVEL=information\n(?:\[REDACTED\]\s*){9}$/u,
+    ),
   });
 
   write('.openclaw/node.systemd.env', 'NODE_TOKEN="node-token\n');
