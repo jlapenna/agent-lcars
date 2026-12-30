@@ -97,7 +97,9 @@ appears on the lock screen, by the operator's choice
 When its harness reported no text, the body is
 `Waiting on an approval or question on pike`.
 No other text from the session appears. For multiple coalesced decisions,
-the notification shows the decision count and up to three lines. Each line
+the notification shows the decision count and up to three decision lines. With more
+than three decisions, it appends `… and N more` when any lines are available.
+Each decision line
 leads with the decision's title, so it says which item or session it is,
 followed by its summary: `<title> — <summary>`, or whichever of the two
 exists.

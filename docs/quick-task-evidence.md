@@ -17,12 +17,13 @@ authenticated `createItemWithEvidence` Server Action
 `apps/console/src/app/quick-task-dialog.tsx`, with two fields: `intent`
 (strict JSON) and `evidence` (the image file). The intent contains the
 `workId`, Quick Task request UUID, a separate evidence UUID, repository
-owner/name, pipeline, priority, optional fallback pipelines and deliverable,
+owner/name, pipeline, priority, optional fallback pipelines, deliverable and `startAt`,
 description, and captured source context. Unknown intent fields are rejected.
 
 The server validates the selected watched repository, resolves its immutable
 numeric GitHub repository ID and current visibility, and binds the normalized
-object to that numeric ID, request UUID, evidence UUID, normalized SHA-256,
+object to that numeric ID, `workId`, request UUID, evidence UUID, `createdAt`,
+normalized SHA-256,
 object generation, schema version, and upload-time visibility. Owner/name is
 for routing and display only; a rename or transfer preserves the binding.
 Reusing an ID with any mismatched binding fails closed with `409` without

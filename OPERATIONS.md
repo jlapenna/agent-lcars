@@ -3,10 +3,18 @@
 ## Work API access
 
 The production Work API is `https://lcars.jlapenna.net/api/work/v1`.
-Its [OpenAPI contract](docs/api/work-v1.openapi.json) defines the supported
-operations, except `GET /costs/budget`, which the route handler serves
-directly and this document describes below. Use these application routes for maintenance; database edits are
-not the normal operations path.
+Use application routes for routine maintenance. The generated
+[OpenAPI contract](docs/api/work-v1.openapi.json) omits some routes served
+directly by the handler, including `GET /costs/budget` (below), `GET /jobs`,
+`GET /credentials/sets`, `GET /runs/{runId}/control` and
+`GET /views/sessions/{id}/files/{name}`.
+
+The server also checks constraints beyond the generated request schemas.
+For `createItem`, each fallback pipeline must be unique and differ from the
+primary pipeline. The JSON string for `spec.description`, including quotes
+and escapes, must fit in 253,952 UTF-8 bytes. For `createWorkflow`, supply
+[one execution choice per step](docs/workflows.md) even though the schema
+only marks `key` as required.
 
 Console admin status and Work authorization are separate. An authenticated
 admin can still receive `401` with `work.operator or work.reaper scope

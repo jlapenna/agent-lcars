@@ -86,7 +86,7 @@ printed only for `--help`.
   installs or removes the runtime hook entries ([Host setup](#host-setup)).
 - `lcars work ...`: the Work API client (`create`, `status`, `list`,
   `cancel`, `redispatch`, `reply`, `job`, `secrets`, `metrics`, `outbox`,
-  `owner`, `issue`, `issues`, `dispatch`, `source`, `review`). `WORK_CLI_USAGE`
+  `owner`, `issue`, `issues`, `dispatch`, `ask`, `say`, `inbox`, `source`, `review`). `WORK_CLI_USAGE`
   in `src/lib/work-command.ts` is the full grammar; `work secrets` is
   `src/lib/job-secrets-command.ts`.
 - `lcars investigate --request-id <key> (--question <text> | --question-file
@@ -108,6 +108,7 @@ token, which the Work API accepts only from an
 | `artifact publish outline`, `artifact feedback`                           | The run was granted `OUTLINE_AGENT_API_KEY`                   |
 | `artifact publish garage`                                                 | The run was granted the `garage-rclone` file                  |
 | `artifact publish public`, `artifact unpublish`, `artifact list --public` | Never: jobs are not given the public files credential         |
+| `work ask`, `work say`, `work inbox`                                      | From a coding run with its run token                          |
 | `work owner` and the other operator `work` commands                       | The run is an administrative job                              |
 
 The help of `watch`, `artifact` and `work` states these limits, and
@@ -147,9 +148,9 @@ publish-then-pin scheme whose pin silently went stale for months (#29).
    transcript and Claude Code's `tool-results` to
    `AGENT_TELEMETRY_ARCHIVE_BUCKET`, where they expire 90 days after the
    session's last activity, and upserts the
-   authoritative final doc with `transcriptGcsUri` attached — see
-   `src/lib/finalize.ts`. It runs whether or not live hooks were active, so
-   every run still gets an ended doc and a browsable archived transcript.
+   authoritative final doc. Finalization runs even without live hooks.
+   Successful uploads supply `transcriptGcsUri`. If the upload fails,
+   `src/lib/finalize.ts` can still write the ended session without a browsable transcript.
    Every transcript, OpenCode resume export and Antigravity conversation copy
    passes through `redactSecrets` first: the Pod's own credentials (the files
    `direct-runner.sh`'s `runner_secret_files` lists in
@@ -629,7 +630,7 @@ client, `src/lib/hook/hook-config.ts`):
 | Variable                                | Default                                                               | Purpose                                                                                                                                                                                                                                 |
 | --------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AGENT_TELEMETRY_CLAUDE_PROJECTS_DIR`   | `~/.claude/projects`                                                  | Runner finalize/resume default.                                                                                                                                                                                                         |
-| `AGENT_TELEMETRY_CODEX_SESSIONS_DIR`    | `~/.codex/sessions`                                                   | Runner finalize/resume default.                                                                                                                                                                                                         |
+| `AGENT_TELEMETRY_CODEX_SESSIONS_DIR`    | `~/.codex/sessions`                                                   | Runner transcript discovery. Codex restore requires `--codex-home` and writes under `sessions/1970/01/01` there.                                                                                                                        |
 | `AGENT_TELEMETRY_ANTIGRAVITY_BRAIN_DIR` | `~/.gemini/antigravity-cli/brain`                                     | Runner finalize/resume default for Antigravity.                                                                                                                                                                                         |
 | `LCARS_TELEMETRY_REPOS`                 | —                                                                     | Comma-separated repository patterns; with at least one nonblank pattern, overrides `repos` in `~/.config/agent-lcars/config.json` for the hook client. An empty, whitespace-only or comma-only value falls back to that file's `repos`. |
 | `LCARS_TELEMETRY_WORKSPACES`            | —                                                                     | Comma-separated workspace roots; overrides `workspaces` in the same file.                                                                                                                                                               |

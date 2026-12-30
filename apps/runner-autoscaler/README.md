@@ -213,8 +213,10 @@ driver and any harness server count toward the same 2 CPU / 6 GiB lane.
 
 For a requested resume, the direct runner checks the restored file is
 nonempty or the OpenCode import returned the requested session ID. Empty
-output or an error stops execution and reports a setup failure. Report the
-result once via the run heartbeat before starting the provider. Losing that
+output or an error stops execution and reports a setup failure. The shared
+`restore_session` helper reports success or failure once by heartbeat before
+provider startup. Pi calls the sidecar directly and checks for a nonempty
+file without reporting a restore heartbeat. Losing that
 observation does not turn a restore failure into a fresh run or prevent a
 successful restore from proceeding.
 
@@ -226,8 +228,8 @@ the baked skill tree beside the runtime helpers, never from the checkout:
 - `AGENT_PROTOCOL_PATH`: the shared protocol, `reference/agent-protocol.md`.
 - `AGENT_PROTOCOL_IMPLEMENT_PATH`: its implementation companion,
   `reference/implement.md`, for every mode except `review`.
-- `AGENT_REVIEW_PATH`: the review procedure, for `review` only (OpenCode's
-  `opencode.md`, otherwise `README.md`).
+- `AGENT_REVIEW_PATH`: the review procedure, for `review` only (`opencode.md`
+  for OpenCode and Pi, otherwise `README.md`).
 
 A missing or empty file fails the dispatch. The runner's initial prompts list
 the reading order. A review reads `AGENTS.md`, the protocol and the review

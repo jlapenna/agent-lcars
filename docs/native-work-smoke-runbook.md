@@ -38,7 +38,9 @@ discard useful delivery to end a run sooner.
   (the two lines in either order, bare or wrapped) in
   the same private outcome file **and** the complete
   final findings in the same round (stored whole at any length up to 4 MiB; never truncated) —
-  a final message alone is insufficient, and a PR fails a report item. Only
+  a final message alone is insufficient, and a PR fails a report item.
+  Write the complete body after the two markers, then end the file with
+  `<!-- agent-result:v1:report-end:$ATTEMPT_ID -->` on its own line. Only
   stored `deliverable: report` opt-in enables this contract; do not infer it
   from task text.
 - Preserve provider choice, owner/collision checks, the pipeline's supported job
@@ -162,8 +164,9 @@ path, not as one green light:
   posting completion, the runner logs `Submitted report attempt=<id> sha256=<digest>`
   for the saved body as submitted: without this attempt's marker lines and,
   after a non-zero provider exit, with the recovered header above it.
-  Retain this line with the Run ID and pod UID. The log
-  contains only the digest and attempt ID. After settlement, check that the
+  Recovery requires the matching final `report-end` marker. On recovery
+  the log line ends with `after provider exit <code>`.
+  Retain this line with the Run ID and pod UID. After settlement, check that the
   same attempt finished with outcome `report`. Hash the full UTF-8
   `result.message` from the single-item API response, for example with
   `jq -je '.runs[] | select(.runId==$run) | .result.message' --arg run "$run" item.json | sha256sum`.

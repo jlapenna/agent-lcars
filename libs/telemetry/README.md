@@ -27,7 +27,7 @@ const summaries = reduceTranscripts([part1Content, part2Content]);
 ## Agent identity & the transcript-adapter seam
 
 Every `SessionDoc` carries an explicit `agent` field (`SessionAgent`:
-`'claude-code' | 'codex' | 'gemini' | 'antigravity' | 'opencode'`) naming
+`'claude-code' | 'codex' | 'gemini' | 'antigravity' | 'opencode' | 'pi' | 'openclaw'`) naming
 which coding agent produced it. A `SessionSummary` can be incomplete while an
 adapter is producing it, but the persisted writer rejects a missing value;
 readers never infer one from a stored document.
@@ -52,7 +52,7 @@ Having a `TranscriptAdapter` (i.e. being summarizable into stats) is a
 _different_ capability from being _renderable_ as a raw timeline on the
 console's session detail page — `parseTranscriptTimeline`
 (`transcript-timeline.ts`) has explicit parsing paths for Claude Code, Codex,
-OpenCode, and Antigravity; other agents may still have a summary adapter
+OpenCode, Antigravity, Pi and OpenClaw. Other agents may still have a summary adapter
 without a timeline parser.
 Whether a given session's archived transcript can be rendered is captured once by
 `buildSessionDoc` as `SessionDoc.renderable` (see `isRenderableTranscriptAgent`)
@@ -135,8 +135,12 @@ last activity, or the upload time when the transcript gives no usable time or
 one in the future. The bucket deletes a file 90 days after that time, which is
 what `expiresAt` states. Entries themselves are permanent.
 
-A runner session's main file is `runs/<run>/<agent>/<session>.jsonl`, and its
-other files, such as Claude Code's `tool-results`, are under
+A runner session normally stores its main file at
+`runs/<run>/<agent>/<session>.jsonl`. Claude Code child transcripts use
+`runs/<run>/claude-code/subagents/<session>.jsonl`. A successful full OpenCode
+export serves as both the main file and the resume object at
+`runs/<run>/opencode/<session>.export.json`.
+Other files, such as Claude Code's `tool-results`, are under
 `runs/<run>/<agent>/<session>/`. A host session keeps everything under
 `hosts/<host>/<agent>/<session>/`. A run ID holds slashes, as in
 `owner/repo#12/r1`. Runner transcripts captured before this
