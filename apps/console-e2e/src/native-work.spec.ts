@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { resetCliSessions } from './seed';
+import { newWorkTrigger } from './util/console-utilities';
 import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
 import {
   NATIVE_WORK_ID as ID,
@@ -716,9 +717,7 @@ test('Developer workspace keeps phone controls compact and reachable', async ({
   const heading = page.getByRole('heading', { name: TITLE, exact: true });
   await expect(heading).toBeInViewport();
   expect((await heading.boundingBox())?.y).toBeLessThan(400);
-  await expect(
-    page.getByRole('button', { name: 'New work', exact: true }),
-  ).toBeInViewport();
+  await expect(newWorkTrigger(page)).toBeInViewport();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -1009,9 +1008,7 @@ for (const width of [390, 1280, 1920]) {
     await expect(
       page.getByRole('region', { name: 'Selected work' }),
     ).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: 'New work' }),
-    ).toBeInViewport();
+    await expect(newWorkTrigger(page)).toBeInViewport();
     await expect(page.getByRole('textbox')).toHaveCount(0);
     await expect(
       threads.getByText('Should native decisions use Firestore or GitHub?'),

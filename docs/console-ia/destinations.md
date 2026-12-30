@@ -23,6 +23,15 @@ scoped Sessions ↔ Costs links. Compact menus show both groups, current first.
 Filter destinations by permission before drawing groups or switches. A Work-only
 login sees Work alone. Settings stays in the menu and uses Developer navigation.
 
+Below 48em, an authorized Developer page offers **New work** as the first
+action in its three-dot menu. The phone header keeps Refresh and that one
+menu trigger beside the title, leaving the recovered width for the title.
+At 48em and above, New work remains a visible header action. Both entry points
+open the same full-viewport dialog with the current repository and source
+context; dismissing a phone-menu launch returns focus to the three-dot
+trigger. The creation grant still controls availability, and Diagnostics
+offers no New work action.
+
 | Destination | Owns                                                                                                                                     | Route         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | Bridge      | The overview: a summary of every other destination and LCARS system, and runs and CLI sessions in flight, deploy waits and blocked items | `/`           |

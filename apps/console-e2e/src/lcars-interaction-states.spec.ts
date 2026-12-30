@@ -1,5 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 
+import { newWorkTrigger, openNewWork } from './util/console-utilities';
 import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
 
 /**
@@ -216,20 +217,17 @@ test.describe('overlays inherit the LCARS theme', () => {
     }) => {
       await page.setViewportSize(viewport);
       await page.goto('/work?view=items');
-      const trigger = page.getByRole('button', {
-        name: 'New work',
-        exact: true,
-      });
+      const trigger = newWorkTrigger(page);
       await expect(trigger).toBeEnabled();
-      await trigger.focus();
-      await page.keyboard.press('Enter');
+      await openNewWork(page, { keyboard: true });
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
+      await expect(dialog.getByLabel('Description')).toBeFocused();
       await dialog.getByLabel('Description').fill('Keep the first-open draft');
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
-      await page.keyboard.press('Enter');
+      await openNewWork(page, { keyboard: true });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByLabel('Description')).toHaveValue(
         'Keep the first-open draft',
@@ -246,7 +244,7 @@ test.describe('overlays inherit the LCARS theme', () => {
     }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/work?view=items');
-      await page.getByRole('button', { name: 'New work' }).click();
+      await openNewWork(page);
       const dialog = page.getByRole('dialog');
       await dialog
         .getByLabel('Description')

@@ -196,8 +196,9 @@ readable and actions within reach.
 
 Below 48em, fold Work's secondary pages and its queue/repository controls
 behind separate labeled disclosures. Their closed labels name the current
-page and scope. Retain the shared header's New work control. Desktop keeps
-the navigation and selectors directly visible.
+page and scope. New work remains available as the first action in the shared
+three-dot menu; it is not a standalone phone header button. From 48em up,
+keep New work, the navigation and selectors directly visible.
 
 Human form replies show the question, chosen action and readable field
 values across Work, Full details, Inbox Recent messages and Sessions Latest,
@@ -249,10 +250,16 @@ fragment under an otherwise complete LCARS header.
 
 The header offers `New work` by one rule on every page: a Developer page, and a
 signed-in principal holding the `work.operator` scope. Pages do not opt in or
-out, so the header's commands match across them. Diagnostics pages never offer
-it. On a page filtered to a repository, `New work` preselects that repository.
-The modal submits through the same native Work procedure and grant checks
-as every other Work client.
+out, including Settings and detail pages, so the header's commands match across
+them. Diagnostics pages never offer it. Below 48em (768px), New work is the
+first action in the existing three-dot menu and the standalone header button
+is hidden. At 48em and above, retain the visible header button and omit the
+menu action. Both open the same full-viewport dialog. Close the menu before
+opening the dialog and return focus to the three-dot trigger when the
+menu-launched dialog is dismissed. On a page filtered to a repository,
+`New work` preselects that repository; repository and source context survive
+either entry point. The modal submits through the same native Work procedure
+and grant checks as every other Work client.
 
 ## Token scales (spacing, density, type, focus, motion)
 
@@ -319,8 +326,11 @@ workspace: square segment modules at the 52% accent, the current one at full
 accent, while the rail keeps the destination current. The row wraps rather
 than scrolls, and below 1024px each module is a 44px target.
 
-Below 768px the title and compact actions share one row; navigation is in the
-utility menu. Routes without utilities keep their active destination link.
+Below 768px the top row contains the title/live-status block, Refresh and one
+three-dot trigger. New work is the first menu action for an authorized Developer
+viewer, giving its former header width to the title.
+Navigation is in the utility menu. Routes without utilities keep their active
+destination link.
 Utility variants use `console-utilities--desktop` and
 `console-utilities--mobile`; their visibility and horizontal alignment belong
 to the shared slot, never a list of route names. Tablet widths use compact

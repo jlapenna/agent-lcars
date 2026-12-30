@@ -25,6 +25,7 @@ import {
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
 import {
+  type RefObject,
   startTransition,
   useEffect,
   useEffectEvent,
@@ -126,6 +127,7 @@ export function QuickTaskDialog({
   onReady,
   followUp,
   recovery,
+  returnFocusTarget,
 }: {
   /** Passed down from the server component that already resolved
    * getWatchedRepos() - this is a client component, and AGENT_LCARS_
@@ -142,6 +144,7 @@ export function QuickTaskDialog({
   followUp?: QuickTaskFollowUp;
   /** A refused submission owns its own editor, independent of later drafts. */
   recovery?: { request: QuickTaskSubmission; localStart: string };
+  returnFocusTarget?: RefObject<HTMLElement | null>;
 }) {
   const router = useRouter();
   const [opened, setOpened] = useState(false);
@@ -706,6 +709,10 @@ export function QuickTaskDialog({
     <Modal
       opened={opened}
       onClose={close}
+      returnFocus={!returnFocusTarget}
+      onExitTransitionEnd={
+        returnFocusTarget ? () => returnFocusTarget.current?.focus() : undefined
+      }
       title={followUp ? 'Follow up' : 'New work'}
       size="lg"
       fullScreen={!followUp}

@@ -63,8 +63,9 @@ before its history. The prototype demonstrates running, decision,
 completed and failed tasks with the same responsive structure.
 
 Work pages and queue/repository controls collapse into labeled disclosures
-below 48em, keeping the shared header and New work available. Form answers
-read as a question, action and field values; their stored envelope remains
+below 48em, keeping the shared header and New work available through the first
+action in its three-dot menu. From 48em up, New work remains a visible header
+button. Form answers read as a question, action and field values; their stored envelope remains
 available in Full details. Long tasks without an outstanding decision enter
 at the latest round on a first visit and preserve the reader's per-task
 position on return and refresh,
@@ -202,9 +203,16 @@ Decisions the prototype already carries:
 - Inbox defaults to pending decisions. Completed reports open through their
   separate count button or the reason filter, with a return to decisions.
   Report permalinks remain readable without changing the list filter.
-- The Developer header carries **New work** on every Developer page for a
-  login with work-creation permission,
-  Refresh, the ⋮ console
+- The Developer header offers **New work** on every Developer page, including
+  Settings and detail pages, for a signed-in login with `work.operator`.
+  Below 48em (768px), hide the standalone button and put New work first in the
+  existing ⋮ menu. The top row keeps the title/live status, Refresh and one
+  menu trigger, giving the recovered width to the title. At 48em and above,
+  retain the visible button and omit the menu action. Both open the same
+  full-viewport dialog with repository and source context preserved. Close the
+  menu before opening its dialog and return focus to the ⋮ trigger on dismissal.
+  Diagnostics never offers New work. `fleet-console.html#settings` demonstrates
+  the same shared-header behavior on Settings. The header also carries the ⋮ console
   menu (Share, **Settings** linking to `/settings` where users find browser
   preferences and account identity and admins also see **Review policy**, the
   hourly review budget and **Coding agents**, Sign out, the GitHub repository link, plus the

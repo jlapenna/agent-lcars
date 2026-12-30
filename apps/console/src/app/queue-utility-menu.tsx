@@ -1,14 +1,16 @@
 'use client';
 
-import { ActionIcon, Anchor, Menu } from '@mantine/core';
+import { ActionIcon, Anchor, Menu, useMatches } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconDotsVertical } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  type ComponentProps,
   Fragment,
   type MouseEvent,
   type ReactNode,
+  useRef,
   useTransition,
 } from 'react';
 
@@ -17,6 +19,10 @@ import { consoleAreas, type NavKey } from './console-navigation';
 import { useConsoleNavigationKeys } from './console-navigation-context';
 import { useItemOverflowMenu } from './item-overflow-menu';
 import { beginNavigationPending } from './navigation-progress';
+import {
+  QuickTaskButton,
+  type QuickTaskTriggerProps,
+} from './quick-task-button';
 
 async function sharePage() {
   const permalink = window.location.href;
@@ -36,6 +42,7 @@ export function QueueUtilityMenu({
   current,
   navigationHrefs,
   item,
+  newWork,
 }: {
   signOutControl: ReactNode;
   repositoryUrl: string;
@@ -47,7 +54,13 @@ export function QueueUtilityMenu({
    * compact header (e.g. the task detail page's mobile utilities) has room
    * for only one overflow icon (agent-lcars#1676). */
   item?: ActionItem;
+  newWork?: Pick<
+    ComponentProps<typeof QuickTaskButton>,
+    'watchedRepos' | 'initialRepoKey' | 'sourceIdentities' | 'openInWorkspace'
+  >;
 }) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const phone = useMatches({ base: true, sm: false });
   const itemActions = useItemOverflowMenu(item);
   const allowedKeys = useConsoleNavigationKeys();
   const groups = consoleAreas(current ?? 'work', allowedKeys);
@@ -76,10 +89,11 @@ export function QueueUtilityMenu({
     startNavigation(() => router.push(href));
   };
 
-  return (
+  const renderMenu = (newWorkTrigger?: QuickTaskTriggerProps) => (
     <Menu position="bottom-end" withinPortal>
       <Menu.Target>
         <ActionIcon
+          ref={triggerRef}
           variant="subtle"
           size={44}
           disabled={itemActions.isPending}
@@ -91,6 +105,17 @@ export function QueueUtilityMenu({
         </ActionIcon>
       </Menu.Target>
       <Menu.Dropdown className="console-utility-menu">
+        {newWorkTrigger && phone && (
+          <>
+            <Menu.Item
+              {...newWorkTrigger}
+              className="console-utility-menu__new-work"
+            >
+              New work
+            </Menu.Item>
+            <Menu.Divider className="console-utility-menu__new-work" />
+          </>
+        )}
         {itemActions.hasActions && (
           <>
             <Menu.Label>{`#${item?.number}`}</Menu.Label>
@@ -144,5 +169,14 @@ export function QueueUtilityMenu({
       </Menu.Dropdown>
       {itemActions.modal}
     </Menu>
+  );
+  return newWork ? (
+    <QuickTaskButton
+      {...newWork}
+      returnFocusTarget={triggerRef}
+      renderTrigger={renderMenu}
+    />
+  ) : (
+    renderMenu()
   );
 }
