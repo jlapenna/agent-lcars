@@ -277,15 +277,16 @@ Pipeline per invocation, target under 300 ms for the hot path:
    configured `workspaces` root; otherwise it counts as no match. A
    session that shipped under a repository and then moved to a workspace
    root ships summary-less liveness events applied on top of its stored doc (a definite herdr pane observation rides on the event as `herdrPane`). One
-   that moved to an unlisted checkout ships the same events from its own
+   that works in an unlisted checkout ships liveness events from its own
    start, prompt, tool, stop and end hooks: they say that it is alive, and
    never name the directory or repository, or carry any text. A failed turn
-   there ships as a plain `stop`. A session that starts in such a place is
-   introduced by its first start, prompt, tool or stop event: a record of its
-   id, agent, host, terminal and time, marked `introduces`, with no directory,
-   repository, model, title, usage or transcript content. It never replaces a
-   record that is already stored. A host whose config lists no repository and
-   no workspace reports nothing. The repository decides what is reported
+   there ships as a plain `stop`. Every one of these events but `end` also
+   introduces the session, marked `introduces`: its id, agent, host, terminal
+   and time, with no directory, repository, model, title, usage or transcript
+   content. The flusher uses that only when nothing is stored, so a session
+   that starts in such a place gets a record, also when its first events were
+   dropped from the spool, and a stored record is never replaced. A host whose
+   config lists no repository and no workspace reports nothing. The repository decides what is reported
    about a session, never whether it is still there. A
    session's own blocked and answered events pass the full gate. When an event
    comes from outside it, the session's local state is marked, and the reports that

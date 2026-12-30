@@ -950,8 +950,10 @@ async function handleRuntimeHook(
       log('superseded', `session=${sessionTag} event=${payload.hookEventName}`);
       return { action: 'ignored', detail: 'superseded' };
     }
-    // It started outside: its first event says only that it exists.
-    const introduces = outside && !state;
+    // From outside, an event also says that the session exists, for the case
+    // that nothing is stored: it started there, and any earlier event may
+    // have been dropped from the spool. The flusher ignores it otherwise.
+    const introduces = outside && kind !== 'end';
     if (parentLiveness && !state) {
       // Nothing stored for the parent to apply liveness on top of; never
       // start a summary-less parent from a child's tool call.

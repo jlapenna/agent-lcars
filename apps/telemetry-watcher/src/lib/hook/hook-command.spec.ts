@@ -2502,7 +2502,8 @@ describe('blocked sessions and failed stops', () => {
       'end',
     ]);
     for (const event of spooledEvents(home).slice(1)) {
-      expect(event.summary).toBeUndefined();
+      expect(event.introduces).toBe(event.kind === 'end' ? undefined : true);
+      expect(event.summary?.turns ?? 0).toBe(0);
       expect(event.blocked).toBeUndefined();
       expect(event.stopFailure).toBeUndefined();
       expect(JSON.stringify(event)).not.toMatch(/private|someone|secret/u);
@@ -2559,8 +2560,13 @@ describe('blocked sessions and failed stops', () => {
         },
         deliverables: { prNumbers: [], commitShas: [] },
       });
-      expect(second.summary).toBeUndefined();
-      expect(second.introduces).toBeUndefined();
+      // The first may never arrive, so the next introduces the session too.
+      expect(second.introduces).toBe(true);
+      expect(second.summary).toEqual({
+        ...first.summary,
+        startedAt: '2026-10-10T12:01:00.000Z',
+        lastActivityAt: '2026-10-10T12:01:00.000Z',
+      });
       expect(JSON.stringify([first, second])).not.toMatch(
         /private|someone|secret/u,
       );
@@ -2569,6 +2575,23 @@ describe('blocked sessions and failed stops', () => {
       ).toBe('2026-10-10T12:01:00.000Z');
     },
   );
+
+  it('registers a session that started outside when its first event never arrives', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'SessionStart', {}, 'claude', 'someone');
+    // The spool drops its oldest events when it is full.
+    fs.rmSync(spoolPath(path.join(home, STATE_DIR)));
+    await run(home, '12:01:00', 'UserPromptSubmit', {}, 'claude', 'someone');
+    const [later] = spooledEvents(home);
+    expect(
+      sessionWriteForEvent(later, undefined, later.occurredAt)?.doc,
+    ).toMatchObject({
+      sessionId: SESSION_ID,
+      source: 'cli',
+      host: 'laforge',
+      liveness: 'live',
+    });
+  });
 
   it('introduces no session by an end, a block or a subagent from an unlisted checkout', async () => {
     const home = tempHome();
