@@ -672,3 +672,32 @@ describe('hook source registry', () => {
     expect(read).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('artifact feedback marks', () => {
+  it('marks the object key with nobody subscribed, never later than now', async () => {
+    const f = fixture();
+    const markFeedback = vi.fn(async () => undefined);
+    const response = await receiveHookEvent(
+      post({ ...event, occurredAt: new Date(NOW + 1000).toISOString() }),
+      'bambu',
+      { ...f.deps, markFeedback },
+    );
+    expect(response.status).toBe(200);
+    expect(markFeedback).toHaveBeenCalledExactlyOnceWith(
+      'hook:bambu:job-7',
+      new Date(NOW).toISOString(),
+    );
+  });
+
+  it('still routes when the mark fails', async () => {
+    const f = fixture();
+    const response = await receiveHookEvent(post(event), 'bambu', {
+      ...f.deps,
+      markFeedback: async () => {
+        throw new Error('unavailable');
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(f.routed).toHaveLength(2);
+  });
+});

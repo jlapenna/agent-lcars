@@ -7,6 +7,7 @@ import {
   type AgentEvent,
   agentEventDeliverySchema,
   type OutlineEventNotice,
+  outlineFallbackCommentId,
   type OutlineSourceJob,
   type OutlineSourceReport,
 } from '@agent-lcars/work';
@@ -18,6 +19,7 @@ import {
   defaultAgentEventPublisher,
   routeAgentEventToSubscriptions,
 } from './agent-event-routing';
+import type { ArtifactStore } from './artifacts-store';
 import {
   type OutlineEventStore,
   outlineEventStore,
@@ -76,6 +78,53 @@ export interface OutlineSourceDependencies {
   readonly routing: AgentEventRoutingDeps;
   readonly publish: (job: OutlineSourceJob) => Promise<void>;
   readonly drain?: () => Promise<void>;
+  readonly artifacts?: Pick<ArtifactStore, 'markActivity'>;
+}
+
+/** New feedback and its answer (docs/artifacts.md §8.1). A failure is logged
+ * and never holds up delivery. */
+async function markArtifacts(
+  notice: OutlineEventNotice,
+  outcome: OutlineSourceReport['outcome'],
+  deps: OutlineSourceDependencies,
+): Promise<void> {
+  if (!deps.artifacts || (outcome !== 'accepted' && outcome !== 'own-change'))
+    return;
+  try {
+    if (
+      notice.event.startsWith('comments.') &&
+      (await deps.store.isFallbackComment(notice.objectId))
+    )
+      return;
+    await deps.artifacts.markActivity(
+      `outline:doc:${notice.documentId}`,
+      outcome === 'accepted' ? 'feedbackAt' : 'repliedAt',
+      new Date(
+        Math.min(Date.parse(notice.occurredAt), Date.now()),
+      ).toISOString(),
+    );
+  } catch (error) {
+    logger.structured(
+      'error',
+      'agent-lcars: artifact feedback mark failed',
+      {
+        component: 'lcars-outline-events',
+        documentId: notice.documentId,
+        error: String(error),
+      },
+      { enrich: false },
+    );
+  }
+}
+
+async function publishFallback(
+  job: OutlineSourceJob & { type: 'outline-fallback' },
+  store: OutlineEventStore,
+  publish: (job: OutlineSourceJob) => Promise<void>,
+): Promise<void> {
+  // Remembered before the host can write the comment.
+  await store.saveFallbackComment(outlineFallbackCommentId(job.id));
+  await publish(job);
 }
 
 /** A source result is accepted only for an intake the Console authenticated.
@@ -100,6 +149,7 @@ export async function acceptOutlineSourceReport(
     },
     { enrich: false },
   );
+  await markArtifacts(notice, report.outcome, deps);
   const event = normalizedOutlineEvent(notice);
   const sharedComment =
     report.outcome === 'own-change' && notice.event === 'comments.create';
@@ -159,8 +209,10 @@ export async function acceptOutlineSourceReport(
     !(await deps.store.wasRouted(notice.deliveryId)) &&
     (await deps.routing.store.outlineFallbackEligible(notice.documentId))
   ) {
-    await deps.publish(
+    await publishFallback(
       fallbackJob(notice, `unsubscribed:${notice.deliveryId}`),
+      deps.store,
+      deps.publish,
     );
   }
   return {
@@ -176,7 +228,7 @@ export async function acceptOutlineSourceReport(
 function fallbackJob(
   notice: OutlineEventNotice,
   deliveryId: string,
-): OutlineSourceJob {
+): OutlineSourceJob & { type: 'outline-fallback' } {
   return {
     type: 'outline-fallback',
     id: outlineFallbackId(deliveryId),
@@ -196,6 +248,10 @@ export async function queueOutlineFallback(
   const receipt = await store.receipt(deliveryId);
   if (!receipt || receipt.host !== host) return false;
   if (!receipt.suppressFallback)
-    await publish(fallbackJob(receipt.notice, deliveryId));
+    await publishFallback(
+      fallbackJob(receipt.notice, deliveryId),
+      store,
+      publish,
+    );
   return true;
 }

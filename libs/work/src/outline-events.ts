@@ -32,6 +32,12 @@ export const outlineSourceReportSchema = z.strictObject({
 });
 export type OutlineSourceReport = z.infer<typeof outlineSourceReportSchema>;
 
+/** The comment ID pike gives an `outline-fallback` job: Outline requires
+ * UUIDv4. */
+export function outlineFallbackCommentId(jobId: string): string {
+  return `${jobId.slice(0, 14)}4${jobId.slice(15)}`;
+}
+
 export const outlineSourceJobSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('outline-event'),

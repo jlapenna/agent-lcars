@@ -45,6 +45,7 @@ export function fakeFirestore() {
         remove: () => void docs.delete(id),
       }),
       orderBy: () => query('', Infinity),
+      get: async () => snapshot([...docs]),
       where: (field: string, op: string, value: string) => {
         const matching = () =>
           [...docs].filter(([, data]) =>
@@ -60,7 +61,16 @@ export function fakeFirestore() {
         return {
           get: async () => {
             if (failing.has(value)) throw new Error('unavailable');
-            return snapshot(matching());
+            return {
+              docs: matching().map(([id, data]) => ({
+                id,
+                data: () => data,
+                ref: {
+                  merge: (next: Data) =>
+                    void docs.set(id, { ...data, ...next }),
+                },
+              })),
+            };
           },
           count: () => ({
             get: async () => ({
@@ -79,12 +89,14 @@ export function fakeFirestore() {
         get: (query: { get: () => unknown }) => unknown;
         set: (ref: Ref, data: Data) => void;
         delete: (ref: Ref) => void;
+        update: (ref: { merge: (data: Data) => void }, data: Data) => void;
       }) => unknown,
     ) =>
       run({
         get: (query) => query.get(),
         set: (ref, data) => ref.write(data),
         delete: (ref) => ref.remove(),
+        update: (ref, data) => ref.merge(data),
       }),
   };
   return {

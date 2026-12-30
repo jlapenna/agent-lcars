@@ -29,6 +29,9 @@ export interface OutlineEventStore {
   document(documentId: string): Promise<OutlineDocumentObservation | undefined>;
   saveReceipt(receipt: OutlineDeliveryReceipt): Promise<void>;
   receipt(deliveryId: string): Promise<OutlineDeliveryReceipt | undefined>;
+  /** LCARS's own "session has ended" comments, which are not agent replies. */
+  saveFallbackComment(commentId: string): Promise<void>;
+  isFallbackComment(commentId: string): Promise<boolean>;
 }
 
 /** Only immutable identifiers, positive creator observations and host delivery
@@ -82,6 +85,20 @@ export class FirestoreOutlineEventStore implements OutlineEventStore {
     return result.exists
       ? (result.data() as OutlineDocumentObservation)
       : undefined;
+  }
+  async saveFallbackComment(commentId: string) {
+    // Shares the notices collection, and so its TTL policy.
+    await this.firestore()
+      .collection('outlineAgentNotices')
+      .doc(`fallback-${commentId}`)
+      .set({ expiresAt: expiresAt() });
+  }
+  async isFallbackComment(commentId: string) {
+    const result = await this.firestore()
+      .collection('outlineAgentNotices')
+      .doc(`fallback-${commentId}`)
+      .get();
+    return result.exists;
   }
   async saveReceipt(receipt: OutlineDeliveryReceipt) {
     await this.firestore()

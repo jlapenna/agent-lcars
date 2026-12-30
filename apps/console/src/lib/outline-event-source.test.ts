@@ -3,9 +3,11 @@ import type {
   OutlineEventNotice,
   OutlineSourceJob,
 } from '@agent-lcars/work';
+import { hasNewFeedback, outlineFallbackCommentId } from '@agent-lcars/work';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MemoryAgentEventSubscriptionStore } from './agent-event-store';
+import { MemoryArtifactStore } from './artifacts-store';
 import {
   acceptOutlineSourceReport,
   normalizedOutlineEvent,
@@ -35,6 +37,7 @@ function fixture() {
   const documents = new Map<string, OutlineDocumentObservation>();
   const receipts = new Map<string, OutlineDeliveryReceipt>();
   const routed = new Set<string>();
+  const fallbackComments = new Set<string>();
   const store: OutlineEventStore = {
     saveNotice: async (n) => {
       notices.set(n.deliveryId, n);
@@ -52,6 +55,10 @@ function fixture() {
       receipts.set(r.deliveryId, r);
     },
     receipt: async (id) => receipts.get(id),
+    saveFallbackComment: async (commentId) => {
+      fallbackComments.add(commentId);
+    },
+    isFallbackComment: async (commentId) => fallbackComments.has(commentId),
   };
   const subscriptions = new MemoryAgentEventSubscriptionStore();
   const publisher = {
@@ -341,5 +348,74 @@ describe('Outline routing and fallback ownership', () => {
       actor: notice.actorId,
       link: `https://outline.lan.jlapenna.net/doc/${doc}?commentId=${notice.objectId}`,
     });
+  });
+});
+
+describe('Outline artifact feedback marks', () => {
+  const key = `outline:doc:${doc}`;
+  async function marks() {
+    const f = fixture();
+    const artifacts = new MemoryArtifactStore();
+    await artifacts.upsert({
+      input: {
+        uri: `lcars://artifact/outline/${doc}`,
+        provider: 'outline',
+        externalId: doc,
+        title: 'Plan',
+        watchKey: key,
+        totalFiles: 0,
+        files: [],
+        source: 'register',
+      },
+      owner: { kind: 'session', host: 'pike', sessionId: 'session-1' },
+      now: new Date('2026-11-25T00:00:00Z'),
+    });
+    const report = (
+      outcome: 'accepted' | 'own-change',
+      change: Partial<OutlineEventNotice> = {},
+    ) =>
+      f.store
+        .saveNotice({ ...notice, ...change })
+        .then(() =>
+          acceptOutlineSourceReport(
+            { noticeId: id, outcome, agentCreated: true },
+            { ...f.deps, artifacts },
+          ),
+        );
+    const fresh = async () => {
+      const [record] = await artifacts.listAll();
+      return hasNewFeedback(record ?? {});
+    };
+    return { f, report, fresh };
+  }
+
+  it('marks with nobody subscribed and clears on an agent reply', async () => {
+    const { report, fresh } = await marks();
+    await report('accepted');
+    expect(await fresh()).toBe(true);
+    await report('own-change', { occurredAt: '2026-11-26T02:00:00Z' });
+    expect(await fresh()).toBe(false);
+  });
+
+  it('never goes back to an older state for a late or repeated event', async () => {
+    const { report, fresh } = await marks();
+    await report('own-change', { occurredAt: '2026-11-26T02:00:00Z' });
+    await report('accepted');
+    await report('accepted');
+    expect(await fresh()).toBe(false);
+  });
+
+  it("ignores LCARS's own session-ended comment", async () => {
+    const { f, report, fresh } = await marks();
+    await report('accepted');
+    await f.store.saveReceipt({ deliveryId: 'd1', host: 'pike', notice });
+    await queueOutlineFallback('d1', 'pike', f.store, f.publish);
+    const [job] = f.publish.mock.calls[0] ?? [];
+    if (job?.type !== 'outline-fallback') throw new Error('no fallback queued');
+    await report('own-change', {
+      objectId: outlineFallbackCommentId(job.id),
+      occurredAt: '2026-11-26T02:00:00Z',
+    });
+    expect(await fresh()).toBe(true);
   });
 });

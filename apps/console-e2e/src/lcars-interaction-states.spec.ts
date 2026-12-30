@@ -125,7 +125,10 @@ test.describe('LCARS pill nav interaction states', () => {
         });
 
     for (const [path, labels] of [
-      ['/work?view=items', ['Work', 'Inbox', 'Sessions', 'Diagnostics']],
+      [
+        '/work?view=items',
+        ['Work', 'Inbox', 'Sessions', 'Artifacts', 'Diagnostics'],
+      ],
       ['/', ['Bridge', 'Agents', 'Shuttlebay', 'Costs', 'Developer']],
     ] as const) {
       await page.goto(path);

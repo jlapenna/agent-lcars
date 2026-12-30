@@ -5,7 +5,7 @@ import {
   totalTokens,
   watchableHerdrPaneId,
 } from '@agent-lcars/telemetry';
-import type { ArtifactSummary } from '@agent-lcars/work';
+import type { ArtifactListing } from '@agent-lcars/work';
 import { Anchor, Button, Group, SimpleGrid, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 
@@ -244,7 +244,7 @@ export function SessionResults({
   doc: SessionDoc;
   /** The session's registered artifacts; undefined when they could not be
    * read, which leaves the list to load and report them itself. */
-  artifacts?: readonly ArtifactSummary[];
+  artifacts?: readonly ArtifactListing[];
   children?: ReactNode;
 }) {
   const cliHost = doc.source === 'cli' ? doc.host : undefined;

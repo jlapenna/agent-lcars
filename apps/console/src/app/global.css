@@ -104,6 +104,10 @@ body:has(
     .console-header[data-current='sessions']:not([data-streaming-fallback])
   )
   .console-header[data-current='sessions'][data-streaming-fallback],
+body:has(
+    .console-header[data-current='artifacts']:not([data-streaming-fallback])
+  )
+  .console-header[data-current='artifacts'][data-streaming-fallback],
 body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   .console-header[data-current='costs'][data-streaming-fallback] {
   display: none;
@@ -6436,4 +6440,61 @@ a.lcars-readout .lcars-readout__detail {
 .plan-step__title {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* ---- Artifacts: the whole row opens the tool; two lines on a phone ---- */
+
+.artifact-table tbody tr {
+  position: relative;
+}
+
+.artifact-table .artifact-table__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+@media (max-width: 47.99em) {
+  .artifact-table thead {
+    display: none;
+  }
+
+  .artifact-table,
+  .artifact-table tbody {
+    display: block;
+  }
+
+  .artifact-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--mantine-spacing-xs);
+    min-height: 44px;
+  }
+
+  .artifact-table tbody td {
+    display: block;
+    border: 0;
+    padding-block: 2px;
+    white-space: nowrap;
+  }
+
+  .artifact-table tbody td:first-child {
+    flex-basis: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .artifact-table tbody td:first-child * {
+    white-space: nowrap;
+  }
+
+  .artifact-table tbody td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--mantine-color-dimmed);
+  }
+
+  .artifact-table tbody td[data-public-copy]:empty {
+    display: none;
+  }
 }

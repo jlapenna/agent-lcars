@@ -34,7 +34,11 @@ import {
   publishPublic,
   unpublishPublic,
 } from './public-adapter';
-import { type ArtifactTransport, createArtifactTransport } from './transport';
+import {
+  type ArtifactTransport,
+  createArtifactTransport,
+  listEveryArtifact,
+} from './transport';
 
 export const ARTIFACT_CLI_USAGE = [
   'usage:',
@@ -45,6 +49,7 @@ export const ARTIFACT_CLI_USAGE = [
   '  lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]',
   '  lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open] [--json]',
   '  lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--limit <n>] [--json]',
+  '  lcars artifact list --all [--feedback new] [--provider <name>] [--public-only] [--limit <n>] [--cursor <cursor>] [--json]',
   '  lcars artifact list --public [--rclone-config <path>] [--json]',
   '  lcars artifact get <id> [--json]',
   'publish public puts files on the internet for anyone to read; use it only when your user asked for that item to be public.',
@@ -118,6 +123,8 @@ function parseFlags(
     '--work',
     '--job',
     '--limit',
+    '--feedback',
+    '--cursor',
   ]);
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -564,6 +571,38 @@ export async function executeArtifactCommand(
           `Invalid --limit value "${rawLimit}": expected a positive integer`,
         );
         return 2;
+      }
+      if (flags.get('--all') === true) {
+        const feedback = strFlag(flags, '--feedback');
+        if (feedback !== undefined && feedback !== 'new') {
+          deps.stderr(`Invalid --feedback value "${feedback}": expected new`);
+          return 2;
+        }
+        const page = await listEveryArtifact(deps, {
+          feedback,
+          provider: strFlag(flags, '--provider'),
+          publicOnly: flags.get('--public-only') === true,
+          limit,
+          cursor: strFlag(flags, '--cursor'),
+        });
+        if (!page.ok) {
+          deps.stderr(page.error);
+          return 1;
+        }
+        if (flags.get('--json') === true) {
+          deps.stdout(
+            JSON.stringify({ artifacts: page.artifacts, next: page.next }),
+          );
+          return 0;
+        }
+        if (page.artifacts.length === 0) deps.stdout('No artifacts.');
+        for (const a of page.artifacts) {
+          deps.stdout(
+            `${a.id}  [${a.provider}]  v${a.revision}  feedback=${a.feedback}  listening=${a.listening}  ${a.title}  ${a.viewerUrl ?? a.uri}`,
+          );
+        }
+        if (page.next) deps.stdout(`next: --cursor ${page.next}`);
+        return 0;
       }
       const res = await transport.list({
         sessionId: strFlag(flags, '--session'),

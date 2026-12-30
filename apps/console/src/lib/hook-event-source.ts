@@ -393,6 +393,8 @@ export class HookRateLimiter {
 }
 
 export interface HookReceiverDeps {
+  /** Marks artifacts watched by this key (docs/artifacts.md §8.1). */
+  markFeedback?: (watchKey: string, at: string) => Promise<void>;
   readonly registry: HookSourceRegistry;
   readonly deliveries: HookDeliveryStore;
   readonly limiter: HookRateLimiter;
@@ -577,6 +579,27 @@ export async function receiveHookEvent(
       );
     }
     token = claim.token;
+    // Feedback on an artifact, whether or not anything is subscribed. A
+    // failure is logged and never holds up delivery.
+    if (hook.object !== undefined) {
+      await deps
+        .markFeedback?.(
+          `hook:${name}:${hook.object}`,
+          new Date(Math.min(Date.parse(occurredAt), deps.now())).toISOString(),
+        )
+        .catch((error: unknown) => {
+          logger.structured(
+            'error',
+            'agent-lcars: artifact feedback mark failed',
+            {
+              component: 'lcars-hook-events',
+              source: name,
+              error: String(error),
+            },
+            { enrich: false },
+          );
+        });
+    }
     let delivered = 0;
     const failures: unknown[] = [];
     // Every key is attempted: a source-wide watch that cannot take the event
