@@ -394,9 +394,12 @@ One session is handled at a time:
    transcript was deleted is left out.
 
 Secrets removed are GitHub token shapes, the private keys in the LCARS key
-files, and the values in the sign-in files of Claude Code, Codex, OpenCode,
-Antigravity, Pi, OpenClaw and the GitHub CLI. This is best effort. If one of those files
-exists but cannot be read, nothing is uploaded.
+files, the values in the sign-in files of Claude Code, Codex, OpenCode,
+Antigravity, Pi, OpenClaw and the GitHub CLI, and the secrets written into the
+settings of OpenCode, Antigravity, Pi and OpenClaw, including one-word files that
+OpenCode's settings name with `{file:…}`. This is best effort: a secret that
+settings only name by its environment variable is not known. If one of those
+files exists but cannot be read, nothing is uploaded.
 
 A session that is not uploaded is a gap, with one of these reasons:
 
