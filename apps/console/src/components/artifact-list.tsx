@@ -120,6 +120,26 @@ function ArtifactTitle({
   );
 }
 
+/** Nothing updates a copy, so it says when the original has moved on. */
+function PublicCopyValue({ artifact }: { artifact: ArtifactListing }) {
+  const copy = artifact.publicCopy;
+  if (!copy) return null;
+  return (
+    <Anchor
+      href={copy.url}
+      target="_blank"
+      rel="noreferrer"
+      size="xs"
+      className="artifact-table__public"
+    >
+      {copy.revision === artifact.revision
+        ? 'Current'
+        : `Out of date (v${copy.revision})`}{' '}
+      ↗
+    </Anchor>
+  );
+}
+
 function ArtifactTable({
   artifacts,
 }: {
@@ -156,8 +176,12 @@ function ArtifactTable({
             <td data-phone={PHONE_LISTENING_LABEL[artifact.listening]}>
               <span>{LISTENING_LABEL[artifact.listening]}</span>
             </td>
-            {/* Blank until public copies are recorded. */}
-            <td data-public-copy />
+            <td
+              data-public-copy
+              data-label={artifact.publicCopy ? 'Public copy' : undefined}
+            >
+              <PublicCopyValue artifact={artifact} />
+            </td>
           </tr>
         ))}
       </tbody>

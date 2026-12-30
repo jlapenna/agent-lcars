@@ -41,7 +41,7 @@ The interface addresses gaps in the earlier publishing tools:
    the exact command string in its hook config for user approval) or coupling
    outbound artifact publishing into the telemetry flusher.
 5. Show an artifact's viewer beside the workstation session that produced it
-   when that session runs in an Ovis pane (§5.4), without storing or proxying
+   when that session runs in an Ovis pane (§5.5), without storing or proxying
    anything new in LCARS.
 
 ### 1.3 Non-goals (v1)
@@ -118,36 +118,39 @@ Stored in LCARS's named Firestore dispatch database (the database configured
 for Work, runs, and sessions). **No prose summary, comment text, anchor
 payload, or duplicated watch-subscription state is stored in `ArtifactRecord`:**
 
-| Field            | Set by | Meaning                                                                                                                                                                             |
-| ---------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`             | Server | SHA-256 of `uri` alone, so one artifact has one record whoever touches it                                                                                                           |
-| `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                                               |
-| `provider`       | Caller | Open storage/service provider slug                                                                                                                                                  |
-| `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                                             |
-| `displayName`    | Caller | Optional human badge label (Console falls back to `viewer ?? provider`)                                                                                                             |
-| `externalId`     | Caller | Provider-scoped stable identifier                                                                                                                                                   |
-| `title`          | Caller | Single-line human-readable title                                                                                                                                                    |
-| `revision`       | Server | Monotonic positive integer incremented transactionally when `contentSha256` changes                                                                                                 |
-| `contentSha256`  | Caller | Optional aggregate digest of published inputs; identical digest makes re-upsert a no-op                                                                                             |
-| `remoteRevision` | Caller | Optional provider revision counter (e.g. Outline `doc.revision`) from the agent's last write, enabling human-edit conflict checks across ephemeral runners                          |
-| `viewerUrl`      | Caller | Optional sanitized `https://` browser review/editor URL (omitted for raw Garage prefixes)                                                                                           |
-| `watchKey`       | Caller | Optional subscription address when watchable, as registered, set by the first registration that supplies one and then fixed (live watch state lives in `agent-event-subscriptions`) |
-| `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                                                 |
-| `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                                                        |
-| `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                                                    |
-| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                                               |
-| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed at creation, even when absent                                                    |
-| `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                                             |
-| `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                                                     |
-| `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                                           |
-| `updatedAt`      | Server | Latest changed upsert timestamp; a passive capture of an existing record leaves it                                                                                                  |
+| Field            | Set by | Meaning                                                                                                                                                                                   |
+| ---------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | Server | SHA-256 of `uri` alone, so one artifact has one record whoever touches it                                                                                                                 |
+| `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                                                     |
+| `provider`       | Caller | Open storage/service provider slug                                                                                                                                                        |
+| `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                                                   |
+| `displayName`    | Caller | Optional human badge label (Console falls back to `viewer ?? provider`)                                                                                                                   |
+| `externalId`     | Caller | Provider-scoped stable identifier                                                                                                                                                         |
+| `title`          | Caller | Single-line human-readable title                                                                                                                                                          |
+| `revision`       | Server | Monotonic positive integer incremented transactionally when `contentSha256` changes                                                                                                       |
+| `contentSha256`  | Caller | Optional aggregate digest of published inputs; identical digest makes re-upsert a no-op                                                                                                   |
+| `remoteRevision` | Caller | Optional provider revision counter (e.g. Outline `doc.revision`) from the agent's last write, enabling human-edit conflict checks across ephemeral runners                                |
+| `viewerUrl`      | Caller | Optional sanitized `https://` browser review/editor URL (omitted for raw Garage prefixes)                                                                                                 |
+| `watchKey`       | Caller | Optional subscription address when watchable, as registered, set by the first registration that supplies one and then fixed (live watch state lives in `agent-event-subscriptions`)       |
+| `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                                                       |
+| `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                                                              |
+| `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                                                          |
+| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                                                     |
+| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed at creation, even when absent                                                          |
+| `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                                                   |
+| `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                                                           |
+| `publicCopy`     | Server | The artifact's public copy, `{ name, url, revision }`, where `revision` is the record's version the copy was made from. `null` after a public item with no original is unpublished (§5.3) |
+| `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                                                 |
+| `updatedAt`      | Server | Latest changed upsert timestamp; a passive capture of an existing record leaves it                                                                                                        |
 
 `ArtifactUpsertInput` (sent on upsert requests in §4.1–§4.2) consists strictly
 of the **Caller**-set fields above; all **Server**-set fields are derived
 authoritatively by LCARS and rejected or ignored if supplied by the caller.
 Compact list view `ArtifactSummary` omits `files`, `contentSha256` and
 `usedBy`. An upsert may also carry `watch` (`true` for `--watch`, `false` for
-`--no-watch`); it steers §4.3 and is never stored. `lcars artifact register`
+`--no-watch`); it steers §4.3 and is never stored. A public publish may carry
+`copyOf` (the original's `uri` and `revision`) and `unpublish` sends `unpublished: true`
+(§5.3); neither is stored. `lcars artifact register`
 (any `--source` other than a `publish`) keeps the stored `viewer`,
 `displayName`, `viewerUrl`, `contentSha256`, `remoteRevision` and `files` it
 does not supply. No registration changes or removes a stored `watchKey`.
@@ -285,7 +288,7 @@ fixed, so a caller cannot point a handoff at another subscription, and a
 `--no-watch` registration keeps the association.
 `--no-watch` and automatic capture end nothing. A key that covers more than one
 artifact (`hook:<name>`) stays with a holder that is still the current owner of
-another artifact with that key, including one the §12 merge has not reached.
+another artifact with that key.
 The publisher subscribes the caller to the record's stored `watchKey`, not the
 key it sent. A publisher that subscribes nobody (`publish garage`) sends
 `watch: false`, so it ends nothing.
@@ -334,6 +337,9 @@ matching `watchKey` against active subscriptions for the session or Work item.
 ```sh
 # Pass-through upload/update + pointer upsert + optional lcars watch
 lcars artifact publish <outline|garage|public> [provider-options...] [--watch | --no-watch] [--no-open] [FILE...]
+
+# Publish a public copy of an existing artifact, recorded on that artifact (§5.3)
+lcars artifact publish public --from <id-or-uri> (--title "<text>" | --name <name>) <FILE_OR_DIR...>
 
 # Take a public item down
 lcars artifact unpublish <name-or-url>
@@ -398,7 +404,7 @@ LCARS schema changes.
     body only after passing the human-edit conflict check), `--force-replace`
     (explicit override after reconciling human edits), `--summary` /
     `--summary-file`, `--collection <name>` (default `Shares`), `--viewer <slug>`,
-    `--watch` / `--no-watch`, `--no-open` (§5.4), `[FILE...]`.
+    `--watch` / `--no-watch`, `--no-open` (§5.5), `[FILE...]`.
   - **Markdown files inline as native prose (never raw file attachments):** every
     `.md` or `.markdown` file in `[FILE...]` is read as UTF-8 and rendered inline
     in the Outline document body—placed below `--summary` / `--summary-file` when
@@ -477,12 +483,40 @@ LCARS schema changes.
     as a file to publish.
   - `unpublish` deletes the folder and `list --public` lists what is public.
     Browsers may show a deleted file for five more minutes, and copies people
-    made stay with them. The LCARS pointer stays as the record of what was
-    published.
+    made stay with them. LCARS records the change as §5.3 describes.
   - Credential: `~/.config/agent-lcars/public-artifacts-rclone.conf`, installed by
     Homelab, or `--rclone-config`. Without it the command fails.
 
-### 5.3 Extensibility seam for domain editors and future specialized viewers
+### 5.3 Public copies
+
+A public copy belongs to the artifact it was made from, so it gets no record of
+its own.
+
+- `publish public --from <id-or-uri>` names the original. The CLI reads the
+  original before it uploads anything, and publishes nothing when the original
+  is not found, is itself a public item, or the caller cannot register
+  artifacts.
+- The Console stores `publicCopy` on the original: the folder `name`, the
+  copy's `url`, and the original's `revision` as the CLI read it before the
+  upload, so a version published meanwhile shows the copy as out of date. It adds the caller to
+  `usedBy` and sets `updatedAt`. It changes no other field: the current owner,
+  version, files and watch stay as they were. A dispatched run may do this only
+  to a record it may update (§4.2).
+- A record holds one copy. Naming it as the original of a second folder
+  replaces the link; the first folder stays public until it is unpublished.
+- A folder name belongs to one record. A publish or `unpublish` of a name
+  removes that name's `publicCopy` from every other record, and `--from` also
+  deletes the name's own `public/<name>` record, if there is one.
+- A public item with no original (`publish public` without `--from`) keeps its
+  own `lcars://artifact/public/<name>` record.
+- `unpublish` removes `publicCopy` from the original. On a public item's own
+  record it stores `publicCopy: null`: the record stays as what was published
+  and no longer counts as public. Run it again from a session if LCARS could
+  not be reached: with nothing left to delete it still clears the record.
+- Nothing updates a public copy. It is **current** while its `revision` equals
+  the original's, and otherwise **out of date**.
+
+### 5.4 Extensibility seam for domain editors and future specialized viewers
 
 - **Standalone domain editors today (`x1c`, `labels`, future services):**
   Domain skills/tools publish through their own LAN API and call
@@ -499,7 +533,7 @@ LCARS schema changes.
   until at least three independent external providers require automatic format
   dispatch.
 
-### 5.4 Ovis viewer panel beside the publishing session
+### 5.5 Ovis viewer panel beside the publishing session
 
 [Ovis](https://github.com/ovis-sh/ovis) is the browser and phone client that
 shows a workstation's herdr-core terminals. When a workstation session running
@@ -798,9 +832,10 @@ among the records the caller may see. A repository-bound caller sees only its
 repository's records. The Console reads and orders the whole collection for each
 page: one small pointer per artifact, with no composite index.
 
-`public=true` keeps artifacts that are on the internet: today those of provider
-`public`. The **public copy** of another artifact is recorded from step 3, and
-the column is blank until then.
+`public=true` keeps artifacts that are on the internet: those with a public
+copy, and public items' own records that are not unpublished (§5.3). The page's
+**Public copy** column links to the copy and says `Current`, or `Out of date`
+with the version it was made from. It is blank without one.
 
 `lcars artifact list --all [--feedback new] [--provider <name>] [--public-only]
 [--limit <n>] [--cursor <cursor>]` reads the same list with the operator
@@ -1074,10 +1109,10 @@ domain repository adds a lightweight registration call in its own PR:
 
 ### Follow-up — Ovis viewer panel (`jlapenna/agent-lcars`, Ovis, `jlapenna/homelab`)
 
-§5.4 is three independent changes that only show a viewer once all are live:
+§5.5 is three independent changes that only show a viewer once all are live:
 
 - `jlapenna/agent-lcars`: `lcars artifact publish outline` and
-  `lcars artifact register` send the §5.4 request (`ovis-panel.ts` beside the
+  `lcars artifact register` send the §5.5 request (`ovis-panel.ts` beside the
   artifact command), with `--no-open`.
 - Ovis: a per-PC list of site origins its windows frame themselves, so a
   `profile: "viewer"` request for a listed origin is accepted.
@@ -1087,38 +1122,3 @@ domain repository adds a lightweight registration call in its own PR:
   a workstation, a publish from an Ovis pane against an Ovis that does not
   list the origin opens nothing and exits `0`; once Ovis and Homelab allow the
   origin, the same publish shows the Outline document beside the pane.
-
-## 12. One-time merge to one record per artifact
-
-Records written before the ID depended only on `uri` have no `usedBy` and are
-not listed. The Console merges them by itself: each maintenance tick (no new
-schedule) runs `mergeLegacyArtifacts`, which reads the collection in ID order in
-batches of 50 and stops starting batches after ten seconds. No operator runs a
-command.
-
-A write, and a by-id read that names the `uri` (the optional `uri` query on the
-host and run read routes, sent by `publish outline --doc`), first runs the same
-transaction for that `uri`, so authorization, the watch handoff and append see
-the earlier history before the sweep reaches it.
-
-For each `uri` with a legacy record, one transaction:
-
-- keeps the most recently updated record (a passive capture only when there is
-  no other), filling what it lacks from the older ones;
-- takes `files` and `totalFiles` from the latest publish, even when that
-  publish had none;
-- takes `repository` from the oldest record, absent if that one had none;
-- puts every record's owner and job occurrence into `usedBy`; and
-- writes the record under the `uri` ID and deletes the others.
-
-A merged record over the 32 KiB bound is not written: its old records are kept,
-the `uri` is logged and a write to it is refused (`400`).
-
-The position is stored in `artifact-merge/one-record`, so an interrupted merge
-resumes, and repeating any step changes nothing. A pass that merged something or
-had a failure is followed by another; the first pass with neither marks the
-merge done, and later ticks only read that document. The Console logs
-`agent-lcars: artifact merge` start, progress, completion (with the count of
-records left unmerged) and failure. A failure never fails the maintenance tick.
-Step 3 of #4597 removes this code once the completion log is seen in
-production.

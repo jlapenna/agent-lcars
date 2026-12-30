@@ -1,14 +1,10 @@
 import type { Firestore } from '@google-cloud/firestore';
 
-import {
-  ARTIFACT_MERGE_COLLECTION,
-  ARTIFACT_MERGE_DOC,
-} from './artifacts-merge-runner';
 import { ARTIFACTS_COLLECTION } from './artifacts-store';
 
 type Data = Record<string, unknown>;
 
-/** The few Firestore calls the merge makes. */
+/** The few Firestore calls the artifact store makes. */
 export function fakeFirestore() {
   const collections = new Map<string, Map<string, Data>>();
   const docsOf = (name: string) => {
@@ -118,7 +114,6 @@ export function fakeFirestore() {
   return {
     firestore: firestore as unknown as Firestore,
     artifacts: docsOf(ARTIFACTS_COLLECTION),
-    state: () => docsOf(ARTIFACT_MERGE_COLLECTION).get(ARTIFACT_MERGE_DOC),
     failing,
   };
 }

@@ -240,6 +240,53 @@ describe('lcars artifact publish public', () => {
     },
   );
 
+  it('records a copy of an original and clears it on unpublish', async () => {
+    const uri = 'lcars://artifact/outline/abc';
+    const recorded: ArtifactUpsertInput[] = [];
+    const recording = (provider: string) =>
+      ({
+        mode: 'session',
+        get: async () => ({
+          ok: true,
+          artifact: { uri, provider, revision: 3 },
+        }),
+        upsert: async (input: ArtifactUpsertInput) => {
+          recorded.push(artifactUpsertInputSchema.parse(input));
+          return { ok: true, canWatch: true, artifact: {} };
+        },
+      }) as unknown as ArtifactTransport;
+    const run = (transport: ArtifactTransport, ...argv: string[]) =>
+      executeArtifactCommand(argv, {
+        env: {},
+        homeDir: path.join(dir, 'home'),
+        stdout: (line) => out.push(line),
+        stderr: (line) => err.push(line),
+        runRclone: bucket.run,
+        transport,
+      });
+    const publish = ['publish', 'public', '--name', 'plan', '--from', uri];
+    const source = file('a.txt');
+
+    // Refused before anything becomes public.
+    expect(await run(recording('public'), ...publish, source)).toBe(1);
+    expect(bucket.objects.size).toBe(0);
+    expect(recorded).toEqual([]);
+
+    expect(await run(recording('outline'), ...publish, source)).toBe(0);
+    expect(await run(recording('outline'), 'unpublish', 'plan')).toBe(0);
+    // A second run finds no folder and still clears the record.
+    expect(await run(recording('outline'), 'unpublish', 'plan')).toBe(0);
+    expect(bucket.objects.size).toBe(0);
+    expect(recorded).toMatchObject([
+      {
+        copyOf: { uri, revision: 3 },
+        viewerUrl: 'https://pub.jlapenna.net/plan/a.txt',
+      },
+      { uri: 'lcars://artifact/public/plan', unpublished: true },
+      { uri: 'lcars://artifact/public/plan', unpublished: true },
+    ]);
+  });
+
   it('fails without the credential', async () => {
     fs.rmSync(path.join(dir, 'home'), { recursive: true });
     expect(await lcars('publish', 'public', '--name', 'a', file('1.png'))).toBe(

@@ -536,125 +536,6 @@ describe('artifacts router & store', () => {
     ]);
   });
 
-  /** A record written before the merge: no `usedBy`, stored under another ID. */
-  function legacyStore(extra: Record<string, unknown> = {}) {
-    const db = fakeFirestore();
-    db.artifacts.set('legacy', {
-      ...sampleInput(),
-      id: 'legacy',
-      revision: 1,
-      owner: { kind: 'session', host: 'pike', sessionId: 'a' },
-      repository: 'jlapenna/agent-lcars',
-      createdAt: NOW.toISOString(),
-      updatedAt: NOW.toISOString(),
-      ...extra,
-    });
-    return {
-      db,
-      store: new FirestoreArtifactStore(() => db.firestore),
-    };
-  }
-
-  it('refuses a foreign run that reaches a legacy record before the sweep', async () => {
-    const { db, store } = legacyStore();
-    const foreign = makeRun({
-      params: { mode: 'implement', repository: 'jlapenna/homelab' },
-    });
-    const res = await call(
-      'POST',
-      '/runs/run-1/artifacts',
-      {
-        bearerToken: RUN_TOKEN,
-        store,
-        subscriptions,
-        readRun: async () => foreign,
-        outlineDocument: async () => undefined,
-        getSessionDoc: async () => undefined,
-        now: () => NOW,
-      },
-      { artifact: sampleInput({ title: 'Taken over' }) },
-    );
-    expect(res.status).toBe(403);
-    expect([...db.artifacts.keys()]).toEqual([artifactRecordId(URI)]);
-    expect(db.artifacts.get(artifactRecordId(URI))).toMatchObject({
-      title: 'Design Spec',
-      usedBy: ['session:pike:a'],
-    });
-  });
-
-  it('ends a legacy holder watch on a handoff before the sweep', async () => {
-    const { store } = legacyStore();
-    const watches = new MemoryAgentEventSubscriptionStore();
-    await watch(watches, 'watch-a', {
-      type: 'session',
-      host: 'pike',
-      sessionId: 'a',
-    });
-    await register(
-      { ...sessionContext(new MemoryArtifactStore(), watches), store },
-      'b',
-    );
-    expect(watches.documents.size).toBe(0);
-  });
-
-  it('returns a legacy manifest to a by-id read that names the uri', async () => {
-    const files = [{ name: 'a.png' }];
-    const { store } = legacyStore({ files, totalFiles: 1 });
-    const ctx = {
-      ...sessionContext(new MemoryArtifactStore(), subscriptions),
-      store,
-    };
-    const res = await call(
-      'GET',
-      `/events/artifacts?sessionId=b&id=${artifactRecordId(URI)}&uri=${encodeURIComponent(URI)}`,
-      ctx,
-    );
-    expect(await res.json()).toMatchObject({
-      artifact: { files, totalFiles: 1 },
-    });
-  });
-
-  it('refuses a write while the older records are too large to merge', async () => {
-    const files = Array.from({ length: 32 }, (_, i) => ({
-      name: `${i}-${'f'.repeat(250)}`,
-      viewerUrl: `https://example.test/${'u'.repeat(720)}`,
-    }));
-    const { db, store } = legacyStore({ files, totalFiles: 32 });
-    await expect(
-      store.upsert({
-        input: sampleInput(),
-        owner: { kind: 'session', host: 'pike', sessionId: 'b' },
-        now: NOW,
-      }),
-    ).rejects.toThrow('too large to merge');
-    expect([...db.artifacts.keys()]).toEqual(['legacy']);
-  });
-
-  it('keeps a shared hook watch needed by a record the sweep has not reached', async () => {
-    const hook = { watchKey: 'hook:x1c' };
-    const { db, store } = legacyStore(hook);
-    db.artifacts.set('sibling', {
-      ...db.artifacts.get('legacy'),
-      ...sampleInput({ ...hook, externalId: 'other-part' }),
-      id: 'sibling',
-    });
-    const watches = new MemoryAgentEventSubscriptionStore();
-    await watch(
-      watches,
-      'watch-a',
-      { type: 'session', host: 'pike', sessionId: 'a' },
-      'hook:x1c',
-    );
-    const ctx = {
-      ...sessionContext(new MemoryArtifactStore(), watches),
-      store,
-    };
-    await register(ctx, 'b', hook);
-    expect(watches.documents.has('watch-a')).toBe(true);
-    await register(ctx, 'b', { ...hook, externalId: 'other-part' });
-    expect(watches.documents.size).toBe(0);
-  });
-
   it('ends only the watch key the record already had', async () => {
     const store = new MemoryArtifactStore();
     const watches = new MemoryAgentEventSubscriptionStore();
@@ -676,6 +557,185 @@ describe('artifacts router & store', () => {
     await register(ctx, 'b', { watchKey: PR });
     expect([...watches.documents.keys()]).toEqual(['watch-pr']);
     expect((await store.get(artifactRecordId(URI)))?.watchKey).toBe(DOC_KEY);
+  });
+
+  describe.each([
+    ['memory', () => new MemoryArtifactStore()],
+    [
+      'firestore',
+      () => {
+        const db = fakeFirestore();
+        return new FirestoreArtifactStore(() => db.firestore);
+      },
+    ],
+  ])('public copies (§5.3, %s store)', (_name, makeStore) => {
+    const original = sampleInput();
+    const originalId = artifactRecordId(original.uri);
+    const copy = (name: string, overrides = {}) =>
+      sampleInput({
+        provider: 'public',
+        externalId: name,
+        title: name,
+        viewerUrl: `https://pub.jlapenna.net/${name}/`,
+        watchKey: undefined,
+        remoteRevision: undefined,
+        ...overrides,
+      });
+    const from = ({ uri }: ArtifactUpsertInput, revision = 1) => ({
+      uri,
+      revision,
+    });
+    const unpublish = (name: string) =>
+      copy(name, {
+        unpublished: true,
+        viewerUrl: undefined,
+        contentSha256: undefined,
+      });
+
+    function setup() {
+      const store = makeStore();
+      const context = (host: string): ArtifactsContext => ({
+        principal: hostPrincipal(host),
+        store,
+        subscriptions: new MemoryAgentEventSubscriptionStore(),
+        readRun: async () => undefined,
+        outlineDocument: async () => undefined,
+        getSessionDoc: async (id) =>
+          liveSessionDoc(id, host, {
+            owner: 'jlapenna',
+            name: 'agent-lcars',
+          }),
+        now: () => NOW,
+      });
+      const write = (sessionId: string, artifact: ArtifactUpsertInput) =>
+        call('POST', '/events/artifacts', context('pike'), {
+          sessionId,
+          artifact,
+        });
+      const publicIds = async () => {
+        const res = await call('GET', '/artifacts?public=true', {
+          ...context('pike'),
+          principal: operatorPrincipal(),
+        });
+        const body = (await res.json()) as { artifacts: { id: string }[] };
+        return body.artifacts.map((a) => a.id);
+      };
+      return { store, write, publicIds, context };
+    }
+
+    it('records the copy on the original and changes nothing else', async () => {
+      const { store, write, publicIds } = setup();
+      await write('s1', original);
+      const before = (await store.get(originalId))!;
+
+      const res = await write('s2', copy('plan', { copyOf: from(original) }));
+      expect(res.status).toBe(200);
+      expect(await store.listAll()).toHaveLength(1);
+      expect(await store.get(originalId)).toEqual({
+        ...before,
+        publicCopy: {
+          name: 'plan',
+          url: 'https://pub.jlapenna.net/plan/',
+          revision: 1,
+        },
+        usedBy: ['session:pike:s1', 'session:pike:s2'],
+      });
+      expect(await publicIds()).toEqual([originalId]);
+
+      // A new version leaves the copy on the one it was made from.
+      await write('s1', sampleInput({ contentSha256: SHA_2 }));
+      expect(await store.get(originalId)).toMatchObject({
+        revision: 2,
+        publicCopy: { revision: 1 },
+      });
+
+      expect((await write('s1', unpublish('plan'))).status).toBe(200);
+      expect((await store.get(originalId))!.publicCopy).toBeUndefined();
+      expect(await publicIds()).toEqual([]);
+    });
+
+    it('keeps the version read before the upload', async () => {
+      const { store, write } = setup();
+      await write('s1', original);
+      await write('s2', sampleInput({ contentSha256: SHA_2 }));
+      await write('s1', copy('plan', { copyOf: from(original, 1) }));
+      expect(await store.get(originalId)).toMatchObject({
+        revision: 2,
+        publicCopy: { revision: 1 },
+      });
+    });
+
+    it('turns a standalone item into a copy at the owner cap', async () => {
+      const { store, write } = setup();
+      await write('s2', original);
+      for (let i = 0; i < MAX_ARTIFACTS_PER_SESSION - 1; i += 1) {
+        await write('s1', sampleInput({ externalId: `doc-${i}` }));
+      }
+      await write('s1', copy('plan'));
+      const res = await write('s1', copy('plan', { copyOf: from(original) }));
+      expect(res.status).toBe(200);
+      expect((await store.get(originalId))!.publicCopy?.name).toBe('plan');
+    });
+
+    it('moves a public name to whichever record published it last', async () => {
+      const { store, write, publicIds } = setup();
+      const other = sampleInput({
+        externalId: '99999999-2222-3333-4444-555555555555',
+      });
+      const ownId = artifactRecordId('lcars://artifact/public/plan');
+      await write('s1', original);
+      await write('s1', other);
+      await write('s1', copy('plan'));
+      expect(await publicIds()).toEqual([ownId]);
+
+      // Naming an original drops the item's own record.
+      await write('s1', copy('plan', { copyOf: from(original) }));
+      expect(await store.get(ownId)).toBeUndefined();
+      await write('s1', copy('plan', { copyOf: from(other) }));
+      expect((await store.get(originalId))!.publicCopy).toBeUndefined();
+      expect(await publicIds()).toEqual([artifactRecordId(other.uri)]);
+
+      // A publish with no original takes the name back.
+      await write('s1', copy('plan'));
+      expect(await publicIds()).toEqual([ownId]);
+      await write('s1', unpublish('plan'));
+      expect((await store.get(ownId))!.publicCopy).toBeNull();
+      expect(await publicIds()).toEqual([]);
+      await write('s1', copy('plan'));
+      expect(await publicIds()).toEqual([ownId]);
+    });
+
+    it('refuses an unknown original or name, and a run of another repository', async () => {
+      const { store, write, context } = setup();
+      expect(
+        (await write('s1', copy('plan', { copyOf: from(original) }))).status,
+      ).toBe(400);
+      expect((await write('s1', unpublish('plan'))).status).toBe(400);
+      expect(await store.listAll()).toEqual([]);
+
+      await write('s1', original);
+      await write('s1', copy('plan', { copyOf: from(original) }));
+      const foreign: ArtifactsContext = {
+        ...context('pike'),
+        principal: undefined,
+        bearerToken: RUN_TOKEN,
+        readRun: async () =>
+          makeRun({
+            params: { mode: 'implement', repository: 'jlapenna/homelab' },
+          }),
+      };
+      for (const artifact of [
+        copy('other', { copyOf: from(original) }),
+        unpublish('plan'),
+        copy('plan'),
+      ]) {
+        const res = await call('POST', '/runs/run-1/artifacts', foreign, {
+          artifact,
+        });
+        expect(res.status).toBe(403);
+      }
+      expect((await store.get(originalId))!.publicCopy?.name).toBe('plan');
+    });
   });
 
   describe('the whole list (§8.1)', () => {

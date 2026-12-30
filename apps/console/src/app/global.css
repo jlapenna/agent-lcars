@@ -6454,6 +6454,12 @@ a.lcars-readout .lcars-readout__detail {
   inset: 0;
 }
 
+/* Above the row's link, so the copy opens the copy. */
+.artifact-table .artifact-table__public {
+  position: relative;
+  z-index: 1;
+}
+
 @media (max-width: 47.99em) {
   .artifact-table thead {
     display: none;

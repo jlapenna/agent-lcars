@@ -991,7 +991,7 @@ async function findExistingArtifactByUri(
   transport: ArtifactTransport,
   uri: string,
 ): Promise<ArtifactRecord | undefined> {
-  const found = await transport.get(artifactRecordId(uri), uri);
+  const found = await transport.get(artifactRecordId(uri));
   return found.ok && found.artifact ? found.artifact : undefined;
 }
 

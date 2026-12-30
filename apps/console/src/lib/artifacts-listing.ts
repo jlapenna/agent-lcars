@@ -8,6 +8,7 @@ import {
   hasNewFeedback,
   isPendingSubscription,
   isPendingSubscriptionExpired,
+  isPublicArtifact,
   type StoredArtifactRecord,
   toArtifactSummary,
 } from '@agent-lcars/work';
@@ -136,8 +137,7 @@ export async function listAllArtifacts(
       (record) =>
         (!query.newFeedback || hasNewFeedback(record)) &&
         (query.provider === undefined || record.provider === query.provider) &&
-        // Step 3 adds artifacts that have a public copy.
-        (!query.publicOnly || record.provider === 'public') &&
+        (!query.publicOnly || isPublicArtifact(record)) &&
         (after === undefined || compare(after, position(record)) < 0),
     )
     .sort((a, b) => compare(position(a), position(b)));

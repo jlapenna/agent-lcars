@@ -37,6 +37,7 @@ import {
 import {
   ArtifactForbiddenError,
   ArtifactLimitError,
+  ArtifactNotFoundError,
   type ArtifactStore,
   ArtifactTooLargeError,
   runMayUpdate,
@@ -300,13 +301,19 @@ async function upsertArtifact(
     if (error instanceof ArtifactLimitError) {
       throw errors.CONFLICT({ message: error.message });
     }
-    if (error instanceof ArtifactTooLargeError) {
+    if (
+      error instanceof ArtifactTooLargeError ||
+      error instanceof ArtifactNotFoundError
+    ) {
       throw errors.BAD_REQUEST({ message: error.message });
     }
     throw error;
   }
   const { record, priorWatchKey } = written;
+  // Recording a public copy or its removal moves no watch.
   const watches =
+    input.copyOf === undefined &&
+    !input.unpublished &&
     input.source !== 'hook-passive' &&
     canWatch &&
     (input.watch ?? record.jobOccurrence === undefined);
@@ -361,7 +368,7 @@ export const artifactsRouter = os.router({
       if (input.id !== undefined) {
         return {
           artifact: await context.store
-            .get(input.id, input.uri)
+            .get(input.id)
             .then((found) => (found ? toArtifactRecord(found) : null)),
         };
       }
@@ -402,7 +409,7 @@ export const artifactsRouter = os.router({
     const { owner, repository } = ownerFromRun(run, task);
     const ownerKey = ownerIdentityKey(owner);
     if (input.id !== undefined) {
-      const found = await context.store.get(input.id, input.uri);
+      const found = await context.store.get(input.id);
       return {
         artifact:
           found !== undefined && runMayUpdate(found, ownerKey, repository)

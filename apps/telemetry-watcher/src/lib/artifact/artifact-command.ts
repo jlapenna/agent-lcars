@@ -44,7 +44,7 @@ export const ARTIFACT_CLI_USAGE = [
   'usage:',
   '  lcars artifact publish outline (--title "<text>" | --doc <id-or-url>) [--replace [--force-replace] | --append] [--summary "<text>" | --summary-file <path>] [--collection <name>] [--viewer <slug>] [--watch | --no-watch] [--no-open] [--json] [FILE...]',
   '  lcars artifact publish garage --prefix <prefix> [--bucket <name>] [--rclone-config <path>] [--title "<text>"] [--json] <FILE_OR_DIR...>',
-  '  lcars artifact publish public (--title "<text>" | --name <name>) [--replace] [--rclone-config <path>] [--json] <FILE_OR_DIR...>',
+  '  lcars artifact publish public (--title "<text>" | --name <name>) [--from <id-or-uri>] [--replace] [--rclone-config <path>] [--json] <FILE_OR_DIR...>',
   '  lcars artifact unpublish <name-or-url> [--rclone-config <path>]',
   '  lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]',
   '  lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open] [--json]',
@@ -65,7 +65,7 @@ export interface ArtifactCommandDeps {
   readonly transport?: ArtifactTransport;
   readonly readSecret?: (name: string) => string | undefined;
   readonly watchKey?: (key: string) => Promise<{ ok: boolean; error?: string }>;
-  /** Shows a viewer beside this session in the host's Ovis (§5.4). */
+  /** Shows a viewer beside this session in the host's Ovis (§5.5). */
   readonly openOvisPanel?: (viewerUrl: string) => Promise<OvisPanelOutcome>;
   readonly runRclone?: GarageAdapterDeps['runRclone'];
 }
@@ -169,6 +169,7 @@ const PUBLIC_PUBLISH_OPTIONS = {
   title: { type: 'string' },
   name: { type: 'string' },
   replace: { type: 'boolean' },
+  from: { type: 'string' },
   'rclone-config': { type: 'string' },
   json: { type: 'boolean' },
 } as const;
@@ -374,6 +375,7 @@ export async function executeArtifactCommand(
             title: values.title,
             name: values.name,
             replace: values.replace === true,
+            from: values.from,
             rcloneConfig: values['rclone-config'],
             sources: positionals,
           },
@@ -405,12 +407,17 @@ export async function executeArtifactCommand(
         deps.stderr(ARTIFACT_CLI_USAGE);
         return 2;
       }
-      const name = await unpublishPublic(
+      const { name, deleted, warning } = await unpublishPublic(
         target,
         values['rclone-config'],
         publicDeps,
       );
-      deps.stdout(`Unpublished ${name}`);
+      if (warning) deps.stderr(warning);
+      deps.stdout(
+        deleted
+          ? `Unpublished ${name}`
+          : `Nothing was published as ${name}; cleared its LCARS record`,
+      );
       return 0;
     }
 
