@@ -7,7 +7,6 @@ import type {
   SessionBlock,
   SessionDoc,
   SessionLiveness,
-  SessionPlan,
   SessionSource,
   SessionStopFailure,
   TranscriptArchive,
@@ -48,6 +47,10 @@ import {
 } from './session-archive-sync';
 import { matchesSessionFind } from './session-find';
 import { aggregateSessionLedger, type SessionLedger } from './session-ledger';
+import {
+  type SessionPlanSummary,
+  summarizeSessionPlan,
+} from './session-plan-summary';
 import {
   aggregateSessionSpend,
   type SessionSpend,
@@ -206,16 +209,7 @@ export interface SessionRow {
     | { status: 'expired' | 'deleted' };
   blocked?: SessionBlock;
   stopFailure?: SessionStopFailure;
-  plan?: Pick<
-    SessionPlan,
-    | 'format'
-    | 'title'
-    | 'totalSteps'
-    | 'completedSteps'
-    | 'inProgressSteps'
-    | 'failedSteps'
-    | 'skippedSteps'
-  >;
+  plan?: SessionPlanSummary;
 }
 
 function issueUrl(repo: WatchedRepo, issueNumber: number): string {
@@ -311,17 +305,7 @@ export function toSessionRow(doc: SessionDoc, now: string): SessionRow {
     }),
     ...(doc.blocked && { blocked: doc.blocked }),
     ...(doc.stopFailure && { stopFailure: doc.stopFailure }),
-    ...(doc.plan && {
-      plan: {
-        format: doc.plan.format,
-        ...(doc.plan.title && { title: doc.plan.title }),
-        totalSteps: doc.plan.totalSteps,
-        completedSteps: doc.plan.completedSteps,
-        inProgressSteps: doc.plan.inProgressSteps,
-        failedSteps: doc.plan.failedSteps,
-        skippedSteps: doc.plan.skippedSteps,
-      },
-    }),
+    ...(doc.plan && { plan: summarizeSessionPlan(doc.plan) }),
   };
 }
 

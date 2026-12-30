@@ -7,7 +7,6 @@ import type {
   SessionBlock,
   SessionDoc,
   SessionLiveness,
-  SessionPlan,
   SessionRepository,
   SessionStopFailure,
 } from '@agent-lcars/telemetry';
@@ -22,6 +21,10 @@ import {
   MAX_LIST_LIMIT,
 } from '@agent-lcars/telemetry/server';
 
+import {
+  type SessionPlanSummary,
+  summarizeSessionPlan,
+} from './session-plan-summary';
 import type { WatchedRepo } from './watched-repo';
 
 /** Sessions with no activity in this window don't render at all - the
@@ -79,16 +82,7 @@ export interface CliSession {
    * repository-scoped console view still find it. Deduplicated case-insensitively
    * by owner/name; visibility only, never attribution. */
   relatedRepos?: WatchedRepo[];
-  plan?: Pick<
-    SessionPlan,
-    | 'format'
-    | 'title'
-    | 'totalSteps'
-    | 'completedSteps'
-    | 'inProgressSteps'
-    | 'failedSteps'
-    | 'skippedSteps'
-  >;
+  plan?: SessionPlanSummary;
 }
 
 /** The given spelling first, then its lowercase form when different. */
@@ -156,17 +150,7 @@ export function toCliSession(doc: CliSessionDoc, now: string): CliSession {
     artifacts: doc.artifacts,
     repo: doc.repo,
     ...(relatedRepos.length > 0 && { relatedRepos }),
-    ...(doc.plan && {
-      plan: {
-        format: doc.plan.format,
-        ...(doc.plan.title && { title: doc.plan.title }),
-        totalSteps: doc.plan.totalSteps,
-        completedSteps: doc.plan.completedSteps,
-        inProgressSteps: doc.plan.inProgressSteps,
-        failedSteps: doc.plan.failedSteps,
-        skippedSteps: doc.plan.skippedSteps,
-      },
-    }),
+    ...(doc.plan && { plan: summarizeSessionPlan(doc.plan) }),
   };
 }
 

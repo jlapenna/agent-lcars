@@ -193,8 +193,15 @@ export class RepositoryJobs {
     definition: JobDefinition,
     principal: string,
     profileName = definition.job.execution.profile,
-    reservation?: JobOccurrence,
-    pipeline?: string,
+    {
+      profiles,
+      reservation,
+      pipeline,
+    }: {
+      profiles?: JobProfile[];
+      reservation?: JobOccurrence;
+      pipeline?: string | undefined;
+    } = {},
   ) {
     const { execution } = definition.job;
     const poolMembers = this.poolMembers(definition, principal, reservation);
@@ -234,7 +241,9 @@ export class RepositoryJobs {
             allocation: { cpu: 2, memory: '6Gi', storage: '24Gi' },
             inputSets: [definition.job.inputs],
           }
-        : this.deps.profiles().find((entry) => entry.name === profileName),
+        : (profiles ?? this.deps.profiles()).find(
+            (entry) => entry.name === profileName,
+          ),
       principal,
       profileName,
     );
@@ -257,11 +266,11 @@ export class RepositoryJobs {
     }
   }
   availableProfiles(definition: JobDefinition, principal: string): string[] {
-    return [
-      ...new Set(['repository', ...this.deps.profiles().map((p) => p.name)]),
-    ].filter((name) => {
+    const profiles = this.deps.profiles();
+    const names = new Set(['repository', ...profiles.map((p) => p.name)]);
+    return [...names].filter((name) => {
       try {
-        this.authorize(definition, principal, name);
+        this.authorizeExecution(definition, principal, name, { profiles });
         return true;
       } catch {
         return false;
@@ -288,8 +297,7 @@ export class RepositoryJobs {
       occurrence.definition,
       occurrence.principal,
       occurrence.profile.name,
-      occurrence,
-      pipeline,
+      { reservation: occurrence, pipeline },
     );
     if (jobDigest(profile) !== jobDigest(occurrence.profile))
       throw new Error('Reserved execution profile changed');

@@ -800,6 +800,24 @@ it('bounds recipe and harness timeouts and maxAttempts within Pod deadlines', ()
   );
 });
 
+it('lists one profile snapshot and rechecks grants when invoking', async () => {
+  const f = fixture([], 'repository');
+  f.jobs.deps.profiles = vi
+    .fn()
+    .mockReturnValueOnce([f.profile])
+    .mockReturnValue([]);
+  expect(f.jobs.availableProfiles(f.definition, 'user:joe')).toEqual([
+    'repository',
+    'audit',
+  ]);
+  expect(f.jobs.availableProfiles(f.definition, 'user:joe')).toEqual([
+    'repository',
+  ]);
+  await expect(
+    f.jobs.invoke('octo/repo', 'audit', 'revoked', 'user:joe', {}, 'audit'),
+  ).rejects.toThrow('Job profile not granted');
+});
+
 it('pins an explicitly authorized manual profile without changing the manifest or schedule', async () => {
   const f = fixture([], 'repository');
   f.profile.credentialSet = { name: 'personal', revision: 1 };

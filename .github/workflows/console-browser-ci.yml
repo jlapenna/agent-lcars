@@ -216,13 +216,7 @@ jobs:
           url: ${{ vars.NX_CACHE_URL }}
           write-token: ${{ secrets.NX_CACHE_TOKEN }}
 
-      # The trusted JIT runner image bakes OpenJDK 21 for the Firestore
-      # emulator. Fork PRs use GitHub-hosted runners, where Java 17 remains
-      # the default, so retain setup-java only as that fallback. Kept
-      # unconditional (not narrowed to the fork branch) because it already
-      # correctly no-ops on agent-lcars-e2e -- the baked marker check below finds
-      # nothing to install there either way, and narrowing it would just be
-      # two ways to express the same runtime condition.
+      # Fork runners and stale images may lack the JRE the Firestore emulator needs.
       - name: Detect Java 25 runtime
         id: java-runtime
         if: needs.e2e-scope.outputs.run == 'true'

@@ -89,22 +89,18 @@ jobs:
       # The trusted JIT image bakes Go from go.mod's exact version. Fork PRs
       # stay on GitHub-hosted runners, and a temporarily stale image must
       # remain recoverable, so prove the baked Go before skipping setup-go.
-      - name: Detect baked Go
+      - &detect-go
+        name: Detect baked Go
         id: go-tooling
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: python3 tools/detect-baked-ci-tools.py go
 
-      # This repo's only Go module lives at apps/runner-autoscaler/go.mod,
-      # not the repo root. setup-go's default dependency-cache lookup only
-      # checks the root, so without cache-dependency-path every run logs a
-      # "Restore cache failed: Dependencies file is not found" warning and
-      # never actually caches the module/build cache (agent-lcars#318).
-      - uses: actions/setup-go@v7
+      - &setup-go
+        uses: actions/setup-go@v7
         if: steps.go-tooling.outputs.ready != 'true'
         with:
           go-version-file: apps/runner-autoscaler/go.mod
-          cache-dependency-path: apps/runner-autoscaler/go.mod
           cache: false
 
       - name: Test revision-checked schedule mutation workflow
@@ -268,13 +264,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
           NX_MAX_PARALLEL: 2
-          # actions/setup-go's cache key (OS/arch/go-version/dependency-file
-          # hash) has no notion of "does this environment have a C
-          # compiler" -- a self-hosted run cached before the runner image
-          # had gcc (#410) persists `go env`'s CGO_ENABLED=0 default
-          # indefinitely (confirmed: `go env` reports CC='gcc' but
-          # CGO_ENABLED='0' even now that gcc is actually installed).
-          # Force it rather than trust the cached auto-detection.
+          # Go race tests require cgo even if the runner defaults it off.
           CGO_ENABLED: '1'
         run: >-
           ./tools/nx run-many -t test typecheck build --all
@@ -296,18 +286,8 @@ jobs:
           write-token: ${{ secrets.NX_CACHE_TOKEN }}
 
       # Nx needs Go for the project graph, and the race tests build with it.
-      - name: Detect baked Go
-        id: go-tooling
-        env:
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: python3 tools/detect-baked-ci-tools.py go
-
-      - uses: actions/setup-go@v7
-        if: steps.go-tooling.outputs.ready != 'true'
-        with:
-          go-version-file: apps/runner-autoscaler/go.mod
-          cache-dependency-path: apps/runner-autoscaler/go.mod
-          cache: false
+      - *detect-go
+      - *setup-go
 
       - uses: ./.github/actions/setup-node-pnpm
 
@@ -368,18 +348,8 @@ jobs:
 
       # Nx's Go plugin reads apps/runner-autoscaler/go.mod to build the
       # project graph even when this partition runs no Go task.
-      - name: Detect baked Go
-        id: go-tooling
-        env:
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: python3 tools/detect-baked-ci-tools.py go
-
-      - uses: actions/setup-go@v7
-        if: steps.go-tooling.outputs.ready != 'true'
-        with:
-          go-version-file: apps/runner-autoscaler/go.mod
-          cache-dependency-path: apps/runner-autoscaler/go.mod
-          cache: false
+      - *detect-go
+      - *setup-go
 
       - uses: ./.github/actions/setup-node-pnpm
 

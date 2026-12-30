@@ -6,6 +6,8 @@ import type {
 import { SESSION_PLAN_FORMAT_LABELS } from '@agent-lcars/telemetry';
 import { Code, Group, Stack, Text } from '@mantine/core';
 
+import type { SessionPlanSummary } from '@/lib/session-plan-summary';
+
 import { Eyebrow } from '../../eyebrow';
 import {
   OpsPanel,
@@ -15,17 +17,6 @@ import {
   type StateTone,
 } from '../../ops-primitives';
 import { RelativeTime } from '../../relative-time';
-
-export type SessionPlanSummary = Pick<
-  SessionPlan,
-  | 'format'
-  | 'title'
-  | 'totalSteps'
-  | 'completedSteps'
-  | 'inProgressSteps'
-  | 'failedSteps'
-  | 'skippedSteps'
->;
 
 export const PLAN_STEP_LABELS: Record<SessionPlanStepStatus, string> = {
   completed: 'Done',
