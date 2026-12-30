@@ -42,6 +42,11 @@ export class ArtifactForbiddenError extends Error {
   override name = 'ArtifactForbiddenError';
 }
 
+/** A public copy's original, or an unpublished item, has no record. */
+export class ArtifactNotFoundError extends Error {
+  override name = 'ArtifactNotFoundError';
+}
+
 export interface UpsertArtifactParams {
   readonly input: ArtifactUpsertInput;
   /** The caller. It becomes current unless this is a passive capture. */
@@ -203,7 +208,12 @@ function registeredFields(
   input: ArtifactUpsertInput,
   existing: ArtifactRecord | undefined,
 ) {
-  const { watch: _watch, ...fields } = input;
+  const {
+    watch: _watch,
+    copyOf: _copyOf,
+    unpublished: _unpublished,
+    ...fields
+  } = input;
   if (existing === undefined || input.source !== 'register') return fields;
   return {
     ...fields,
@@ -218,21 +228,126 @@ function registeredFields(
   };
 }
 
+function assertRunMayUpdate(
+  params: UpsertArtifactParams,
+  record: StoredArtifactRecord,
+): void {
+  if (
+    params.dispatchedRun &&
+    !runMayUpdate(record, ownerIdentityKey(params.owner), params.repository)
+  ) {
+    throw new ArtifactForbiddenError(
+      'This artifact belongs to another repository and this run has not used it',
+    );
+  }
+}
+
+function assertRecordSize(record: ArtifactRecord): void {
+  if (artifactRecordByteLength(record) > MAX_ARTIFACT_RECORD_BYTES) {
+    throw new ArtifactTooLargeError(
+      `Artifact record exceeds ${MAX_ARTIFACT_RECORD_BYTES} UTF-8 bytes`,
+    );
+  }
+}
+
+/** A public publish, which takes its folder name from every other record. */
+function isPublicPublish(input: ArtifactUpsertInput): boolean {
+  return input.provider === 'public' && input.source === 'cli';
+}
+
+/** `holders` of a public name, other than `keepId`, lose their copy. */
+function releasedCopies(
+  params: UpsertArtifactParams,
+  holders: readonly StoredArtifactRecord[],
+  keepId: string,
+): StoredArtifactRecord[] {
+  return holders
+    .filter((holder) => holder.id !== keepId)
+    .map((holder) => {
+      assertRunMayUpdate(params, holder);
+      const { publicCopy: _publicCopy, ...rest } = holder;
+      return { ...rest, updatedAt: params.now.toISOString() };
+    });
+}
+
+/** Whether the write records a public copy or its removal (§5.3) instead of
+ * registering the item itself. */
+function changesPublicCopy(input: ArtifactUpsertInput): boolean {
+  return input.copyOf !== undefined || input.unpublished === true;
+}
+
+interface PublicCopyRecords {
+  /** Records holding the public name. */
+  readonly holders: readonly StoredArtifactRecord[];
+  /** The public item's own record. */
+  readonly own?: StoredArtifactRecord;
+  /** The record `copyOf` names. */
+  readonly original?: StoredArtifactRecord;
+}
+
+interface PublicCopyPlan {
+  readonly writes: readonly StoredArtifactRecord[];
+  readonly deleteId?: string;
+  readonly record: StoredArtifactRecord;
+}
+
+function planPublicCopy(
+  params: UpsertArtifactParams,
+  { holders, own, original }: PublicCopyRecords,
+): PublicCopyPlan {
+  const { input, owner } = params;
+  const nowIso = params.now.toISOString();
+  if (input.copyOf === undefined) {
+    const released = releasedCopies(params, holders, own?.id ?? '');
+    if (own !== undefined) assertRunMayUpdate(params, own);
+    const unlisted =
+      own === undefined
+        ? undefined
+        : { ...own, publicCopy: null, updatedAt: nowIso };
+    const record = released[0] ?? unlisted;
+    if (record === undefined) {
+      throw new ArtifactNotFoundError(
+        `No artifact records the public item ${input.externalId}`,
+      );
+    }
+    return {
+      writes: unlisted === undefined ? released : [...released, unlisted],
+      record,
+    };
+  }
+  // The schema requires `viewerUrl` with `copyOf`.
+  if (original === undefined || input.viewerUrl === undefined) {
+    throw new ArtifactNotFoundError(
+      `No artifact is registered as ${input.copyOf}`,
+    );
+  }
+  assertRunMayUpdate(params, original);
+  if (own !== undefined) assertRunMayUpdate(params, own);
+  const record: StoredArtifactRecord = {
+    ...original,
+    publicCopy: {
+      name: input.externalId,
+      url: input.viewerUrl,
+      revision: original.revision,
+    },
+    usedBy: addUsedBy(original.usedBy, owner, ownerIdentityKey(original.owner)),
+    updatedAt: nowIso,
+  };
+  assertRecordSize(record);
+  return {
+    writes: [...releasedCopies(params, holders, record.id), record],
+    ...(own && { deleteId: own.id }),
+    record,
+  };
+}
+
 function buildRecord(
   params: UpsertArtifactParams,
   existing: StoredArtifactRecord | undefined,
 ): { record: StoredArtifactRecord; unchanged: boolean } {
   const caller = params.owner;
   const callerKey = ownerIdentityKey(caller);
-  if (
-    existing !== undefined &&
-    params.dispatchedRun &&
-    !runMayUpdate(existing, callerKey, params.repository)
-  ) {
-    throw new ArtifactForbiddenError(
-      'This artifact belongs to another repository and this run has not used it',
-    );
-  }
+  if (existing !== undefined) assertRunMayUpdate(params, existing);
   const nowIso = params.now.toISOString();
   let record: StoredArtifactRecord;
   if (existing !== undefined && params.input.source === 'hook-passive') {
@@ -271,6 +386,10 @@ function buildRecord(
       // can read the retained files.
       repository:
         existing === undefined ? params.repository : existing.repository,
+      // A publish of the public item itself makes it public again.
+      publicCopy: isPublicPublish(params.input)
+        ? undefined
+        : existing?.publicCopy,
       createdAt: existing?.createdAt ?? nowIso,
       updatedAt: existing?.updatedAt ?? nowIso,
     });
@@ -283,11 +402,7 @@ function buildRecord(
     record = { ...record, updatedAt: nowIso };
   }
 
-  if (artifactRecordByteLength(record) > MAX_ARTIFACT_RECORD_BYTES) {
-    throw new ArtifactTooLargeError(
-      `Artifact record exceeds ${MAX_ARTIFACT_RECORD_BYTES} UTF-8 bytes`,
-    );
-  }
+  assertRecordSize(record);
   return { record, unchanged: false };
 }
 
@@ -361,9 +476,50 @@ export class FirestoreArtifactStore implements ArtifactStore {
     return this.collection().where('usedBy', 'array-contains', key);
   }
 
+  private copyHoldersQuery(name: string) {
+    return this.collection().where('publicCopy.name', '==', name);
+  }
+
+  private async upsertPublicCopy(
+    params: UpsertArtifactParams,
+  ): Promise<UpsertArtifactResult> {
+    const { input, owner } = params;
+    const ownerKey = ownerIdentityKey(owner);
+    const collection = this.collection();
+    return this.firestore().runTransaction(async (tx) => {
+      const read = async (uri: string | undefined) => {
+        if (uri === undefined) return undefined;
+        const snap = await tx.get(collection.doc(artifactRecordId(uri)));
+        return snap.exists ? (snap.data() as StoredArtifactRecord) : undefined;
+      };
+      const held = await tx.get(this.copyHoldersQuery(input.externalId));
+      const records = {
+        holders: held.docs.map((doc) => doc.data() as StoredArtifactRecord),
+        own: await read(input.uri),
+        original: await read(input.copyOf),
+      };
+      const plan = planPublicCopy(params, records);
+      if (
+        records.original !== undefined &&
+        !records.original.usedBy.includes(ownerKey)
+      ) {
+        const counted = await tx.get(this.usedByQuery(ownerKey).count());
+        assertUnderCap(owner, counted.data().count);
+      }
+      for (const record of plan.writes) {
+        tx.set(collection.doc(record.id), record);
+      }
+      if (plan.deleteId) tx.delete(collection.doc(plan.deleteId));
+      return { record: plan.record };
+    });
+  }
+
   async upsert(params: UpsertArtifactParams): Promise<UpsertArtifactResult> {
     const owner = normalizeOwner(params.owner);
     const ownerKey = ownerIdentityKey(owner);
+    if (changesPublicCopy(params.input)) {
+      return this.upsertPublicCopy({ ...params, owner });
+    }
     const ref = this.collection().doc(artifactRecordId(params.input.uri));
     const outcome = await mergeLegacyArtifact(
       this.firestore(),
@@ -386,8 +542,20 @@ export class FirestoreArtifactStore implements ArtifactStore {
         const counted = await tx.get(this.usedByQuery(ownerKey).count());
         assertUnderCap(owner, counted.data().count);
       }
+      const released = isPublicPublish(params.input)
+        ? releasedCopies(
+            { ...params, owner },
+            (
+              await tx.get(this.copyHoldersQuery(params.input.externalId))
+            ).docs.map((doc) => doc.data() as StoredArtifactRecord),
+            record.id,
+          )
+        : [];
       if (!unchanged) {
         tx.set(ref, record);
+      }
+      for (const holder of released) {
+        tx.set(this.collection().doc(holder.id), holder);
       }
       return { record, priorWatchKey: existing?.watchKey };
     });
@@ -477,17 +645,56 @@ export class MemoryArtifactStore implements ArtifactStore {
     );
   }
 
+  private copyHolders(name: string): StoredArtifactRecord[] {
+    return [...this.documents.values()].filter(
+      (doc) => doc.publicCopy?.name === name,
+    );
+  }
+
   async upsert(params: UpsertArtifactParams): Promise<UpsertArtifactResult> {
     const owner = normalizeOwner(params.owner);
     const ownerKey = ownerIdentityKey(owner);
-    const id = artifactRecordId(params.input.uri);
+    const { input } = params;
+    const id = artifactRecordId(input.uri);
     const existing = this.documents.get(id);
+    if (changesPublicCopy(input)) {
+      const original =
+        input.copyOf === undefined
+          ? undefined
+          : this.documents.get(artifactRecordId(input.copyOf));
+      const plan = planPublicCopy(
+        { ...params, owner },
+        {
+          holders: this.copyHolders(input.externalId),
+          own: existing,
+          original,
+        },
+      );
+      if (original !== undefined && !original.usedBy.includes(ownerKey)) {
+        assertUnderCap(owner, this.usedByRecords(ownerKey).length);
+      }
+      for (const record of plan.writes) {
+        this.documents.set(record.id, structuredClone(record));
+      }
+      if (plan.deleteId) this.documents.delete(plan.deleteId);
+      return { record: structuredClone(plan.record) };
+    }
     const { record, unchanged } = buildRecord({ ...params, owner }, existing);
     if (!existing?.usedBy.includes(ownerKey)) {
       assertUnderCap(owner, this.usedByRecords(ownerKey).length);
     }
+    const released = isPublicPublish(input)
+      ? releasedCopies(
+          { ...params, owner },
+          this.copyHolders(input.externalId),
+          record.id,
+        )
+      : [];
     if (!unchanged) {
       this.documents.set(id, structuredClone(record));
+    }
+    for (const holder of released) {
+      this.documents.set(holder.id, holder);
     }
     return {
       record: structuredClone(record),

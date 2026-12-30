@@ -5,7 +5,9 @@ import * as path from 'node:path';
 
 import {
   type ArtifactFileEntry,
+  artifactRecordId,
   type ArtifactSummary,
+  artifactUriSchema,
   MAX_ARTIFACT_FILES,
 } from '@agent-lcars/work';
 
@@ -32,6 +34,8 @@ export interface PublicPublishOptions {
   readonly name?: string;
   readonly replace?: boolean;
   readonly rcloneConfig?: string;
+  /** The original's record id or `uri` (docs/artifacts.md §5.3). */
+  readonly from?: string;
   readonly sources: readonly string[];
 }
 
@@ -222,6 +226,35 @@ async function stagePublicFiles(
   return { names, hasPage: names.includes('index.html') };
 }
 
+/** The `uri` of the original a copy is made from, checked before anything
+ * becomes public. */
+async function originalUri(
+  from: string,
+  transport: ArtifactTransport,
+): Promise<string> {
+  if (transport.mode !== 'run' && transport.mode !== 'session') {
+    throw new Error(
+      '--from needs an LCARS session or run to record the copy; nothing was published',
+    );
+  }
+  const uri = artifactUriSchema.safeParse(from);
+  const found = await transport.get(
+    uri.success ? artifactRecordId(uri.data) : from,
+  );
+  if (!found.ok) {
+    throw new Error(`Could not read ${from}: ${found.error}`);
+  }
+  if (!found.artifact) {
+    throw new Error(
+      `No artifact ${from} that this caller may update; nothing was published`,
+    );
+  }
+  if (found.artifact.provider === 'public') {
+    throw new Error(`${from} is itself a public item; nothing was published`);
+  }
+  return found.artifact.uri;
+}
+
 export async function publishPublic(
   options: PublicPublishOptions,
   deps: PublicAdapterDeps,
@@ -231,6 +264,10 @@ export async function publishPublic(
   const name = validName(options.name?.trim() || nameFromTitle(title));
   const files = collectPublicFiles(options.sources);
   const rclone = rcloneFor(options.rcloneConfig, deps);
+  const copyOf =
+    options.from === undefined
+      ? undefined
+      : await originalUri(options.from, deps.transport);
 
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-public-'));
   try {
@@ -288,6 +325,7 @@ export async function publishPublic(
         totalFiles: names.length,
         files: entries,
         source: 'cli',
+        ...(copyOf && { copyOf }),
       });
       if (upserted.ok) {
         artifact = upserted.artifact;
@@ -308,12 +346,19 @@ export async function publishPublic(
   }
 }
 
+export interface UnpublishResult {
+  readonly name: string;
+  /** False when the folder was already gone and only LCARS needed clearing. */
+  readonly deleted: boolean;
+  readonly warning?: string;
+}
+
 /** Accepts a name or any URL inside its folder. */
 export async function unpublishPublic(
   target: string,
   rcloneConfig: string | undefined,
   deps: PublicAdapterDeps,
-): Promise<string> {
+): Promise<UnpublishResult> {
   let raw = target;
   if (/^[a-z]+:\/\//iu.test(target)) {
     const url = new URL(target);
@@ -325,11 +370,29 @@ export async function unpublishPublic(
   const name = validName(raw);
   const rclone = rcloneFor(rcloneConfig, deps);
   const remote = `${REMOTE}/${name}`;
-  if ((await remoteEntries(rclone, [remote])).length === 0) {
-    throw new Error(`Nothing is published at ${PUBLIC_ORIGIN}/${name}/`);
+  const deleted = (await remoteEntries(rclone, [remote])).length > 0;
+  if (deleted) await mustRun(rclone, ['purge', remote]);
+  const cleared = await deps.transport.upsert({
+    uri: `lcars://artifact/public/${name}`,
+    provider: 'public',
+    externalId: name,
+    title: name,
+    totalFiles: 0,
+    files: [],
+    source: 'cli',
+    unpublished: true,
+  });
+  if (cleared.ok) return { name, deleted };
+  if (!deleted) {
+    throw new Error(
+      `Nothing is published at ${PUBLIC_ORIGIN}/${name}/ (LCARS: ${cleared.error})`,
+    );
   }
-  await mustRun(rclone, ['purge', remote]);
-  return name;
+  return {
+    name,
+    deleted,
+    warning: `Unpublished, but LCARS could not clear its record: ${cleared.error}`,
+  };
 }
 
 export async function listPublic(

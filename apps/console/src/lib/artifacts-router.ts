@@ -37,6 +37,7 @@ import {
 import {
   ArtifactForbiddenError,
   ArtifactLimitError,
+  ArtifactNotFoundError,
   type ArtifactStore,
   ArtifactTooLargeError,
   runMayUpdate,
@@ -300,13 +301,19 @@ async function upsertArtifact(
     if (error instanceof ArtifactLimitError) {
       throw errors.CONFLICT({ message: error.message });
     }
-    if (error instanceof ArtifactTooLargeError) {
+    if (
+      error instanceof ArtifactTooLargeError ||
+      error instanceof ArtifactNotFoundError
+    ) {
       throw errors.BAD_REQUEST({ message: error.message });
     }
     throw error;
   }
   const { record, priorWatchKey } = written;
+  // Recording a public copy or its removal moves no watch.
   const watches =
+    input.copyOf === undefined &&
+    !input.unpublished &&
     input.source !== 'hook-passive' &&
     canWatch &&
     (input.watch ?? record.jobOccurrence === undefined);

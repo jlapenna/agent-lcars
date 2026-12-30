@@ -198,6 +198,16 @@ export const artifactOwnerSchema = z.discriminatedUnion('kind', [
 ]);
 export type ArtifactOwner = z.infer<typeof artifactOwnerSchema>;
 
+/** The public copy of an artifact (docs/artifacts.md §5.3). */
+export const artifactPublicCopySchema = z.strictObject({
+  /** The folder on the public site. */
+  name: artifactExternalIdSchema,
+  url: artifactUrlSchema,
+  /** The record's `revision` the copy was made from. */
+  revision: z.number().int().positive(),
+});
+export type ArtifactPublicCopy = z.infer<typeof artifactPublicCopySchema>;
+
 /** Caller-supplied fields for artifact pointer upserts. Server-derived fields
  * (`id`, `revision`, `owner`, `jobOccurrence`, `repository`, `createdAt`,
  * `updatedAt`) are never accepted from callers. */
@@ -219,8 +229,33 @@ export const artifactUpsertInputSchema = z
     /** `--watch` (true) or `--no-watch` (false); unset follows the default.
      * Steers the watch move and is never stored. */
     watch: z.boolean().optional(),
+    /** The original a public publish was made from (§5.3); never stored. */
+    copyOf: artifactUriSchema.optional(),
+    /** `unpublish`: the public item is gone (§5.3); never stored. */
+    unpublished: z.literal(true).optional(),
   })
   .superRefine((input, ctx) => {
+    const publicOnly = input.provider === 'public' && input.source === 'cli';
+    if ((input.copyOf !== undefined || input.unpublished) && !publicOnly) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['copyOf'],
+        message: 'copyOf and unpublished apply only to a public publish',
+      });
+    }
+    if (
+      input.copyOf !== undefined &&
+      (input.copyOf.startsWith('lcars://artifact/public/') ||
+        input.viewerUrl === undefined ||
+        input.unpublished)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['copyOf'],
+        message:
+          'copyOf needs a viewerUrl and an original that is not itself public',
+      });
+    }
     const expectedUri = `lcars://artifact/${input.provider}/${input.externalId}`;
     if (input.uri !== expectedUri) {
       ctx.addIssue({
@@ -284,6 +319,8 @@ export const artifactRecordSchema = z.strictObject({
   jobOccurrence: z.string().regex(ARTIFACT_ID_PATTERN).optional(),
   repository: z.string().regex(ARTIFACT_REPO_PATTERN).optional(),
   source: artifactSourceSchema,
+  /** `null` once a public item with no original is unpublished (§5.3). */
+  publicCopy: artifactPublicCopySchema.nullable().optional(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
@@ -361,6 +398,16 @@ export const artifactListingSchema = artifactSummarySchema.extend({
   listening: z.enum(['watching', 'pending', 'none']),
 });
 export type ArtifactListing = z.infer<typeof artifactListingSchema>;
+
+/** Whether the artifact is on the internet: it has a public copy, or is a
+ * public item's own record that is not unpublished (§5.3). */
+export function isPublicArtifact(
+  record: Pick<ArtifactRecord, 'provider' | 'publicCopy'>,
+): boolean {
+  return record.publicCopy === undefined
+    ? record.provider === 'public'
+    : record.publicCopy !== null;
+}
 
 export function ownerIdentityKey(owner: ArtifactOwner): string {
   switch (owner.kind) {
