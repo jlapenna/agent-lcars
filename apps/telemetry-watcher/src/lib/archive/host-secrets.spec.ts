@@ -195,6 +195,12 @@ it('covers what OpenCode, Antigravity and Pi keep in their settings', () => {
   ]);
 });
 
+it('takes a credential written as JSON for a secret, not for a reference', () => {
+  const json = '{"client_id":"app","client_secret":"example-password"}';
+  write('.openclaw/.env', `SERVICE_SECRET='${json}'\nOTHER_KEY='\${NAME}'\n`);
+  expect(load()).toEqual([json]);
+});
+
 it('stops on a file it cannot understand, without quoting it', () => {
   write('events.json', '{"private_key": "PEM-PRIVATE');
   expect(() => load()).toThrow(/^sign-in file cannot be read: events\.json$/u);

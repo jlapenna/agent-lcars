@@ -24,7 +24,7 @@ export const EVENTS_KEY = 'events-key.json';
  * a variable or a path on this host, and also the parts of an address or a
  * header that can appear alone. */
 function secretParts(value: string): string[] {
-  if (/^(?:[a-z]+\s+)?\$?\{[^}]*\}$/iu.test(value)) return [];
+  if (/^(?:[a-z]+\s+)?(?:\$\{[^}]*|\{env:[^{}]*)\}$/iu.test(value)) return [];
   if (path.isAbsolute(value) && fs.existsSync(value)) return [];
   const [, scheme, credential] = /^([a-z]+)\s+(\S+)$/iu.exec(value) ?? [];
   if (scheme && credential) {
