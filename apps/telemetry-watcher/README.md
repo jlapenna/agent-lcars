@@ -375,9 +375,10 @@ Opening a session on the Console, or `lcars session show`, asks for it at once.
 The Console publishes `{ sessionId, host, expiresAt }` to the agent events topic
 with source `archive-request`, and the events agent passes it to the archiver.
 Only the wait is skipped: the start date, the enabled agents, exclusions, secret
-removal, deletion and size checks still apply. A session that changes while it is
-read is tried again until the request expires, five minutes after it was made. A
-runner cannot be asked.
+removal, deletion and size checks still apply. A session whose files
+move while they are read is tried again until the request expires, five minutes
+after it was made. A copy's `uploadedAt` is when reading it began, so activity
+written during the reading can still be asked for. A runner cannot be asked.
 
 One session is handled at a time:
 

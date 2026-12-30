@@ -229,6 +229,19 @@ describe('SessionArchiver', () => {
     expect(status.lastSuccessAt).toBeUndefined();
   });
 
+  it('dates a copy from before it was read, so later activity is newer', async () => {
+    write(claudeMain, line(now), now);
+    const asked = now;
+    let calls = 0;
+    // Read once before the session is staged, and once after.
+    const readExclusions = () => {
+      if ((calls += 1) === 2) now += 5_000;
+      return exclusions;
+    };
+    await archiver({ readExclusions }).pass(new Set([ID]));
+    expect(recorded[0]?.archive.uploadedAt).toBe(new Date(asked).toISOString());
+  });
+
   it('waits longer to send a large session again', () => {
     const session = {
       agent: 'claude-code' as const,

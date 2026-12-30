@@ -12,15 +12,20 @@ const ANSWER_MS = 60_000;
  * uploaded again and again. */
 export function TranscriptRequest({
   sessionId,
+  wanted,
   uploadedAt,
 }: {
   sessionId: string;
+  /** Whether the page shows the archived copy. Only its value on opening counts. */
+  wanted: boolean;
   /** The present copy's time. It changes when a new one arrives. */
   uploadedAt?: string;
 }) {
   const [asked, setAsked] = useState<{ host: string; late?: boolean }>();
   const [openedWith] = useState(uploadedAt);
+  const [ask] = useState(wanted);
   useEffect(() => {
+    if (!ask) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
     void requestTranscriptAction(sessionId).then(
@@ -35,7 +40,7 @@ export function TranscriptRequest({
       closed = true;
       clearTimeout(timer);
     };
-  }, [sessionId]);
+  }, [ask, sessionId]);
   if (!asked || uploadedAt !== openedWith || (asked.late && !uploadedAt))
     return null;
   return (

@@ -104,6 +104,26 @@ describe('lcars session show, asking for the latest', () => {
     expect(errors).toEqual(['Asked pike for the latest transcript…']);
   });
 
+  it('gives up on a slow Console after the same minute', async () => {
+    const minute = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValueOnce(minute.signal);
+    answers[TRANSCRIPT] = () =>
+      Response.json({ host: 'pike', uploadedAt: 'old' });
+    let polls = 0;
+    answers[FILES] = () => {
+      if ((polls += 1) > 1) return listed('old')();
+      minute.abort();
+      throw minute.signal.reason;
+    };
+    expect(await run('show', ['s1'])).toBe(0);
+    timeout.mockRestore();
+    expect(polls).toBe(2);
+    expect(printed).toBe('main');
+    expect(errors.at(-1)).toContain('may be out of date');
+  });
+
   it('shows the old copy when the host does not answer', async () => {
     answers[TRANSCRIPT] = () =>
       Response.json({ host: 'pike', uploadedAt: 'old' });

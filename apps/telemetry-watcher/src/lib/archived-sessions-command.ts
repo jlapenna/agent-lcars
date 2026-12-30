@@ -76,6 +76,7 @@ async function request(
   route: string,
   method: 'GET' | 'POST' | 'DELETE' = 'GET',
   headers: Record<string, string> = {},
+  signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 ): Promise<Response> {
   const response = await deps.fetchImpl(
     `${deps.origin}/api/work/v1/views/sessions${route}`,
@@ -83,7 +84,7 @@ async function request(
       method,
       headers: { ...headers, ...(await operatorHeaders(deps)) },
       redirect: 'error',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal,
     },
   );
   if (response.ok) return response;
@@ -219,19 +220,32 @@ export async function executeSessionListCommand(
   }
 }
 
-const archivedFiles = async (deps: ArchivedSessionsDeps, sessionId: string) =>
+const archivedFiles = async (
+  deps: ArchivedSessionsDeps,
+  sessionId: string,
+  signal?: AbortSignal,
+) =>
   listing.parse(
     await (
-      await request(deps, `/${encodeURIComponent(sessionId)}/files`)
+      await request(
+        deps,
+        `/${encodeURIComponent(sessionId)}/files`,
+        'GET',
+        {},
+        signal,
+      )
     ).json(),
   );
 
-/** Asks the session's host for newer activity and waits for it a while. The
- * copy already archived is still good if this fails. */
+/** Asks the session's host for newer activity and waits for it, a minute in
+ * all. The copy already archived is still good if this fails. */
 async function awaitLatest(
   deps: ArchivedSessionsDeps,
   sessionId: string,
 ): Promise<void> {
+  const until = deps.now().getTime() + ANSWER_MS;
+  const left = () => Math.max(0, until - deps.now().getTime());
+  const signal = AbortSignal.timeout(ANSWER_MS);
   let asked: { host?: string; uploadedAt?: string };
   try {
     asked = z
@@ -245,6 +259,8 @@ async function awaitLatest(
             deps,
             `/${encodeURIComponent(sessionId)}/transcript`,
             'POST',
+            {},
+            signal,
           )
         ).json(),
       );
@@ -254,13 +270,13 @@ async function awaitLatest(
   const { host, uploadedAt } = asked;
   if (!host) return;
   deps.err(`Asked ${host} for the latest transcript…`);
-  const until = deps.now().getTime() + ANSWER_MS;
-  while (deps.now().getTime() < until) {
-    await deps.sleep(ANSWER_CHECK_MS);
+  while (left() > 0) {
+    await deps.sleep(Math.min(ANSWER_CHECK_MS, left()));
     try {
-      const latest = (await archivedFiles(deps, sessionId)).uploadedAt;
+      const latest = (await archivedFiles(deps, sessionId, signal)).uploadedAt;
       if (latest && latest !== uploadedAt) return;
     } catch (error) {
+      if (signal.aborted) break;
       // Not archived yet.
       if (!(error instanceof CommandError && error.status === 404)) return;
     }

@@ -7,9 +7,9 @@ vi.mock('./transcript-request-action', () => ({ requestTranscriptAction }));
 
 import { TranscriptRequest } from './transcript-request';
 
-const view = (uploadedAt?: string) => (
+const view = (uploadedAt?: string, wanted = true) => (
   <MantineProvider>
-    <TranscriptRequest sessionId="s1" uploadedAt={uploadedAt} />
+    <TranscriptRequest sessionId="s1" wanted={wanted} uploadedAt={uploadedAt} />
   </MantineProvider>
 );
 
@@ -37,6 +37,13 @@ describe('TranscriptRequest', () => {
     await settle();
     await settle(60_000);
     expect(screen.getByRole('status')).toHaveTextContent('may be out of date');
+  });
+
+  it('does not ask when a live view that was open ends', async () => {
+    const { rerender } = render(view('old', false));
+    rerender(view('old', true));
+    await settle();
+    expect(requestTranscriptAction).not.toHaveBeenCalled();
   });
 
   it('says nothing when there was nothing to ask for', async () => {

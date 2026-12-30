@@ -289,6 +289,9 @@ export class SessionArchiver {
     const session = withoutSubagents(listed, new Set(deletedSubagents));
     await this.remove(folder, listed, session);
 
+    // The copy's time: it may lack anything written from here on, so that can
+    // still be asked for.
+    const now = new Date(deps.now());
     let read: ReadSession;
     try {
       read = await readSession(session, {
@@ -323,7 +326,6 @@ export class SessionArchiver {
     const verdict = await deps.checkExclusions(read.cwds, exclusions);
     if (verdict !== 'allowed') return { kind: 'gap', reason: verdict };
 
-    const now = new Date(deps.now());
     const customTime = transcriptArchiveTime(read.summary.lastActivityAt, now);
     const bytes = read.files.reduce((sum, file) => sum + file.bytes, 0);
     const describe = (
