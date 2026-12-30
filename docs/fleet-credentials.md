@@ -303,6 +303,11 @@ To rotate the runner key, pipe a new `telemetry-writer` key into
 worktree, and add it as a new Secret Manager version. Runner pods keep the key
 they started with.
 
+The events agent loads the workstation key once, when it starts, and shares
+transcripts with it. After the new key file is on a host, restart the agent
+there (`systemctl --user restart lcars-events-agent`), or its sharing fails
+from the moment the old key is deleted.
+
 For both, delete the old key with `gcloud iam service-accounts keys delete`
 only after every host or pod has moved. A compromised key is the exception:
 delete it at once and accept the gap in telemetry.
