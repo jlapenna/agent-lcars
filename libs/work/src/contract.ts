@@ -2863,6 +2863,7 @@ export const artifactsContract = {
       }),
     )
     .errors({
+      FORBIDDEN: { message: 'This run may not update the artifact' },
       BAD_REQUEST: { message: 'Invalid artifact pointer or URL' },
       UNAUTHORIZED: { message: 'Invalid or expired run token' },
       CONFLICT: { message: 'Artifact limit reached for the run owner' },

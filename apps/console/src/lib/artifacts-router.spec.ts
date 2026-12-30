@@ -9,6 +9,7 @@ import {
 } from '@agent-lcars/work';
 import { describe, expect, it } from 'vitest';
 
+import { MemoryAgentEventSubscriptionStore } from './agent-event-store';
 import {
   type ArtifactsContext,
   createArtifactsHandler,
@@ -108,6 +109,7 @@ function makeRun(overrides: Partial<Run> = {}): Run {
 
 describe('artifacts router & store', () => {
   const handler = createArtifactsHandler();
+  const subscriptions = new MemoryAgentEventSubscriptionStore();
 
   async function call(
     method: string,
@@ -148,6 +150,7 @@ describe('artifacts router & store', () => {
     const ctx: ArtifactsContext = {
       principal: hostPrincipal('pike'),
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async (id) => sessions.get(id),
       now: () => NOW,
@@ -199,6 +202,7 @@ describe('artifacts router & store', () => {
     const ctx: ArtifactsContext = {
       principal: hostPrincipal('pike'),
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async (id) => (id === 's1' ? doc : undefined),
       now: () => NOW,
@@ -234,6 +238,7 @@ describe('artifacts router & store', () => {
     const runCtx: ArtifactsContext = {
       bearerToken: RUN_TOKEN,
       store,
+      subscriptions,
       readRun: async (id) =>
         id === 'run-1' ? workRun : id === 'run-goose' ? gooseRun : undefined,
       getSessionDoc: async () => undefined,
@@ -275,6 +280,7 @@ describe('artifacts router & store', () => {
     const okGet = await call('GET', `/artifacts/${json1.artifact.id}`, {
       principal: oidcAllowed,
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async () => undefined,
       now: () => NOW,
@@ -285,6 +291,7 @@ describe('artifacts router & store', () => {
     const deniedGet = await call('GET', `/artifacts/${json1.artifact.id}`, {
       principal: oidcForeign,
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async () => undefined,
       now: () => NOW,
@@ -301,13 +308,11 @@ describe('artifacts router & store', () => {
       owner: { kind: 'session', host: 'pike', sessionId: 's-norepo' },
       now: NOW,
     });
-    const noRepoId = artifactRecordId(
-      { kind: 'session', host: 'pike', sessionId: 's-norepo' },
-      'lcars://artifact/outline/doc-norepo',
-    );
+    const noRepoId = artifactRecordId('lcars://artifact/outline/doc-norepo');
     const oidcNoRepo = await call('GET', `/artifacts/${noRepoId}`, {
       principal: oidcAllowed,
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async () => sessionDoc,
       now: () => NOW,
@@ -317,10 +322,188 @@ describe('artifacts router & store', () => {
     const viewerOk = await call('GET', `/artifacts/${noRepoId}`, {
       viewerLogin: 'jlapenna',
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async () => sessionDoc,
       now: () => NOW,
     });
     expect(viewerOk.status).toBe(200);
+  });
+
+  const URI = sampleInput().uri;
+  const DOC_KEY = sampleInput().watchKey!;
+  const JOB = 'c'.repeat(64);
+
+  async function watch(
+    store: MemoryAgentEventSubscriptionStore,
+    id: string,
+    target:
+      | { type: 'session'; sessionId: string; host: string }
+      | { type: 'work'; workId: string },
+    key = DOC_KEY,
+  ) {
+    await store.create({
+      id,
+      key,
+      source: 'outline:doc',
+      target,
+      createdAt: NOW.toISOString(),
+    });
+  }
+
+  function sessionContext(
+    store: MemoryArtifactStore,
+    watches: MemoryAgentEventSubscriptionStore,
+  ): ArtifactsContext {
+    return {
+      principal: hostPrincipal('pike'),
+      store,
+      subscriptions: watches,
+      readRun: async () => undefined,
+      getSessionDoc: async (id) => liveSessionDoc(id, 'pike'),
+      now: () => NOW,
+    };
+  }
+
+  async function register(
+    context: ArtifactsContext,
+    sessionId: string,
+    overrides: Partial<ArtifactUpsertInput> = {},
+  ) {
+    const res = await call('POST', '/events/artifacts', context, {
+      sessionId,
+      artifact: sampleInput(overrides),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  it('keeps one record for two sessions and moves the watch to the latest', async () => {
+    const store = new MemoryArtifactStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    const ctx = sessionContext(store, watches);
+    await register(ctx, 'a');
+    await watch(watches, 'watch-a', {
+      type: 'session',
+      host: 'pike',
+      sessionId: 'a',
+    });
+    await watch(watches, 'watch-bystander', {
+      type: 'work',
+      workId: 'never-used-it',
+    });
+
+    await register(ctx, 'b', { watch: false });
+    await register(ctx, 'b', { source: 'hook-passive' });
+    expect(watches.documents.has('watch-a')).toBe(true);
+
+    await register(ctx, 'b');
+    expect([...watches.documents.keys()]).toEqual(['watch-bystander']);
+    expect(store.documents.size).toBe(1);
+    for (const sessionId of ['a', 'b']) {
+      const res = await call(
+        'GET',
+        `/events/artifacts?sessionId=${sessionId}`,
+        ctx,
+      );
+      const { artifacts } = (await res.json()) as {
+        artifacts: { owner: { sessionId: string } }[];
+      };
+      expect(artifacts.map((a) => a.owner.sessionId)).toEqual(['b']);
+    }
+  });
+
+  it('keeps a shared hook watch the previous owner still needs', async () => {
+    const store = new MemoryArtifactStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    const ctx = sessionContext(store, watches);
+    const hook = { watchKey: 'hook:x1c' };
+    await register(ctx, 'a', hook);
+    await register(ctx, 'a', { ...hook, externalId: 'other-part' });
+    await watch(
+      watches,
+      'watch-a',
+      { type: 'session', host: 'pike', sessionId: 'a' },
+      'hook:x1c',
+    );
+    await register(ctx, 'b', hook);
+    expect(watches.documents.has('watch-a')).toBe(true);
+  });
+
+  it('adds a passive capture to usedBy without changing the record', async () => {
+    const store = new MemoryArtifactStore();
+    const ctx = sessionContext(store, new MemoryAgentEventSubscriptionStore());
+    await register(ctx, 'a');
+    await register(ctx, 'b', { source: 'hook-passive', title: 'Passive' });
+    expect(await store.get(artifactRecordId(URI))).toMatchObject({
+      title: 'Design Spec',
+      owner: { sessionId: 'a' },
+      usedBy: ['session:pike:a', 'session:pike:b'],
+    });
+  });
+
+  it('keeps the last agent revision when a register supplies none', async () => {
+    const store = new MemoryArtifactStore();
+    const ctx = sessionContext(store, new MemoryAgentEventSubscriptionStore());
+    await register(ctx, 'a');
+    await register(ctx, 'b', {
+      source: 'register',
+      contentSha256: undefined,
+      remoteRevision: undefined,
+    });
+    expect(await store.get(artifactRecordId(URI))).toMatchObject({
+      contentSha256: SHA_1,
+      remoteRevision: 1,
+      owner: { sessionId: 'b' },
+    });
+  });
+
+  it('refuses a run of another repository until its Work has used the artifact', async () => {
+    const store = new MemoryArtifactStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    await store.upsert({
+      input: sampleInput(),
+      owner: { kind: 'session', host: 'pike', sessionId: 's1' },
+      repository: 'jlapenna/agent-lcars',
+      now: NOW,
+    });
+    const foreign = makeRun({
+      params: {
+        mode: 'implement',
+        repository: 'jlapenna/homelab',
+        jobOccurrence: JOB,
+      },
+    });
+    const ctx: ArtifactsContext = {
+      bearerToken: RUN_TOKEN,
+      store,
+      subscriptions: watches,
+      readRun: async () => foreign,
+      getSessionDoc: async () => undefined,
+      now: () => NOW,
+    };
+    const write = () =>
+      call('POST', '/runs/run-1/artifacts', ctx, {
+        artifact: sampleInput({ title: 'Taken over', watch: true }),
+      });
+    const id = artifactRecordId(URI);
+
+    expect((await write()).status).toBe(403);
+    expect((await store.get(id))?.title).toBe('Design Spec');
+    const read = await call('GET', `/runs/run-1/artifacts?id=${id}`, ctx);
+    expect(await read.json()).toEqual({ artifact: null });
+
+    await store.upsert({
+      input: sampleInput({ source: 'hook-passive' }),
+      owner: { kind: 'work', workId: '01J00000000000000000000001' },
+      now: NOW,
+    });
+    expect((await write()).status).toBe(200);
+    const taken = await store.get(id);
+    expect(taken?.repository).toBe('jlapenna/agent-lcars');
+    expect(taken?.usedBy).toEqual([
+      'session:pike:s1',
+      'work:01J00000000000000000000001',
+      `job:${JOB}`,
+    ]);
   });
 });

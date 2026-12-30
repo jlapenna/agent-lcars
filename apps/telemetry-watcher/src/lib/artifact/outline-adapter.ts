@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import {
   type ArtifactFileEntry,
   type ArtifactRecord,
+  artifactRecordId,
   type ArtifactSummary,
   MAX_ARTIFACT_FILES,
 } from '@agent-lcars/work';
@@ -975,16 +976,13 @@ function buildFileLines(
   return { markdown: lines.join('\n'), entries };
 }
 
+/** The one record for `uri`, whoever wrote it last (§5.2). */
 async function findExistingArtifactByUri(
   transport: ArtifactTransport,
   uri: string,
 ): Promise<ArtifactRecord | undefined> {
-  const listed = await transport.list({ limit: 64 });
-  if (!listed.ok) return undefined;
-  const match = listed.artifacts.find((item) => item.uri === uri);
-  if (!match) return undefined;
-  const full = await transport.get(match.id);
-  return full.ok && full.artifact ? full.artifact : undefined;
+  const found = await transport.get(artifactRecordId(uri));
+  return found.ok && found.artifact ? found.artifact : undefined;
 }
 
 export async function publishOutline(
@@ -1055,7 +1053,7 @@ export async function publishOutline(
       currentTitle = current.title;
       if (priorRecord?.remoteRevision === undefined) {
         throw new Error(
-          `Refusing --replace on ${docId}: no prior remoteRevision recorded for this owner. Run \`lcars artifact feedback ${uri}\` to inspect human edits, then retry with --force-replace.`,
+          `Refusing --replace on ${docId}: no agent revision recorded or readable. Run \`lcars artifact feedback ${uri}\` to inspect human edits, then retry with --force-replace.`,
         );
       }
       const currentSha = sha256Text(current.text ?? '');
@@ -1230,6 +1228,11 @@ export async function publishOutline(
       totalFiles,
       files: fileEntries,
       source: 'cli',
+      ...(options.noWatch
+        ? { watch: false }
+        : options.watch
+          ? { watch: true }
+          : {}),
     });
     if (upserted.ok) {
       artifact = upserted.artifact;
