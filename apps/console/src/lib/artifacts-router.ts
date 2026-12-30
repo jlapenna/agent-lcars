@@ -34,6 +34,7 @@ import {
   type ArtifactStore,
   ArtifactTooLargeError,
   runMayUpdate,
+  type UpsertArtifactResult,
 } from './artifacts-store';
 import { runTokenMatches } from './run-token';
 import type { WorkPrincipal } from './work-auth';
@@ -235,9 +236,10 @@ function canonicalWatchKey(watchKey: string): string | undefined {
 async function endOtherWatches(
   context: Pick<ArtifactsContext, 'store' | 'subscriptions' | 'now'>,
   record: ArtifactRecord,
+  watchKey: string | undefined,
 ): Promise<void> {
-  if (record.watchKey === undefined) return;
-  const watched = canonicalWatchKey(record.watchKey);
+  if (watchKey === undefined) return;
+  const watched = canonicalWatchKey(watchKey);
   if (watched === undefined) return;
   const current = ownerIdentityKey(record.owner);
   for (const subscription of await context.subscriptions.listForKey(watched)) {
@@ -282,9 +284,9 @@ async function upsertArtifact(
 ) {
   const { input } = params;
   const writer = `${ownerIdentityKey(params.owner)} on ${input.uri}`;
-  let record: ArtifactRecord;
+  let written: UpsertArtifactResult;
   try {
-    record = await context.store.upsert(params);
+    written = await context.store.upsert(params);
   } catch (error) {
     logger.warn(
       'agent-lcars: artifact write failed for %s: %s',
@@ -302,6 +304,7 @@ async function upsertArtifact(
     }
     throw error;
   }
+  const { record, priorWatchKey } = written;
   const watches =
     input.source !== 'hook-passive' &&
     canWatch &&
@@ -310,7 +313,7 @@ async function upsertArtifact(
     // The record is written, so a failure here is reported, not returned: the
     // next explicit registration ends the same watches again.
     try {
-      await endOtherWatches(context, record);
+      await endOtherWatches(context, record, priorWatchKey);
     } catch (error) {
       logger.error(
         'agent-lcars: artifact watch move failed for %s: %s',
@@ -355,7 +358,9 @@ export const artifactsRouter = os.router({
       // By id: any record, so a session taking one over can read the last
       // agent revision.
       if (input.id !== undefined) {
-        return { artifact: (await context.store.get(input.id)) ?? null };
+        return {
+          artifact: (await context.store.get(input.id, input.uri)) ?? null,
+        };
       }
       const artifacts = await context.store.listUsedBy(
         ownerIdentityKey({
@@ -394,7 +399,7 @@ export const artifactsRouter = os.router({
     const { owner, repository } = ownerFromRun(run, task);
     const ownerKey = ownerIdentityKey(owner);
     if (input.id !== undefined) {
-      const found = await context.store.get(input.id);
+      const found = await context.store.get(input.id, input.uri);
       return {
         artifact:
           found !== undefined && runMayUpdate(found, ownerKey, repository)

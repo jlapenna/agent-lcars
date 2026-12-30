@@ -10,11 +10,12 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { MemoryAgentEventSubscriptionStore } from './agent-event-store';
+import { fakeFirestore } from './artifacts-firestore.test-fake';
 import {
   type ArtifactsContext,
   createArtifactsHandler,
 } from './artifacts-router';
-import { MemoryArtifactStore } from './artifacts-store';
+import { FirestoreArtifactStore, MemoryArtifactStore } from './artifacts-store';
 import type { WorkPrincipal } from './work-auth';
 import { workRequestForbiddenReason } from './work-authorization';
 
@@ -523,5 +524,121 @@ describe('artifacts router & store', () => {
       'work:01J00000000000000000000001',
       `job:${JOB}`,
     ]);
+  });
+
+  /** A record written before the merge: no `usedBy`, stored under another ID. */
+  function legacyStore(extra: Record<string, unknown> = {}) {
+    const db = fakeFirestore();
+    db.artifacts.set('legacy', {
+      ...sampleInput(),
+      id: 'legacy',
+      revision: 1,
+      owner: { kind: 'session', host: 'pike', sessionId: 'a' },
+      repository: 'jlapenna/agent-lcars',
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+      ...extra,
+    });
+    return {
+      db,
+      store: new FirestoreArtifactStore(() => db.firestore),
+    };
+  }
+
+  it('refuses a foreign run that reaches a legacy record before the sweep', async () => {
+    const { db, store } = legacyStore();
+    const foreign = makeRun({
+      params: { mode: 'implement', repository: 'jlapenna/homelab' },
+    });
+    const res = await call(
+      'POST',
+      '/runs/run-1/artifacts',
+      {
+        bearerToken: RUN_TOKEN,
+        store,
+        subscriptions,
+        readRun: async () => foreign,
+        getSessionDoc: async () => undefined,
+        now: () => NOW,
+      },
+      { artifact: sampleInput({ title: 'Taken over' }) },
+    );
+    expect(res.status).toBe(403);
+    expect([...db.artifacts.keys()]).toEqual([artifactRecordId(URI)]);
+    expect(db.artifacts.get(artifactRecordId(URI))).toMatchObject({
+      title: 'Design Spec',
+      usedBy: ['session:pike:a'],
+    });
+  });
+
+  it('ends a legacy holder watch on a handoff before the sweep', async () => {
+    const { store } = legacyStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    await watch(watches, 'watch-a', {
+      type: 'session',
+      host: 'pike',
+      sessionId: 'a',
+    });
+    await register(
+      { ...sessionContext(new MemoryArtifactStore(), watches), store },
+      'b',
+    );
+    expect(watches.documents.size).toBe(0);
+  });
+
+  it('returns a legacy manifest to a by-id read that names the uri', async () => {
+    const files = [{ name: 'a.png' }];
+    const { store } = legacyStore({ files, totalFiles: 1 });
+    const ctx = {
+      ...sessionContext(new MemoryArtifactStore(), subscriptions),
+      store,
+    };
+    const res = await call(
+      'GET',
+      `/events/artifacts?sessionId=b&id=${artifactRecordId(URI)}&uri=${encodeURIComponent(URI)}`,
+      ctx,
+    );
+    expect(await res.json()).toMatchObject({
+      artifact: { files, totalFiles: 1 },
+    });
+  });
+
+  it('refuses a write while the older records are too large to merge', async () => {
+    const files = Array.from({ length: 32 }, (_, i) => ({
+      name: `${i}-${'f'.repeat(250)}`,
+      viewerUrl: `https://example.test/${'u'.repeat(720)}`,
+    }));
+    const { db, store } = legacyStore({ files, totalFiles: 32 });
+    await expect(
+      store.upsert({
+        input: sampleInput(),
+        owner: { kind: 'session', host: 'pike', sessionId: 'b' },
+        now: NOW,
+      }),
+    ).rejects.toThrow('too large to merge');
+    expect([...db.artifacts.keys()]).toEqual(['legacy']);
+  });
+
+  it('ends only the watch key the record already had', async () => {
+    const store = new MemoryArtifactStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    const ctx = sessionContext(store, watches);
+    const PR = 'github:pr:jlapenna/agent-lcars#1';
+    await register(ctx, 'a');
+    for (const [id, key] of [
+      ['watch-doc', DOC_KEY],
+      ['watch-pr', PR],
+    ]) {
+      await watch(
+        watches,
+        id,
+        { type: 'session', host: 'pike', sessionId: 'a' },
+        key,
+      );
+    }
+    await register(ctx, 'b', { watchKey: PR, watch: false });
+    await register(ctx, 'b', { watchKey: PR });
+    expect([...watches.documents.keys()]).toEqual(['watch-pr']);
+    expect((await store.get(artifactRecordId(URI)))?.watchKey).toBe(DOC_KEY);
   });
 });

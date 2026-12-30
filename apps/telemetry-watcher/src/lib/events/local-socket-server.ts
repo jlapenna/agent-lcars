@@ -230,7 +230,11 @@ export async function handleLocalRequest(
             message: 'The host cannot read artifacts',
           },
         };
-      const result = await forwarder.artifactGet(request.sessionId, request.id);
+      const result = await forwarder.artifactGet(
+        request.sessionId,
+        request.id,
+        request.uri,
+      );
       return {
         request,
         response: result.ok

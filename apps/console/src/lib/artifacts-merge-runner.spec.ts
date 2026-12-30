@@ -1,84 +1,13 @@
 import { artifactRecordId } from '@agent-lcars/work';
-import type { Firestore } from '@google-cloud/firestore';
 import { describe, expect, it, vi } from 'vitest';
 
+import { fakeFirestore } from './artifacts-firestore.test-fake';
 import {
   ARTIFACT_MERGE_BATCH,
-  ARTIFACT_MERGE_COLLECTION,
-  ARTIFACT_MERGE_DOC,
   mergeLegacyArtifacts,
 } from './artifacts-merge-runner';
-import { ARTIFACTS_COLLECTION } from './artifacts-store';
 
 vi.mock('server-only', () => ({}));
-
-type Data = Record<string, unknown>;
-
-/** The few Firestore calls the merge makes. */
-function fakeFirestore() {
-  const collections = new Map<string, Map<string, Data>>();
-  const docsOf = (name: string) => {
-    const docs = collections.get(name) ?? new Map<string, Data>();
-    collections.set(name, docs);
-    return docs;
-  };
-  const failing = new Set<string>();
-  const snapshot = (entries: [string, Data][]) => ({
-    docs: entries.map(([id, data]) => ({ id, data: () => data })),
-  });
-  const collection = (name: string) => {
-    const docs = docsOf(name);
-    const query = (after: string, limit: number) => ({
-      startAfter: (cursor: string) => query(cursor, limit),
-      limit: (next: number) => query(after, next),
-      get: async () =>
-        snapshot(
-          [...docs]
-            .filter(([id]) => id > after)
-            .sort(([a], [b]) => (a < b ? -1 : 1))
-            .slice(0, limit),
-        ),
-    });
-    return {
-      doc: (id: string) => ({
-        id,
-        get: async () => ({ data: () => docs.get(id) }),
-        set: async (data: Data) => void docs.set(id, data),
-        write: (data: Data) => void docs.set(id, data),
-        remove: () => void docs.delete(id),
-      }),
-      orderBy: () => query('', Infinity),
-      where: (_field: string, _op: string, uri: string) => ({
-        get: async () => {
-          if (failing.has(uri)) throw new Error('unavailable');
-          return snapshot([...docs].filter(([, data]) => data['uri'] === uri));
-        },
-      }),
-    };
-  };
-  type Ref = { write: (data: Data) => void; remove: () => void };
-  const firestore = {
-    collection,
-    runTransaction: async (
-      run: (tx: {
-        get: (query: { get: () => unknown }) => unknown;
-        set: (ref: Ref, data: Data) => void;
-        delete: (ref: Ref) => void;
-      }) => unknown,
-    ) =>
-      run({
-        get: (query) => query.get(),
-        set: (ref, data) => ref.write(data),
-        delete: (ref) => ref.remove(),
-      }),
-  };
-  return {
-    firestore: firestore as unknown as Firestore,
-    artifacts: docsOf(ARTIFACTS_COLLECTION),
-    state: () => docsOf(ARTIFACT_MERGE_COLLECTION).get(ARTIFACT_MERGE_DOC),
-    failing,
-  };
-}
 
 const uri = (n: number) => `lcars://artifact/x1c/job-${n}`;
 

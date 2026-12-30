@@ -1,15 +1,14 @@
 import 'server-only';
 
 import { logger } from '@agent-lcars/logging';
-import {
-  artifactRecordByteLength,
-  MAX_ARTIFACT_RECORD_BYTES,
-  planArtifactMerge,
-  type StoredArtifact,
-} from '@agent-lcars/work';
+import type { StoredArtifact } from '@agent-lcars/work';
 import { FieldPath, type Firestore } from '@google-cloud/firestore';
 
-import { ARTIFACTS_COLLECTION } from './artifacts-store';
+import {
+  ARTIFACTS_COLLECTION,
+  mergeLegacyArtifact,
+  type MergeOutcome,
+} from './artifacts-store';
 
 /** One-time merge to one record per artifact (docs/artifacts.md §12). */
 export const ARTIFACT_MERGE_COLLECTION = 'artifact-merge';
@@ -36,32 +35,6 @@ const START: ArtifactMergeState = {
   done: false,
 };
 
-type MergeOutcome = 'merged' | 'unchanged' | 'too-large';
-
-async function mergeUri(
-  firestore: Firestore,
-  uri: string,
-): Promise<MergeOutcome> {
-  const collection = firestore.collection(ARTIFACTS_COLLECTION);
-  // Read inside the transaction so a concurrent write is never lost.
-  return firestore.runTransaction(async (tx) => {
-    const current = await tx.get(collection.where('uri', '==', uri));
-    const plan = planArtifactMerge(
-      current.docs.map((doc) => ({
-        id: doc.id,
-        data: doc.data() as StoredArtifact['data'],
-      })),
-    );
-    if (plan === undefined) return 'unchanged';
-    if (artifactRecordByteLength(plan.write) > MAX_ARTIFACT_RECORD_BYTES) {
-      return 'too-large';
-    }
-    tx.set(collection.doc(plan.write.id), plan.write);
-    for (const id of plan.deleteIds) tx.delete(collection.doc(id));
-    return 'merged';
-  });
-}
-
 async function mergeBatch(
   firestore: Firestore,
   state: ArtifactMergeState,
@@ -83,7 +56,7 @@ async function mergeBatch(
     let outcome = outcomes.get(data.uri);
     if (outcome === undefined) {
       try {
-        outcome = await mergeUri(firestore, data.uri);
+        outcome = await mergeLegacyArtifact(firestore, data.uri);
       } catch (error) {
         logger.error(
           'agent-lcars: artifact merge failed for %s: %s',

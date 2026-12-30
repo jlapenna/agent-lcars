@@ -19,6 +19,8 @@ import {
   MAX_ARTIFACTS_PER_SESSION,
   MAX_ARTIFACTS_PER_WORK,
   ownerIdentityKey,
+  planArtifactMerge,
+  type StoredArtifact,
   toArtifactSummary,
 } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
@@ -47,9 +49,16 @@ export interface UpsertArtifactParams {
   readonly now: Date;
 }
 
+export interface UpsertArtifactResult {
+  readonly record: ArtifactRecord;
+  /** The key the record held before this write: the only watch it may end. */
+  readonly priorWatchKey?: string;
+}
+
 export interface ArtifactStore {
-  upsert(params: UpsertArtifactParams): Promise<ArtifactRecord>;
-  get(id: string): Promise<ArtifactRecord | undefined>;
+  upsert(params: UpsertArtifactParams): Promise<UpsertArtifactResult>;
+  /** `uri` lets a record the sweep has not reached be found (§12). */
+  get(id: string, uri?: string): Promise<ArtifactRecord | undefined>;
   /** Artifacts `key` (see `usedBy`) worked on, newest first. */
   listUsedBy(key: string, limit?: number): Promise<ArtifactSummary[]>;
 }
@@ -160,7 +169,6 @@ function registeredFields(
     viewer: input.viewer ?? existing.viewer,
     displayName: input.displayName ?? existing.displayName,
     viewerUrl: input.viewerUrl ?? existing.viewerUrl,
-    watchKey: input.watchKey ?? existing.watchKey,
     contentSha256: input.contentSha256 ?? existing.contentSha256,
     remoteRevision: input.remoteRevision ?? existing.remoteRevision,
     ...(input.files.length === 0 && input.totalFiles === 0
@@ -207,6 +215,8 @@ function buildRecord(
     record = stripUndefined({
       ...fields,
       id: artifactRecordId(fields.uri),
+      // Fixed once set, so a caller cannot point a handoff at another watch.
+      watchKey: existing?.watchKey ?? fields.watchKey,
       revision,
       files: fields.files.map((entry) => stripUndefined({ ...entry })),
       owner: caller,
@@ -249,6 +259,34 @@ function newestFirst(
     .map(toArtifactSummary);
 }
 
+export type MergeOutcome = 'merged' | 'unchanged' | 'too-large';
+
+/** Merges the records of one `uri` (§12): the sweep's step, and what a write
+ * or by-id read runs first so it sees the earlier history. */
+export async function mergeLegacyArtifact(
+  firestore: Firestore,
+  uri: string,
+): Promise<MergeOutcome> {
+  const collection = firestore.collection(ARTIFACTS_COLLECTION);
+  // Read inside the transaction so a concurrent write is never lost.
+  return firestore.runTransaction(async (tx) => {
+    const current = await tx.get(collection.where('uri', '==', uri));
+    const plan = planArtifactMerge(
+      current.docs.map((doc) => ({
+        id: doc.id,
+        data: doc.data() as StoredArtifact['data'],
+      })),
+    );
+    if (plan === undefined) return 'unchanged';
+    if (artifactRecordByteLength(plan.write) > MAX_ARTIFACT_RECORD_BYTES) {
+      return 'too-large';
+    }
+    tx.set(collection.doc(plan.write.id), plan.write);
+    for (const id of plan.deleteIds) tx.delete(collection.doc(id));
+    return 'merged';
+  });
+}
+
 export class FirestoreArtifactStore implements ArtifactStore {
   constructor(private readonly firestore: () => Firestore) {}
 
@@ -260,10 +298,20 @@ export class FirestoreArtifactStore implements ArtifactStore {
     return this.collection().where('usedBy', 'array-contains', key);
   }
 
-  async upsert(params: UpsertArtifactParams): Promise<ArtifactRecord> {
+  async upsert(params: UpsertArtifactParams): Promise<UpsertArtifactResult> {
     const owner = normalizeOwner(params.owner);
     const ownerKey = ownerIdentityKey(owner);
     const ref = this.collection().doc(artifactRecordId(params.input.uri));
+    const outcome = await mergeLegacyArtifact(
+      this.firestore(),
+      params.input.uri,
+    );
+    // Writing past unmerged records would skip their scope and owners.
+    if (outcome === 'too-large') {
+      throw new ArtifactTooLargeError(
+        `The older records of ${params.input.uri} are too large to merge`,
+      );
+    }
 
     return this.firestore().runTransaction(async (tx) => {
       const existingSnap = await tx.get(ref);
@@ -278,11 +326,12 @@ export class FirestoreArtifactStore implements ArtifactStore {
       if (!unchanged) {
         tx.set(ref, record);
       }
-      return record;
+      return { record, priorWatchKey: existing?.watchKey };
     });
   }
 
-  async get(id: string): Promise<ArtifactRecord | undefined> {
+  async get(id: string, uri?: string): Promise<ArtifactRecord | undefined> {
+    if (uri !== undefined) await mergeLegacyArtifact(this.firestore(), uri);
     const snap = await this.collection().doc(id).get();
     return snap.exists ? (snap.data() as ArtifactRecord) : undefined;
   }
@@ -307,7 +356,7 @@ export class MemoryArtifactStore implements ArtifactStore {
     );
   }
 
-  async upsert(params: UpsertArtifactParams): Promise<ArtifactRecord> {
+  async upsert(params: UpsertArtifactParams): Promise<UpsertArtifactResult> {
     const owner = normalizeOwner(params.owner);
     const ownerKey = ownerIdentityKey(owner);
     const id = artifactRecordId(params.input.uri);
@@ -319,7 +368,10 @@ export class MemoryArtifactStore implements ArtifactStore {
     if (!unchanged) {
       this.documents.set(id, structuredClone(record));
     }
-    return structuredClone(record);
+    return {
+      record: structuredClone(record),
+      priorWatchKey: existing?.watchKey,
+    };
   }
 
   async get(id: string): Promise<ArtifactRecord | undefined> {

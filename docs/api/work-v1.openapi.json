@@ -30553,6 +30553,17 @@
           },
           {
             "in": "query",
+            "name": "uri",
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^lcars:\\/\\/artifact\\/([a-z][a-z0-9-]{0,31})\\/([A-Za-z0-9][A-Za-z0-9._/@:-]{0,383})$"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
             "name": "limit",
             "schema": {
               "default": 20,
@@ -31539,6 +31550,17 @@
             "schema": {
               "type": "string",
               "pattern": "^[0-9a-f]{64}$"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "uri",
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^lcars:\\/\\/artifact\\/([a-z][a-z0-9-]{0,31})\\/([A-Za-z0-9][A-Za-z0-9._/@:-]{0,383})$"
             },
             "allowEmptyValue": true,
             "allowReserved": true

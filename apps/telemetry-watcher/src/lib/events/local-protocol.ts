@@ -7,6 +7,7 @@ import {
   artifactRecordSchema,
   artifactSummarySchema,
   artifactUpsertInputSchema,
+  artifactUriSchema,
   commentReceiptSchema,
   MAX_ARTIFACT_LIST_LIMIT,
 } from '@agent-lcars/work';
@@ -86,6 +87,7 @@ export const localRequestSchema = z.discriminatedUnion('op', [
     op: z.literal('artifact-get'),
     sessionId: agentEventSessionIdSchema,
     id: artifactIdSchema,
+    uri: artifactUriSchema.optional(),
   }),
 ]);
 export type LocalRequest = z.infer<typeof localRequestSchema>;
