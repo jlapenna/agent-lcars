@@ -9,11 +9,7 @@ import {
   type Run,
   runRecoveryDeadline,
 } from '@agent-lcars/orchestrator';
-import {
-  displayLiveness,
-  isActiveLiveness,
-  type SessionDoc,
-} from '@agent-lcars/telemetry';
+import { type SessionDoc } from '@agent-lcars/telemetry';
 import {
   type AgentEvent,
   agentEventsContract,
@@ -124,22 +120,18 @@ export function deliveryHost(
 }
 
 /** Whether the session telemetry says this session is running on `host`:
- * an interactive CLI session, reported by that host, that has not ended.
- * A stored `live` that has gone quiet decays the way the console shows it. */
+ * an interactive CLI session, reported by that host, with no recorded end.
+ * How long it has been quiet does not matter: a session at its prompt reports
+ * nothing, and the host refuses what it cannot deliver. */
 export function sessionLiveOnHost(
   doc: SessionDoc | undefined,
   host: string,
-  now: Date,
 ): boolean {
-  if (doc?.source !== 'cli' || doc.host?.toLowerCase() !== host) return false;
-  if (doc.liveness === 'ended' || doc.liveness === 'stale') return false;
-  const shown = displayLiveness(
-    doc.liveness,
-    doc.lastActivityAt,
-    now.toISOString(),
-    doc.observedAt,
+  return (
+    sessionReportedByHost(doc, host) &&
+    doc?.liveness !== 'ended' &&
+    doc?.liveness !== 'stale'
   );
-  return isActiveLiveness(shown);
 }
 
 /** Whether the session telemetry names `host` as the session's own, live
@@ -493,11 +485,7 @@ export const agentEventsRouter = os.router({
         if (
           input.runId !== undefined ||
           !input.sessionId ||
-          !sessionLiveOnHost(
-            await context.getSessionDoc(input.sessionId),
-            host,
-            now,
-          )
+          !sessionLiveOnHost(await context.getSessionDoc(input.sessionId), host)
         )
           throw errors.FORBIDDEN();
         target = { type: 'session', host, sessionId: input.sessionId };
@@ -614,7 +602,7 @@ export const agentEventsRouter = os.router({
       if (!validated.ok) throw errors.BAD_REQUEST({ message: validated.error });
       // One answer for a missing session, a session on another host, and an
       // ended one: a host learns nothing about sessions it does not run.
-      if (!sessionLiveOnHost(await context.getSessionDoc(sessionId), host, now))
+      if (!sessionLiveOnHost(await context.getSessionDoc(sessionId), host))
         throw errors.FORBIDDEN({
           message: `Session ${sessionId} is not a live session reported by ${host}`,
         });
@@ -721,7 +709,7 @@ export const agentEventsRouter = os.router({
       const accepted =
         input.kind === 'ended'
           ? sessionReportedByHost(doc, host)
-          : sessionLiveOnHost(doc, host, now);
+          : sessionLiveOnHost(doc, host);
       if (!accepted)
         throw errors.FORBIDDEN({
           message: `Session ${input.sessionId} is not a ${input.kind === 'ended' ? '' : 'live '}session reported by ${host}`,
@@ -760,14 +748,8 @@ export const agentEventsRouter = os.router({
         // A failed read throws (a 5xx the host retries): refusing here
         // would have the host clear a wait that still stands.
         const doc = await context.readSessionDoc(input.sessionId);
-        // A wait can outlast the hour telemetry keeps showing a quiet
-        // session as idle, so only its recorded end rules it out. One
-        // answer for every refusal, as with subscribe.
-        if (
-          !sessionReportedByHost(doc, host) ||
-          doc?.liveness === 'ended' ||
-          doc?.liveness === 'stale'
-        )
+        // One answer for every refusal, as with subscribe.
+        if (!sessionLiveOnHost(doc, host))
           throw errors.FORBIDDEN({
             message: `Session ${input.sessionId} is not an unended session reported by ${host}`,
           });

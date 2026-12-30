@@ -227,6 +227,7 @@ from the client:
   reuses `deliveryHost()` and `sessionLiveOnHost()`, returning a single
   `403 FORBIDDEN` whenever `sessionLiveOnHost()` is false (preserving the
   anti-enumeration invariant across unknown, foreign-host, and ended sessions).
+  A session is ended only when its end was recorded, however long it was quiet.
 
 ### 4.2 Work API routes and per-caller authorization
 

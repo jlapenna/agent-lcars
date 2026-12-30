@@ -1,7 +1,11 @@
 import 'server-only';
 
 import { logger } from '@agent-lcars/logging';
-import type { SessionDoc } from '@agent-lcars/telemetry';
+import {
+  displayLiveness,
+  isActiveLiveness,
+  type SessionDoc,
+} from '@agent-lcars/telemetry';
 import {
   agentEventSessionIdSchema,
   normalizeSessionMessageText,
@@ -75,13 +79,27 @@ function publicationRejected(error: unknown): boolean {
 }
 
 /** The host a session can be messaged on: a CLI session its telemetry
- * shows as live or idle there. */
+ * shows as live or idle there. Unlike a subscription this keeps the display's
+ * hour: OpenCode and Antigravity record no end when their terminal moves to
+ * another conversation, and the host would type the message into that one. */
 export function sessionMessageHost(
   doc: SessionDoc | undefined,
   now: Date,
 ): string | undefined {
   const host = doc?.source === 'cli' ? doc.host?.toLowerCase() : undefined;
-  return host && sessionLiveOnHost(doc, host, now) ? host : undefined;
+  return host &&
+    doc &&
+    sessionLiveOnHost(doc, host) &&
+    isActiveLiveness(
+      displayLiveness(
+        doc.liveness,
+        doc.lastActivityAt,
+        now.toISOString(),
+        doc.observedAt,
+      ),
+    )
+    ? host
+    : undefined;
 }
 
 const inputSchema = z.strictObject({

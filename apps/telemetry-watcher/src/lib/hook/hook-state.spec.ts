@@ -10,7 +10,9 @@ import {
   readHookSessionState,
   readSessionScope,
   recordSessionScope,
+  SESSION_ITSELF,
   shouldShipEvent,
+  stillOutside,
   writeHookSessionState,
 } from './hook-state';
 
@@ -318,5 +320,35 @@ describe('hook session state herdr pane', () => {
       herdrForeground: { pid: 1, start: 'boot/123' },
     });
     expect(readHookSessionState(dir, 's3')?.herdrForeground).toBeUndefined();
+  });
+});
+
+describe('stillOutside', () => {
+  const own = { kind: 'tool', by: SESSION_ITSELF } as const;
+  const at = (minute: string) => `2026-12-29T12:${minute}:00.000Z`;
+  const state = (outsideAt?: string) => ({
+    version: 1 as const,
+    sessionId: 's1',
+    seq: 1,
+    updatedAt: at('00'),
+    ...(outsideAt && { outsideAt }),
+  });
+
+  it('is set by an event from outside, whatever was recorded before it', () => {
+    const outside = { ...own, at: at('05'), outside: true };
+    expect(stillOutside(state(), outside)).toEqual({ outsideAt: at('05') });
+    expect(stillOutside(state(at('01')), outside)).toEqual({
+      outsideAt: at('05'),
+    });
+    expect(stillOutside(state(at('09')), outside)).toEqual({
+      outsideAt: at('09'),
+    });
+  });
+
+  it("is cleared only by the session's own later event from inside", () => {
+    expect(stillOutside(state(at('01')), { ...own, at: at('05') })).toEqual({});
+    expect(
+      stillOutside(state(at('01')), { ...own, at: at('05'), by: 'child' }),
+    ).toEqual({ outsideAt: at('01') });
   });
 });

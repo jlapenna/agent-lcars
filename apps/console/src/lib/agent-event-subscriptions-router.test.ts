@@ -327,11 +327,22 @@ describe('deliveryHost', () => {
 
 describe('sessionLiveOnHost', () => {
   it('accepts a live or idle CLI session reported by the host', () => {
-    expect(sessionLiveOnHost(cliSession('a'), 'pike', NOW)).toBe(true);
+    expect(sessionLiveOnHost(cliSession('a'), 'pike')).toBe(true);
     expect(
-      sessionLiveOnHost(cliSession('a', { liveness: 'idle' }), 'pike', NOW),
+      sessionLiveOnHost(cliSession('a', { liveness: 'idle' }), 'pike'),
     ).toBe(true);
   });
+
+  it.each(['live', 'idle'] as const)(
+    'accepts a %s session that has been quiet for days: only a recorded end ends it',
+    (liveness) => {
+      const doc = cliSession('a', {
+        liveness,
+        lastActivityAt: '2026-11-20T09:00:00.000Z',
+      });
+      expect(sessionLiveOnHost(doc, 'pike')).toBe(true);
+    },
+  );
 
   it.each([
     ['missing', undefined],
@@ -340,15 +351,11 @@ describe('sessionLiveOnHost', () => {
     ['ended', cliSession('a', { liveness: 'ended' })],
     ['stale', cliSession('a', { liveness: 'stale' })],
     [
-      'quiet for hours with no observation',
-      cliSession('a', { lastActivityAt: '2026-11-25T09:00:00.000Z' }),
-    ],
-    [
       'a dispatched run',
       { ...cliSession('a'), source: 'issue-agent' } as unknown as SessionDoc,
     ],
   ])('refuses a session that is %s', (_label, doc) => {
-    expect(sessionLiveOnHost(doc, 'pike', NOW)).toBe(false);
+    expect(sessionLiveOnHost(doc, 'pike')).toBe(false);
   });
 });
 

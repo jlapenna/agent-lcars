@@ -206,7 +206,7 @@ async function requireLiveSession(
   const { host } = context;
   const now = context.now();
   const doc = await context.getSessionDoc(sessionId);
-  if (!sessionLiveOnHost(doc, host, now)) {
+  if (!sessionLiveOnHost(doc, host)) {
     throw errors.FORBIDDEN({
       message: `Session ${sessionId} is not a live session reported by ${host}`,
     });
