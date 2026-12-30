@@ -191,7 +191,7 @@ export async function claudeHasQuota(
   });
   const check = (async () => {
     const token = await accessToken(store, fetchImpl, now, deadline);
-    if (token === undefined) return false;
+    if (token === undefined || deadline.passed) return false;
     const response = await fetchImpl(USAGE_URL, {
       headers: {
         Authorization: `Bearer ${token}`,

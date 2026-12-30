@@ -21,6 +21,7 @@ import {
   TEST_HOME_REPOSITORY,
   TEST_SPRINKLES_REPOSITORY,
 } from '../test-support/watched-repos';
+import { toCliSession } from './cli-sessions';
 import {
   archiveDaysParam,
   DEFAULT_ARCHIVE_DAYS,
@@ -245,6 +246,32 @@ describe('toSessionRow', () => {
   });
 
   const now = '2026-07-10T10:10:00.000Z';
+
+  it('limits live and archived session rows to plan progress and a nonempty title', () => {
+    const progress = {
+      format: 'egm-lite',
+      totalSteps: 10,
+      completedSteps: 4,
+      inProgressSteps: 3,
+      failedSteps: 2,
+      skippedSteps: 1,
+    } as const;
+    const plan = {
+      ...progress,
+      sourcePath: 'private.md',
+      steps: [{ title: 'Detail', status: 'completed' as const }],
+      proofs: [],
+    };
+    for (const project of [toCliSession, toSessionRow]) {
+      expect(project(cliDoc(), now)).not.toHaveProperty('plan');
+      expect(
+        project(cliDoc({ plan: { ...plan, title: '' } }), now).plan,
+      ).toStrictEqual(progress);
+      expect(
+        project(cliDoc({ plan: { ...plan, title: 'Migration' } }), now).plan,
+      ).toStrictEqual({ ...progress, title: 'Migration' });
+    }
+  });
 
   it('builds a CLI session row with host and no issue/run fields', () => {
     const row = toSessionRow(cliDoc({ host: 'pike' }), now);

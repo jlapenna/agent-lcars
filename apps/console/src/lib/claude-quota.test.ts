@@ -1,5 +1,5 @@
 import { type Bucket, Storage } from '@google-cloud/storage';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CLAUDE_QUOTA_LEASE_OBJECT,
@@ -170,37 +170,6 @@ describe('Claude quota login storage', () => {
     }
   });
 
-  it('answers admission within its deadline while the login store stalls', async () => {
-    const { store } = memoryStore(NOW + 3_600_000);
-    const stalled = {
-      ...store,
-      read: () => new Promise<never>(() => undefined),
-    };
-    expect(
-      await claudeHasQuota(stalled, provider(room).fetchImpl, () => NOW, 10),
-    ).toBe(false);
-  });
-
-  it('does not send the refresh token once admission has stopped waiting', async () => {
-    const { state, store } = memoryStore(NOW - 1);
-    let grant: () => void = () => undefined;
-    const slowLease = {
-      ...store,
-      takeLease: async (generation: string, at: number) => {
-        await new Promise<void>((resolve) => (grant = resolve));
-        return store.takeLease(generation, at);
-      },
-    };
-    const { calls, fetchImpl } = provider(room);
-    expect(await claudeHasQuota(slowLease, fetchImpl, () => NOW, 10)).toBe(
-      false,
-    );
-    grant();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(calls).toHaveLength(0);
-    expect(state.leaseFor).toBeUndefined();
-  });
-
   it('releases the renewal claim when the login cannot be re-read before sending', async () => {
     const { state, store } = memoryStore(NOW - 1);
     let reads = 0;
@@ -219,16 +188,74 @@ describe('Claude quota login storage', () => {
     expect(calls).toHaveLength(0);
     expect(state.leaseFor).toBeUndefined();
   });
+});
+
+describe('Claude quota deadlines', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('answers admission within its deadline while the login store stalls', async () => {
+    const { store } = memoryStore(NOW + 3_600_000);
+    const stalled = {
+      ...store,
+      read: () => new Promise<never>(() => undefined),
+    };
+    const checking = claudeHasQuota(
+      stalled,
+      provider(room).fetchImpl,
+      () => NOW,
+      10,
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await checking).toBe(false);
+  });
+
+  it('does not send the refresh token once admission has stopped waiting', async () => {
+    const { state, store } = memoryStore(NOW - 1);
+    const grant = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    const slowLease = {
+      ...store,
+      takeLease: async (generation: string, at: number) => {
+        await grant.promise;
+        return store.takeLease(generation, at);
+      },
+      releaseLease: async (generation: string) => {
+        await store.releaseLease(generation);
+        released.resolve();
+      },
+    };
+    const { calls, fetchImpl } = provider(room);
+    const checking = claudeHasQuota(slowLease, fetchImpl, () => NOW, 10);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await checking).toBe(false);
+    grant.resolve();
+    await released.promise;
+    expect(calls).toHaveLength(0);
+    expect(state.leaseFor).toBeUndefined();
+  });
 
   it('waits for a renewal already sent to be saved, and no longer', async () => {
     const { state, store } = memoryStore(NOW - 1);
     const { calls, fetchImpl } = provider(room);
-    const slowRenewal = (async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/v1/oauth/token'))
-        await new Promise((resolve) => setTimeout(resolve, 30));
-      return fetchImpl(url, init);
-    }) as typeof fetch;
-    expect(await claudeHasQuota(store, slowRenewal, () => NOW, 10)).toBe(false);
+    const renewal = Promise.withResolvers<void>();
+    const slowRenewal: typeof fetch = async (url, init) => {
+      const response = fetchImpl(url, init);
+      await renewal.promise;
+      return response;
+    };
+    const settled = vi.fn();
+    const checking = claudeHasQuota(store, slowRenewal, () => NOW, 10);
+    void checking.then(settled);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).not.toHaveBeenCalled();
+    renewal.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await checking).toBe(false);
     expect(state.login).toMatchObject({
       claudeAiOauth: { refreshToken: 'new-refresh' },
     });
@@ -244,9 +271,9 @@ describe('Claude quota login storage', () => {
       replace: () => new Promise<never>(() => undefined),
     };
     const { calls, fetchImpl } = provider(room);
-    expect(
-      await claudeHasQuota(stalledSave, fetchImpl, () => NOW, 10, 20),
-    ).toBe(false);
+    const checking = claudeHasQuota(stalledSave, fetchImpl, () => NOW, 10, 20);
+    await vi.advanceTimersByTimeAsync(30);
+    expect(await checking).toBe(false);
     expect(
       await claudeHasQuota(stalledSave, fetchImpl, () => NOW, 10, 20),
     ).toBe(false);
@@ -262,14 +289,14 @@ describe('Claude quota login storage', () => {
       ...store,
       releaseLease: () => new Promise<never>(() => undefined),
     };
-    expect(
-      await claudeHasQuota(
-        stalledRelease,
-        provider(room).fetchImpl,
-        () => NOW,
-        10,
-      ),
-    ).toBe(false);
+    const checking = claudeHasQuota(
+      stalledRelease,
+      provider(room).fetchImpl,
+      () => NOW,
+      10,
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await checking).toBe(false);
     expect(state.login).toMatchObject({
       claudeAiOauth: { refreshToken: 'new-refresh' },
     });
