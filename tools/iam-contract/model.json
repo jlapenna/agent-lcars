@@ -227,6 +227,10 @@
         {
           "serviceAccount": "agent-events-worf@agent-lcars.iam.gserviceaccount.com",
           "reason": "The worf delivery agent's event subscriber credential (agent-lcars#3568; Homelab vault agent_events_worf_key_json) is consumed only by lcars events agent, a user service on worf outside GitHub Actions with no OIDC identity to federate. It holds roles/pubsub.subscriber on the agent-events-worf subscription and the events.deliver Work grant, and nothing else."
+        },
+        {
+          "serviceAccount": "archive-worf-openclaw@agent-lcars.iam.gserviceaccount.com",
+          "reason": "The archive credential of OpenClaw on worf (agent-lcars#4580; Homelab vault archive_worf_openclaw_key_json) is consumed only by the archiver of the openclaw-ops-gw account, a service on worf outside GitHub Actions with no OIDC identity to federate. It may create and delete objects under hosts/worf-openclaw/ in the session-archive bucket, and nothing else."
         }
       ]
     },

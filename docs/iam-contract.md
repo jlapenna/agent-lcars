@@ -63,16 +63,18 @@ rather than a hypothesis.
 ## Transcript and session-entry access
 
 Terraform's tests (`infra/terraform/tests/session_archive.tftest.hcl`) hold
-these boundaries. The `session-archive` bucket receives no transcripts yet.
+these boundaries.
 
-| Identity              | `session-archive` bucket                              | `session-transcripts` bucket                          | `sessions` entries |
-| --------------------- | ----------------------------------------------------- | ----------------------------------------------------- | ------------------ |
-| `agent-events-<host>` | Create, replace and delete under `hosts/<host>/` only | None                                                  | None               |
-| `host-telemetry`      | None                                                  | `cli-consented-v1/` copies, and the bucket's settings | Read and write     |
-| `telemetry-writer`    | Create, read and delete under `runs/` only            | All objects                                           | Read and write     |
-| Console               | List, read and delete                                 | List and read                                         | Read               |
+| Identity                | `session-archive` bucket                                     | `session-transcripts` bucket                          | `sessions` entries |
+| ----------------------- | ------------------------------------------------------------ | ----------------------------------------------------- | ------------------ |
+| `agent-events-<host>`   | Create, replace and delete under `hosts/<host>/` only        | None                                                  | None               |
+| `archive-worf-openclaw` | Create, replace and delete under `hosts/worf-openclaw/` only | None                                                  | None               |
+| `host-telemetry`        | None                                                         | `cli-consented-v1/` copies, and the bucket's settings | Read and write     |
+| `telemetry-writer`      | Create, read and delete under `runs/` only                   | All objects                                           | Read and write     |
+| Console                 | List, read and delete                                        | List and read                                         | Read               |
 
-`host-telemetry` is the identity for enrolled hosts' hooks and transcript
+`archive-worf-openclaw` uploads for OpenClaw on worf, which runs under an
+account of its own. `host-telemetry` is the identity for enrolled hosts' hooks and transcript
 sharing. `telemetry-writer` is for runners: it also holds the `work.executor`
 grant, so no workstation holds its key.
 
