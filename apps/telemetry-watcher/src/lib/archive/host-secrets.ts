@@ -145,13 +145,35 @@ const dotenvSecrets = (contents: string) =>
     value ? namedSecret(name, value) : [],
   );
 
-/** systemd keeps a `#` and what follows it, which `.env` files drop. */
-const unitEnvironmentSecrets = (contents: string) => [
-  ...dotenvSecrets(contents),
-  ...[...contents.matchAll(/^\s*(\w+)=(.*\S)/gmu)].flatMap(
-    ([, name = '', value = '']) => namedSecret(name, value),
-  ),
-];
+const QUOTED = /'([^']*)'[^\S\n]*|"((?:\\[^]|[^"\\])*)"[^\S\n]*/gu;
+const UNIT_ASSIGNMENT = new RegExp(
+  String.raw`^[^\S\n]*(\w+)[^\S\n]*=[^\S\n]*((?:${QUOTED.source})*)((?:\\[^]|[^\\\n])*)`,
+  'gmu',
+);
+
+/** systemd's `EnvironmentFile=` rules differ from `.env` files in quotes,
+ * backslashes, continued lines and `#`, which starts a comment only at the
+ * start of a line. */
+const unitEnvironmentSecrets = (contents: string) =>
+  [...contents.matchAll(UNIT_ASSIGNMENT)].flatMap((match) => {
+    const [, name = '', quoted = ''] = match;
+    const plain = (match.at(-1) ?? '').trimEnd();
+    if (/^['"]/u.test(plain)) throw new Error('a quote is not closed');
+    const value =
+      [...quoted.matchAll(QUOTED)]
+        .map(
+          ([, single, double = '']) =>
+            single ??
+            double.replaceAll(/\\([\\"`$\n])/gu, (_, escaped: string) =>
+              escaped === '\n' ? '' : escaped,
+            ),
+        )
+        .join('') +
+      plain.replaceAll(/\\([^])/gu, (_, escaped: string) =>
+        escaped === '\n' ? '' : escaped,
+      );
+    return namedSecret(name, value);
+  });
 
 /** Secrets written into an agent's settings, rather than named there and kept
  * elsewhere. `resolve` replaces a setting before it is judged. */

@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
+import { secretByteRedactor } from '../runner-secrets';
 import { loadHostSecrets } from './host-secrets';
 
 let home: string;
@@ -105,16 +106,44 @@ it('finds the secret inside an address or a header', () => {
   expect(secrets('admin:orchard')).toEqual(['admin:orchard']);
 });
 
-it("removes the secrets OpenClaw's services load", () => {
+it("reads the files OpenClaw's services load as systemd does", () => {
   write(
     '.openclaw/gateway.systemd.env',
-    'LITELLM_API_KEY=gateway-key\nOPENCLAW_LOG_LEVEL=information\n',
+    String.raw`# A_KEY=commented-out
+OPENCLAW_LOG_LEVEL=information
+A_TOKEN=abc\#defghijk
+B_TOKEN=plain-token#rest
+C_TOKEN="gateway-key"
+D_TOKEN='single \ quoted'
+E_TOKEN="with \"quotes\" and \$ and \d"
+F_TOKEN=continued-\
+on-the-next-line
+G_TOKEN="joined-"'parts'
+`,
   );
-  write('.openclaw/node.systemd.env', 'NODE_TOKEN=node-token#rest\n');
-  expect(load()).toEqual(
-    expect.arrayContaining(['gateway-key', 'node-token#rest']),
+  write('.openclaw/node.systemd.env', 'NODE_TOKEN=node-token\n');
+  const secrets = load();
+  expect(secrets.sort()).toEqual(
+    [
+      'abc#defghijk',
+      'plain-token#rest',
+      'gateway-key',
+      String.raw`single \ quoted`,
+      String.raw`with "quotes" and $ and \d`,
+      'continued-on-the-next-line',
+      'joined-parts',
+      'node-token',
+    ].sort(),
   );
-  expect(load()).not.toContain('information');
+  const line = JSON.stringify({ text: 'gateway-key', other: 'abc#defghijk' });
+  const redacted = secretByteRedactor(secrets)(Buffer.from(line));
+  expect(JSON.parse(redacted.toString())).toEqual({
+    text: '[REDACTED]',
+    other: '[REDACTED]',
+  });
+
+  write('.openclaw/node.systemd.env', 'NODE_TOKEN="node-token\n');
+  expect(() => load()).toThrow('sign-in file cannot be read: node.systemd.env');
 });
 
 it('judges a setting by its name and the names above it', () => {
