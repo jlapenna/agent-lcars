@@ -40,37 +40,47 @@ beforeEach(() => {
 });
 
 describe('GitHub detail reply boundary', () => {
-  it('posts a reply through the GitHub admission path with its assigned pipeline', async () => {
-    vi.mocked(replyToItem).mockResolvedValue({
-      ok: true,
-      dispatched: true,
-      note: 'Dispatched codex',
-    });
-    render(
-      <MantineProvider>
-        <GithubDetailReply item={item} />
-      </MantineProvider>,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
-    await screen.findByRole('dialog');
-    fireEvent.change(
-      screen.getByRole('textbox', { name: 'Reply to the agent' }),
-      { target: { value: 'Use Firestore.' } },
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
-    await waitFor(() =>
-      expect(replyToItem).toHaveBeenCalledWith(
-        item.repo,
-        42,
-        'Use Firestore.',
-        'codex',
-        { handoff: false },
-      ),
-    );
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Dispatched codex',
-    );
-  });
+  it.each([true, false])(
+    'discloses the assigned handoff before posting (secondary=%s)',
+    async (secondary) => {
+      vi.mocked(replyToItem).mockResolvedValue({
+        ok: true,
+        dispatched: true,
+        note: 'Dispatched codex',
+      });
+      render(
+        <MantineProvider>
+          <GithubDetailReply item={item} secondary={secondary} />
+        </MantineProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Reply on GitHub' }));
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Reply on GitHub',
+      });
+      expect(dialog).toHaveTextContent(
+        'supersprinklesracing/sprinkles#42 under your GitHub username. Anyone who can read the issue can see it.',
+      );
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'GitHub comment' }),
+        { target: { value: 'Use Firestore.' } },
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Post and hand off to codex' }),
+      );
+      await waitFor(() =>
+        expect(replyToItem).toHaveBeenCalledWith(
+          item.repo,
+          42,
+          'Use Firestore.',
+          'codex',
+          { handoff: false },
+        ),
+      );
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Dispatched codex',
+      );
+    },
+  );
 
   it.each([false, true])('retry admission with warning %s', async (warning) => {
     const note = 'Agent dispatched, but updating the GitHub assignment failed.';
@@ -105,19 +115,20 @@ describe('GitHub detail reply boundary', () => {
         </Triage>
       </MantineProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reply on GitHub' }));
     await screen.findByRole('dialog');
-    fireEvent.change(
-      screen.getByRole('textbox', { name: 'Reply to the agent' }),
-      { target: { value: 'Use Firestore.' } },
-    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'GitHub comment' }), {
+      target: { value: 'Use Firestore.' },
+    });
     const fresh = screen.getByRole('checkbox', {
       name: /Start a new session/,
     });
     expect(fresh).not.toBeChecked();
     fireEvent.click(fresh);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Post and hand off to codex' }),
+      );
     });
     expect(replyToItem).toHaveBeenCalledWith(
       item.repo,
@@ -150,7 +161,7 @@ describe('GitHub detail reply boundary', () => {
     const next =
       '/work?repo=supersprinklesracing%2Fsprinkles&queue=review&focus=another';
     expect(replace.mock.calls).toEqual(warning ? [] : [[next]]);
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reply on GitHub' }));
     expect(
       await screen.findByRole('checkbox', { name: /Start a new session/ }),
     ).not.toBeChecked();
@@ -175,13 +186,14 @@ describe('GitHub detail reply boundary', () => {
         <GithubDetailReply item={item} />
       </MantineProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reply on GitHub' }));
     await screen.findByRole('dialog');
-    fireEvent.change(
-      screen.getByRole('textbox', { name: 'Reply to the agent' }),
-      { target: { value: 'Keep this reply.' } },
+    fireEvent.change(screen.getByRole('textbox', { name: 'GitHub comment' }), {
+      target: { value: 'Keep this reply.' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Post and hand off to codex' }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('task-busy');
     expect(screen.getByRole('textbox')).toHaveValue('Keep this reply.');
   });

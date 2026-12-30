@@ -36,7 +36,6 @@ test.describe('Work schedule mutation journeys', () => {
   }) => {
     // Reached from Work's sub-navigation, which then marks Schedules current.
     await page.goto('/work');
-    await page.getByText('Work tools', { exact: true }).click();
     const workPages = page.getByRole('navigation', { name: 'Work pages' });
     await workPages
       .getByRole('link', { name: 'Schedules', exact: true })

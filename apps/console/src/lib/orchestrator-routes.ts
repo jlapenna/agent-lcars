@@ -61,6 +61,8 @@ import { selectCrossModelReviewer } from '@/lib/pr-review-routing';
 import { attemptTaggedReplyResume } from '@/lib/tagged-reply-resume';
 import { workPayloadFromGithub } from '@/lib/work-from-github';
 
+import { admitIssueProfile } from './github-issue-profile';
+import type { AgentStore } from './repository-agent-store';
 import type { WorkEventResumeDeps } from './work-event-resume';
 
 /**
@@ -76,6 +78,7 @@ import type { WorkEventResumeDeps } from './work-event-resume';
  */
 
 export interface OrchestratorRouteDeps {
+  issueAgents?: Pick<AgentStore, 'read'>;
   registerFactoryMerge?: (payload: unknown) => Promise<void>;
   executeFactory?: (deadline: number) => Promise<void>;
   reconcileWorkflows?: (deadline: number) => Promise<void>;
@@ -126,11 +129,6 @@ export interface OrchestratorRouteDeps {
   /** Deliberate review holds (code-review policy, hourly review budget) the
    * queue backlog does not count as a provider stall (#4069, #4070). */
   readReviewQueueHolds?: (now: string) => Promise<ReviewQueueHolds>;
-  /** Dispatches `work-session-expiry.yml` for a native item whose open/
-   * closed state changed outside the outbox: a parked item's close (no run
-   * settles) or a closed item's reopen. The workflow applies whatever state
-   * it then reads. Never rejects. */
-  expireItemSessions?: (workId: string) => Promise<void>;
   recoverStaleLcarsApproval?: (input: DismissedLcarsApproval) => Promise<void>;
   /** Withdraws one review as the LCARS reviewer App. */
   dismissPullRequestReview?: (input: {
@@ -757,6 +755,11 @@ async function decideDelivery(
   input: { event: string; deliveryId: string; payload: unknown },
   interpreted: Exclude<IngestResult, { kind: 'ignore' }>,
 ): Promise<RouteResult> {
+  if (interpreted.kind === 'issue-profile') {
+    const body = await admitIssueProfile(deps, interpreted);
+    if ('workId' in body) await deps.drain();
+    return { status: 200, body };
+  }
   if (interpreted.kind === 'conflict') {
     // Permanent intent conflicts are acknowledged, not retried by Cloud
     // Tasks. No Work, run, label rewrite, or assignment change is requested.

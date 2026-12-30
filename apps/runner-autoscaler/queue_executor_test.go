@@ -46,6 +46,7 @@ func TestPollOnceClaimsAndLaunches(t *testing.T) {
 			"runId":          "work:01QUEUEEXECUTORTESTFIX01/r1",
 			"workId":         "01QUEUEEXECUTORTESTFIX01",
 			"pipeline":       "claude",
+			"priority":       "background",
 			"token":          "test-token",
 			"placementAware": true,
 			"expiresAt":      "2026-08-27T01:00:00.000Z",
@@ -74,6 +75,9 @@ func TestPollOnceClaimsAndLaunches(t *testing.T) {
 	}
 	if launched[0].pipeline != "claude" {
 		t.Fatalf("expected pipeline %q, got %+v", "claude", launched[0])
+	}
+	if launched[0].priority != "background" {
+		t.Fatalf("expected the claimed priority on the launch, got %+v", launched[0])
 	}
 	if launched[0].consoleURL != server.URL {
 		t.Fatalf("expected consoleURL %q to be threaded through to the launch, got %+v", server.URL, launched[0])
@@ -578,6 +582,29 @@ func TestReviewOnlyReservationNegotiatesAndValidatesClaim(t *testing.T) {
 			err := pollOnce(cfg)
 			if launched != tc.wantLaunch || (err == nil) != tc.wantLaunch {
 				t.Fatalf("launched=%v err=%v, want launch=%v", launched, err, tc.wantLaunch)
+			}
+		})
+	}
+}
+
+func TestSkipBackgroundReservationNegotiatesAndValidatesClaim(t *testing.T) {
+	for priority, wantLaunch := range map[string]bool{"urgent": true, "normal": true, "background": false} {
+		t.Run(priority, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["skipBackground"] != true {
+					t.Errorf("expected skipBackground request, got %v, err=%v", body, err)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"runId": "test/r1", "token": "fake", "pipeline": "codex", "placementAware": true, "priority": priority})
+			}))
+			defer server.Close()
+			launched := false
+			cfg := queueExecutorConfig{consoleURL: server.URL, runnerName: "runner-a", idToken: func() (string, error) { return "fake", nil }, reserve: func() (*directRunnerReservation, error) {
+				return &directRunnerReservation{skipBackground: true, release: func() {}, launch: func(directRunnerLaunch) error { launched = true; return nil }}, nil
+			}}
+			err := pollOnce(cfg)
+			if launched != wantLaunch || (err == nil) != wantLaunch {
+				t.Fatalf("launched=%v err=%v, want launch=%v", launched, err, wantLaunch)
 			}
 		})
 	}

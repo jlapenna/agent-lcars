@@ -43,6 +43,21 @@ const queueRunnerAnnotation = "agent-lcars.claimed-by"
 // It never takes part in claim identity or recovery matching.
 const queuePipelineAnnotation = "agent-lcars.pipeline"
 
+// queuePriorityLabel carries the run's priority to Homelab's admission policy,
+// which owns the scheduling order (homelab#5053).
+const queuePriorityLabel = "agent-lcars.priority"
+
+// queueJobLabels labels a queue Job and its Pod. An unknown priority is left
+// off, so a new Console value cannot make the Job invalid.
+func queueJobLabels(priority string) map[string]string {
+	jobLabels := map[string]string{queueJobLabel: "true"}
+	switch priority {
+	case "urgent", "normal", "background":
+		jobLabels[queuePriorityLabel] = priority
+	}
+	return jobLabels
+}
+
 // jobExitMeta is the metrics metadata of a terminal queue Job: its pipeline
 // annotation and its wall time from start to the terminal condition.
 func jobExitMeta(j batch.Job) exitMeta {
@@ -580,6 +595,9 @@ type placementAdmission struct {
 	blocked bool
 	waiting core.ResourceList
 	jobUID  types.UID
+	// backgroundWaiting is set while a background Pod waits. It keeps back
+	// other background runs only.
+	backgroundWaiting bool
 }
 
 // Inspect the original waiting Pod before allowing a smaller review to use
@@ -632,6 +650,10 @@ func (q *kubernetesQueue) pendingPlacement(ctx context.Context) (placementAdmiss
 		}
 		placement := placementForJob(job, pods.Items, nil, time.Now())
 		if placement.Reason == "scheduled" {
+			continue
+		}
+		if placement.Reason == "unschedulable" && job.Labels[queuePriorityLabel] == "background" && !q.config.RuntimesOnly {
+			admission.backgroundWaiting = true
 			continue
 		}
 		if admission.waiting != nil || placement.Reason != "unschedulable" || len(q.config.ReviewResources) == 0 || q.config.RuntimesOnly {
@@ -693,8 +715,9 @@ func (q *kubernetesQueue) reserve(ctx context.Context) (*directRunnerReservation
 	q.held++
 	var once sync.Once
 	return &directRunnerReservation{
-		reviewOnly: reviewOnly,
-		release:    func() { once.Do(func() { q.mu.Lock(); q.held--; q.mu.Unlock() }) },
+		reviewOnly:     reviewOnly,
+		skipBackground: admission.backgroundWaiting,
+		release:        func() { once.Do(func() { q.mu.Lock(); q.held--; q.mu.Unlock() }) },
 		launch: func(l directRunnerLaunch) error {
 			l.backfillFor = string(admission.jobUID)
 			return q.launch(ctx, l)
@@ -759,7 +782,7 @@ func (q *kubernetesQueue) job(l directRunnerLaunch) (*batch.Job, error) {
 	job := &batch.Job{
 		ObjectMeta: meta.ObjectMeta{
 			Name: name, Namespace: q.config.Namespace,
-			Labels:      map[string]string{queueJobLabel: "true"},
+			Labels:      queueJobLabels(l.priority),
 			Annotations: annotations,
 		},
 		Spec: batch.JobSpec{
@@ -771,7 +794,7 @@ func (q *kubernetesQueue) job(l directRunnerLaunch) (*batch.Job, error) {
 				OnPodConditions: []batch.PodFailurePolicyOnPodConditionsPattern{{Type: core.DisruptionTarget, Status: core.ConditionTrue}},
 			}}},
 			Template: core.PodTemplateSpec{
-				ObjectMeta: meta.ObjectMeta{Labels: map[string]string{queueJobLabel: "true"}, Annotations: podAnnotations},
+				ObjectMeta: meta.ObjectMeta{Labels: queueJobLabels(l.priority), Annotations: podAnnotations},
 				Spec: core.PodSpec{
 					// The execution limit is on the Pod, whose kubelet clock starts
 					// after assignment: every claim is placement-aware, so the server

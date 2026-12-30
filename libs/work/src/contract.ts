@@ -39,7 +39,9 @@ import {
   ARTIFACT_ID_PATTERN,
   ARTIFACT_REPO_PATTERN,
   artifactIdSchema,
+  artifactListingSchema,
   artifactRecordSchema,
+  artifactSlugSchema,
   artifactSummarySchema,
   artifactUpsertInputSchema,
   DEFAULT_ARTIFACT_LIST_LIMIT,
@@ -177,6 +179,16 @@ const deliveryBindingSchema = z.object({
     .optional(),
 });
 
+/** An unambiguous instant: `Z` or an offset is required. Year 9999 is out: a
+ * run's own times follow its start, and none may leave the four-digit years a
+ * stored run can hold, or every read of the live queue would fail. */
+export const startAtSchema = z.iso
+  .datetime({ offset: true })
+  .refine(
+    (value) => new Date(value).getUTCFullYear() < 9999,
+    'Start time is out of range',
+  );
+
 export const itemRunViewSchema = z.strictObject({
   issue: trackerIssueSchema.optional(),
   triagePublication: triagePublicationSchema.optional(),
@@ -187,6 +199,8 @@ export const itemRunViewSchema = z.strictObject({
   priority: workSpecSchema.shape.priority,
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** The run's earliest start, when its creator set one. */
+  startAt: z.string().optional(),
   result: runResultSchema.optional(),
   sourceRevision: z
     .strictObject({
@@ -284,6 +298,9 @@ export const itemViewSchema = z.strictObject({
   providerRouting: providerRoutingSchema.optional(),
   /** The working agent reads a reply during its current run. */
   takesReplies: z.literal(true).optional(),
+  /** Why a retry would be refused: a repository job's run (`job`) or a pull
+   *  request still being delivered (`delivery`). */
+  retryBlocked: z.enum(['job', 'delivery']).optional(),
   runs: z.array(itemRunViewSchema),
   sessions: z.array(itemSessionViewSchema),
   /** The item's handoff record, on single-item reads. */
@@ -794,7 +811,7 @@ export const itemsContract = {
         path: '/items/{id}',
         operationId: 'createItem',
         summary: 'Create a work item (idempotent by client ULID)',
-        // One status for one operation. A replay of the same id and spec
+        // One status for one operation. A replay of the same id, spec and startAt
         // also answers 201, carrying the item that already exists rather
         // than starting a second run -- oRPC's OpenAPI codec resolves the
         // success status from this meta alone, so a handler cannot vary it
@@ -803,17 +820,24 @@ export const itemsContract = {
         // on differently anyway.
         successStatus: 201,
         successDescription:
-          'Created. A replay of the same id and spec returns the existing item.',
+          'Created. A replay of the same id, spec and startAt returns the existing item.',
       }),
     )
     .errors({
       FORBIDDEN: { message: 'Principal may not request this pipeline' },
-      CONFLICT: { message: 'Item exists with a different spec' },
+      CONFLICT: { message: 'Item exists with a different spec or start time' },
+      BAD_REQUEST: {
+        message: 'Start time has already passed',
+        data: z.object({ reason: z.literal('START_PASSED') }),
+      },
     })
     .input(
       z.strictObject({
         id: workIdSchema,
         spec: workSpecSchema,
+        /** Earliest start of the first run (README, "Start time"). Omitted
+         *  means now. */
+        startAt: startAtSchema.optional(),
         /** Caller-supplied delivery address, e.g. Slack's root message
          *  `team/channel/ts` -- it is the caller's own address, so naming
          *  it is fine. The *channel* it is delivered through is never
@@ -1508,6 +1532,8 @@ export const runClaimResponseSchema = z.strictObject({
   /** The run's Work mode. The executor launches `review` runs with its
    * smaller review shape when one is configured. */
   mode: z.string().min(1).max(64).optional(),
+  /** The run's priority. The executor labels the worker Pod with it. */
+  priority: workSpecSchema.shape.priority,
   /** A goose recipe whose admitted profile runs its tools on Claude or
    * Antigravity; the executor projects that credential only into that worker. */
   providerAuth: z.enum(['claude', 'agy']).optional(),
@@ -1880,6 +1906,8 @@ export const runsContract = {
         runner: z.string().min(1).max(256),
         placementAware: z.literal(true).optional(),
         reviewOnly: z.literal(true).optional(),
+        /** Set while a background Pod waits for room; returns other work. */
+        skipBackground: z.literal(true).optional(),
       }),
     )
     .output(runClaimResponseSchema.optional()),
@@ -2602,11 +2630,22 @@ export const agentEventsContract = {
       BAD_REQUEST: { message: 'Malformed GitHub stream event' },
       FORBIDDEN: { message: 'Host-only non-App GitHub PR source required' },
     })
-    .input(z.strictObject({ event: agentEventSchema }))
+    .input(
+      z.strictObject({
+        event: agentEventSchema,
+        /** GitHub's ID of a new comment, compared with writers' receipts. */
+        createdCommentId: z
+          .string()
+          .regex(/^[1-9][0-9]{0,19}$/u)
+          .optional(),
+      }),
+    )
     .output(
       z.strictObject({
         eventId: z.string(),
         delivered: z.number().int().nonnegative(),
+        /** A subscriber's own comment write is unconfirmed: report again. */
+        receiptPending: z.literal(true).optional(),
       }),
     ),
   reportSession: eventsBase
@@ -2826,6 +2865,7 @@ export const artifactsContract = {
       }),
     )
     .errors({
+      FORBIDDEN: { message: 'This run may not update the artifact' },
       BAD_REQUEST: { message: 'Invalid artifact pointer or URL' },
       UNAUTHORIZED: { message: 'Invalid or expired run token' },
       CONFLICT: { message: 'Artifact limit reached for the run owner' },
@@ -2876,11 +2916,12 @@ export const artifactsContract = {
         method: 'GET',
         path: '/artifacts',
         operationId: 'listArtifacts',
-        summary: 'List artifact summaries for an owner filter',
+        summary:
+          'List artifacts for one owner filter, or every visible artifact',
       }),
     )
     .errors({
-      BAD_REQUEST: { message: 'Exactly one owner filter is required' },
+      BAD_REQUEST: { message: 'Invalid artifact filters' },
       UNAUTHORIZED: { message: 'Authentication required' },
       FORBIDDEN: { message: 'Access to requested artifacts denied' },
     })
@@ -2893,9 +2934,20 @@ export const artifactsContract = {
         host: z.string().regex(ARTIFACT_HOST_PATTERN).optional(),
         sessionId: agentEventSessionIdSchema.optional(),
         limit: artifactListLimitSchema.optional(),
+        /** The rest apply only without an owner filter. */
+        feedback: z.literal('new').optional(),
+        provider: artifactSlugSchema.optional(),
+        public: z.literal('true').optional(),
+        cursor: z.string().max(512).optional(),
       }),
     )
-    .output(z.strictObject({ artifacts: z.array(artifactSummarySchema) })),
+    .output(
+      z.strictObject({
+        artifacts: z.array(artifactListingSchema),
+        next: z.string().optional(),
+        providers: z.array(z.string()).optional(),
+      }),
+    ),
   get: artifactsBase
     .meta(
       openapi({

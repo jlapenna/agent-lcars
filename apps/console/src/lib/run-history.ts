@@ -25,7 +25,8 @@ export function runTimeline(
 ): RunTimeline {
   return {
     repo,
-    createdAt: run.createdAt,
+    // A run waiting for its start time is not queue depth yet.
+    createdAt: run.startAt ?? run.createdAt,
     transitions: run.events.map(({ at, to }) => ({ at, to })),
     state: run.state,
     updatedAt: run.updatedAt,

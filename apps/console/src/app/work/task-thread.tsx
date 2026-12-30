@@ -8,6 +8,7 @@ import { actionItemFromGithubAnchorProjection } from '../../lib/action-items';
 import { agentEventSubscriptionStore } from '../../lib/agent-event-store';
 import { getCachedQueueItems } from '../../lib/dashboard-data';
 import { itemHref } from '../../lib/item-href';
+import { markdownText } from '../../lib/markdown-preview';
 import { readNativeEventWait } from '../../lib/native-event-wait';
 import { getTaskDetail } from '../../lib/task-detail';
 import { repoKey, type WatchedRepo } from '../../lib/watched-repo';
@@ -21,6 +22,7 @@ import { GithubDetailReply } from '../task/github-detail-reply';
 import { ReviewWait } from '../task/review-wait';
 import { getItem } from './actions';
 import { context } from './context';
+import { ConversationPosition } from './conversation-position';
 import { deliveryProgress } from './delivery-progress';
 import {
   deliveryRefs,
@@ -37,6 +39,8 @@ import { githubAttention, parkedQuestion } from './parked-handoff';
 import { AnswerAgent, ParkedQuestion, type Question } from './parked-question';
 import { RelatedWork } from './related-work';
 import { safeHttpUrl } from './safe-url';
+import { StatusSummary } from './status-summary';
+import { TaskStatus } from './task-status';
 import {
   OutputLinks,
   pullRequest,
@@ -204,6 +208,7 @@ function taskUpdate(
   eventWait?: string,
 ): {
   headline?: string;
+  fullUpdate?: string;
   featured?: Pull;
   review?: Pull;
   attention?: boolean;
@@ -223,20 +228,33 @@ function taskUpdate(
         : 'Reply accepted. Waiting for the agent to start.',
     };
   }
-  const message = latest?.result?.message;
-  if (summary) return { headline: summary, attention: true };
+  const message =
+    latest?.result?.message && markdownText(latest.result.message);
+  if (summary)
+    return {
+      headline: markdownText(summary),
+      fullUpdate: summary,
+      attention: true,
+    };
   if (kind === 'task' && item?.state === 'parked')
     return {
       headline:
         message ||
         'The agent paused. Review the latest turn and reply to continue.',
       attention: true,
+      fullUpdate: message ? latest?.result?.message : undefined,
     };
   if (kind === 'task' && item?.state === 'failed')
     return {
       headline:
-        message || 'Run failed. Retry the request or reply with a correction.',
+        message ||
+        (item.retryBlocked === 'job'
+          ? 'Run failed. Start a new run from Jobs.'
+          : item.retryBlocked === 'delivery'
+            ? 'Run failed. Reply with a correction.'
+            : 'Run failed. Retry the request or reply with a correction.'),
       attention: true,
+      fullUpdate: message ? latest?.result?.message : undefined,
     };
 
   const open = deliveries.filter(
@@ -274,8 +292,9 @@ function taskUpdate(
     };
   if (item?.state === 'running')
     return {
-      headline:
-        'Work is in progress. Follow this conversation for the next update.',
+      headline: queueEntry(item).scheduled
+        ? 'Work hasn’t started yet. It waits for the start time below.'
+        : 'Work is in progress. Follow this conversation for the next update.',
     };
   if (deliveries.some((p) => p?.pr.mergedAt))
     return { headline: 'Merged changes. Check deployment evidence below.' };
@@ -287,7 +306,7 @@ function taskUpdate(
     };
   if (kind === 'issue' && !message)
     return { headline: 'Review the request and start work from this issue.' };
-  return { headline: message };
+  return { headline: message, fullUpdate: latest?.result?.message };
 }
 
 async function Conversation({
@@ -328,7 +347,7 @@ async function Conversation({
   const refs = [...new Set(outputs)];
   const pulls = admin ? recentPulls(outputs) : [];
   const deliveries = await Promise.all(pulls.map(readDelivery));
-  const { headline, featured, review, attention } = taskUpdate(
+  const { headline, fullUpdate, featured, review, attention } = taskUpdate(
     question ? [] : deliveries,
     origin.kind,
     item,
@@ -375,109 +394,123 @@ async function Conversation({
         </Link>
       </div>
       <h2>{title}</h2>
-      {question ? (
-        <ParkedQuestion id={origin.id} question={question} label={label} />
-      ) : (
-        headline && (
-          <div className="desk-brief" data-attention={attention}>
-            <div className="desk-change">
-              <small>
-                {attention
-                  ? item?.state === 'failed'
-                    ? 'Failure'
-                    : 'Needs attention'
-                  : 'What changed'}
-              </small>
-              <span>{headline.trim().slice(0, 320)}</span>
-            </div>
-            {featured ? (
-              <div className="desk-tools">
-                {inspect && (
-                  <a href={inspect} target="_blank" rel="noreferrer">
-                    Inspect failure ↗
-                  </a>
+      <div className="desk-task-layout">
+        <TaskStatus
+          question={question && { id: origin.id, runId: question.runId }}
+        >
+          {question ? (
+            <ParkedQuestion question={question} label={label} />
+          ) : (
+            headline && (
+              <div className="desk-brief" data-attention={attention}>
+                <StatusSummary
+                  label={
+                    attention
+                      ? item?.state === 'failed'
+                        ? 'Failure'
+                        : 'Needs attention'
+                      : 'What changed'
+                  }
+                  preview={headline}
+                  text={fullUpdate ?? headline}
+                />
+                {featured ? (
+                  <div className="desk-tools">
+                    {inspect && (
+                      <a href={inspect} target="_blank" rel="noreferrer">
+                        Inspect failure ↗
+                      </a>
+                    )}
+                    <Fix pull={featured} repos={watchedRepos} />
+                  </div>
+                ) : (
+                  review && (
+                    <a href={review.href} target="_blank" rel="noreferrer">
+                      Review changes ↗
+                    </a>
+                  )
                 )}
-                <Fix pull={featured} repos={watchedRepos} />
               </div>
-            ) : (
-              review && (
-                <a href={review.href} target="_blank" rel="noreferrer">
-                  Review changes ↗
-                </a>
-              )
+            )
+          )}
+          {!compactPull && (
+            <div className="desk-actions" data-question={!!question}>
+              {!question && (
+                <strong>
+                  {focusedPull?.pr.mergedAt
+                    ? 'Pull request #' + focusedPull.anchor.number + ' merged'
+                    : label}
+                </strong>
+              )}
+              {actions}
+              {(multipleRounds || (refs.length > 0 && !!item?.runs.length)) && (
+                <nav className="desk-jumps" aria-label="Within this task">
+                  <a href="#conversation-start">Request</a>
+                  {multipleRounds && <a href="#latest-turn">Latest turn</a>}
+                  {refs.length > 0 && <a href="#task-outputs">Progress</a>}
+                </nav>
+              )}
+            </div>
+          )}
+          {refs.length > 0 && (
+            <section
+              id="task-outputs"
+              aria-labelledby="task-progress-heading"
+              className="desk-outputs"
+            >
+              <h3 id="task-progress-heading">Progress</h3>
+              {pulls.map((href, index) => {
+                const pull = deliveries[index];
+                const key = pullRequest(href);
+                return pull ? (
+                  <Delivery
+                    key={href}
+                    reply={
+                      compactPull && focusedPull === pull ? actions : undefined
+                    }
+                    focus={origin.id}
+                    work={item}
+                    pull={pull}
+                    watchedRepos={watchedRepos}
+                    featured={featured === pull}
+                  />
+                ) : (
+                  <div key={href}>
+                    <OutputLinks refs={[href]} /> · Status unavailable
+                    {key && <DeployStatus item={item} prKey={key} />}
+                  </div>
+                );
+              })}
+              <OutputLinks
+                refs={refs.filter((href) => !pulls.includes(href))}
+              />
+            </section>
+          )}
+          <div className="desk-context">
+            {origin.kind !== 'PR' && (
+              <RelatedWork
+                repos={watchedRepos}
+                repository={repository}
+                kind={origin.kind}
+                id={origin.id}
+                title={title}
+                message={item?.runs.at(-1)?.result?.message}
+                // A finished task's own actions offer the follow-up.
+                retired={
+                  origin.kind === 'task' && item?.state === 'done' && !!actions
+                }
+              />
             )}
           </div>
-        )
-      )}
-      {!compactPull && (
-        <div className="desk-actions" data-question={!!question}>
-          {!question && (
-            <strong>
-              {focusedPull?.pr.mergedAt
-                ? 'Pull request #' + focusedPull.anchor.number + ' merged'
-                : label}
-            </strong>
-          )}
-          {actions}
-          {(multipleRounds || (refs.length > 0 && !!item?.runs.length)) && (
-            <nav className="desk-jumps" aria-label="Within this task">
-              <a href="#conversation-start">Request</a>
-              {multipleRounds && <a href="#latest-turn">Latest turn</a>}
-              {refs.length > 0 && <a href="#task-outputs">Progress</a>}
-            </nav>
-          )}
-        </div>
-      )}
-      {question && conversation}
-      {refs.length > 0 && (
-        <section
-          id="task-outputs"
-          aria-labelledby="task-progress-heading"
-          className="desk-outputs"
+        </TaskStatus>
+        <ConversationPosition
+          key={origin.kind + ':' + origin.id}
+          task={origin.kind + ':' + origin.id}
+          enterLatest={Boolean(multipleRounds) && !attention && !question}
         >
-          <h3 id="task-progress-heading">Progress</h3>
-          {pulls.map((href, index) => {
-            const pull = deliveries[index];
-            const key = pullRequest(href);
-            return pull ? (
-              <Delivery
-                key={href}
-                reply={
-                  compactPull && focusedPull === pull ? actions : undefined
-                }
-                focus={origin.id}
-                work={item}
-                pull={pull}
-                watchedRepos={watchedRepos}
-                featured={featured === pull}
-              />
-            ) : (
-              <div key={href}>
-                <OutputLinks refs={[href]} /> · Status unavailable
-                {key && <DeployStatus item={item} prKey={key} />}
-              </div>
-            );
-          })}
-          <OutputLinks refs={refs.filter((href) => !pulls.includes(href))} />
-        </section>
-      )}
-      <div className="desk-context">
-        {origin.kind !== 'PR' && (
-          <RelatedWork
-            repos={watchedRepos}
-            repository={repository}
-            kind={origin.kind}
-            id={origin.id}
-            title={title}
-            message={item?.runs.at(-1)?.result?.message}
-            // A finished task's own actions offer the follow-up.
-            retired={
-              origin.kind === 'task' && item?.state === 'done' && !!actions
-            }
-          />
-        )}
+          {conversation}
+        </ConversationPosition>
       </div>
-      {!question && conversation}
     </section>
   );
 }

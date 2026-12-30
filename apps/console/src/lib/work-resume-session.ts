@@ -8,6 +8,7 @@ import {
 } from '@agent-lcars/orchestrator';
 import {
   HARNESS_TRANSCRIPT,
+  isTranscriptArchiveEnding,
   parentSessionIdOf,
   type SessionDoc,
 } from '@agent-lcars/telemetry';
@@ -22,13 +23,23 @@ function resumableAgentFor(pipeline: string): string | undefined {
 /**
  * OpenCode and Antigravity require an explicit resume URI. An OpenCode
  * transcript alone may be a metadata-only fallback, and Antigravity cannot
- * open a conversation without its database.
+ * open a conversation without its database. An archived transcript that was
+ * deleted or is about to expire cannot be resumed.
  */
-export function resumeUriFor(doc: SessionDoc): string | undefined {
+export function resumeUriFor(
+  doc: SessionDoc,
+  now = new Date(),
+): string | undefined {
   if (doc.source !== 'issue-agent' || doc.transcriptGcsUri === undefined) {
     return undefined;
   }
   if (parentSessionIdOf(doc) !== undefined) {
+    return undefined;
+  }
+  if (
+    doc.transcriptArchive &&
+    isTranscriptArchiveEnding(doc.transcriptArchive, now)
+  ) {
     return undefined;
   }
   if (doc.agent === 'opencode' || doc.agent === 'antigravity') {

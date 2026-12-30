@@ -36,11 +36,10 @@ import {
 import { type Pipeline, type PrimaryAction } from '../lib/primary-action';
 import {
   agentIntegration,
-  matchingAgentPipelines,
+  replyOptions,
   repoDisplayName,
   repoItemKey,
   repoKey,
-  selectedReplyPipeline,
   supportedAgentPipelines,
 } from '../lib/watched-repo';
 import {
@@ -51,8 +50,9 @@ import {
   replyToItem,
 } from './actions';
 import { githubIssueUrl } from './format';
-import { HumanDecisionButtons } from './human-decision-buttons';
+import { HumanAsk, HumanDecisionButtons } from './human-decision-buttons';
 import { HumanNeededSummary } from './human-needed-summary';
+import { githubReplyLabels } from './item/github-reply';
 import { ActionItemSummary } from './item/item-summary';
 import { ItemOverflowMenu } from './item-overflow-menu';
 import { NewSessionCheckbox } from './new-session-checkbox';
@@ -69,7 +69,7 @@ import { RetriggerButton } from './retrigger-button';
 import { RetryReplyDispatch } from './retry-reply-dispatch';
 import { TakeoverCommand } from './takeover-command';
 import { UnstickPrsButton } from './unstick-prs-button';
-import { AgentForm, openQuestion, useAgentQuestion } from './work/agent-form';
+import { AgentForm, useAgentQuestion } from './work/agent-form';
 
 // SegmentedControl needs a real value for "no agent" - it has no empty
 // state - so the sentinel stands in for `undefined` at the control boundary
@@ -248,15 +248,13 @@ export function ActionItemCard({
   variant?: 'card' | 'workspace';
   onReplyDraftChange?: (hasDraft: boolean) => void;
 }) {
-  const asked = openQuestion(
-    useAgentQuestion(
-      repoItemKey(item.repo, item.number),
-      item.actionTypes.includes('needs-human') ? item.decisionRunId : undefined,
-    ),
+  const { asked, unknown, notice } = useAgentQuestion(
+    repoItemKey(item.repo, item.number),
+    item.actionTypes.includes('needs-human') ? item.decisionRunId : undefined,
   );
   const handoff = issueHumanDecision(item);
   // The question itself takes the place of the choices in the handoff.
-  const decision = asked ? undefined : handoff;
+  const decision = unknown || asked ? undefined : handoff;
   const [answeredDecision, setAnsweredDecision] = useState<string>();
   const answeringDecision = useRef(false);
   const [expanded, setExpanded] = useState(false);
@@ -267,7 +265,7 @@ export function ActionItemCard({
   const [replyRetry, setReplyRetry] =
     useState<Extract<ReplyResult, { ok: true }>['retry']>();
   // The reply input renders already open when replying IS the task; on
-  // other cards it stays behind a "Reply…" toggle.
+  // other cards it stays behind a "Reply on GitHub" toggle.
   const [replyOpen, setReplyOpen] = useState(primaryAction?.kind === 'reply');
   const [error, setError] = useState<string | undefined>();
   // Which agent this one reply should hand an unassigned item to. Undefined
@@ -322,26 +320,8 @@ export function ActionItemCard({
     setLocalAgentPipeline(supportedAgentPipelines(item.repo)[0]);
   }
 
-  // No current canonical assignment means a plain human reply. This matters
-  // for watched repos with no agent integration and preserves review:* PR
-  // assignments alongside ordinary agent:* work.
-  const pipeline = selectedReplyPipeline(item.repo, item.labels, item.kind);
-  const replyMention = pipeline
-    ? agentIntegration(item.repo, pipeline)?.replyTrigger
-    : undefined;
-  // An unassigned issue or PR can be handed to any supported pipeline, the
-  // same "zero agent labels means never assigned" rule item-overflow-menu.tsx
-  // applies to its Assign actions. Offering the choice here is what keeps a
-  // `status:needs-human` item, or a PR whose checks fail after its review -
-  // both prescribe `reply` - from being a dead end (#1869). The server
-  // decides whether the choice can take the reply (an already-admitted item
-  // only takes its own agent). Two or more agent labels is contradictory
-  // state with no implicit precedence, so no choice is offered there either.
-  const replyTargets =
-    pipeline === undefined &&
-    matchingAgentPipelines(item.repo, item.labels).length === 0
-      ? supportedAgentPipelines(item.repo)
-      : [];
+  const { assigned: pipeline, targets: replyTargets } = replyOptions(item);
+  const replyLabels = githubReplyLabels(item, pipeline ?? chosenReplyTarget);
   // Every pipeline the console understands, regardless of this item's
   // existing assignment - a maintainer can take an already-assigned item on
   // locally too, since doing so touches nothing on GitHub.
@@ -757,12 +737,16 @@ export function ActionItemCard({
           </Text>
         )}
 
-        {asked && <AgentForm view={asked} disabled={!ready} />}
-        {decision && (
-          <Text size="sm" fw={600} aria-label="Human ask">
-            {decision.ask}
-          </Text>
+        {asked ? (
+          <AgentForm
+            notice={notice}
+            view={asked}
+            disabled={unknown || !ready}
+          />
+        ) : (
+          notice
         )}
+        {decision && <HumanAsk ask={decision.ask} />}
         {decision && (
           <HumanDecisionButtons
             decision={decision}
@@ -772,7 +756,7 @@ export function ActionItemCard({
             onChoose={choose}
           />
         )}
-        {!asked && !decision && decisionSummary && (
+        {!unknown && !asked && !decision && decisionSummary && (
           <Text size="sm" aria-label="Inbox summary">
             {decisionSummary}
           </Text>
@@ -812,13 +796,16 @@ export function ActionItemCard({
             mt={4}
             className={workspace ? 'decision-card__reply' : undefined}
           >
+            <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+              {replyLabels.instruction}
+            </Text>
             {replyTargets.length > 0 && (
               <Stack gap={4}>
                 {/* Governs what the Reply button below does, so it reads
                     before that button, not after it - the reverse order
                     read as an unrelated control. */}
                 <Text size="xs" c="dimmed">
-                  Reply, handing off to:
+                  Hand off after posting
                 </Text>
                 <SegmentedControl
                   size="xs"
@@ -850,14 +837,12 @@ export function ActionItemCard({
                 disabled={isPending}
               />
             )}
-            <Group gap="sm" wrap="nowrap">
+            <Group gap="sm" align="end">
               <TextInput
+                label={replyLabels.inputLabel}
                 value={replyBody}
                 onChange={(e) => setReplyBody(e.currentTarget.value)}
                 onKeyDown={handleReplyKeyDown}
-                placeholder={
-                  replyMention ? `Reply with ${replyMention}…` : 'Reply…'
-                }
                 // The reply field is conditionally mounted after an explicit
                 // user action, so focusing it is intentional here.
                 // eslint-disable-next-line jsx-a11y/no-autofocus
@@ -869,7 +854,7 @@ export function ActionItemCard({
                 disabled={isPending || !replyBody.trim()}
                 onClick={handleReply}
               >
-                {chosenReplyTarget ? 'Reply & dispatch' : 'Reply'}
+                {replyLabels.submitLabel}
               </Button>
             </Group>
           </Stack>
@@ -965,7 +950,7 @@ export function ActionItemCard({
               onClick={() => setReplyOpen(true)}
               disabled={isPending}
             >
-              Reply…
+              {replyLabels.title}
             </Button>
           )}
           {item.kind === 'issue' && pipeline && (

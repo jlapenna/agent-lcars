@@ -42,9 +42,15 @@ The receipt feeds Factory Performance and regression capture.
 
 A prior marked change request with a failed criterion followed by a
 different approved merged revision qualifies for automatic regression
-capture. Reuse the manual case identity and spec. Check existing coverage,
-reproduce before and after, and submit only a minimal redacted test or
-skill evaluation for normal review. Reserve factory/ for generated branches
+capture. Reuse the manual case identity and spec. Before setting up a
+reproduction, match each correction to existing and pending tests or skill
+evaluations. When merged assertions cover every correction and passing
+evidence applies to those cases at the reviewed head, cite the revision,
+cases and results in a no-op. No replay on the defective revision is needed
+for that outcome. Investigate uncertain coverage and avoid duplicating
+pending work. For each uncovered case, demonstrate failure before and
+success after the fix before proposing a minimal redacted test or skill
+evaluation for normal review. Reserve factory/ for generated branches
 to prevent follow-up chains. No review prose is copied into Work requests.
 
 Use the unique scheduler grant with live pipeline and repository policy.

@@ -5,6 +5,7 @@ import { FirestoreStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { workflowViewSchema } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 import { afterEach, expect, it, vi } from 'vitest';
+import { parse, stringify } from 'yaml';
 
 import { jobKey, parseJobDefinition } from './repository-job-definition';
 import { validateJobResult } from './repository-job-result';
@@ -299,7 +300,27 @@ it('pins all four domains in the weekly spec drift job', () => {
     timezone: 'America/Los_Angeles',
   });
   expect(job.result.contract).toBe('report-v1');
+  expect(job.execution).toMatchObject({
+    agent: { pool: 'proprietary' },
+    profile: 'job-artifacts',
+  });
 });
+it('keeps the fixed Codex audit binding and rejects the broader pool', () => {
+  function select(agent: unknown) {
+    const manifest = parse(auditManifest);
+    manifest.execution.agent = agent;
+    return parseJobDefinition(
+      repository,
+      'b'.repeat(40),
+      'spec-drift',
+      stringify(manifest),
+      inventory,
+    );
+  }
+  expect(select('codex').job.execution).toMatchObject({ harness: 'codex' });
+  expect(() => select({ pool: 'any' })).toThrow(/not authorized/u);
+});
+
 it('refuses a scheduled audit outside the approved binding', () => {
   for (const [repo, job] of [
     ['other/repo', 'spec-drift'],
@@ -373,6 +394,13 @@ it.skipIf(!emulatorHost)(
         refreshedAt: now.toISOString(),
       };
       await store.mutate(id, undefined, () => ({ job }));
+      const missingCodex = new RepositoryJobs({
+        ...jobs.deps,
+        granted: (_principal, _repo, pipeline) => pipeline !== 'codex',
+      });
+      expect(() => missingCodex.authorize(audit, owner)).toThrow(
+        /No authorized agent/,
+      );
       const occurrence = await jobs.admit(
         id,
         now.toISOString(),
@@ -382,6 +410,7 @@ it.skipIf(!emulatorHost)(
       );
       const active = (await store.list())[0]!;
       const [run] = await native.listRuns({ workId: occurrence.workId });
+      expect(run?.pipeline).toBe('claude');
       await orchestrator.report(run!.runId, {
         ok: true,
         summary: 'report',

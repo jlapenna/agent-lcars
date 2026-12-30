@@ -11,7 +11,7 @@ import {
 } from 'react';
 
 import { humanDecisionFromHandoff, humanDecisionReply } from '../lib/human-ask';
-import { HumanDecisionButtons } from './human-decision-buttons';
+import { HumanAsk, HumanDecisionButtons } from './human-decision-buttons';
 import { HumanNeededSummary } from './human-needed-summary';
 import {
   nativeCardText,
@@ -19,10 +19,11 @@ import {
   type NativeDecisionCard,
 } from './inbox-card';
 import { WorkItemSummary } from './item/item-summary';
+import { LazyConsoleMarkdown } from './lazy-console-markdown';
 import { NewSessionCheckbox } from './new-session-checkbox';
 import { RelativeTime } from './relative-time';
 import { replyAdmissionMessage } from './reply-admission-message';
-import { AgentForm, openQuestion, useAgentQuestion } from './work/agent-form';
+import { AgentForm, useAgentQuestion } from './work/agent-form';
 import type { ReplyAction } from './work/work-actions';
 
 export function NativeDecisionDetail({
@@ -48,7 +49,7 @@ export function NativeDecisionDetail({
       ? humanDecisionFromHandoff(nativeCardText(card))
       : undefined;
   const parkedRunId = parked ? work.runs.at(-1)?.runId : undefined;
-  const question = useAgentQuestion(
+  const { view, asked, unknown, notice } = useAgentQuestion(
     work.anchor.workId,
     card.waitingOnEvent ? undefined : parkedRunId,
   );
@@ -57,9 +58,10 @@ export function NativeDecisionDetail({
   const [fresh, setFresh] = useState(false);
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState<string>();
-  // The open question is the decision, so it comes before the agent's context.
-  const asked = draftOnly ? undefined : openQuestion(question);
   const [pending, startTransition] = useTransition();
+  // A previous read for this round keeps the editor mounted during live
+  // refreshes. Only a successful current read permits submission.
+  const showEditor = replyToWorkItem && (canReply || text || pending);
   const notifyDraft = useEffectEvent((hasDraft: boolean) =>
     onReplyDraftChange?.(hasDraft),
   );
@@ -130,12 +132,18 @@ export function NativeDecisionDetail({
           </Text>
         )}
       {decision && decision.ask !== asked?.form?.prompt && (
-        <Text size="sm" fw={600} aria-label="Human ask">
-          {decision.ask}
-        </Text>
+        <HumanAsk ask={decision.ask} />
       )}
-      {asked && <AgentForm view={asked} disabled={!canReply} />}
-      {!asked && decision && parkedRunId && (
+      {asked ? (
+        <AgentForm
+          notice={notice}
+          view={asked}
+          disabled={unknown || !canReply}
+        />
+      ) : (
+        notice
+      )}
+      {!unknown && !asked && decision && parkedRunId && (
         <HumanDecisionButtons
           decision={decision}
           disabled={
@@ -167,13 +175,13 @@ export function NativeDecisionDetail({
       {!draftOnly && nativeCardText(card) && (
         <div className="conversation decision-body">
           {card.question ?? (
-            <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            <LazyConsoleMarkdown hideImages>
               {nativeCardText(card)}
-            </Text>
+            </LazyConsoleMarkdown>
           )}
         </div>
       )}
-      {asked ? null : replyToWorkItem && (canReply || text || pending) ? (
+      {asked || (showEditor && unknown && !view) ? null : showEditor ? (
         <>
           <Textarea
             style={{ width: '100%' }}
@@ -193,12 +201,12 @@ export function NativeDecisionDetail({
           <NewSessionCheckbox
             checked={fresh}
             onChange={setFresh}
-            disabled={!canReply || pending}
+            disabled={unknown || !canReply || pending}
           />
           <Button
             onClick={() => reply(text)}
             loading={pending}
-            disabled={!canReply || pending || !text.trim()}
+            disabled={unknown || !canReply || pending || !text.trim()}
           >
             Reply
           </Button>

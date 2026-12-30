@@ -104,10 +104,7 @@ describe('artifacts contract', () => {
 
       const uri =
         'lcars://artifact/outline/11111111-2222-3333-4444-555555555555';
-      const id = artifactRecordId(s1, uri);
-      expect(id).toMatch(/^[0-9a-f]{64}$/u);
-      expect(id).toBe(artifactRecordId(s1, uri));
-      expect(id).not.toBe(artifactRecordId(w1, uri));
+      expect(artifactRecordId(uri)).toMatch(/^[0-9a-f]{64}$/u);
     });
   });
 
@@ -160,7 +157,7 @@ describe('artifacts contract', () => {
       const owner = { kind: 'session' as const, host: 'pike', sessionId: 's1' };
       const uri = 'lcars://artifact/outline/doc-1';
       const record = {
-        id: artifactRecordId(owner, uri),
+        id: artifactRecordId(uri),
         uri,
         provider: 'outline',
         externalId: 'doc-1',
@@ -173,6 +170,7 @@ describe('artifacts contract', () => {
         totalFiles: 1,
         files: [{ name: 'a.png', sha256: SHA_B }],
         owner,
+        usedBy: [ownerIdentityKey(owner)],
         source: 'cli' as const,
         createdAt: '2026-12-23T00:00:00.000Z',
         updatedAt: '2026-12-23T00:00:00.000Z',

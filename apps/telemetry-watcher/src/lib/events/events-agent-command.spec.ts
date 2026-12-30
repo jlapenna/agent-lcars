@@ -1,3 +1,7 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import type { InboundDelivery } from './delivery-agent';
@@ -344,6 +348,30 @@ describe('executeEventsAgentCommand', () => {
     ).toEqual({ ok: true, subscriptions: [] });
     expect(p.forwarder.list).toHaveBeenCalledWith('s1');
     expect(p.out.join('')).toContain('"msg":"local request"');
+  });
+
+  it('stops normally once its bundle is replaced', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-bundle-'));
+    const bundlePath = path.join(dir, 'lcars.cjs');
+    fs.writeFileSync(bundlePath, 'old');
+    vi.useFakeTimers();
+    try {
+      const p = proc();
+      const exit = executeEventsAgentCommand(['events', 'agent'], {
+        ...p.value,
+        bundlePath,
+        stopSignal: () => new Promise(() => undefined),
+      });
+      await vi.advanceTimersByTimeAsync(HEALTH_TICK_MS);
+      fs.writeFileSync(bundlePath, 'newer');
+      await vi.advanceTimersByTimeAsync(2 * HEALTH_TICK_MS);
+      expect(await exit).toBe(0);
+      expect(p.out.join('')).toContain('"reason":"upgraded"');
+      expect(p.socketClose).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      fs.rmSync(dir, { recursive: true });
+    }
   });
 
   it('exits 1 when the socket cannot be opened', async () => {

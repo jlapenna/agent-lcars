@@ -37,7 +37,8 @@ function subject(
             ({ workId: over.occurrenceWork ?? workId }) as JobOccurrence,
         },
       },
-      authorizeOccurrence: () => {
+      authorizeOccurrence: (_occurrence: JobOccurrence, pipeline: string) => {
+        if (pipeline !== run.pipeline) throw new Error('Wrong provider');
         if (over.revoked) throw new Error('Reserved execution profile changed');
         return { name: 'lcars-admin' };
       },
@@ -53,6 +54,10 @@ it('names the authorized profile of a live job run', async () => {
 
 it.each([
   ['another token', { token: 'wrong' }],
+  [
+    'an agent with a job id',
+    { run: { pipeline: 'claw-default' } as Partial<Run> },
+  ],
   ['a finished run', { run: { state: 'finished' } as Partial<Run> }],
   ['an expired lease', { now: '2026-12-27T02:00:00Z' }],
   ['a run that is not a job', { run: { params: {} } }],

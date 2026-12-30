@@ -33,7 +33,7 @@ it('keeps earlier replies in order and shows the latest update as safe Markdown'
     {
       role: 'user',
       anchor: '#turn=snap.2.0123456789abcdef01234567',
-      text: '{"question":"Which format?","values":{"format":"Quick checklist"}}',
+      text: '{"question":"**Which format?**","values":{"format":"Quick checklist"}}',
     },
     {
       role: 'assistant',
@@ -50,7 +50,7 @@ it('keeps earlier replies in order and shows the latest update as safe Markdown'
     'href',
     '/sessions/session#turn=snap.2.0123456789abcdef01234567',
   );
-  expect(screen.getByText('Which format?')).toBeVisible();
+  expect(screen.getByText('Which format?').tagName).toBe('STRONG');
   expect(screen.getByText('Quick checklist')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Open session' })).toHaveAttribute(
     'href',
@@ -80,3 +80,31 @@ it('keeps the answer on the card once while preserving prior context', async () 
   );
   expect(screen.queryByText('Already shown.')).toBeNull();
 });
+
+it('shows typed form answers in the shared Inbox and Sessions preview', async () => {
+  const { container } = preview([
+    {
+      role: 'user',
+      text: JSON.stringify({
+        question: '**Release?**',
+        action: 'approve_plan',
+        values: { keepAudit: false, count: 0, regions: ['West', 'East'] },
+      }),
+    },
+  ]);
+  expect(await screen.findByText('Release?')).toBeVisible();
+  expect(screen.getByText('Approve plan')).toBeVisible();
+  expect(screen.getByText('Keep Audit')).toBeVisible();
+  expect(screen.getByText('No')).toBeVisible();
+  expect(screen.getByText('0')).toBeVisible();
+  expect(screen.getByText('West, East')).toBeVisible();
+  expect(container.textContent).not.toContain('"values"');
+});
+
+it.each(['{"count":2}', '{"question":"Choose?","values":{},"authored":true}'])(
+  'preserves unrelated user JSON in previews: %s',
+  async (text) => {
+    preview([{ role: 'user', text }]);
+    expect(await screen.findByText(text)).toBeVisible();
+  },
+);

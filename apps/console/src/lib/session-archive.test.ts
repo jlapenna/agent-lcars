@@ -220,6 +220,30 @@ describe('parseSessionArchiveQuery', () => {
 });
 
 describe('toSessionRow', () => {
+  it('says whether the archive holds the transcript', () => {
+    const now = '2026-12-30T00:00:00.000Z';
+    const transcript = (transcriptArchive?: SessionDoc['transcriptArchive']) =>
+      toSessionRow(cliDoc(transcriptArchive ? { transcriptArchive } : {}), now)
+        .transcript;
+    const until = (expiresAt: string) =>
+      ({
+        status: 'available',
+        mainFile: 'gs://b/m',
+        folder: 'gs://b/f/',
+        bytes: 1,
+        sourceBytes: 1,
+        uploadedAt: now,
+        expiresAt,
+      }) as const;
+    expect(transcript()).toBeUndefined();
+    expect(transcript({ status: 'deleted' })).toEqual({ status: 'deleted' });
+    expect(transcript(until(now))).toEqual({ status: 'expired' });
+    expect(transcript(until('2027-01-01T00:00:00.000Z'))).toEqual({
+      status: 'available',
+      expiresAt: '2027-01-01T00:00:00.000Z',
+    });
+  });
+
   const now = '2026-07-10T10:10:00.000Z';
 
   it('builds a CLI session row with host and no issue/run fields', () => {
@@ -354,6 +378,21 @@ describe('toSessionRow', () => {
 
 describe('getSessionArchive', () => {
   afterEach(() => vi.resetAllMocks());
+
+  it('narrows to one host, or to the runners', async () => {
+    const pike = cliDoc({ sessionId: 'local', host: 'pike' });
+    (listSessionDocs as Mock).mockResolvedValue([
+      pike,
+      agentDoc({ sessionId: 'fleet' }),
+    ]);
+    const ids = async (host: string) =>
+      (await getSessionArchive({ days: 1, host })).rows.map(
+        ({ sessionId }) => sessionId,
+      );
+
+    expect(await ids('pike')).toEqual(['local']);
+    expect(await ids('runner')).toEqual(['fleet']);
+  });
 
   it('pushes source/issue filters into Firestore for a window wider than the synced one', async () => {
     (listSessionDocs as Mock).mockResolvedValue([]);

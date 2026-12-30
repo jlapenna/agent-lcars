@@ -1,8 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import { parse } from 'yaml';
 import { z } from 'zod';
+
+import { jobPoolTarget } from './job-agent-pool';
 
 /** The jobs LCARS ships (docs/repository-jobs.md#built-in-jobs). The Console
  * runs from its own directory; tests may run from the workspace root. */
@@ -21,29 +24,47 @@ export function builtinJobNames(): string[] {
   return readdirSync(directory()).sort();
 }
 
-/** What a repository may write beside `uses`. The expanded job is validated
- * whole by the caller, so overrides are not checked here. */
+// Normalize legacy overrides before merging them into a built-in.
+const pipeline = z.enum(DISPATCH_PIPELINES);
+const overrides = z
+  .strictObject({
+    profile: z.unknown(),
+    timeout: z.unknown(),
+    maxAttempts: z.unknown(),
+  })
+  .partial();
 const useSchema = z.strictObject({
   version: z.literal(1),
   uses: z.string(),
   description: z.unknown().optional(),
   triggers: z.unknown().optional(),
   execution: z
-    .strictObject({
-      harness: z.unknown(),
-      fallbackHarnesses: z.unknown(),
-      profile: z.unknown(),
-      timeout: z.unknown(),
-      maxAttempts: z.unknown(),
-    })
-    .partial()
+    .union([
+      overrides.extend({ agent: jobPoolTarget }),
+      overrides.extend({
+        agent: pipeline.optional(),
+        fallbackAgents: z.array(pipeline).optional(),
+      }),
+      overrides
+        .extend({
+          harness: pipeline.optional(),
+          fallbackHarnesses: z.array(pipeline).optional(),
+        })
+        .transform(({ harness, fallbackHarnesses, ...rest }) => ({
+          ...rest,
+          ...(harness === undefined ? {} : { agent: harness }),
+          ...(fallbackHarnesses === undefined
+            ? {}
+            : { fallbackAgents: fallbackHarnesses }),
+        })),
+    ])
     .optional(),
   with: z.record(z.string(), z.string()).default({}),
 });
 
 /** The parts of a built-in's own manifest that expansion reads. */
 interface BuiltinManifest {
-  execution: { harness: string; fallbackHarnesses?: string[] };
+  execution: { agent: string | z.infer<typeof jobPoolTarget> };
   parameters?: { key: string; requirement: string; default?: string }[];
 }
 
@@ -83,9 +104,13 @@ export function expandBuiltinJob(
       );
     return parameter;
   });
-  const fallbackHarnesses = base.execution.fallbackHarnesses?.filter(
-    (harness) => harness !== use.execution?.harness,
-  );
+  // These jobs used Codex before pools. A list-only override (even [])
+  // still targets that primary with exactly the supplied alternatives.
+  const legacyCodex =
+    use.execution &&
+    'fallbackAgents' in use.execution &&
+    use.execution.agent === undefined &&
+    ['ci-times', 'dev-speed', 'session-review'].includes(use.uses);
   return {
     name: use.uses,
     manifest: text,
@@ -98,7 +123,7 @@ export function expandBuiltinJob(
       ...(use.triggers === undefined ? {} : { triggers: use.triggers }),
       execution: {
         ...base.execution,
-        ...(fallbackHarnesses ? { fallbackHarnesses } : {}),
+        ...(legacyCodex ? { agent: 'codex' } : {}),
         ...use.execution,
       },
       parameters,

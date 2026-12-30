@@ -35,6 +35,7 @@ function outlineFixture() {
     wasRouted: vi.fn(async () => false),
     markRouted: vi.fn(async () => undefined),
     saveNotice: vi.fn(async () => undefined),
+    receivedAt: vi.fn(async () => Date.now()),
     notice: vi.fn(async () => undefined),
     document: vi.fn(async (id) => documents.get(id)),
     observe: vi.fn(async (id, agentCreated) => {
@@ -327,11 +328,22 @@ describe('deliveryHost', () => {
 
 describe('sessionLiveOnHost', () => {
   it('accepts a live or idle CLI session reported by the host', () => {
-    expect(sessionLiveOnHost(cliSession('a'), 'pike', NOW)).toBe(true);
+    expect(sessionLiveOnHost(cliSession('a'), 'pike')).toBe(true);
     expect(
-      sessionLiveOnHost(cliSession('a', { liveness: 'idle' }), 'pike', NOW),
+      sessionLiveOnHost(cliSession('a', { liveness: 'idle' }), 'pike'),
     ).toBe(true);
   });
+
+  it.each(['live', 'idle'] as const)(
+    'accepts a %s session that has been quiet for days: only a recorded end ends it',
+    (liveness) => {
+      const doc = cliSession('a', {
+        liveness,
+        lastActivityAt: '2026-11-20T09:00:00.000Z',
+      });
+      expect(sessionLiveOnHost(doc, 'pike')).toBe(true);
+    },
+  );
 
   it.each([
     ['missing', undefined],
@@ -340,15 +352,11 @@ describe('sessionLiveOnHost', () => {
     ['ended', cliSession('a', { liveness: 'ended' })],
     ['stale', cliSession('a', { liveness: 'stale' })],
     [
-      'quiet for hours with no observation',
-      cliSession('a', { lastActivityAt: '2026-11-25T09:00:00.000Z' }),
-    ],
-    [
       'a dispatched run',
       { ...cliSession('a'), source: 'issue-agent' } as unknown as SessionDoc,
     ],
   ])('refuses a session that is %s', (_label, doc) => {
-    expect(sessionLiveOnHost(doc, 'pike', NOW)).toBe(false);
+    expect(sessionLiveOnHost(doc, 'pike')).toBe(false);
   });
 });
 
@@ -871,6 +879,26 @@ describe('a dispatched run subscribing its Work (#3570)', () => {
     expect(ctx.store.documents.size).toBe(1);
   });
 
+  it('refuses a watch on the session of a run, which reports no events', async () => {
+    const ctx = runContext();
+    ctx.getSessionDoc = async (id) =>
+      ({
+        ...cliSession(id),
+        source: id === 'run-session' ? 'issue-agent' : 'cli',
+      }) as SessionDoc;
+    const refused = await subscribe(ctx, {
+      runId: RUN_ID,
+      key: 'lcars:session:run-session',
+    });
+    expect(refused.status).toBe(403);
+    expect(refused.json['message']).toContain('watch its pull request');
+    expect(ctx.store.documents.size).toBe(0);
+    expect(
+      (await subscribe(ctx, { runId: RUN_ID, key: 'lcars:session:cli' }))
+        .status,
+    ).toBe(201);
+  });
+
   it('refuses terminal delivery in a Work subscription URI', async () => {
     const result = await subscribe(runContext(), {
       runId: RUN_ID,
@@ -1318,27 +1346,23 @@ describe('host GitHub preview admission', () => {
     expect(await ctx.store.countForSession('session-a')).toBe(1);
   });
 
-  it.each([
-    'comment',
-    'thread',
-    'threads-resolved',
-    'pushed',
-    'auto-merge',
-    'behind',
-  ])('refuses unsupported preview kind %s', async (kind) => {
-    const ctx = context();
-    expect(
-      (
-        await subscribe(ctx, {
-          sessionId: 'session-a',
-          key: 'github:pr:outside/upstream#1',
-          kinds: [kind],
-          githubStream: true,
-        })
-      ).status,
-    ).toBe(403);
-    expect(await ctx.store.countForSession('session-a')).toBe(0);
-  });
+  it.each(['thread', 'threads-resolved', 'pushed', 'auto-merge', 'behind'])(
+    'refuses unsupported preview kind %s',
+    async (kind) => {
+      const ctx = context();
+      expect(
+        (
+          await subscribe(ctx, {
+            sessionId: 'session-a',
+            key: 'github:pr:outside/upstream#1',
+            kinds: [kind],
+            githubStream: true,
+          })
+        ).status,
+      ).toBe(403);
+      expect(await ctx.store.countForSession('session-a')).toBe(0);
+    },
+  );
 
   it('fits the attention preset to the kinds a preview stream supports', async () => {
     const ctx = context();
@@ -1356,6 +1380,7 @@ describe('host GitHub preview admission', () => {
       kinds: [
         'review:changes_requested',
         'review:commented',
+        'comment',
         'checks-finished:failed',
         'conflict',
         'ready-to-merge',
@@ -1422,6 +1447,7 @@ describe('host GitHub preview admission', () => {
     expect(routeGithubEvent).toHaveBeenCalledWith(
       { ...event, link: 'https://github.com/outside/upstream/pull/1' },
       'pike',
+      undefined,
     );
     for (const key of [
       'github:pr:jlapenna/homelab#1',
@@ -1442,6 +1468,39 @@ describe('host GitHub preview admission', () => {
       ).toBe(403);
     }
     expect(routeGithubEvent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('comment receipts on host GitHub events', () => {
+  it('passes the comment ID to routing and asks for another report while a write is pending', async () => {
+    const routeGithubEvent = vi.fn(async () => ({
+      eventId: 'preview1',
+      deliveries: [{ outcome: 'published' }, { outcome: 'receipt-pending' }],
+    }));
+    const response = await call(
+      context({ routeGithubEvent }),
+      'POST',
+      '/events/github',
+      {
+        event: {
+          id: 'preview1',
+          key: 'github:pr:outside/upstream#1',
+          kind: 'comment',
+          occurredAt: NOW.toISOString(),
+        },
+        createdCommentId: '7',
+      },
+    );
+    expect(response?.json).toEqual({
+      eventId: 'preview1',
+      delivered: 1,
+      receiptPending: true,
+    });
+    expect(routeGithubEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'comment' }),
+      'pike',
+      '7',
+    );
   });
 });
 

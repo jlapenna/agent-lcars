@@ -16,7 +16,7 @@ export function scheduleFollowUp(
   job: CatalogJob,
   occurrence: JobOccurrence,
   jobs: {
-    authorizeOccurrence(occurrence: JobOccurrence): unknown;
+    authorizeOccurrence(occurrence: JobOccurrence, pipeline?: string): unknown;
     deps: {
       automationPrincipal?: () => string | undefined;
       granted(principal: string, repo: string, pipeline: string): boolean;
@@ -24,6 +24,7 @@ export function scheduleFollowUp(
     };
   },
   previous?: JobOccurrence,
+  pipeline?: string,
 ): { workflow?: WorkflowDocument; withheld?: string } {
   const { definition, artifact } = occurrence;
   if (
@@ -88,7 +89,7 @@ export function scheduleFollowUp(
   )
     return { withheld: 'Scheduled repair authority unavailable' };
   try {
-    jobs.authorizeOccurrence(occurrence);
+    jobs.authorizeOccurrence(occurrence, pipeline);
   } catch {
     return { withheld: 'Scheduled execution profile changed or was revoked' };
   }

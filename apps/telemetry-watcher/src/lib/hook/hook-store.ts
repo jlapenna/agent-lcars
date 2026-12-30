@@ -54,9 +54,6 @@ export function hookEventPayload(write: SessionWrite): Record<string, unknown> {
     ...(doc.blocked && {
       blocked: { ...doc.blocked, ask: doc.blocked.ask ?? FieldValue.delete() },
     }),
-    ...(doc.expireAt && {
-      expireAt: Timestamp.fromDate(new Date(doc.expireAt)),
-    }),
     ...Object.fromEntries(
       clearFields.map((field) => [field, FieldValue.delete()]),
     ),
@@ -70,7 +67,8 @@ function parseStored(data: unknown): SessionDoc | undefined {
     string,
     unknown
   >;
-  // Firestore hands TTL fields back as Timestamps; the doc contract is ISO.
+  // Entries written while sessions expired carry a Timestamp; the doc
+  // contract is ISO.
   const expireAt = record['expireAt'];
   if (expireAt instanceof Timestamp) {
     record['expireAt'] = expireAt.toDate().toISOString();

@@ -17,8 +17,9 @@ automatically; an operator disable is a sticky veto.
 `.lcars/jobs/skill-evals/job.yaml` for the time) with `repo-skill-evals` and
 keeps the report and per-skill result as artifacts; it changes nothing.
 
-`spec-drift` runs Wednesday at 09:00 Pacific. A read-only inventory runs on
-Codex with AgY and Claude fallbacks under `job-artifacts`. Scheduled inventories
+`spec-drift` runs Wednesday at 09:00 Pacific. Its read-only inventory uses the
+[proprietary pool](../../docs/repository-jobs.md#named-agents) under
+`job-artifacts` and still requires the Codex grant. Scheduled inventories
 start an [audit workflow](../../docs/workflows.md#reusable-templates) with four
 read-only domain checks, one docs-only PR or no-op, verification and a report.
 Manual runs only refresh the inventory. See Jobs for the inventory and
@@ -35,6 +36,9 @@ one subagent per skill, then one that confirms every finding.
 These files only enable a [built-in job](../../docs/repository-jobs.md#built-in-jobs);
 its prompt is in `apps/console/builtin-jobs/`. Change the shared behavior there
 and this repository's schedule and facts here.
+
+`ci-times`, `session-review` and `dev-speed` use the proprietary pool.
+`hindsight-dream` and `skill-regressions` stay on OpenCode.
 
 | Job                 | Schedule (Pacific)  | Result                                                                         |
 | ------------------- | ------------------- | ------------------------------------------------------------------------------ |

@@ -9,6 +9,9 @@ Part of [Agent dispatch](../lifecycle-systems.md). How Work is admitted, starts,
 2. The orchestrator records the decision atomically and enqueues a
    `dispatch-run` outbox entry. The outbox writes the run to QueueExecutor's
    claimable queue state; it does not dispatch a GitHub Actions workflow.
+   A run created with a [start time](../../libs/work/README.md#start-time) is
+   written with `queue.deferredUntil` set to it, so claims, provider reroutes
+   and queue-age alerts leave the run alone until then.
 3. The QueueExecutor claims that identity, runs the direct-runner bootstrap,
    then reports completion through the Work API run-token route.
 4. A successful worker run must satisfy the native deliverable verifier: an artifact
@@ -24,6 +27,39 @@ Part of [Agent dispatch](../lifecycle-systems.md). How Work is admitted, starts,
    with guarded foreground deletion; admission waits for its owned Pods to
    drain. Expiry alone is not deletion authority. Both perform bounded retry; an exhausted retry budget parks the
    task for manual action.
+
+The five default issue agents use the coding pipelines. Custom
+[GitHub issue agent profiles](../repository-agents.md#github-issue-agent-profiles)
+use native repository-agent admission and report completion. They share the
+issue label conflict check with implementation, then use their own Work
+identity and the existing revision and queue rules.
+
+## Claim order
+
+A free slot finishes open pull requests before it starts new work. Among the
+queued runs a provider can take now, the QueueExecutor's claim picks from the
+first group that has one:
+
+1. **Code reviews**, within their
+   [limits](../code-review-qualification.md#emergency-code-review-stop): two at
+   a time on a provider and four in all.
+2. **Work on an open pull request**: remediation, dependency qualification, an
+   agent label, a reply from GitHub or the Console, or a retry on the pull
+   request. Admission marks these runs `params.pullRequestWork: 'true'`, and
+   their automatic retries, fallbacks and dependency resumes keep the mark.
+3. **Everything else**: new implementation, recipes, summaries and background
+   jobs.
+
+Most reviews take two or three minutes and a coding run can take twenty, so a
+review that starts first costs new work little, while one that waits holds a
+finished pull request. The order only picks the next run: it never stops a
+running one. Reviews can hold at most four of the executor's five slots, so
+one is always left for the other groups.
+
+Inside a group the provider with the fewest runs in progress goes first, then
+the longest wait. That provider's `urgent`, `normal` and `background` runs
+take turns 4:2:1. Urgent new work therefore still waits for reviews and pull
+request work.
 
 ## Pi coding agent
 
@@ -83,7 +119,7 @@ requires an explicit operator choice.
 
 ## Authorized label provider handoff
 
-A sole `agent:*` replacement from the Console administrator allowlist uses
+A sole default coding label replacement from the Console administrator allowlist uses
 `github-work-admission.ts` and the authoritative request transaction. Its signed
 source clock must advance past the latest label request. The transaction reads
 the active attempt, latest attempt and retained physical claims before deciding.

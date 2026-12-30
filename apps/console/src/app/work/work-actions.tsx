@@ -1,8 +1,9 @@
 'use client';
 
-import type { ItemState } from '@agent-lcars/work/derive';
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import type { ItemState, RetryBlocked } from '@agent-lcars/work/derive';
+import { Anchor, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
@@ -33,7 +34,11 @@ export type WorkActionResult = readonly [
   { code: string; message: string; data?: unknown } | null,
   unknown,
 ];
-export type WorkAction = (input: { id: string }) => Promise<WorkActionResult>;
+export type CancelAction = (input: {
+  id: string;
+  runId: string | null;
+  state: ItemState;
+}) => Promise<WorkActionResult>;
 export type RedispatchAction = (input: {
   id: string;
   resume?: boolean;
@@ -80,6 +85,7 @@ export function WorkActions({
   redispatch,
   reply,
   recipe = false,
+  retryBlocked,
   issueBacked = false,
   workspace = false,
   takesReplies = false,
@@ -100,13 +106,15 @@ export function WorkActions({
   label?: string;
   context?: { title: string; message?: string };
   latestRunId?: string;
-  cancel: WorkAction;
+  cancel: CancelAction;
   redispatch?: RedispatchAction;
   /** Optional: Work's `ParkedWorkPanel` renders `WorkActions`
    *  without a reply channel (it has no per-item conversation view to
    *  return to) and keeps its existing Cancel/Retry-only behavior. */
   reply?: WorkDetailReplyAction;
   recipe?: boolean;
+  /** Why the server would refuse a retry; shown in place of the control. */
+  retryBlocked?: RetryBlocked;
   issueBacked?: boolean;
   workspace?: boolean;
   /** The agent at work reads a reply during its current run. */
@@ -122,7 +130,11 @@ export function WorkActions({
   // A new round arriving through live refresh must not reopen an old dialog.
   const [replyFor, setReplyFor] = useState<string>();
   const round = latestRunId ?? id;
-  const [cancelFor, setCancelFor] = useState<string>();
+  const [cancelFor, setCancelFor] = useState<Parameters<CancelAction>[0]>();
+  const confirming =
+    cancelFor?.id === id &&
+    cancelFor.runId === (latestRunId ?? null) &&
+    cancelFor.state === state;
   const [retryFor, setRetryFor] = useState<string>();
   const [freshRetry, setFreshRetry] = useState(false);
   const [fresh, setFresh] = useState(false);
@@ -136,14 +148,21 @@ export function WorkActions({
     steered: boolean;
   }>();
 
-  const question = useAgentQuestion(
+  const {
+    view: question,
+    unknown,
+    asked,
+    notice,
+  } = useAgentQuestion(
     id,
     (showInteraction || Boolean(reply)) && !recipe ? latestRunId : undefined,
   );
   const canCancel = state !== 'done' && state !== 'canceled';
   const canRedispatch =
-    (!question?.form || !!question.answeredBy) &&
+    !unknown &&
+    !asked &&
     !recipe &&
+    !retryBlocked &&
     redispatch !== undefined &&
     (state === 'parked' || state === 'failed');
   // A reply is new information for a stopped item: parked (the agent asked
@@ -152,21 +171,33 @@ export function WorkActions({
   // its run can be steered.
   const live = state === 'running' && takesReplies;
   const canReply =
-    (!question?.form || !!question.answeredBy) &&
+    !unknown &&
+    !asked &&
     !recipe &&
+    retryBlocked !== 'job' &&
     (state === 'parked' || state === 'failed' || state === 'done' || live) &&
     reply !== undefined;
   const hasControls = canCancel || canRedispatch || canReply;
 
+  const blockedNote =
+    (state === 'parked' || state === 'failed') && retryBlocked;
+
   // Canceled items have no controls or admission feedback; read-only or
   // canceled items with a persisted update or form still render it.
-  if (!hasControls && !hasInteractionContent(question)) return null;
+  if (
+    !unknown &&
+    !hasControls &&
+    !blockedNote &&
+    !hasInteractionContent(question)
+  )
+    return null;
 
   const named = (action: string) => (label ? `${action} ${label}` : undefined);
 
   const runCancel = () => {
+    if (!confirming || isPending) return;
     startTransition(async () => {
-      const [err] = await cancel({ id });
+      const [err] = await cancel(cancelFor);
       if (err) {
         showErrorToast(err.message);
         return;
@@ -232,7 +263,7 @@ export function WorkActions({
     });
   };
 
-  const retryFirst = workspace && state === 'failed';
+  const retryFirst = canRedispatch && workspace && state === 'failed';
   const retryButton = canRedispatch && (
     <Button
       size="compact-sm"
@@ -248,7 +279,31 @@ export function WorkActions({
   );
   return (
     <Stack gap="xs">
-      {question && <AgentForm view={question} disabled={reply === undefined} />}
+      {question ? (
+        <AgentForm
+          notice={notice}
+          view={question}
+          disabled={unknown || reply === undefined}
+        />
+      ) : (
+        notice
+      )}
+      {blockedNote === 'job' && (
+        <Text size="sm">
+          This is a run of a repository job, so it can’t be retried or replied
+          to here. Start a new run from{' '}
+          <Anchor component={Link} href="/work/jobs" inherit>
+            Jobs
+          </Anchor>
+          .
+        </Text>
+      )}
+      {blockedNote === 'delivery' && (
+        <Text size="sm">
+          Its pull request is still being delivered, so it can’t be retried.
+          Reply with what to change instead.
+        </Text>
+      )}
       {hasControls &&
         admission?.id === id &&
         admission.runId === latestRunId && (
@@ -284,14 +339,17 @@ export function WorkActions({
           )}
         </ReplyDialog>
       )}
-      {workspace && canCancel && (
+      {canCancel && (
         <Modal
           title="Cancel work?"
-          opened={cancelFor === round}
+          opened={confirming}
+          closeButtonProps={{ 'aria-label': 'Close', disabled: isPending }}
+          closeOnEscape={!isPending}
+          closeOnClickOutside={!isPending}
           onClose={() => setCancelFor(undefined)}
         >
           <Stack>
-            <Text>{context?.title}</Text>
+            <Text>{context?.title || label || id}</Text>
             <Text>Stop this task and keep its conversation in Results.</Text>
             <Group justify="flex-end">
               <Button
@@ -369,8 +427,10 @@ export function WorkActions({
               aria-label={named('Cancel')}
               disabled={isPending}
               loading={isPending}
-              aria-haspopup={workspace ? 'dialog' : undefined}
-              onClick={workspace ? () => setCancelFor(round) : runCancel}
+              aria-haspopup="dialog"
+              onClick={() =>
+                setCancelFor({ id, runId: latestRunId ?? null, state })
+              }
             >
               Cancel
             </Button>

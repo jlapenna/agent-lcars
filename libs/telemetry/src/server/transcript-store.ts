@@ -1,11 +1,16 @@
+import type { Readable } from 'node:stream';
+
 import { assertNotBrowser } from '@agent-lcars/util';
 import { getProjectId } from '@agent-lcars/util-server';
-import { Storage } from '@google-cloud/storage';
+import { type File, Storage } from '@google-cloud/storage';
 
+import { isArchivedFileOf } from '../lib/archived-file';
 import {
   CLI_TRANSCRIPT_SAFETY_MAX_BYTES,
   MAX_TRANSCRIPT_LINE_BYTES,
 } from '../lib/cli-transcript-archive';
+import { sessionArchiveBucketName } from '../lib/transcript-archive';
+import { isSafeIdentifier } from '../lib/unknown-value';
 
 assertNotBrowser();
 
@@ -28,6 +33,8 @@ const MAX_CONTINUATION_READ_BYTES = 8 * 1024 * 1024;
 /** Maximum bytes read for single-envelope OpenCode export JSON transcripts
  * (matches the runner capture side's 32 MiB RLIMIT_FSIZE bound). */
 export const OPENCODE_EXPORT_MAX_BYTES = 32 * 1024 * 1024;
+
+const DELETE_CONCURRENCY = 20;
 
 const MAX_OVERSIZED_LINE_SCAN_BYTES = CLI_TRANSCRIPT_SAFETY_MAX_BYTES;
 
@@ -80,6 +87,19 @@ function parseGcsUri(uri: string): ParsedGcsUri | undefined {
     return undefined;
   }
   return { bucket: match[1], object: match[2] };
+}
+
+/** An entry names its own transcript's address, and any host can write one, so
+ * only the two transcript buckets are ever read. */
+function transcriptFile(uri: string): File {
+  const parsed = parseGcsUri(uri);
+  if (!parsed) throw new Error(`Malformed transcript GCS URI: ${uri}`);
+  if (
+    parsed.bucket !== getAgentSessionTranscriptsBucketName() &&
+    parsed.bucket !== sessionArchiveBucketName(getProjectId())
+  )
+    throw new Error('Transcript address is not in a transcript bucket');
+  return getTranscriptStorageClient().bucket(parsed.bucket).file(parsed.object);
 }
 
 function isRangeNotSatisfiableError(error: unknown): boolean {
@@ -286,12 +306,7 @@ export async function fetchSessionTranscriptByteRange(
   gcsUri: string,
   options: FetchTranscriptByteRangeOptions,
 ): Promise<FetchedTranscriptByteRange> {
-  const parsed = parseGcsUri(gcsUri);
-  if (!parsed) {
-    throw new Error(`Malformed transcript GCS URI: ${gcsUri}`);
-  }
-  const storage = getTranscriptStorageClient();
-  const file = storage.bucket(parsed.bucket).file(parsed.object);
+  const file = transcriptFile(gcsUri);
 
   return readBoundedRange(async (start, endInclusive) => {
     const maxExpected = endInclusive - start + 1;
@@ -331,12 +346,10 @@ export async function fetchSessionTranscriptTail(
   gcsUri: string,
   maxBytes: number,
 ): Promise<Buffer> {
-  const parsed = parseGcsUri(gcsUri);
-  if (!parsed) throw new Error('Malformed transcript GCS URI');
-  const stream = getTranscriptStorageClient()
-    .bucket(parsed.bucket)
-    .file(parsed.object)
-    .createReadStream({ end: -maxBytes, decompress: false });
+  const stream = transcriptFile(gcsUri).createReadStream({
+    end: -maxBytes,
+    decompress: false,
+  });
   const chunks: Buffer[] = [];
   let size = 0;
   try {
@@ -372,16 +385,9 @@ export async function fetchSessionTranscript(
   gcsUri: string,
   maxBytes?: number,
 ): Promise<string> {
-  const parsed = parseGcsUri(gcsUri);
-  if (!parsed) {
-    throw new Error(`Malformed transcript GCS URI: ${gcsUri}`);
-  }
-  const storage = getTranscriptStorageClient();
+  const file = transcriptFile(gcsUri);
   if (maxBytes !== undefined) {
-    const stream = storage
-      .bucket(parsed.bucket)
-      .file(parsed.object)
-      .createReadStream();
+    const stream = file.createReadStream();
     const chunks: Buffer[] = [];
     let size = 0;
     try {
@@ -396,11 +402,90 @@ export async function fetchSessionTranscript(
       stream.destroy();
     }
   }
-  const [contents] = await storage
-    .bucket(parsed.bucket)
-    .file(parsed.object)
-    .download();
+  const [contents] = await file.download();
   return contents.toString('utf-8');
+}
+
+export interface StoredFile {
+  /** `gs://` address. */
+  uri: string;
+  bytes: number;
+  contentType: string;
+}
+
+/** Every file below an archive folder's address, which ends in `/`. */
+export async function listTranscriptFolder(
+  folderUri: string,
+): Promise<StoredFile[]> {
+  const { bucket, name: prefix } = transcriptFile(folderUri);
+  const [files] = await bucket.getFiles({ prefix });
+  return files.map((file) => storedFile(file));
+}
+
+const storedFile = ({ bucket, name, metadata }: File): StoredFile => ({
+  uri: `gs://${bucket.name}/${name}`,
+  bytes: Number(metadata.size ?? 0),
+  contentType: metadata.contentType ?? 'application/octet-stream',
+});
+
+/** One stored file and its contents, or `undefined` when it is not there. */
+export async function openTranscriptFile(uri: string): Promise<
+  | (StoredFile & {
+      /** Changes whenever the file is replaced. */
+      version: string;
+      /** Both ends are included. */
+      open: (range?: { start: number; end: number }) => Readable;
+    })
+  | undefined
+> {
+  const file = transcriptFile(uri);
+  try {
+    await file.getMetadata();
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 404) return undefined;
+    throw error;
+  }
+  const { generation } = file.metadata;
+  return {
+    ...storedFile(file),
+    version: String(generation),
+    open: (range) =>
+      file.bucket
+        .file(file.name, { generation })
+        .createReadStream({ ...range }),
+  };
+}
+
+/** Deletes every archived file of a session and its Claude Code subagents,
+ * wherever a host or a run stored it. Returns how many there were. */
+export async function deleteArchivedSession(
+  sessionId: string,
+): Promise<number> {
+  // An identifier holds no glob characters.
+  if (!isSafeIdentifier(sessionId)) return 0;
+  const owner = sessionId.split('--subagent--')[0];
+  const bucket = getTranscriptStorageClient().bucket(
+    sessionArchiveBucketName(getProjectId()),
+  );
+  const found = new Map<string, File>();
+  // Wider than needed; the exact match is below.
+  for (const matchGlob of [
+    `runs/**/${owner}*`,
+    `runs/**/${owner}*/**`,
+    `hosts/*/*/${owner}*/**`,
+  ]) {
+    const [files] = await bucket.getFiles({ matchGlob });
+    for (const file of files)
+      if (isArchivedFileOf(sessionId, file.name)) found.set(file.name, file);
+  }
+  const files = [...found.values()];
+  for (let start = 0; start < files.length; start += DELETE_CONCURRENCY)
+    await Promise.all(
+      files
+        .slice(start, start + DELETE_CONCURRENCY)
+        .map((file) => file.delete({ ignoreNotFound: true })),
+    );
+  return files.length;
 }
 
 /** @internal Reset the cached client for testing only. */

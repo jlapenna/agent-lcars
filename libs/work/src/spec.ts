@@ -118,10 +118,15 @@ export type WorkOrigin = z.infer<typeof workOriginSchema>;
 const fitsWorkPayload = (payload: unknown) =>
   serializedJsonBytes(payload) <= WORK_PAYLOAD_MAX_BYTES;
 
+/** The start time the item was created with, kept so a replayed create can be
+ * compared; `Run.startAt` is what holds the first run. */
+const payloadStartAt = z.iso.datetime().optional();
+
 export const workPayloadSchema = z
   .strictObject({
     origin: workOriginSchema,
     spec: workSpecSchema,
+    startAt: payloadStartAt,
   })
   .refine(fitsWorkPayload, {
     message: `Work payload ${WORK_PAYLOAD_TOO_LARGE}`,
@@ -159,7 +164,7 @@ export const recipeWorkSpecSchema = z.strictObject({
   title: z.string().min(1).max(WORK_TITLE_MAX),
   description: workDescriptionSchema,
   pipeline: z.literal('goose'),
-  priority: z.literal('background'),
+  priority: z.enum(['normal', 'background']),
   target: workTargetSchema,
   jobOccurrence: z.string().regex(/^[a-f0-9]{64}$/u),
 });
@@ -193,6 +198,7 @@ export const storedWorkPayloadSchema = z
   .strictObject({
     origin: workOriginSchema,
     spec: storedWorkSpecSchema,
+    startAt: payloadStartAt,
   })
   .refine(fitsWorkPayload, {
     message: `Work payload ${WORK_PAYLOAD_TOO_LARGE}`,

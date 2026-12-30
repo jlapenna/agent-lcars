@@ -9,6 +9,10 @@ import {
   SessionAgent,
   SessionStatusAnnotationV1,
   SessionSummary,
+  type TranscriptArchive,
+  transcriptArchiveExpiry,
+  transcriptArchiveTime,
+  transcriptFolderPath,
   transcriptObjectPath,
 } from '@agent-lcars/telemetry';
 import * as fs from 'fs';
@@ -25,7 +29,11 @@ import {
   CaptureOpenCodeExportsResult,
 } from './opencode-export-capture';
 import { RunnerConfig } from './runner-config';
-import { loadRunnerSecrets, redactSecrets } from './runner-secrets';
+import {
+  loadRunnerSecrets,
+  redactSecretBytes,
+  redactSecrets,
+} from './runner-secrets';
 import {
   readSessionStatusOverlay as defaultReadSessionStatusOverlay,
   readSessionTitleOverlay as defaultReadSessionTitleOverlay,
@@ -33,6 +41,12 @@ import {
 } from './session-title-annotation-source';
 import { SessionStore } from './store';
 import {
+  type CompanionFile,
+  discoverToolResults as defaultDiscoverToolResults,
+  sessionIdFromTranscriptPath,
+} from './transcript-file';
+import {
+  removeTranscript as defaultRemoveTranscript,
   uploadTranscript as defaultUploadTranscript,
   UploadTranscriptOptions,
 } from './transcript-upload';
@@ -68,11 +82,16 @@ export interface FinalizeSidecarOptions {
   /** Test-only injection points, mirrored from `StartSidecarOptions`. */
   discover?: (rootPath: string, allowlist: string[]) => string[];
   readFile?: (filePath: string) => string;
+  /** Test-only injection point for Claude Code's companion files. */
+  discoverToolResults?: (transcriptFile: string) => CompanionFile[];
+  readCompanion?: (filePath: string) => Buffer;
+  now?: () => Date;
   resolveGitBranch?: (cwd: string) => Promise<string | undefined>;
   resolveGitRepo?: (
     cwd: string,
   ) => Promise<{ owner: string; name: string } | undefined>;
   uploadTranscript?: (options: UploadTranscriptOptions) => Promise<void>;
+  removeTranscript?: typeof defaultRemoveTranscript;
   /** Test-only injection point; production reads the Pod's own credentials
    * with `loadRunnerSecrets`. */
   secrets?: readonly string[];
@@ -97,7 +116,7 @@ export interface FinalizeSidecarOptions {
 /**
  * One-shot finalize pass for a runner (issue-agent) session (issue #24),
  * run once the provider has exited: this reduces each discovered transcript exactly
- * once, archives its raw content to `config.transcriptsBucket` (the runner
+ * once, archives its raw content to `config.archiveBucket` (the runner
  * container is destroyed on job exit, so this is the session's only chance
  * to survive as more than a Firestore summary), and upserts a final
  * `ended` doc pointing at it via `transcriptGcsUri`.
@@ -147,7 +166,15 @@ export async function finalizeSidecar(
   const secrets = options.secrets ?? loadRunnerSecrets();
   const readRaw =
     options.readFile ?? ((p: string) => fs.readFileSync(p, 'utf8'));
-  const readFile = (p: string): string => redactSecrets(readRaw(p), secrets);
+  const readFile = (p: string): ReadTranscript => {
+    const raw = readRaw(p);
+    return {
+      content: redactSecrets(raw, secrets),
+      sourceBytes: Buffer.byteLength(raw),
+    };
+  };
+  const readCompanion =
+    options.readCompanion ?? ((p: string) => fs.readFileSync(p));
   const captures = new Map<string, string | undefined>();
   const resolveGitBranch = options.resolveGitBranch ?? defaultResolveGitBranch;
   const resolveGitRepo = options.resolveGitRepo ?? defaultResolveGitRepo;
@@ -218,9 +245,9 @@ export async function finalizeSidecar(
       continue;
     }
 
-    let content: string;
+    let read: ReadTranscript;
     try {
-      content = readFile(file);
+      read = readFile(file);
     } catch (error) {
       logger.warn(
         `agent-lcars-telemetry-watcher: finalize failed to read transcript ${file}, skipping`,
@@ -229,14 +256,51 @@ export async function finalizeSidecar(
       continue;
     }
 
-    let summaries: SessionSummary[];
+    const archiveDeps: ArchiveDeps = {
+      config,
+      store,
+      uploadTranscript,
+      removeTranscript: options.removeTranscript ?? defaultRemoveTranscript,
+      file,
+      sourceBytes: read.sourceBytes,
+      fullExport: captures.get(file),
+      readFile,
+      companions:
+        root.adapter === 'claude-code'
+          ? (options.discoverToolResults ?? defaultDiscoverToolResults)(file)
+          : [],
+      readCompanion: (p) => redactSecretBytes(readCompanion(p), secrets),
+      secrets,
+      now: options.now?.() ?? new Date(),
+    };
+
+    let summaries: SessionSummary[] = [];
+    let reduceError: unknown;
     try {
-      summaries = adapter.reduce(content.split('\n'), file);
+      summaries = adapter.reduce(read.content.split('\n'), file);
     } catch (error) {
-      logger.warn(
-        `agent-lcars-telemetry-watcher: finalize failed to reduce transcript ${file}, skipping`,
-        error,
-      );
+      reduceError = error;
+    }
+    if (summaries.length === 0) {
+      const sessionId = sessionIdFromTranscriptPath(root.adapter, file);
+      if (!sessionId || read.content.trim() === '') continue;
+      const message = `agent-lcars-telemetry-watcher: finalize could not reduce transcript ${file}; archiving it as session ${sessionId}`;
+      logger.warn(message, reduceError);
+      annotateWarning(message);
+      try {
+        const shipped = await finalizeUnreduced(
+          sessionId,
+          read.content,
+          root.adapter,
+          archiveDeps,
+        );
+        if (shipped) shippedCount++;
+      } catch (error) {
+        logger.warn(
+          `agent-lcars-telemetry-watcher: finalize failed to archive session ${sessionId}, skipping`,
+          error,
+        );
+      }
       continue;
     }
 
@@ -250,18 +314,18 @@ export async function finalizeSidecar(
 
     for (const summary of summaries) {
       try {
-        const shipped = await finalizeSummary(summary, content, root.adapter, {
-          config,
-          store,
-          resolveGitBranch,
-          resolveGitRepo,
-          uploadTranscript,
-          statusAnnotations,
-          titleOverlay,
-          fullExport: captures.get(file),
-          readFile,
-          secrets,
-        });
+        const shipped = await finalizeSummary(
+          summary,
+          read.content,
+          root.adapter,
+          {
+            ...archiveDeps,
+            resolveGitBranch,
+            resolveGitRepo,
+            statusAnnotations,
+            titleOverlay,
+          },
+        );
         if (shipped) shippedCount++;
       } catch (error) {
         const message = `agent-lcars-telemetry-watcher: finalize failed to build session ${summary.sessionId} from ${file}, skipping`;
@@ -291,88 +355,264 @@ export async function finalizeSidecar(
   }
 }
 
+interface ReadTranscript {
+  /** The file with secrets removed. */
+  content: string;
+  /** Its size before that. */
+  sourceBytes: number;
+}
+
+interface ArchiveDeps {
+  config: RunnerConfig;
+  store: SessionStore;
+  uploadTranscript: (options: UploadTranscriptOptions) => Promise<void>;
+  removeTranscript: typeof defaultRemoveTranscript;
+  file: string;
+  sourceBytes: number;
+  fullExport: string | undefined;
+  readFile: (filePath: string) => ReadTranscript;
+  companions: readonly CompanionFile[];
+  readCompanion: (filePath: string) => Buffer;
+  secrets: readonly string[];
+  now: Date;
+}
+
+interface ArchivedTranscript {
+  transcriptGcsUri?: string;
+  resumeGcsUri?: string;
+  transcriptArchive?: TranscriptArchive;
+}
+
+/** Uploads every file of one session. A failed upload is reported and leaves
+ * out what it affects. `deleted` when the operator deleted the transcript, also
+ * while it was uploading: nothing stays stored. */
+async function archiveTranscript(
+  session: Pick<
+    SessionSummary,
+    'sessionId' | 'lastActivityAt' | 'parentSessionId'
+  >,
+  content: string,
+  adapter: SessionAgent,
+  deps: ArchiveDeps,
+): Promise<ArchivedTranscript | 'deleted'> {
+  const { config, store } = deps;
+  if (await store.isTranscriptDeleted(session.sessionId)) return 'deleted';
+  const bucket = config.archiveBucket;
+  if (!bucket) return {};
+  const objects: string[] = [];
+  const key = { runId: config.runId, adapter, sessionId: session.sessionId };
+  const customTime = transcriptArchiveTime(session.lastActivityAt, deps.now);
+  let bytes = 0;
+  let sourceBytes = deps.sourceBytes;
+  const upload = async (
+    object: string,
+    contents: string | Buffer,
+    contentType?: string,
+  ) => {
+    await deps.uploadTranscript({
+      projectId: config.firestoreProjectId,
+      bucket,
+      object,
+      contents,
+      customTime,
+      ...(contentType && { contentType }),
+    });
+    objects.push(object);
+    bytes += Buffer.byteLength(contents);
+    return `gs://${bucket}/${object}`;
+  };
+  const report = (message: string, error?: unknown) => {
+    logger.warn(message, error);
+    annotateWarning(error === undefined ? message : `${message}: ${error}`);
+  };
+
+  let transcriptGcsUri: string | undefined;
+  let resumeGcsUri: string | undefined;
+  if (adapter === 'opencode' && deps.fullExport) {
+    try {
+      const full = deps.readFile(deps.fullExport);
+      resumeGcsUri = await upload(
+        resumeObjectPath(key),
+        full.content,
+        'application/json',
+      );
+      transcriptGcsUri = resumeGcsUri;
+      sourceBytes = full.sourceBytes;
+    } catch {
+      report(
+        `agent-lcars-telemetry-watcher: full OpenCode archive failed for ${session.sessionId}, falling back to metadata`,
+      );
+    }
+  }
+  if (!transcriptGcsUri) {
+    try {
+      transcriptGcsUri = await upload(transcriptObjectPath(key), content);
+    } catch (error) {
+      report(
+        `agent-lcars-telemetry-watcher: finalize failed to upload transcript for session ${session.sessionId}, shipping doc without transcriptGcsUri`,
+        error,
+      );
+      return {};
+    }
+  }
+  if (
+    adapter === 'antigravity' &&
+    config.antigravityBrainDir &&
+    !session.parentSessionId
+  ) {
+    try {
+      resumeGcsUri = await upload(
+        resumeObjectPath(key),
+        exportAntigravityConversation({
+          brainDir: config.antigravityBrainDir,
+          conversationId: session.sessionId,
+          transcript: content,
+          secrets: deps.secrets,
+        }),
+        'application/json',
+      );
+    } catch (error) {
+      report(
+        `agent-lcars-telemetry-watcher: Antigravity conversation archive failed for ${session.sessionId}; this session cannot be resumed`,
+        error,
+      );
+    }
+  }
+  const folder = transcriptFolderPath(key);
+  for (const companion of deps.companions) {
+    try {
+      await upload(
+        `${folder}${companion.name}`,
+        deps.readCompanion(companion.file),
+        companion.name.endsWith('.json')
+          ? 'application/json'
+          : 'text/plain; charset=utf-8',
+      );
+    } catch (error) {
+      report(
+        `agent-lcars-telemetry-watcher: finalize failed to upload ${companion.name} for session ${session.sessionId}`,
+        error,
+      );
+    }
+  }
+  if (await store.isTranscriptDeleted(session.sessionId)) {
+    for (const object of objects) {
+      try {
+        await deps.removeTranscript({
+          projectId: config.firestoreProjectId,
+          bucket,
+          object,
+        });
+      } catch (error) {
+        report(
+          `agent-lcars-telemetry-watcher: ${object} was uploaded while its session was deleted and could not be removed; repeat lcars session delete`,
+          error,
+        );
+      }
+    }
+    return 'deleted';
+  }
+  return {
+    transcriptGcsUri,
+    ...(resumeGcsUri && { resumeGcsUri }),
+    transcriptArchive: {
+      status: 'available',
+      mainFile: transcriptGcsUri,
+      folder: `gs://${bucket}/${folder}`,
+      bytes,
+      sourceBytes,
+      uploadedAt: deps.now.toISOString(),
+      expiresAt: transcriptArchiveExpiry(customTime),
+    },
+  };
+}
+
+/** Archives a transcript the adapter could not read, so a changed file format
+ * does not lose the session. Its entry gets placeholders only when hooks
+ * never created one. */
+async function finalizeUnreduced(
+  sessionId: string,
+  content: string,
+  adapter: SessionAgent,
+  deps: ArchiveDeps,
+): Promise<boolean> {
+  const { config, store, now } = deps;
+  if (!config.repo) {
+    logger.warn(
+      `agent-lcars-telemetry-watcher: no repository is known for session ${sessionId}; not archiving it`,
+    );
+    return false;
+  }
+  let lastActivityAt = now.toISOString();
+  try {
+    lastActivityAt = fs.statSync(deps.file).mtime.toISOString();
+  } catch {
+    // The upload time stands in.
+  }
+  const archived = await archiveTranscript(
+    { sessionId, lastActivityAt },
+    content,
+    adapter,
+    deps,
+  );
+  if (archived === 'deleted' || !archived.transcriptGcsUri) return false;
+  const write = buildSessionWrite(
+    {
+      sessionId,
+      source: 'issue-agent',
+      agent: adapter,
+      startedAt: lastActivityAt,
+      lastActivityAt,
+      turns: 0,
+      toolCallCounts: {},
+      tokens: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 0,
+      },
+      deliverables: { prNumbers: [], commitShas: [] },
+    },
+    'ended',
+    {
+      runId: config.runId,
+      intentId: config.intentId,
+      issueNumber: config.issueNumber,
+      repo: config.repo,
+      // Only Antigravity's own database export can be resumed. Naming any
+      // other unread transcript here would offer it to the next run, which
+      // refuses to start from it.
+      ...(archived.resumeGcsUri && {
+        transcriptGcsUri: archived.transcriptGcsUri,
+        resumeGcsUri: archived.resumeGcsUri,
+      }),
+      transcriptArchive: archived.transcriptArchive,
+    },
+  );
+  await store.upsertSession({ ...write, transcriptOnly: true });
+  return true;
+}
+
 async function finalizeSummary(
   summary: SessionSummary,
   rawContent: string,
   adapter: SessionAgent,
-  deps: {
-    config: RunnerConfig;
-    store: SessionStore;
+  deps: ArchiveDeps & {
     resolveGitBranch: (cwd: string) => Promise<string | undefined>;
     resolveGitRepo: (
       cwd: string,
     ) => Promise<{ owner: string; name: string } | undefined>;
-    uploadTranscript: (options: UploadTranscriptOptions) => Promise<void>;
     /** One status-overlay read, shared across every summary this finalize
      * pass ships — see `finalizeSidecar`'s own read of this, and
      * `undefined` when `config.sessionStateDir` was unset there. */
     statusAnnotations?: ReadonlyMap<string, SessionStatusAnnotationV1>;
     titleOverlay?: ReturnType<typeof defaultReadSessionTitleOverlay>;
-    fullExport: string | undefined;
-    readFile: (filePath: string) => string;
-    secrets: readonly string[];
   },
 ): Promise<boolean> {
   const { config, store } = deps;
-  let transcriptGcsUri: string | undefined;
-  let resumeGcsUri: string | undefined;
-  if (config.transcriptsBucket) {
-    const bucket = config.transcriptsBucket;
-    const key = { runId: config.runId, adapter, sessionId: summary.sessionId };
-    const upload = async (object: string, contents: string) => {
-      await deps.uploadTranscript({
-        projectId: config.firestoreProjectId,
-        bucket,
-        object,
-        contents,
-      });
-      return `gs://${bucket}/${object}`;
-    };
-    if (adapter === 'opencode' && deps.fullExport) {
-      try {
-        resumeGcsUri = await upload(
-          resumeObjectPath(key),
-          deps.readFile(deps.fullExport),
-        );
-        transcriptGcsUri = resumeGcsUri;
-      } catch {
-        const message = `agent-lcars-telemetry-watcher: full OpenCode archive failed for ${summary.sessionId}, falling back to metadata`;
-        logger.warn(message);
-        annotateWarning(message);
-      }
-    }
-    if (!transcriptGcsUri) {
-      try {
-        transcriptGcsUri = await upload(transcriptObjectPath(key), rawContent);
-      } catch (error) {
-        const message = `agent-lcars-telemetry-watcher: finalize failed to upload transcript for session ${summary.sessionId}, shipping doc without transcriptGcsUri`;
-        logger.warn(message, error);
-        annotateWarning(`${message}: ${error}`);
-      }
-    }
-    if (
-      adapter === 'antigravity' &&
-      config.antigravityBrainDir &&
-      transcriptGcsUri &&
-      !summary.parentSessionId
-    ) {
-      try {
-        resumeGcsUri = await upload(
-          resumeObjectPath(key),
-          exportAntigravityConversation({
-            brainDir: config.antigravityBrainDir,
-            conversationId: summary.sessionId,
-            transcript: rawContent,
-            secrets: deps.secrets,
-          }),
-        );
-      } catch (error) {
-        const message = `agent-lcars-telemetry-watcher: Antigravity conversation archive failed for ${summary.sessionId}; this session cannot be resumed`;
-        logger.warn(message, error);
-        annotateWarning(`${message}: ${error}`);
-      }
-    }
-  }
+  const archived = await archiveTranscript(summary, rawContent, adapter, deps);
+  if (archived === 'deleted') return false;
+  const { transcriptGcsUri, resumeGcsUri, transcriptArchive } = archived;
 
   if (adapter === 'codex' && summary.parentSessionId) {
     const owned = reduceCodexChildTranscript(
@@ -440,6 +680,7 @@ async function finalizeSummary(
     forceSource: 'issue-agent',
     ...(transcriptGcsUri && { transcriptGcsUri }),
     ...(resumeGcsUri && { resumeGcsUri }),
+    ...(transcriptArchive && { transcriptArchive }),
   });
 
   try {
@@ -455,6 +696,7 @@ async function finalizeSummary(
               'resumeGcsUri',
               'transcriptGcsUri',
               'renderable',
+              'transcriptArchive',
             ],
       });
     } else if (adapter === 'antigravity' && !resumeGcsUri) {

@@ -16,6 +16,7 @@ import {
   ItemPageContent,
 } from '../../item/item-page';
 import { getItem } from '../actions';
+import { ProposalReview } from '../workflows/proposal-review';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -76,6 +77,9 @@ export default consolePage<PageProps>({
           }
         : { status: 'ok', item };
 
+    const agent = item && 'agent' in item.spec ? item.spec.agent : undefined;
+    const finalRun = item?.state === 'done' ? item.runs.at(-1) : undefined;
+    const report = finalRun?.result;
     const canDispatch =
       detail.status === 'ok' && detail.item !== undefined
         ? canCreateWork &&
@@ -88,21 +92,29 @@ export default consolePage<PageProps>({
         detail.status === 'ok'
           ? `Work item · ${id} · updated ${formatRelativeTime(detail.item.updatedAt)}`
           : `Work item · ${id}`,
-      utilities: {
-        // Like `/work` itself, this route admits signed-in users without a
-        // work.operator grant, so creation is only offered when the
-        // principal actually holds it (same resolution as work/page.tsx).
-        includeQuickTask: canCreateWork,
-      },
       body: (
-        <ItemPageContent
-          detail={detail}
-          handoff={handoff}
-          canViewSessions={admin}
-          canOperate={canCreateWork}
-          canDispatch={canDispatch}
-          watchedRepos={canCreateWork ? getWatchedRepos() : []}
-        />
+        <>
+          {canCreateWork &&
+            agent?.endsWith('/planner') &&
+            finalRun &&
+            report?.ok &&
+            report.summary === 'report' &&
+            report.message && (
+              <ProposalReview
+                repo={agent.split('/').slice(0, 2).join('/')}
+                report={report.message}
+                origin={{ workId: id, runId: finalRun.runId }}
+              />
+            )}
+          <ItemPageContent
+            detail={detail}
+            handoff={handoff}
+            canViewSessions={admin}
+            canOperate={canCreateWork}
+            canDispatch={canDispatch}
+            watchedRepos={canCreateWork ? getWatchedRepos() : []}
+          />
+        </>
       ),
     };
   },

@@ -23,11 +23,14 @@ settings. Regenerate it from the SVG after changing the source, preserving alpha
 node -e 'require("sharp")("design/assets/icons/github-avatar.svg").png().toFile("design/assets/icons/github-avatar.png")'
 ```
 
-[`developer-work.html`](developer-work.html) owns Work Home. It supersedes
-the earlier Work Home example in `fleet-console.html`. Its sample tasks and
-simulated actions illustrate the developer flows. In the app a row opens its
-task before any mutation. GitHub controls depend on the viewer's role and
-available evidence. Work tools groups secondary destinations.
+[`developer-work.html`](developer-work.html) owns Work Home's content: the
+list, the focused task and their controls. Its own frame and side rail are
+superseded (maintainer decision, 2026-12-28): Work Home draws the shared header
+and rail from `fleet-console.html`, the Work sub-navigation, and a toolbar with
+the queues and the repository choice, so navigation does not change between
+pages. Its sample tasks and simulated actions illustrate the developer flows.
+In the app a row opens its task before any mutation. GitHub controls depend on
+the viewer's role and available evidence.
 
 The list has two weights. Needs you is the lead: a gold spine, the question
 or failure as the headline, the task title beneath it and the only action
@@ -43,6 +46,38 @@ open the New work dialog with an editable reference. In the Progress section, fo
 each pull request through review, checks and merge to dated deployment
 evidence. Keep missing verification visible. The [developer journeys](../docs/console-ia/journeys.md#developer-journeys)
 define when these controls are available.
+
+Focused tasks fill the workspace beside the navigation rail. At a workspace
+width of 72rem or more, the conversation occupies the flexible main column
+and current status, actions, contextual starts and Progress occupy a 20–24rem
+side panel. The title and return navigation align with the workspace. Prose
+stays within 72ch while code, tables and interactive presentations can use
+the main column. The conversation stays in one chronological column at every
+width, with each human turn above its agent reply. Additional workspace width
+is for status, actions and evidence, never parallel message columns.
+Keep actions reachable without pinning an entire tall
+summary over the thread. Smaller workspaces stack status and actions before
+the conversation and use document scrolling. Interactive screens always
+retain the main column's width and may expand the exchange across the workspace
+before its history. The prototype demonstrates running, decision,
+completed and failed tasks with the same responsive structure.
+
+Work pages and queue/repository controls collapse into labeled disclosures
+below 48em, keeping the shared header and New work available. Form answers
+read as a question, action and field values; their stored envelope remains
+available in Full details. Long tasks without an outstanding decision enter
+at the latest round on a first visit and preserve the reader's per-task
+position on return and refresh,
+without changing chronological order. Current-update previews expand in
+place through Show full update and Show less, and tall expanded panels use
+document scrolling. The developer prototype owns these content behaviors;
+the shared fleet prototype owns Work's compact navigation treatment.
+
+The form-answer presentation is also shared by Full details, Inbox Recent
+messages and Sessions Latest. Full details retains an Original reply
+disclosure for the exact stored envelope, and session transcripts retain
+their original content. Existing latest-message and opt-in Follow behaviors
+remain in place on those other surfaces.
 
 Completed tasks have one **Follow up** action. Its dialog keeps one instruction
 draft while choosing **Continue this task** (the default) or **Create a separate
@@ -70,7 +105,7 @@ prototype updates it there too. A maintainer's decision about the console
 outranks an older drawing — record it here rather than let the two disagree.
 Decisions the prototype already carries:
 
-- Developer groups Work, Inbox and Sessions. Diagnostics groups Bridge,
+- Developer groups Work, Inbox, Sessions and Artifacts. Diagnostics groups Bridge,
   Agents, Shuttlebay and Costs and adds runners and tokens to the frame.
   The rail links to the other workspace and the menu lists its destinations.
   Compact menus show both groups. Settings opens from
@@ -96,7 +131,7 @@ Decisions the prototype already carries:
   Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
   The prototype starts at `#work`. Use `#work/items`, `#work/workflows` (dependency graph, step plans, proofs and sample outcomes), `#work/schedules`,
   `#work/jobs` or `#work/issues` for the other pages.
-- Work Home has its own developer frame. The cross-repository queue and
+- Work Home shares the console header. The cross-repository queue and
   repository overview open one task conversation through review and delivery.
   Creation and steering forms open in dialogs. Items owns search and filters.
 - Items hides internal work by default: LCARS's built-in maintenance
@@ -167,13 +202,14 @@ Decisions the prototype already carries:
 - Inbox defaults to pending decisions. Completed reports open through their
   separate count button or the reason filter, with a return to decisions.
   Report permalinks remain readable without changing the list filter.
-- The Developer header carries **New work** (omitted on `/work`, `/work/issues`,
-  `/work/jobs`, and `/work/jobs/credentials`, and gated on work-creation permission on
-  `/work/[id]`, `/work/schedules`, and `/settings`), Refresh, the ⋮ console
+- The Developer header carries **New work** on every Developer page for a
+  login with work-creation permission,
+  Refresh, the ⋮ console
   menu (Share, **Settings** linking to `/settings` where users find browser
   preferences and account identity and admins also see **Review policy**, the
   hourly review budget and **Coding agents**, Sign out, the GitHub repository link, plus the
-  destinations on phones, where the pills fold away), desktop account identity,
+  destinations on phones, where the pills fold away), desktop account identity (the initials avatar alone; the login and grants
+  are listed on Settings),
   and the live status, which reads "Snapshot · loaded …" on routes without a
   stream.
 - A client navigation keeps the current page on screen until the next one

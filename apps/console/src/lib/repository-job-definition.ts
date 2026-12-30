@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import { fitsWorkDescription } from '@agent-lcars/dispatch-contracts';
+import {
+  fitsWorkDescription,
+  isDispatchPipeline,
+} from '@agent-lcars/dispatch-contracts';
 import {
   auditTemplateSchema,
   type CredentialSet,
@@ -21,7 +24,9 @@ import {
   FIRESTORE_DOCUMENT_MAX_BYTES,
   firestoreDocumentBytes,
 } from './firestore-document-size';
+import { jobPoolTarget } from './job-agent-pool';
 import { jobWorkflowSchema, parseWorkflowScript } from './job-workflow-script';
+import { agentNameSchema } from './repository-agent-name';
 import { fileParameterRecipe } from './repository-job-recipe';
 
 const name = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
@@ -67,6 +72,8 @@ const recipeParameterSchema = z.strictObject({
   requirement: z.enum(['required', 'optional']),
   default: z.string().optional(),
 });
+// Absent means background. `urgent` stays with work a person dispatches.
+const priority = z.enum(['normal', 'background']).optional();
 export const gooseJobExecutionSchema = z.strictObject({
   recipe: z.literal('./recipe.yaml'),
   profile: name,
@@ -77,6 +84,7 @@ export const gooseJobExecutionSchema = z.strictObject({
     // timer room to report before the Pod is killed.
     .refine((value) => parseInt(value, 10) <= 45),
   maxAttempts: z.union([z.literal(1), z.literal(2)]),
+  priority,
   resources: resourcesSchema,
 });
 export const harnessJobExecutionSchema = z
@@ -100,6 +108,7 @@ export const harnessJobExecutionSchema = z
       // Direct coding runners stay within the 90m Pod/provider envelope.
       .refine((value) => parseInt(value, 10) <= 80),
     maxAttempts: z.union([z.literal(1), z.literal(2)]),
+    priority,
     resources: resourcesSchema,
   })
   .refine(
@@ -116,9 +125,54 @@ export const harnessJobExecutionSchema = z
       (exec.harness === 'claude' && !exec.fallbackHarnesses?.length),
     'Only the claude harness runs a workflow, without fallbacks',
   );
+const promptExecution = z.strictObject({
+  prompt: z.literal('./prompt.md'),
+  profile: name,
+  timeout: harnessJobExecutionSchema.shape.timeout,
+  maxAttempts: harnessJobExecutionSchema.shape.maxAttempts,
+  priority,
+  resources: resourcesSchema,
+});
+// Validate fixed names through the same schema as legacy and stored jobs.
+const agentJobExecutionSchema = z.union([
+  promptExecution.extend({ agent: jobPoolTarget }),
+  promptExecution
+    .extend({
+      agent: z.enum(PIPELINES),
+      fallbackAgents: z.array(z.enum(PIPELINES)).optional(),
+    })
+    .transform<z.input<typeof harnessJobExecutionSchema>>(
+      ({ agent, fallbackAgents, ...execution }) => ({
+        ...execution,
+        harness: agent,
+        ...(fallbackAgents === undefined
+          ? {}
+          : { fallbackHarnesses: fallbackAgents }),
+      }),
+    )
+    .pipe(harnessJobExecutionSchema),
+  promptExecution.extend({
+    agent: agentNameSchema.refine((agent) => !isDispatchPipeline(agent)),
+  }),
+]);
+
 export type JobExecution =
+  | z.infer<typeof agentJobExecutionSchema>
   | z.infer<typeof gooseJobExecutionSchema>
   | z.infer<typeof harnessJobExecutionSchema>;
+export function isCustomAgentExecution(
+  execution: JobExecution,
+): execution is Extract<JobExecution, { agent: string }> {
+  return 'agent' in execution && typeof execution.agent === 'string';
+}
+export function isPoolExecution(
+  execution: JobExecution,
+): execution is Extract<
+  JobExecution,
+  { agent: z.infer<typeof jobPoolTarget> }
+> {
+  return 'agent' in execution && typeof execution.agent === 'object';
+}
 export function isHarnessJobExecution(
   execution: JobExecution,
 ): execution is z.infer<typeof harnessJobExecutionSchema> {
@@ -158,7 +212,11 @@ export const repositoryJobSchema = z
         })
         .optional(),
     }),
-    execution: z.union([gooseJobExecutionSchema, harnessJobExecutionSchema]),
+    execution: z.union([
+      gooseJobExecutionSchema,
+      harnessJobExecutionSchema,
+      agentJobExecutionSchema,
+    ]),
     inputs: jobInputsSchema,
     followUp: auditTemplateSchema.optional(),
     parameters: z.array(recipeParameterSchema).max(32).optional(),
@@ -194,8 +252,24 @@ export const repositoryJobSchema = z
     ]),
   })
   .superRefine((job, ctx) => {
-    if (isHarnessJobExecution(job.execution)) {
-      if (job.execution.workflow && job.result.contract === 'deliverable-v1') {
+    if (isCustomAgentExecution(job.execution)) {
+      if (
+        job.execution.profile !== 'repository' ||
+        job.execution.priority === 'normal' ||
+        job.result.contract !== 'report-v1' ||
+        job.followUp
+      )
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            'Custom agents require a background report-v1 job on the repository profile without follow-up',
+        });
+    } else if (!('recipe' in job.execution)) {
+      if (
+        'workflow' in job.execution &&
+        job.execution.workflow &&
+        job.result.contract === 'deliverable-v1'
+      ) {
         ctx.addIssue({
           code: 'custom',
           path: ['result', 'contract'],
@@ -203,7 +277,11 @@ export const repositoryJobSchema = z
           message: 'Workflow jobs require the report-v1 result contract',
         });
       }
-      if (job.execution.workflow && job.state.previousSuccessfulResult) {
+      if (
+        'workflow' in job.execution &&
+        job.execution.workflow &&
+        job.state.previousSuccessfulResult
+      ) {
         ctx.addIssue({
           code: 'custom',
           path: ['state', 'previousSuccessfulResult'],
@@ -377,8 +455,10 @@ export function canScheduleAudit(
     repo === 'jlapenna/agent-lcars' &&
     jobName === 'spec-drift' &&
     job.result.contract === 'report-v1' &&
-    isHarnessJobExecution(job.execution) &&
-    job.execution.harness === 'codex' &&
+    ((isHarnessJobExecution(job.execution) &&
+      job.execution.harness === 'codex') ||
+      (isPoolExecution(job.execution) &&
+        job.execution.agent.pool === 'proprietary')) &&
     job.execution.profile === 'job-artifacts' &&
     !!job.triggers.schedule
   );
@@ -407,7 +487,7 @@ export function parseJobDefinition(
   }
   let parameters: z.infer<typeof recipeParameterSchema>[];
   let workflow: JobDefinition['workflow'];
-  if (isHarnessJobExecution(job.execution)) {
+  if (!('recipe' in job.execution)) {
     if (!recipeText.trim()) throw new Error('Prompt must not be empty');
     const declared = job.parameters ?? [];
     const keys = new Set(declared.map((parameter) => parameter.key));
@@ -428,7 +508,7 @@ export function parseJobDefinition(
       )
     )
       throw new Error('Scheduled job parameters need defaults');
-    if (job.execution.workflow) {
+    if (isHarnessJobExecution(job.execution) && job.execution.workflow) {
       if (keys.has('repository') || 'repository' in job.inputs)
         throw new Error('repository is reserved in workflow args');
       workflow = parseWorkflowScript(recipeText);
@@ -496,7 +576,7 @@ export function parseJobDefinition(
       ...(builtin ? [builtin.manifest] : []),
     ]),
   });
-  if (isHarnessJobExecution(definition.job.execution)) {
+  if (!('recipe' in definition.job.execution)) {
     const sample = Object.fromEntries(
       definition.parameters.map((parameter) => [
         parameter.key,

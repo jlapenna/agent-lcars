@@ -40,6 +40,7 @@ import { getRunnerSessionsByRunId } from './runner-sessions';
 import {
   getArchiveSpendToday,
   getSessionArchive,
+  type SessionRow,
   toSessionRow,
 } from './session-archive';
 import { getSessionDetail } from './session-detail';
@@ -309,15 +310,62 @@ function requireArchive(archive: { available?: boolean }) {
     );
 }
 
+type SessionPosition = Pick<SessionRow, 'lastActivityAt' | 'sessionId'>;
+
+/** Newest first. The ID settles ties, so that a cursor names one place. */
+function bySessionPosition(a: SessionPosition, b: SessionPosition): number {
+  return (
+    b.lastActivityAt.localeCompare(a.lastActivityAt) ||
+    b.sessionId.localeCompare(a.sessionId)
+  );
+}
+
+const sessionCursor = ({ lastActivityAt, sessionId }: SessionPosition) =>
+  Buffer.from(`${lastActivityAt} ${sessionId}`).toString('base64url');
+
+function readSessionCursor(cursor: string): SessionPosition {
+  const [lastActivityAt, sessionId, ...rest] = Buffer.from(cursor, 'base64url')
+    .toString()
+    .split(' ');
+  if (
+    !lastActivityAt ||
+    !sessionId ||
+    rest.length > 0 ||
+    Number.isNaN(Date.parse(lastActivityAt))
+  )
+    throw new ConsoleViewError('BAD_REQUEST', 'Unknown cursor');
+  return { lastActivityAt, sessionId };
+}
+
 export async function sessionsView({
   limit,
+  repo,
+  host,
+  cursor,
   ...filters
-}: ArchiveFilters & { limit: number }) {
-  const archive = await getSessionArchive(archiveQuery(filters));
+}: ArchiveFilters & { limit: number; host?: string; cursor?: string }) {
+  const after = cursor === undefined ? undefined : readSessionCursor(cursor);
+  const [owner, name] = repo?.split('/') ?? [];
+  const archive = await getSessionArchive({
+    ...archiveQuery(filters),
+    // Hosts archive sessions from repositories the Console does not watch.
+    ...(owner && name && { repo: { owner, name } }),
+    ...(host !== undefined && { host }),
+  });
   requireArchive(archive);
+  const rows = archive.rows.toSorted(bySessionPosition);
+  const rest = after
+    ? rows.filter((row) => bySessionPosition(after, row) < 0)
+    : rows;
+  const sessions = rest.slice(0, limit);
+  const last = sessions.at(-1);
   return answer(
     'sessions',
-    { total: archive.rows.length, sessions: archive.rows.slice(0, limit) },
+    {
+      total: rows.length,
+      sessions,
+      ...(last && rest.length > limit && { next: sessionCursor(last) }),
+    },
     archive.warnings,
   );
 }

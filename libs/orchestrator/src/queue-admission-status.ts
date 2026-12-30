@@ -9,13 +9,25 @@ import {
  * shared inference backend; Codex has one subscription credential lease.
  * Claude remains bounded by host capacity. Claw runtimes have no ceiling
  * here: the executor runtime bounds their concurrency
- * (docs/repository-agents.md). */
+ * (docs/repository-agents.md).
+ *
+ * OpenCode and Pi share two claims because their backend serves 8 requests at
+ * once for every caller, and some callers give up after 15 s without a slot.
+ * Those callers have one slot nobody else may use, so two claims cannot fill
+ * the backend for them.
+ * Measured 2026-12-27 with long OpenCode jobs added to normal traffic:
+ * - up to 3 added (65 min): 6.8 slots used on average, all full 30% of the
+ *   time, and 8 of 62 calls from one such caller gave up;
+ * - up to 2 added (3 h, newer model version): 5.9 slots, full 7%, 0 of 143
+ *   gave up. Output per request fell from 40.8 tokens/s with 5 requests
+ *   running to 38.9 with 6 and 33.7 with 8.
+ * Measure again before raising this. */
 export const QUEUE_PIPELINE_MAX_LIVE_CLAIMS: Readonly<
   Record<string, number | undefined>
 > = Object.freeze({
   codex: 1,
-  opencode: 1,
-  pi: 1,
+  opencode: 2,
+  pi: 2,
   'inbox-summary': 3,
   'handoff-summary': 1,
 });
@@ -96,7 +108,7 @@ export function pipelineLiveClaimCeiling(
 
 /** Code reviews that may run at a time on one provider, and on all of them
  * (docs/code-review-qualification.md). The total stays below the executor's
- * five slots, so reviews alone never fill them and new implementation work
+ * five slots, so reviews alone never fill them and other work
  * finds a free one. The live-claim ceilings above still apply. */
 export const MAX_ACTIVE_REVIEWS_PER_PROVIDER = 2;
 export const MAX_ACTIVE_REVIEWS = 4;
@@ -121,6 +133,30 @@ export function reviewLimitReached(
   return (pipeline) =>
     total >= MAX_ACTIVE_REVIEWS ||
     (active.get(pipeline) ?? 0) >= MAX_ACTIVE_REVIEWS_PER_PROVIDER;
+}
+
+/** Providers that could start one more code review now. `available` are the
+ * pipelines under their claim ceiling and out of cooldown; a provider with a
+ * review already waiting is left out, so moved reviews never pile up. */
+export function idleReviewPipelines(
+  available: readonly string[],
+  liveRuns: readonly Run[],
+  now: string,
+): string[] {
+  const atReviewLimit = reviewLimitReached(liveRuns);
+  return available.filter(
+    (pipeline) =>
+      !atReviewLimit(pipeline) &&
+      !liveRuns.some(
+        (run) =>
+          run.pipeline === pipeline &&
+          isLive(run.state) &&
+          run.params?.['mode'] === 'review' &&
+          run.queue?.state !== 'claimed' &&
+          (run.queue?.deferredUntil === undefined ||
+            run.queue.deferredUntil <= now),
+      ),
+  );
 }
 
 export interface ProviderQueueAdmissionStatus {

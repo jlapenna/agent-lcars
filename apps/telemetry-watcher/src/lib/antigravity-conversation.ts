@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { z } from 'zod';
 
-import { redactSecrets } from './runner-secrets';
+import { redactSecretBytes, redactSecrets } from './runner-secrets';
 
 /** The largest conversation seen on a workstation was 11 MB. */
 const MAX_DATABASE_BYTES = 32 * 1024 * 1024;
@@ -40,17 +40,13 @@ function redactValue(
     return redacted === value ? undefined : redacted;
   }
   if (!(value instanceof Uint8Array)) return undefined;
-  // One character per byte, for the value and for the secrets alike.
-  const text = Buffer.from(value).toString('latin1');
-  const redacted = redactSecrets(
-    text,
-    secrets.map((secret) => Buffer.from(secret).toString('latin1')),
-    filler,
-  );
-  return redacted === text ? undefined : Buffer.from(redacted, 'latin1');
+  const redacted = redactSecretBytes(value, secrets, filler);
+  return redacted.equals(value) ? undefined : redacted;
 }
 
-function redactDatabase(file: string, secrets: readonly string[]): void {
+/** Overwrites the secrets in a copy of a conversation database, which still
+ * opens afterwards. */
+export function redactDatabase(file: string, secrets: readonly string[]): void {
   const database = new DatabaseSync(file);
   try {
     const tables = database
@@ -63,14 +59,21 @@ function redactDatabase(file: string, secrets: readonly string[]): void {
         .all()) {
         const field = quoted(String(column['name']));
         const rows = database.prepare(
-          `SELECT rowid AS id, ${field} AS value FROM ${table} WHERE typeof(${field}) IN ('blob', 'text')`,
+          `SELECT rowid AS id FROM ${table} WHERE typeof(${field}) IN ('blob', 'text')`,
         );
         rows.setReadBigInts(true);
+        // One value at a time: together they can be the whole database.
+        const read = database.prepare(
+          `SELECT ${field} AS value FROM ${table} WHERE rowid = ?`,
+        );
         const update = database.prepare(
           `UPDATE ${table} SET ${field} = ? WHERE rowid = ?`,
         );
-        for (const { id, value } of rows.all()) {
-          const redacted = redactValue(value, secrets);
+        for (const { id } of rows.all()) {
+          const redacted = redactValue(
+            read.get(id as bigint)?.['value'],
+            secrets,
+          );
           if (redacted !== undefined) update.run(redacted, id as bigint);
         }
       }
@@ -79,6 +82,16 @@ function redactDatabase(file: string, secrets: readonly string[]): void {
     database.exec('VACUUM');
   } finally {
     database.close();
+  }
+}
+
+/** Copies one consistent state, including what is still in the WAL file. */
+export function snapshotAntigravityDatabase(file: string, copy: string): void {
+  const source = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+  try {
+    source.prepare('VACUUM INTO ?').run(copy);
+  } finally {
+    source.close();
   }
 }
 
@@ -98,16 +111,10 @@ export function exportAntigravityConversation(options: {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-'));
   const copy = path.join(scratch, 'conversation.db');
   try {
-    const source = new DatabaseSync(
+    snapshotAntigravityDatabase(
       databasePath(options.brainDir, options.conversationId),
-      { readOnly: true },
+      copy,
     );
-    try {
-      // One consistent snapshot, including what is still in the WAL file.
-      source.prepare('VACUUM INTO ?').run(copy);
-    } finally {
-      source.close();
-    }
     if (fs.statSync(copy).size > MAX_DATABASE_BYTES)
       throw new Error('Antigravity conversation database is too large');
     redactDatabase(copy, options.secrets);

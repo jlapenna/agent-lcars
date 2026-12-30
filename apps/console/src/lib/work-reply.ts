@@ -28,8 +28,8 @@ import {
 } from '@agent-lcars/work';
 import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
+import { pullRequestWorkParams } from './pull-request-work';
 import { replySession } from './reply-resume';
-import { isClosedItemState } from './session-expiry';
 import { hasCrossRepoOption } from './watched-repo';
 import { forbiddenReason, type WorkContext } from './work-mint';
 import { authorizeProviderFallback } from './work-provider-fallback';
@@ -308,6 +308,11 @@ export async function requestReply(
             request.fallbackPipelines ?? null,
           ),
         }),
+    ...(await pullRequestWorkParams(
+      context.runtime.store,
+      request.task,
+      request.githubKind,
+    )),
   };
   const outcome = await context.runtime.orchestrator.request({
     taskId: request.task,
@@ -420,12 +425,6 @@ export async function requestReply(
   // immutable params, and reject changed input even across that race.
   const receipt = authorizedReceipt(decidedRun(outcome));
   if (!receipt.ok) return receipt;
-  if (isWorkAnchor(request.task) && isClosedItemState(state)) {
-    // Reopening a closed item: its close stamped every session's expiry,
-    // and the sidecar never clears a stamp. The workflow re-reads the item
-    // (now running) and clears them.
-    await context.runtime.expireItemSessions?.(request.task.workId);
-  }
   if (!context.expectedWork && isWorkAnchor(request.task))
     await refreshSlackWork(task.task.work);
   await context.runtime.drain();

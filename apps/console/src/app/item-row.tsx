@@ -16,6 +16,7 @@ import type { ActionItem } from '../lib/action-items';
 import type { ClaimedIdleReason } from '../lib/claimed-idle';
 import type { CliSession } from '../lib/cli-sessions';
 import { itemHref } from '../lib/item-href';
+import { markdownText } from '../lib/markdown-preview';
 import { repoKey } from '../lib/watched-repo';
 import { RepoBadge } from './agent-activity-panel';
 import { BridgePaneLink } from './bridge-pane-link';
@@ -30,7 +31,11 @@ import {
 } from './ops-primitives';
 import { RelativeTime } from './relative-time';
 import { eventOperation } from './work/event-work';
-import { type WorkAction, WorkActions } from './work/work-actions';
+import {
+  type CancelAction,
+  type RedispatchAction,
+  WorkActions,
+} from './work/work-actions';
 
 /**
  * The one work item row (docs/console-information-architecture.md, "Rows,
@@ -56,8 +61,8 @@ export type ItemRowProps =
       stopped: WorkSummary;
       /** The row's `?sel=` preview on the page that lists it. */
       selectHref: string;
-      cancel: WorkAction;
-      redispatch: WorkAction;
+      cancel: CancelAction;
+      redispatch: RedispatchAction;
     }
   | {
       form: 'card';
@@ -153,7 +158,10 @@ function ItemStateMark({ item }: { item: ItemView }) {
 
 function ItemCell({ item }: { item: WorkRowItem }) {
   const run = latestRun(item.runs);
-  const message = item.state !== 'running' && run?.result?.message?.trim();
+  const message =
+    item.state !== 'running' &&
+    run?.result?.message &&
+    markdownText(run.result.message);
   return (
     <>
       <span className="item-ref">
@@ -289,9 +297,11 @@ function StoppedItemCard({
         <WorkActions
           key={item.anchor.workId}
           issueBacked={Boolean(item.issue) || item.origin.channel === 'linear'}
+          retryBlocked={item.retryBlocked}
           id={item.anchor.workId}
           state={item.state}
           label={item.spec.title}
+          latestRunId={latestRun(item.runs)?.runId}
           cancel={cancel}
           redispatch={redispatch}
         />

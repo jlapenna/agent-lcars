@@ -53,6 +53,7 @@ import {
   admitAgentRun,
   AgentAdmissionError,
   agentProfiles,
+  mayAdmitClaw,
 } from './repository-agent-runs';
 import { repositoryAgentStore } from './repository-agents-runtime';
 import { scheduleRouter } from './schedule-router';
@@ -76,7 +77,11 @@ import {
   readReviewQueueHolds,
 } from './work-provider-fallback';
 import { requestReply } from './work-reply';
-import { freshSessionParams, issueContinuation } from './work-resume-session';
+import {
+  freshSessionParams,
+  issueContinuation,
+  resumeUriFor,
+} from './work-resume-session';
 import { refreshSlackWork } from './work-slack';
 import { workflowRouter } from './workflow-router';
 
@@ -145,8 +150,8 @@ const metricsReader = os.use(async ({ context, next }) => {
   return next({ context });
 });
 
-/** Issue reads additionally accept `work.reaper` (the session-expiry
- *  workflow, a read-only caller) -- mutations stay `operator`-only; a
+/** Issue reads additionally accept `work.reaper` (a
+ *  read-only caller) -- mutations stay `operator`-only; a
  *  reaper-scoped principal must never mint or settle a run. */
 const reader = os.use(async ({ context, next }) => {
   const { principal } = context;
@@ -199,8 +204,8 @@ function handoffContext(context: WorkContext): HandoffContext {
 
 /** The issue-owner query alone also accepts `work.reader` (#2502): the
  *  an ownership-only scope that grants no other Work operation.
- *  Deliberately not `work.reaper` -- that caller needs item reads for
- *  session expiry, never CLI session telemetry. */
+ *  Deliberately not `work.reaper` -- it reads items, never CLI session
+ *  telemetry. */
 const ownerReader = os.use(async ({ context, next }) => {
   const { principal } = context;
   if (
@@ -280,16 +285,6 @@ function ownsClawWork(
     spec !== undefined &&
     origin?.principal === principal.principal &&
     mayAdmitClaw(principal, spec.pipeline)
-  );
-}
-
-function mayAdmitClaw(
-  principal: { scopes: ReadonlySet<string>; pipelines: readonly string[] },
-  pipeline: string,
-): boolean {
-  return (
-    principal.scopes.has('work.claw.admit') &&
-    principal.pipelines.includes(pipeline)
   );
 }
 
@@ -462,6 +457,7 @@ export const workRouter = os.router({
     const result = await mintItem(context, {
       id: input.id,
       spec: input.spec,
+      ...(input.startAt === undefined ? {} : { startAt: input.startAt }),
       origin: {
         principal: principal.principal,
         // The grant's declared channel wins when present; otherwise fall
@@ -481,6 +477,12 @@ export const workRouter = os.router({
     }
     if (result.kind === 'conflict') {
       throw errors.CONFLICT({ message: result.message });
+    }
+    if (result.kind === 'start-passed') {
+      throw errors.BAD_REQUEST({
+        message: result.message,
+        data: { reason: 'START_PASSED' },
+      });
     }
     return view(context, input.id, result.task);
   }),
@@ -801,12 +803,8 @@ export const workRouter = os.router({
       throw errors.CONFLICT({ message: outcome.reason });
     }
     if (live === undefined) {
-      if (!expected) await refreshSlackWork(task.task.work);
-      // Closing a parked item settles no run, so no outbox outcome carries
-      // the close; start its sessions' expiry here. Best effort: the item is
-      // already canceled, and a failed dispatch only keeps its sessions
-      // longer (the workflow can be re-run by item id).
-      await context.runtime.expireItemSessions?.(input.id);
+      if (!expected || principal.via !== 'slack')
+        await refreshSlackWork(task.task.work);
     }
     await context.runtime.drain();
     return view(context, input.id, outcome.task);
@@ -835,6 +833,15 @@ export const workRouter = os.router({
     const stored = workPayloadSchema.safeParse(task.task.work);
     if (!stored.success)
       throw errors.CONFLICT({ message: 'Only coding work can be edited.' });
+    const expected = context.expectedProse;
+    if (
+      expected &&
+      (stored.data.spec.title !== expected.title ||
+        stored.data.spec.description !== expected.description)
+    )
+      throw errors.CONFLICT({
+        message: 'This item changed. Review the latest text before saving.',
+      });
     // Only the prose is editable: pipeline and target are granted
     // capabilities, so changing them would need the re-authorization
     // `create` performs.
@@ -848,6 +855,7 @@ export const workRouter = os.router({
           description: input.description,
         },
       },
+      task.revision,
     );
     if (isRefusal(outcome)) {
       if (outcome.reason === 'unknown-task') throw errors.NOT_FOUND();
@@ -866,7 +874,8 @@ export const workRouter = os.router({
         runs.some((run) => Boolean(run.params?.['jobOccurrence']))
       )
         throw errors.CONFLICT({
-          message: 'Invoke a new occurrence from Jobs after retirement.',
+          message:
+            'This is a run of a repository job, so it cannot be retried. Start a new run from Work → Jobs.',
         });
       if (isSourceManagedWork(task.task.work))
         throw errors.CONFLICT({
@@ -935,14 +944,15 @@ export const workRouter = os.router({
               'resumeSessionId must name a claude-code session belonging to a run of this item',
           });
         }
-        if (session.transcriptGcsUri === undefined) {
+        const resumeTranscriptGcsUri = resumeUriFor(session);
+        if (resumeTranscriptGcsUri === undefined) {
           throw errors.CONFLICT({
             message: 'session has no archived transcript to resume from',
           });
         }
         resumeParams = {
           resumeSessionId: input.resumeSessionId,
-          resumeTranscriptGcsUri: session.transcriptGcsUri,
+          resumeTranscriptGcsUri,
         };
       }
 
@@ -990,10 +1000,6 @@ export const workRouter = os.router({
       // Invariant, not decoration: a granted request always mints a run.
       decidedRun(outcome);
       if (!context.expectedWork) await refreshSlackWork(task.task.work);
-      if (state === 'failed') {
-        // Reopening a closed item clears the expiry its close stamped.
-        await context.runtime.expireItemSessions?.(input.id);
-      }
       await context.runtime.drain();
       return view(context, input.id, outcome.task);
     },

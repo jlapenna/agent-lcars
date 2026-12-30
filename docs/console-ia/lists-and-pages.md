@@ -68,7 +68,9 @@ change that adds it.
 
 Work lists items and Bridge lists runs. A running item appears in both: once as
 an item with its state, once as the run working it. That is two different
-things, not a duplicate.
+things, not a duplicate. An item with a [start time](../../libs/work/README.md#start-time)
+is in Work alone, as **Scheduled** with that time, until the time comes: its
+run is not in flight, so no live-run list, queue count or stall warning has it.
 
 ## One detail page per thing
 
@@ -93,7 +95,17 @@ execution evidence opens on demand.
 Actions follow the exchange, then Deliverables, Source (including edit and
 source activity), Timeline, Runs, Session history and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
-wait) is absent rather than rendered differently.
+wait) is absent rather than rendered differently. External artifacts, here and
+on session and job pages, lists every artifact the item, session or occurrence
+used, including one another has since taken over
+([artifacts.md](../artifacts.md#32-owner-identity-and-owneridentitykey)).
+
+On a stopped native item, Escape, Close and outside clicks dismiss **Edit work
+item** locally. Reopening on the same page restores that item's unsaved fields.
+**Cancel edit** discards them. Save clears them only on success. Clean fields
+follow refreshed data. If a field changes both locally and remotely, show the
+saved value alongside the draft and require a choice before saving. Save checks
+the displayed prose against current storage and refuses stale writes.
 
 Timeline tells the story of the work, oldest first on a connected time axis
 by UTC day. Lead with the request, what interrupted it, how it resumed and
@@ -128,6 +140,9 @@ report at the failed attempt and label the gap without claiming success.
 Ordinary failure messages are never reports.
 
 For follow-ups, show the strongest session evidence for each attempt.
+A run on a `claw-` runtime says that its sessions are not recorded, rather than
+that its history is unknown.
+
 Distinguish a requested resume, a restored archive, activity confirming a
 resumed conversation, and a failed restore. Show a fresh start after
 provider startup, distinguishing the operator's explicit choice from a run
@@ -216,7 +231,7 @@ order; one with nothing to show is omitted:
 | Results         | Pull requests, branch, commits, artifacts and Work handoffs                                                                                         |
 | Plan            | The structured [session plan](../session-plans.md)                                                                                                  |
 | Transcript      | The recording (see "Session transcript")                                                                                                            |
-| Session details | Identity, model, usage, cost, times, host and paths, the run and issue on GitHub, and the archive's location                                        |
+| Session details | Identity, model, usage, cost, times, host and paths, the run and issue on GitHub, the archive's location and how long it keeps the transcript       |
 
 The page subtitle names the kind of session, its agent and repository
 ("Local session · claude-code · jlapenna/agent-lcars"). The session id is in
@@ -264,6 +279,19 @@ Session details is a disclosure, closed on arrival. It carries every figure
 the page showed before this order existed, unchanged: none is removed.
 
 ### Session transcript
+
+A local session's transcript comes from its shared copy when there is one, and
+otherwise from the [session archive](../../apps/telemetry-watcher/README.md#session-archive).
+When the archive's copy expired or was deleted, the panel says which. Session
+details shows the date it is kept until. There is no delete control here:
+`lcars session delete` does that.
+
+Opening a local session's page asks its host for the latest transcript when the
+session has activity newer than the archived copy. Only opening asks: an
+automatic refresh does not. The panel shows the copy it has under "Asked
+\<host\> for the latest transcript.", which goes when the new copy arrives.
+After a minute without one it reads "\<host\> has not sent a newer transcript.
+This copy may be out of date." With no copy to be out of date, it says nothing.
 
 On `/sessions/<id>`, a structured [session plan](../session-plans.md)
 (EGM, OpenSpec, Claude, Codex, Antigravity, OpenCode, Superpowers, or Markdown

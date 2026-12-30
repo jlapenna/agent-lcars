@@ -135,9 +135,10 @@ homelab operation. Select:
   `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` or
   `tsconfig.base.json`: the image builds the viewer from the workspace lockfile.
 - `e2e` and `e2e-runner` together when `tools/e2e/Dockerfile` changes.
-- `claw-runner` alone for `apps/runner-autoscaler/claw-image/**`. Zone
-  executors pin it by digest, so promotion alone changes no running agent;
-  each zone adopts a new digest in its own deployment change.
+- `claw-runner` alone for `apps/runner-autoscaler/claw-image/**`. The Homelab
+  zone tracks the promoted `claw-runner:latest` with pull policy `Always`.
+  New Jobs pick up promotion automatically. Running containers keep their
+  current image. A temporary rollback pin stays in effect until removed.
 - `e2e-runner` alone for `tools/e2e-runner/**`, `package.json`, or
   `apps/runner-autoscaler/runner-image/pnpm-seed/fleet/jlapenna__agent-lcars/**`
   changes (its runner user's Corepack cache bakes the `packageManager` pnpm,

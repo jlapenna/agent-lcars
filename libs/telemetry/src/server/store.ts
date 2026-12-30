@@ -11,10 +11,10 @@ import {
 } from '@google-cloud/firestore';
 import { App, getApps, initializeApp } from 'firebase-admin/app';
 import {
+  type DocumentData,
   FieldValue as AdminFieldValue,
   Firestore as AdminFirestore,
   getFirestore as getAdminFirestore,
-  Timestamp as AdminTimestamp,
 } from 'firebase-admin/firestore';
 
 import {
@@ -77,9 +77,7 @@ export function getAgentTelemetryWriterFirestore(): AdminFirestore {
 
 /**
  * Upserts a session write at `sessions/{sessionId}` in the telemetry
- * database. `expireAt` is written as a Firestore `Timestamp` (not the ISO
- * string `SessionDoc` carries it as) because the collection's TTL policy —
- * see issue #2708 — only recognizes a native Timestamp field.
+ * database.
  *
  * `getAgentTelemetryWriterFirestore` is a `firebase-admin` client, so the
  * `Timestamp` and the `write.clearFields` delete sentinel come from the
@@ -111,9 +109,6 @@ export async function upsertSession(write: SessionWrite): Promise<void> {
       {
         ...doc,
         spend: sessionSpendForWrite(write, snapshot.data()),
-        ...(doc.expireAt && {
-          expireAt: AdminTimestamp.fromDate(new Date(doc.expireAt)),
-        }),
         ...Object.fromEntries(
           clearFields.map((field) => [field, AdminFieldValue.delete()]),
         ),
@@ -122,74 +117,6 @@ export async function upsertSession(write: SessionWrite): Promise<void> {
       { merge: true },
     );
   });
-}
-
-/**
- * Sets or clears only `expireAt` on an existing session doc -- the write a
- * native work item's lifecycle needs, as opposed to `upsertSession`'s full
- * reduce-then-merge write. `expireAt: null` deletes the field, which keeps
- * the doc out of the collection's Firestore TTL policy entirely (an open
- * item's sessions); an ISO string stamps the horizon (a closed item's
- * sessions). Same `AdminTimestamp` conversion `upsertSession` applies, for
- * the reason its doc comment gives.
- *
- * `.update`, not `.set(..., { merge: true })`: a doc that is already gone
- * (TTL-deleted, or never written) must stay gone rather than be resurrected
- * as a field-less ghost. Resolves `false` in that case, `true` otherwise.
- */
-export async function setSessionExpiry(
-  sessionId: string,
-  expireAt: string | null,
-): Promise<boolean> {
-  const firestore = getAgentTelemetryWriterFirestore();
-  try {
-    await firestore
-      .collection(SESSIONS_COLLECTION)
-      .doc(sessionId)
-      .update({
-        expireAt:
-          expireAt === null
-            ? AdminFieldValue.delete()
-            : AdminTimestamp.fromDate(new Date(expireAt)),
-        [SESSION_WRITTEN_AT_FIELD]: AdminFieldValue.serverTimestamp(),
-      });
-    return true;
-  } catch (error) {
-    if (isNotFound(error)) return false;
-    throw error;
-  }
-}
-
-/**
- * Session ids of every doc tagged with one of `intentIds` (the orchestrator
- * run ids of one work item), read through the writer client. Unlike the
- * console's read path, which degrades to an empty list, this propagates any
- * read failure: the session-expiry workflow must fail loudly rather than
- * succeed having touched nothing.
- */
-export async function sessionIdsForIntents(
-  intentIds: readonly string[],
-): Promise<string[]> {
-  const firestore = getAgentTelemetryWriterFirestore();
-  const perIntent = await Promise.all(
-    intentIds.map((intentId) =>
-      firestore
-        .collection(SESSIONS_COLLECTION)
-        .where('intentId', '==', intentId)
-        .select()
-        .get(),
-    ),
-  );
-  return perIntent.flatMap((snapshot) => snapshot.docs.map((doc) => doc.id));
-}
-
-/** gRPC NOT_FOUND (5), as the Firestore SDKs report a missing doc. */
-function isNotFound(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 5
-  );
 }
 
 /** Default retained result size for dashboard and scoped session readers.
@@ -423,6 +350,16 @@ export async function listSessionDocs(
   return docs;
 }
 
+/** Writers key each doc by its own session ID. One that names another session
+ * is not that session's, so it counts as missing. */
+function sessionAtKey(
+  data: DocumentData | undefined,
+  key: string,
+): SessionDoc | undefined {
+  const doc = data && sessionFromStored(data);
+  return doc?.sessionId === key ? doc : undefined;
+}
+
 /**
  * Fetches a single session doc by id, or `undefined` if it doesn't exist
  * (never throws for a missing doc - only for a real Firestore failure, left
@@ -439,11 +376,7 @@ export async function getSessionDoc(
   if (!snapshot.exists) {
     return undefined;
   }
-  const data = snapshot.data();
-  if (!data) {
-    return undefined;
-  }
-  return sessionFromStored(data);
+  return sessionAtKey(snapshot.data(), sessionId);
 }
 
 /**
@@ -460,8 +393,8 @@ export async function getSessionDocsByIds(
     ...sessionIds.map((sessionId) => collection.doc(sessionId)),
   );
   return snapshots.flatMap((snapshot) => {
-    const data = snapshot.data();
-    return data ? [sessionFromStored(data)] : [];
+    const doc = sessionAtKey(snapshot.data(), snapshot.id);
+    return doc ? [doc] : [];
   });
 }
 

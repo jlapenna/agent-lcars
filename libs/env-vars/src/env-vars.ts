@@ -25,7 +25,7 @@ export interface EnvVars {
   // either is unset.
   AGENT_LCARS_APP_CLIENT_ID?: string; // Secret
   AGENT_LCARS_APP_PRIVATE_KEY?: string; // Secret
-  /** Base URL the share-media skill's files are served from. Required, no
+  /** Base URL the retired share-media skill's files are served from. Required, no
    *  fallback (#1731) -- see `deployment.ts`'s `artifactShareBaseUrl`. */
   AGENT_LCARS_ARTIFACT_SHARE_BASE_URL?: string;
   /** JSON object from a session's host name to that host's Ovis base URL.
@@ -94,9 +94,12 @@ export interface EnvVars {
   /** GCP project the session store's Firestore database lives in; the database is
    * `AGENT_TELEMETRY_DATABASE_ID`, which defaults to the project's `(default)`. */
   AGENT_TELEMETRY_PROJECT_ID?: string;
-  /** GCS bucket `runner finalize` (issue #24) archives session transcripts
-   * to; defaults to `${AGENT_TELEMETRY_PROJECT_ID}-session-transcripts`. See
+  /** GCS bucket `runner finalize` archives session transcripts to; defaults
+   * to `${AGENT_TELEMETRY_PROJECT_ID}-session-archive`. See
    * `apps/telemetry-watcher/src/lib/finalize.ts`. */
+  AGENT_TELEMETRY_ARCHIVE_BUCKET?: string;
+  /** GCS bucket for seven-day shared copies; defaults to
+   * `${AGENT_TELEMETRY_PROJECT_ID}-session-transcripts`. */
   AGENT_TELEMETRY_TRANSCRIPTS_BUCKET?: string;
   /** Raw JSON contents of the `AGENT_TELEMETRY_WRITER_KEY_JSON` GCP secret. */
   AGENT_TELEMETRY_WRITER_KEY_JSON?: string;

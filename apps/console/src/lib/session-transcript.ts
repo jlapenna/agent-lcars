@@ -13,6 +13,7 @@ import type {
 } from '@agent-lcars/telemetry';
 import {
   elideTranscriptTimeline,
+  isRenderableTranscriptAgent,
   parseTranscriptTimeline,
   parseTranscriptTimelineChunk,
 } from '@agent-lcars/telemetry';
@@ -28,6 +29,10 @@ import {
 } from '@agent-lcars/telemetry/server';
 import { isE2eTesting } from '@agent-lcars/util-server';
 
+import {
+  archivedSessionFiles,
+  SessionFilesError,
+} from './archived-session-files';
 import { getE2eTranscript } from './e2e-transcript-fixtures';
 import { transcriptLink, turnIndex } from './transcript-link';
 
@@ -111,13 +116,72 @@ export function computeTranscriptSnapshotId(
     .slice(0, 22);
 }
 
+/** What the session archive holds for this session, or `undefined` when it
+ * never held anything that can be shown. */
+function archivedTarget(
+  doc: SessionDoc,
+  nowMs: number,
+): ResolvedSessionTranscriptTarget | undefined {
+  const archive = doc.transcriptArchive;
+  if (!archive) return undefined;
+  if (archive.status === 'deleted')
+    return { status: 'revoked', warning: 'The transcript was deleted.' };
+  if (Date.parse(archive.expiresAt) <= nowMs)
+    return {
+      status: 'expired',
+      warning: 'Transcript unavailable (archive retention expired).',
+    };
+  if (!isRenderableTranscriptAgent(doc.agent)) return undefined;
+  try {
+    const { mainFile } = archivedSessionFiles(doc.sessionId, doc);
+    return {
+      status: 'eligible',
+      transcriptGcsUri: mainFile,
+      agent: doc.agent,
+      // A session that goes on replaces the file at the same address.
+      snapshotId: computeTranscriptSnapshotId(mainFile, archive.uploadedAt),
+      maxSingleLineBytes: MAX_RUNNER_TRANSCRIPT_LINE_BYTES,
+    };
+  } catch (error) {
+    if (error instanceof SessionFilesError) return undefined;
+    throw error;
+  }
+}
+
 /**
  * Shared eligibility and consent gate enforced identically by SSR page 1
  * (`getSessionDetail`) and every paginated `/api/sessions/[id]/transcript` read.
+ * A local session's shared copy comes before the session archive's.
  */
 export function resolveSessionTranscriptTarget(
   doc: SessionDoc,
   nowMs: number = Date.now(),
+): ResolvedSessionTranscriptTarget {
+  const archived = archivedTarget(doc, nowMs);
+  if (
+    doc.source === 'issue-agent' &&
+    archived &&
+    (archived.status !== 'eligible' || !doc.transcriptGcsUri)
+  )
+    return archived;
+  const target = reportedTarget(doc, nowMs);
+  return target.status === 'eligible' ? target : (archived ?? target);
+}
+
+/** Whether a local session's shared copy is the one shown. */
+export function showsSharedCopy(
+  doc: SessionDoc,
+  nowMs: number = Date.now(),
+): boolean {
+  return (
+    doc.source === 'cli' && reportedTarget(doc, nowMs).status === 'eligible'
+  );
+}
+
+/** The transcript the session's own fields name: a shared copy, or a runner's. */
+function reportedTarget(
+  doc: SessionDoc,
+  nowMs: number,
 ): ResolvedSessionTranscriptTarget {
   if (doc.source === 'cli') {
     const cliArchive = doc.cliTranscriptArchive;

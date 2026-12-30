@@ -51,6 +51,7 @@ export const MAX_AGENT_EVENT_CLOCK_SKEW_MS = 5 * 60_000;
  * Head changes trigger a state reread, but do not name the pusher. */
 export const GITHUB_STREAM_KINDS = [
   'review',
+  'comment',
   'merged',
   'closed',
   'reopened',
@@ -875,6 +876,21 @@ export function eventEndsSubscription(
   return (
     event.key !== undefined &&
     agentEventOutcome({ ...event, key: event.key }) === until.outcome
+  );
+}
+
+/** Whether a comment read from a shared snapshot was made before this
+ * subscription. The snapshot reaches back for the oldest one on the pull
+ * request, so a newer one must not get, or end on, what came before it.
+ * GitHub drops the fraction of a second, so the registration does too. */
+export function commentPredatesSubscription(
+  event: Pick<AgentEvent, 'kind' | 'occurredAt'>,
+  subscription: Pick<AgentEventSubscription, 'createdAt'>,
+): boolean {
+  return (
+    event.kind === 'comment' &&
+    Date.parse(event.occurredAt) <
+      Math.floor(Date.parse(subscription.createdAt) / 1000) * 1000
   );
 }
 

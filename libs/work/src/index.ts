@@ -1,4 +1,5 @@
 export * from './agent-events';
+export * from './archive-request';
 export * from './artifacts';
 export * from './console';
 export * from './contract';

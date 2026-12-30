@@ -10,7 +10,7 @@ in [deployment-boundary.md](deployment-boundary.md));
 `apps/telemetry-watcher/bin/install-session-title-cli.sh` is the development
 installer.
 
-The same release carries the host events agent (`lcars-events-agent`), which
+The same release carries the host events agent (`lcars events agent`), which
 types routed event notices into the subscribing session's herdr-core terminal
 and, for Claude Code and Codex, hands them to the `PostToolUse` `notice`
 handler (section 5.1). Hook telemetry supplies what it checks before
@@ -50,6 +50,42 @@ order, including work on earlier branches. It summarizes the session name,
 model, turns, tool calls and separate input, output, cache read and cache
 write counts. Workstation telemetry never uploads the transcript. Runner
 archives support the Console timeline and same-provider replies.
+
+## Hooks and the session archive
+
+Hooks report a session while it runs. They no longer decide which sessions
+exist: the
+[session archive](../apps/telemetry-watcher/README.md#session-archive) reads
+each agent's own storage on a workstation, and creates an entry for a session
+no hook reported. Such an entry has no `observer`. The first hook event for that
+session takes the entry over, and the archiver then changes only its
+`transcriptArchive`. The repository allowlist limits what hooks report, not what
+is archived.
+
+## OpenClaw sessions
+
+OpenClaw has no LCARS hook and no transcript file. Its sessions live in one
+SQLite database per agent,
+`${OPENCLAW_STATE_DIR:-~/.openclaw}/agents/<agent>/agent/openclaw-agent.sqlite`.
+An event is stored as JSON, as zstd, or in a cold archive under that agent's
+`sessions/cold/`. LCARS reads them on request with
+[`lcars session openclaw`](../apps/telemetry-watcher/README.md#openclaw-sessions).
+That read is local and read-only. It reports nothing to LCARS and uploads
+nothing. The [session archive](../apps/telemetry-watcher/README.md#session-archive)
+uses the same reader and adds the runtime trace.
+
+The reader writes JSONL: one `openclaw_session` record naming the agent and
+session, then the session's events, byte for byte and in stored order. It
+checks each cold archive against the size, SHA-256 and event count OpenClaw
+recorded, and fails rather than return part of a session.
+
+The OpenClaw adapter reads that JSONL. The leading record is required: an
+OpenClaw event stream otherwise looks like a Pi session. Tools that ran inside
+another tool count as tool calls. A message OpenClaw re-appended while
+rewriting history (`supersedesEntryId`) counts once, as first recorded.
+Messages OpenClaw wrote itself, such as delivery mirrors, do not name the
+model. The timeline shows prompts, replies, tool calls and results, and
+failed or aborted replies. It omits reasoning and injected runtime context.
 
 ## Runners and OpenCode
 
@@ -210,7 +246,7 @@ Claude Code ──command hook──▶ lcars hook claude   ─┐
 Codex       ──command hook──▶ lcars hook codex    ─┼─▶ privacy gate ─▶ reduce transcript ─▶ SessionEventV1 ─▶ ~/.local/state/agent-lcars/spool/
 OpenCode    ──plugin event──▶ lcars-telemetry/    ─┘   (repo allowlist)  (@agent-lcars/telemetry)                   │
                                                                                                                      ▼
-                                                    detached `lcars hook flush` (telemetry-writer) ─▶ buildSessionDoc ─▶ Firestore sessions/{id}
+                                                    detached `lcars hook flush` (host-telemetry)   ─▶ buildSessionDoc ─▶ Firestore sessions/{id}
 ```
 
 Three pieces:
@@ -219,7 +255,7 @@ Three pieces:
    `apps/telemetry-watcher/src/hook-cli.ts`, packaged as `lcars-hook.cjs`).
    Reads one hook payload on stdin, never prints to stdout, always exits 0.
 2. **Flusher** `lcars hook flush` (the `hook-flush-cli` bundle). Writes each
-   spooled event as the `telemetry-writer` service account in a Firestore
+   spooled event as the host's telemetry service account in a Firestore
    transaction, building the doc with the shared `buildSessionDoc` and the
    existing merge + `clearFields` semantics (4.4).
 3. **Distribution**: homegit manages the hook installation on workstations; on
@@ -235,13 +271,25 @@ Pipeline per invocation, target under 300 ms for the hot path:
 1. Parse stdin. Unknown `hook_event_name` → exit 0.
 2. **Privacy gate.** Resolve `git -C <cwd> config --get remote.origin.url`
    and match `owner/name` against `~/.config/agent-lcars/config.json`
-   `repos: ["jlapenna/*", ...]`. No match → exit 0 and write nothing. A cwd
+   `repos: ["jlapenna/*", ...]`. No match → report only that the session
+   exists and is alive (below). A cwd
    outside every checkout ships without a repo only when it is at or below a
-   configured `workspaces` root; otherwise it is dropped the same way. A
+   configured `workspaces` root; otherwise it counts as no match. A
    session that shipped under a repository and then moved to a workspace
-   root ships summary-less liveness events applied on top of its stored doc (a definite herdr pane observation rides on the event as `herdrPane`). A
-   session's own prompt, answer and failure events pass the same gate. When one
-   of its events is refused, its local state is marked, and the reports that
+   root ships summary-less liveness events applied on top of its stored doc (a definite herdr pane observation rides on the event as `herdrPane`). One
+   that works in an unlisted checkout ships liveness events from its own
+   start, prompt, tool, stop and end hooks: they say that it is alive, and
+   never name the directory or repository, or carry any text. A failed turn
+   there ships as a plain `stop`. Every one of these events but `end` also
+   introduces the session, marked `introduces`: its id, agent, host, terminal
+   and time, with no directory, repository, model, title, usage or transcript
+   content. The flusher uses that only when nothing is stored, so a session
+   that starts in such a place gets a record, also when its first events were
+   dropped from the spool, and a stored record is never replaced. A host whose
+   config lists no repository and no workspace reports nothing. The repository decides what is reported
+   about a session, never whether it is still there. A
+   session's own blocked and answered events pass the full gate. When an event
+   comes from outside it, the session's local state is marked, and the reports that
    name no directory of their own, from its terminal (4.8) and from its
    subagents, are refused until a later admitted event of the session itself clears the mark. This replaces the checkout-root path allowlist with the same
    identity the daemon already resolves per tick (`SessionSummary.repo`).
@@ -343,8 +391,13 @@ to a private temp file and passes its path as `transcript_path` to
 The console already recomputes display state with `displayLiveness(stored,
 lastActivityAt, now, observedAt)`: a stored `live`/`idle` whose
 `observedAt` is older than 10 min falls through to the age-based
-`idle`/`ended`. A crashed CLI that never sends `end` therefore ages out
-exactly as a lost daemon heartbeat does today, with no code change. The
+`idle`, and after an hour without activity to `stale`: nobody knows whether it
+is still open. Time alone never makes a session `ended`; only a recorded end
+does. A `stale` display is not active, so a crashed CLI that never sends `end`
+stops holding issue ownership after that hour. It is a display value:
+subscribing to events and publishing artifacts ask only whether the stored
+session recorded its end (`sessionLiveOnHost`). Messaging a session keeps the
+hour ([operator messages](lifecycle/operator-messages.md)). The
 `/proc` cwd scan and `heartbeatReceived` → `stale` path were deleted with the
 daemon. Liveness is derived from `SessionEventV1.kind` via
 `livenessForSessionEvent(kind)`. Section 4.8 covers `blocked` and
@@ -352,12 +405,13 @@ daemon. Liveness is derived from `SessionEventV1.kind` via
 
 ### 4.4 Store writes
 
-The flusher writes each spooled event itself as the `telemetry-writer`
-service account (the identity `runner finalize` uses). There is no console
+The flusher writes each spooled event itself: as the `host-telemetry` service
+account on an enrolled workstation, and as `telemetry-writer` (the identity
+`runner finalize` uses) on a runner. There is no console
 ingest route: one was built behind host tokens and removed before it was
 enabled, because it would have given the console's App Hosting identity write
 access to the telemetry database, which it holds read-only by design. Each
-enrolled workstation therefore holds the writer key at
+enrolled workstation therefore holds the `host-telemetry` key at
 `~/.config/agent-lcars/writer-key.json`, delivered by homegit; runners use
 `LCARS_TELEMETRY_CREDENTIALS_FILE` (4.5).
 
@@ -439,8 +493,12 @@ Reopen this when a dispatched run's transcript costs more than 100 ms per read.
   homegit does not manage these entries: `dot_claude/modify_settings.json` and
   `dot_codex/modify_hooks.json` keep the installer's groups, drop repeated
   ones, and merge homegit's own tmux and herdr hooks beside them.
-- Codex trust. Codex runs a hook from `~/.codex/hooks.json` only after a person
-  reviews it. It records the review in `~/.codex/config.toml` as
+- Codex trust. Codex runs a hook from `~/.codex/hooks.json` only once it is
+  trusted, normally after a person reviews it. On homegit's hosts, homegit
+  trusts the LCARS launcher entries itself after `lcars integration install`
+  (the operator's decision of 2026-12-28; see "Codex hook trust" in homegit's
+  README). The installer still never writes trust, so a host without homegit
+  asks a person. Codex records trust in `~/.codex/config.toml` as
   `[hooks.state."<hooks.json path>:<event_snake_case>:<group>:<hook>"]
 trusted_hash = "..."`, so a new entry, a changed entry and an entry whose
   position moved all need review again. An unreviewed hook interrupts people,
@@ -491,8 +549,8 @@ trusted_hash = "..."`, so a new entry, a changed entry and an entry whose
   straight from a sparse clone by homegit's
   `homegit-repo-tools-bootstrap.sh`, so built esbuild bundles do not fit
   there. Instead `.github/workflows/publish-workstation-cli.yml` builds the
-  four workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
-  `lcars-session-title.cjs`, `lcars-events-agent.cjs`, packaged by
+  three workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
+  `lcars-session-title.cjs`, packaged by
   `apps/telemetry-watcher/bin/package-workstation-cli.sh`) and their launcher
   from each `main` revision that passes CI and publishes them as one archive on
   the `workstation-cli` release. Homegit unpacks it at
@@ -502,7 +560,7 @@ trusted_hash = "..."`, so a new entry, a changed entry and an entry whose
   archive's own `SHA256SUMS` and `REVISION` are the adoption evidence.
   `install-session-title-cli.sh` stays for development.
 - Credentials: `~/.config/agent-lcars/writer-key.json` (mode 0600), the
-  `telemetry-writer` key delivered by homegit (4.4).
+  `host-telemetry` key delivered by homegit (4.4).
 - Config: `~/.config/agent-lcars/config.json` `{ "repos": ["jlapenna/*"] }`
   derived from the same source the retired daemon deploy's
   `AGENT_TELEMETRY_CHECKOUT_ROOTS` came from.
@@ -1238,10 +1296,11 @@ of several open prompts is answered the extension reports one that still waits.
   agent side fails, and a dropped event only delays a doc update because the
   next event re-sends the full summary.
 - **Privacy gate.** Hooks fire for every project on the workstation. The gate
-  runs before any read of `transcript_path`, and the test suite includes a
-  non-allowlisted cwd fixture asserting zero network and zero spool writes.
+  runs before any read of `transcript_path`, and the test suite includes
+  non-allowlisted cwd fixtures asserting that only the session's existence and
+  liveness are written from there (4.1 step 2).
 - **Missed `SessionEnd`.** Tolerated by `displayLiveness` ageing (4.3); the
-  only visible effect is `idle` instead of `ended` for up to 10 min. A
+  session shows as `idle`, then as `stale`, and never as `ended`. A
   QueueExecutor worker that dies (node reboot, OOM, eviction) never runs
   `runner finalize` either. When the executor's exit report gets `lost` back
   from the Work API, it sets `liveness: ended` on that run's `live`/`idle`
@@ -1270,6 +1329,9 @@ of several open prompts is answered the extension reports one that still waits.
    interactive Codex start on a host until someone reviewed it. Moving the
    already reviewed entries was rejected, because it shifts other tools' hooks
    in the same events and makes Codex ask about those.
+   Changed on 2026-12-28: homegit trusts changed launcher entries through
+   Codex's own `hooks/list` and `config/batchWrite`, which report and store the
+   hash, so nothing computes one. New entries stay managed.
 3. Hook distribution: **`lcars integration install`** owns the user-level hook
    entries and launcher scripts (section 4.7); homegit calls it rather than
    templating hook JSON. Homelab delivers the managed Codex file.

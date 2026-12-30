@@ -60,12 +60,29 @@ it('previews prose and drops commands, links and markup', () => {
   ).toEqual([undefined, undefined, undefined, undefined]);
 });
 
+it('keeps report cells and prose without table rules or hidden comments', () => {
+  expect(
+    preview(
+      '# Backup capacity\n\n| Volume | Used |\n| --- | ---: |\n| Snapshots | **41%** |\n\nStable. <!-- agent-lcars:console-reply -->',
+    ),
+  ).toBe('Backup capacity Volume Used Snapshots 41% Stable.');
+  expect(
+    preview('<!-- earlier\ncontext -->See `a | b` and `<!-- marker -->`.'),
+  ).toBe('See a | b and <!-- marker -->.');
+  expect(preview('one<!-- hidden -->two')).toBe('one two');
+  expect(preview('Result <!<!-- hidden -->-- end')).toBe('Result <! -- end');
+  expect(preview('Done. <!-- ' + 'hidden '.repeat(300) + '-->')).toBe('Done.');
+});
+
 it('keeps identifiers, code and globs as written', () => {
   expect(preview('Rename `foo_bar` to `foobar`?')).toBe(
     'Rename foo_bar to foobar?',
   );
   expect(preview('Set max_retries in **`*.config.ts`** under /tmp/*.d')).toBe(
     'Set max_retries in *.config.ts under /tmp/*.d',
+  );
+  expect(preview('> - [x] _Checked_ [the PR](https://example.org/pr)')).toBe(
+    '☑ Checked the PR',
   );
   expect(preview('**Done** after 2 * 3 runs, ~~not~~ *really*.')).toBe(
     'Done after 2 * 3 runs, not really.',
@@ -105,7 +122,7 @@ it('leads a parked row with its question and a failed row with its task', () => 
     action: 'Answer',
   });
   const failed = nativeRow(queueEntry(withResult('failed', 'Let me look.')));
-  expect(failed).toMatchObject({ preview: 'Let me look.', action: 'Retry' });
+  expect(failed).toMatchObject({ preview: 'Let me look.', action: 'Review' });
   expect(failed.lead).toBeUndefined();
 });
 
@@ -181,4 +198,33 @@ it('sorts running work above idle pull requests, then by recency', () => {
     'new',
     'old',
   ]);
+});
+
+it('says when a scheduled task starts until that time comes', () => {
+  const scheduled = (startAt: string) => {
+    const base = withResult('running', '');
+    return nativeRow(
+      queueEntry({
+        ...base,
+        runs: [
+          {
+            ...base.runs[0]!,
+            state: 'running',
+            result: undefined,
+            startAt,
+            queue: { state: 'queued' },
+          },
+        ],
+      }),
+    );
+  };
+  expect(scheduled('2099-12-28T17:47:00.000Z')).toMatchObject({
+    state: 'Scheduled',
+    startAt: '2099-12-28T17:47:00.000Z',
+    live: false,
+  });
+  expect(scheduled('2020-01-01T00:00:00.000Z')).toMatchObject({
+    state: 'Queued',
+    live: true,
+  });
 });

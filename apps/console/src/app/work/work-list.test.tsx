@@ -194,7 +194,7 @@ describe('WorkList', () => {
     }
   });
 
-  it('names a done report as the result it is', () => {
+  it('shows a plain report title and report status in the table and phone card', () => {
     renderList([
       {
         ...item,
@@ -212,8 +212,11 @@ describe('WorkList', () => {
       },
       { ...item, id: '01J5Z3K9QX8F0N2B4V6C8D1E3H', state: 'done' },
     ]);
-    expect(screen.getAllByText('# Findings')).toHaveLength(2);
-    expect(screen.getAllByText('done · report').length).toBeGreaterThan(0);
+    for (const form of ['row', 'card']) {
+      const report = within(screen.getByTestId('work-' + form + '-' + item.id));
+      expect(report.getByText('Findings')).toBeInTheDocument();
+      expect(report.getByText('done · report')).toBeInTheDocument();
+    }
     expect(screen.getAllByText('done').length).toBeGreaterThan(0);
   });
 

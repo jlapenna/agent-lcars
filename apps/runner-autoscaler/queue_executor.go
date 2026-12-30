@@ -28,6 +28,9 @@ type directRunnerLaunch struct {
 	// mode is the claimed run's Work mode ("review", "implement", ...), used
 	// to pick the Job's resource shape and identify its mode in inventory.
 	mode string
+	// priority is the claimed run's priority, used only to label its Job and
+	// Pod for the cluster's scheduling order.
+	priority string
 	// providerAuth is a goose recipe's admitted tool harness ("claude", "agy"
 	// or empty). It selects the one extra provider credential the worker gets.
 	providerAuth string
@@ -79,6 +82,7 @@ type claimResponse struct {
 	WorkID         string `json:"workId"`
 	Pipeline       string `json:"pipeline"`
 	Mode           string `json:"mode"`
+	Priority       string `json:"priority"`
 	ProviderAuth   string `json:"providerAuth"`
 	Token          string `json:"token"`
 	ExpiresAt      string `json:"expiresAt"`
@@ -86,8 +90,11 @@ type claimResponse struct {
 
 type directRunnerReservation struct {
 	reviewOnly bool
-	launch     func(directRunnerLaunch) error
-	release    func()
+	// skipBackground is set while a background Pod waits for room, so the
+	// claim returns other work.
+	skipBackground bool
+	launch         func(directRunnerLaunch) error
+	release        func()
 }
 
 // claimResponseBodyLimit bounds how much of a claim response pollOnce will
@@ -140,6 +147,9 @@ func pollOnceWithOutcome(cfg queueExecutorConfig) (queuePollOutcome, error) {
 	claimRequest := map[string]any{"runner": cfg.runnerName, "placementAware": true}
 	if reservation.reviewOnly {
 		claimRequest["reviewOnly"] = true
+	}
+	if reservation.skipBackground {
+		claimRequest["skipBackground"] = true
 	}
 	body, err := json.Marshal(claimRequest)
 	if err != nil {
@@ -195,12 +205,16 @@ func pollOnceWithOutcome(cfg queueExecutorConfig) (queuePollOutcome, error) {
 	if reservation.reviewOnly && !fitsReviewSlot(claimed.Pipeline, claimed.Mode) {
 		return queuePollOutcomePollError, fmt.Errorf("console returned an incompatible run for a review-only slot")
 	}
+	if reservation.skipBackground && claimed.Priority == "background" {
+		return queuePollOutcomePollError, fmt.Errorf("console returned a background run while one waits for room")
+	}
 	queueExecutorClaimsTotal.WithLabelValues(claimed.Pipeline).Inc()
 	err = reservation.launch(directRunnerLaunch{
 		runID:        claimed.RunID,
 		runToken:     claimed.Token,
 		pipeline:     claimed.Pipeline,
 		mode:         claimed.Mode,
+		priority:     claimed.Priority,
 		providerAuth: claimed.ProviderAuth,
 		consoleURL:   cfg.consoleURL,
 		runner:       cfg.runnerName,

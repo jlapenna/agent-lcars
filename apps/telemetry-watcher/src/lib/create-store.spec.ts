@@ -11,7 +11,10 @@ describe('createStoreFromConfig', () => {
   const baseConfig: StoreConfig = {};
 
   it('uses the Firestore emulator when configured', () => {
-    const fakeStore = { upsertSession: vi.fn() };
+    const fakeStore = {
+      upsertSession: vi.fn(),
+      isTranscriptDeleted: vi.fn(),
+    };
     const firestoreSpy = vi
       .spyOn(store, 'createFirestoreStore')
       .mockReturnValue(fakeStore);
@@ -28,7 +31,10 @@ describe('createStoreFromConfig', () => {
   });
 
   it('uses real Firestore credentials when a project id and writer key are configured', () => {
-    const fakeStore = { upsertSession: vi.fn() };
+    const fakeStore = {
+      upsertSession: vi.fn(),
+      isTranscriptDeleted: vi.fn(),
+    };
     const firestoreSpy = vi
       .spyOn(store, 'createFirestoreStore')
       .mockReturnValue(fakeStore);
@@ -55,7 +61,10 @@ describe('createStoreFromConfig', () => {
   });
 
   it('falls back to ambient Application Default Credentials when only a project id is configured (runner mode)', () => {
-    const fakeStore = { upsertSession: vi.fn() };
+    const fakeStore = {
+      upsertSession: vi.fn(),
+      isTranscriptDeleted: vi.fn(),
+    };
     const firestoreSpy = vi
       .spyOn(store, 'createFirestoreStore')
       .mockReturnValue(fakeStore);

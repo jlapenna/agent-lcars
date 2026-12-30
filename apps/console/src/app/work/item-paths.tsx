@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import type { ReactNode } from 'react';
 
 import { repoScopedConsoleHrefs } from '../console-hrefs';
 import { workListHref, type WorkListParams } from './work-list-query';
@@ -16,20 +15,12 @@ const STATES = [
 export function ItemPaths({
   query,
   inbox,
-  create,
 }: {
   query: WorkListParams;
   inbox?: { repo?: string };
-  create?: ReactNode;
 }) {
   return (
     <div className="item-paths">
-      {create && (
-        <div className="item-path">
-          <span className="lcars-eyebrow">Start work</span>
-          {create}
-        </div>
-      )}
       <nav className="item-path" aria-label="Continue work">
         <span className="lcars-eyebrow">Continue work</span>
         {inbox && (

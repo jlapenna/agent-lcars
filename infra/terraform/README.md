@@ -3,8 +3,8 @@
 Terraform owns, by file:
 
 - `main.tf`: project services, the default and `dispatch_controller` Firestore
-  databases with their indexes and TTL fields, the transcript,
-  `quick-task-evidence` and `codex-auth` buckets and their custom roles, the
+  databases with their indexes and the `runner-status` TTL field, the
+  transcript, `session-archive`, `quick-task-evidence` and `codex-auth` buckets and their custom roles, the
   `dispatch-webhooks` Cloud Tasks queue, runtime secret containers, service
   accounts, GitHub Workload Identity Federation, and the $5/month billing
   budget.
@@ -13,7 +13,8 @@ Terraform owns, by file:
   containers, `job-secret-writer` and `job-secret-operator`
   ([`docs/job-secrets.md`](../../docs/job-secrets.md)).
 - `agent_events.tf`: the agent-events Pub/Sub topic plus per-host
-  subscriptions and service accounts (`homelab`, `laforge`, `laptop`, `pike`).
+  subscriptions, service accounts and `session-archive` upload folders
+  (`homelab`, `laforge`, `laptop`, `pike`, `worf`).
 - `github_actions_events.tf`: the GitHub Actions events topic, subscription
   and exporter service account.
 - `hook_events.tf` and `outline_events.tf`: TTL fields that expire hook

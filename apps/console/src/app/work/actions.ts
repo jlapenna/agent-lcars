@@ -3,6 +3,7 @@
 import { logger } from '@agent-lcars/logging';
 import {
   fallbackPipelinesSchema,
+  startAtSchema,
   workIdSchema,
   workSpecSchema,
 } from '@agent-lcars/work';
@@ -27,6 +28,7 @@ import { forbiddenReason, isWorkOperatorPrincipal } from '@/lib/work-mint';
 import { workRouter } from '@/lib/work-router';
 
 import { context } from './context';
+import { inPlainWords } from './refusal-text';
 import type { ServerFunctionInput } from './server-function-input';
 
 const evidenceIntentSchema = z.strictObject({
@@ -41,6 +43,7 @@ const evidenceIntentSchema = z.strictObject({
   priority: workSpecSchema.shape.priority,
   fallbackPipelines: fallbackPipelinesSchema.optional(),
   deliverable: workSpecSchema.shape.deliverable,
+  startAt: startAtSchema.optional(),
   description: z.string().min(1),
   source: z.strictObject({
     route: z.string(),
@@ -53,8 +56,6 @@ const evidenceIntentSchema = z.strictObject({
 const functionable = createServerFunctionable({ context });
 
 const createItemFn = functionable(workRouter.create);
-const cancelItemFn = functionable(workRouter.cancel);
-const updateItemFn = functionable(workRouter.update);
 const redispatchItemFn = functionable(workRouter.redispatch);
 const replyItemFn = functionable(workRouter.reply);
 const getItemFn = functionable(workRouter.get);
@@ -234,6 +235,7 @@ async function createItemWithEvidenceUnsafe(form: FormData) {
   const result = await createItemFn({
     id: intent.workId,
     spec,
+    ...(intent.startAt === undefined ? {} : { startAt: intent.startAt }),
   });
   // Once uploaded, an exact-binding concurrent retry can recover this same
   // generation and successfully mint the Work item first. No result from the
@@ -241,25 +243,53 @@ async function createItemWithEvidenceUnsafe(form: FormData) {
   // spec conflict, so native evidence is retained for retry/reconciliation.
   return result;
 }
-export async function cancelItem(
-  input: ServerFunctionInput<typeof cancelItemFn>,
-) {
-  return cancelItemFn(input);
+export async function cancelItem({
+  id,
+  runId,
+  state,
+}: {
+  id: string;
+  runId: string | null;
+  state: string;
+}) {
+  // Bind the displayed round even when another operator acts before live refresh.
+  const cancel = createServerFunctionable({
+    context: async () => ({
+      ...(await context()),
+      expectedWork: { runId: runId ?? `work:${id}/r0`, state },
+    }),
+  })(workRouter.cancel);
+  return inPlainWords(await cancel({ id }));
 }
-export async function updateItem(
-  input: ServerFunctionInput<typeof updateItemFn>,
-) {
-  return updateItemFn(input);
+export async function updateItem({
+  expected,
+  ...input
+}: {
+  id: string;
+  title: string;
+  description: string;
+  expected: { title: string; description: string };
+}) {
+  const update = createServerFunctionable({
+    context: async () => ({
+      ...(await context()),
+      expectedProse: {
+        title: expected.title,
+        description: expected.description,
+      },
+    }),
+  })(workRouter.update);
+  return inPlainWords(await update(input));
 }
 export async function redispatchItem(
   input: ServerFunctionInput<typeof redispatchItemFn>,
 ) {
-  return redispatchItemFn(input);
+  return inPlainWords(await redispatchItemFn(input));
 }
 export async function replyToWorkItem(
   input: ServerFunctionInput<typeof replyItemFn>,
 ) {
-  return replyItemFn(input);
+  return inPlainWords(await replyItemFn(input));
 }
 export async function getItem(input: ServerFunctionInput<typeof getItemFn>) {
   return getItemFn(input);

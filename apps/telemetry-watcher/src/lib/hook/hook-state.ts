@@ -434,14 +434,19 @@ export function hadSubagentOutside(
   return fs.existsSync(subagentOutsideMarker(stateDirectory, sessionId));
 }
 
-/** The state's `outsideAt` once this admitted event is recorded. Only the
- * session's own, later event shows that it came back: hooks can be recorded
+/** The state's `outsideAt` once this event is recorded. An event from outside
+ * the allowlist sets it, never clears it. Only the session's own, later event
+ * from inside shows that it came back: hooks can be recorded
  * out of order, and a subagent's directory is not its parent's. */
 export function stillOutside(
   state: HookSessionState | undefined,
   event: ObservedEvent,
 ): { outsideAt?: string } {
   const outsideAt = state?.outsideAt;
+  if (event.outside)
+    return {
+      outsideAt: outsideAt && outsideAt > event.at ? outsideAt : event.at,
+    };
   if (!outsideAt) return {};
   return event.by === SESSION_ITSELF && event.at > outsideAt
     ? {}
@@ -465,6 +470,8 @@ export interface ObservedEvent {
   readonly kind: SessionEventKind;
   /** When it happened, ISO. */
   readonly at: string;
+  /** The session worked outside the allowlist when it sent this. */
+  readonly outside?: boolean;
   /** {@link SESSION_ITSELF} or a subagent's id; absent for the terminal. */
   readonly by?: string;
   /** How long a finished tool ran, when the harness says. */

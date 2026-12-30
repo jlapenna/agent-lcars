@@ -862,6 +862,48 @@ describe('durable lifecycle metric accounting', () => {
       ]),
     ).toContain('lcars_product_provider_wait_runs{pipeline="claude"} 0\n');
   });
+  it('ages a run with a start time from that time, not its creation', async () => {
+    const scheduled = (startAt: string) =>
+      run({
+        createdAt: '2026-10-10T06:00:00.000Z',
+        startAt,
+        queuedSince: startAt,
+        queue: { state: 'queued', deferredUntil: startAt },
+      });
+    const early = await snapshot([scheduled('2026-10-10T14:00:00.000Z')]);
+    expect(early).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 0\n',
+    );
+    expect(early).toContain(
+      'lcars_product_provider_wait_runs{pipeline="claude"} 0\n',
+    );
+    // Twenty minutes past its start, not six hours past its creation.
+    expect(await snapshot([scheduled(createdAt)])).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 1200\n',
+    );
+    expect(
+      await snapshot([
+        {
+          ...scheduled(createdAt),
+          events: [
+            {
+              at: '2026-10-10T06:00:00.000Z',
+              to: 'pending',
+              by: 'request',
+            },
+            {
+              at: '2026-10-10T06:00:01.000Z',
+              to: 'running',
+              by: 'dispatch',
+            },
+          ],
+          queue: { state: 'claimed', claimedAt: '2026-10-10T11:42:00.000Z' },
+        },
+      ]),
+    ).toContain(
+      'lcars_product_latency_window_duration_seconds{pipeline="claude",stage="queue_to_claim"} 120\n',
+    );
+  });
   it('counts a summary run deferred for its unavailable endpoint as a provider wait', async () => {
     const summary = run({
       runId: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1',

@@ -17,6 +17,7 @@ type Evidence = {
   state:
     | 'Verified'
     | 'Reported'
+    | 'Workflow failed'
     | 'Failed'
     | 'In progress'
     | 'Inactive'
@@ -105,11 +106,15 @@ async function consoleEvidence(target: Target, sha: string): Promise<Evidence> {
   if (!run) return { state: 'Unverified', sha };
   const source = { sha, href: run.html_url };
   if (run.status !== 'completed') return { ...source, state: 'In progress' };
-  if (run.conclusion !== 'success')
+  if (run.conclusion === 'failure')
     return {
-      ...source,
-      state: run.conclusion === 'failure' ? 'Failed' : 'Unverified',
+      sha,
+      state: 'Workflow failed',
+      href: run.run_attempt
+        ? `${run.html_url}/attempts/${run.run_attempt}`
+        : run.html_url,
     };
+  if (run.conclusion !== 'success') return { ...source, state: 'Unverified' };
   const {
     data: { jobs },
   } = await actions.listJobsForWorkflowRunAttempt({

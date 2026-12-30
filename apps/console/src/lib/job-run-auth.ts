@@ -39,12 +39,13 @@ export async function jobRunSubject(
   )
     return undefined;
   const id = run.params?.['jobOccurrence'];
-  if (!id || !('workId' in run.task)) return undefined;
+  if (run.pipeline.startsWith('claw-') || !id || !('workId' in run.task))
+    return undefined;
   const jobs = deps.jobs();
   const occurrence = await jobs.deps.store.readOccurrence(id);
   if (occurrence?.workId !== run.task.workId) return undefined;
   try {
-    return `job-profile:${jobs.authorizeOccurrence(occurrence).name}`;
+    return `job-profile:${jobs.authorizeOccurrence(occurrence, run.pipeline).name}`;
   } catch {
     return undefined;
   }

@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ActionItem } from '../lib/action-items';
@@ -45,7 +45,13 @@ function parkedItem(anchor: Record<string, unknown>) {
     origin: { principal: 'user:jlapenna', channel: 'console' },
     createdAt: '2026-08-27T04:00:00.000Z',
     updatedAt: '2026-08-27T04:30:00.000Z',
-    runs: [],
+    runs: [
+      {
+        runId: 'work:01M107KR3X6VDH7NZ4JDXZNSS2/r1',
+        createdAt: '2026-08-27T04:00:00.000Z',
+        state: 'finished',
+      },
+    ],
   } as never;
 }
 
@@ -142,7 +148,7 @@ describe('BridgeDetail', () => {
     expect(screen.getByTestId('live-run-detail')).toBeInTheDocument();
   });
 
-  it('previews native stopped work with its cancel and retry controls', () => {
+  it('previews native stopped work with its cancel and retry controls', async () => {
     const cancel = vi.fn(async () => [null, undefined] as const);
     const redispatch = vi.fn(async () => [null, undefined] as const);
     render(
@@ -166,7 +172,18 @@ describe('BridgeDetail', () => {
       '/work/01M107KR3X6VDH7NZ4JDXZNSS2',
     );
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Cancel work?' }),
+    );
+    expect(dialog.getByText('Stopped thing')).toBeVisible();
+    expect(cancel).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel work' }));
+    expect(cancel).toHaveBeenCalledExactlyOnceWith({
+      id: '01M107KR3X6VDH7NZ4JDXZNSS2',
+      runId: 'work:01M107KR3X6VDH7NZ4JDXZNSS2/r1',
+      state: 'parked',
+    });
   });
 
   it("lists each stopped item's runs with their outcome under the summary", () => {
@@ -180,10 +197,15 @@ describe('BridgeDetail', () => {
               runs: [
                 {
                   runId: 'run-a',
+                  createdAt: '2026-08-27T04:00:00.000Z',
                   state: 'finished',
                   result: { ok: false, summary: 'park' },
                 },
-                { runId: 'run-b', state: 'running' },
+                {
+                  runId: 'run-b',
+                  createdAt: '2026-08-27T04:20:00.000Z',
+                  state: 'running',
+                },
               ],
             } as never,
           }}

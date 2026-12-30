@@ -1106,6 +1106,31 @@ export function runOrchestratorStoreContract(
       }
     });
 
+    it('charges failures and losses to the same agent job attempt budget', async () => {
+      const store = await makeStore();
+      const clock = new TestClock(T0);
+      const orchestrator = new Orchestrator(store, clock);
+      const taskId = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E4B' };
+      const admitted = await orchestrator.request({
+        taskId,
+        requestId: 'plan',
+        pipeline: 'claw-default',
+        work: TASK_WORK,
+        params: { mode: 'claw', maxAttempts: '2' },
+        sourceRevision: { key: 'plan', input: { message: 'Plan' } },
+      });
+      if (isRefusal(admitted)) throw new Error(admitted.reason);
+      const failed = await orchestrator.report(decidedRun(admitted).runId, {
+        ok: false,
+        summary: 'runner-failed',
+      });
+      if (isRefusal(failed)) throw new Error(failed.reason);
+      expect(failed.additionalRuns?.[0]?.revisionAttempt).toBe(2);
+      clock.advanceMinutes(121);
+      expect((await orchestrator.sweepExpired()).retried).toHaveLength(0);
+      expect((await store.readTask(taskId))?.derived?.state).toBe('failed');
+    });
+
     it('never reruns a lost round its admission marked retry: terminal', async () => {
       const store = await makeStore();
       const clock = new TestClock(T0);
@@ -4518,8 +4543,7 @@ export function runOrchestratorStoreContract(
         // Issue #1546: `work-router.ts`'s `list` used to call this with
         // only `limit`, so anything past the newest `limit` native tasks
         // was invisible to every caller no matter how it filtered --
-        // including a caller (the session-expiry open-item sweep) looking
-        // for a specific still-open item that happened to predate a busy
+        // including a caller looking for a specific still-open item that happened to predate a busy
         // stretch of newer ones. `before` is the fix: page by the last
         // `workId` of the previous page until the store itself is
         // exhausted.
@@ -4658,6 +4682,33 @@ export function runOrchestratorStoreContract(
         if (isRefusal(outcome)) throw new Error('unexpected refusal');
         return decidedRun(outcome);
       }
+
+      it('leaves background runs queued when a claim skips them', async () => {
+        const clock = new TestClock(T0);
+        const store = await makeStore();
+        const orchestrator = new Orchestrator(store, clock);
+        const background = await queuedRun(
+          orchestrator,
+          'skip-1',
+          'claude',
+          'background',
+        );
+        await store.enqueueRun({ runId: background.runId, now: T0 });
+        const claim = (skipBackground?: true) =>
+          store.claimQueuedRun({
+            pipelines: ['claude'],
+            now: T0,
+            claimedBy: 'executor',
+            claimedBySubject: 'test',
+            tokenHash: 'a'.repeat(64),
+            skipBackground,
+          });
+        expect(await claim(true)).toBeUndefined();
+        const normal = await queuedRun(orchestrator, 'skip-2');
+        await store.enqueueRun({ runId: normal.runId, now: T0 });
+        expect((await claim(true))?.runId).toBe(normal.runId);
+        expect((await claim())?.runId).toBe(background.runId);
+      });
 
       it('claims a rerouted unclaimed review in its original place in line', async () => {
         const clock = new TestClock(T0);
@@ -4892,6 +4943,38 @@ export function runOrchestratorStoreContract(
         const queued = await store.listQueuedRuns();
         expect(queued.map((r) => r.runId)).toEqual([run.runId]);
         expect(queued[0]?.queue).toEqual({ state: 'queued' });
+      });
+
+      it('holds a run until its start time, then queues it from that time', async () => {
+        const { store, orchestrator } = await fixture();
+        const startAt = '2026-08-15T14:00:00.000Z';
+        const outcome = await orchestrator.request({
+          taskId: { workId: queueWorkId('q-start') },
+          requestId: 'q-start',
+          pipeline: 'claude',
+          startAt,
+          work: TASK_WORK,
+        });
+        if (isRefusal(outcome)) throw new Error('unexpected refusal');
+        const { runId, leaseExpiresAt } = decidedRun(outcome);
+        // Until the outbox queues it, only the lease keeps it from a retry.
+        expect(leaseExpiresAt > startAt).toBe(true);
+        await store.enqueueRun({ runId, now: T0 });
+        expect(await store.readRun(runId)).toMatchObject({
+          startAt,
+          queuedSince: startAt,
+          queue: { state: 'queued', deferredUntil: startAt },
+        });
+        const claim = (now: string) =>
+          store.claimQueuedRun({
+            pipelines: ['claude'],
+            now,
+            claimedBy: 'runner-1',
+            claimedBySubject: 'executor@example.com',
+            tokenHash: 'a'.repeat(64),
+          });
+        expect(await claim('2026-08-15T13:59:59.999Z')).toBeUndefined();
+        expect((await claim(startAt))?.runId).toBe(runId);
       });
 
       it('retires an unclaimed queue on cancellation', async () => {
@@ -5206,40 +5289,41 @@ export function runOrchestratorStoreContract(
       });
 
       it('atomically enforces exclusive provider ceilings across concurrent claims', async () => {
-        for (const [pipeline, offset] of [
-          ['opencode', 40],
-          ['codex', 50],
+        for (const [pipeline, offset, ceiling] of [
+          ['opencode', 40, 2],
+          ['codex', 50, 1],
         ] as const) {
           const { store, orchestrator, clock } = await fixture();
           const runs = [];
-          for (const value of [offset, offset + 1]) {
-            const run = await queuedRun(orchestrator, `q${value}`, pipeline);
+          for (let index = 0; index <= ceiling; index++) {
+            const run = await queuedRun(
+              orchestrator,
+              `q${offset + index}`,
+              pipeline,
+            );
             await store.enqueueRun({ runId: run.runId, now: clock.now() });
             runs.push(run);
             clock.advanceMinutes(1);
           }
 
-          const claims = await Promise.all([
-            store.claimQueuedRun({
-              pipelines: [pipeline],
-              now: clock.now(),
-              claimedBy: 'runner-1',
-              claimedBySubject: 'executor@example.com',
-              tokenHash: '4'.repeat(64),
-            }),
-            store.claimQueuedRun({
-              pipelines: [pipeline],
-              now: clock.now(),
-              claimedBy: 'runner-2',
-              claimedBySubject: 'executor@example.com',
-              tokenHash: '5'.repeat(64),
-            }),
-          ]);
+          const claims = await Promise.all(
+            runs.map((_, index) =>
+              store.claimQueuedRun({
+                pipelines: [pipeline],
+                now: clock.now(),
+                claimedBy: `runner-${index}`,
+                claimedBySubject: 'executor@example.com',
+                tokenHash: String(index + 4).repeat(64),
+              }),
+            ),
+          );
 
-          expect(claims.filter((run) => run !== undefined)).toHaveLength(1);
+          expect(claims.filter((run) => run !== undefined)).toHaveLength(
+            ceiling,
+          );
           expect(
             (await store.listQueuedRuns()).map((run) => run.runId),
-          ).toEqual([runs[1]?.runId]);
+          ).toEqual([runs[ceiling]?.runId]);
         }
       });
 
@@ -5617,9 +5701,15 @@ export function runOrchestratorStoreContract(
           runId: opencodeSecond.runId,
           now: clock.now(),
         });
+        clock.advanceMinutes(1);
+        const opencodeThird = await queuedRun(orchestrator, 'q14', 'opencode');
+        await store.enqueueRun({
+          runId: opencodeThird.runId,
+          now: clock.now(),
+        });
 
         const claimed: string[] = [];
-        for (let index = 0; index < 2; index++) {
+        for (let index = 0; index < 3; index++) {
           const run = await store.claimQueuedRun({
             pipelines: ['opencode', 'claude'],
             now: clock.now(),
@@ -5630,8 +5720,12 @@ export function runOrchestratorStoreContract(
           if (run !== undefined) claimed.push(run.runId);
         }
 
-        expect(claimed).toEqual([opencodeFirst.runId, claudeFirst.runId]);
-        expect((await store.readRun(opencodeSecond.runId))?.queue?.state).toBe(
+        expect(claimed).toEqual([
+          opencodeFirst.runId,
+          opencodeSecond.runId,
+          claudeFirst.runId,
+        ]);
+        expect((await store.readRun(opencodeThird.runId))?.queue?.state).toBe(
           'queued',
         );
         expect((await store.readRun(claudeSecond.runId))?.queue?.state).toBe(
@@ -5643,7 +5737,7 @@ export function runOrchestratorStoreContract(
         ['pi', 'opencode'],
         ['opencode', 'pi'],
       ])(
-        'holds %s behind a claimed %s even with separate executor grants',
+        'holds %s behind two claimed %s even with separate executor grants',
         async (waiting, active) => {
           const { store, orchestrator, clock } = await fixture();
           const claim = async (pipeline: string, id: string) => {
@@ -5658,11 +5752,12 @@ export function runOrchestratorStoreContract(
             });
           };
           expect((await claim(active, 'q20'))?.pipeline).toBe(active);
-          expect(await claim(waiting, 'q21')).toBeUndefined();
+          expect((await claim(active, 'q21'))?.pipeline).toBe(active);
+          expect(await claim(waiting, 'q22')).toBeUndefined();
         },
       );
 
-      it('serializes OpenCode and admits its FIFO head after capacity releases', async () => {
+      it('admits two OpenCode runs and then its FIFO head after capacity releases', async () => {
         const { store, orchestrator, clock } = await fixture();
         const runs = [];
         for (const requestId of ['q20', 'q21', 'q22']) {
@@ -5681,12 +5776,13 @@ export function runOrchestratorStoreContract(
           });
 
         expect((await claim('runner-1', 'a'))?.runId).toBe(runs[0]?.runId);
-        expect(await claim('runner-2', 'b')).toBeUndefined();
+        expect((await claim('runner-2', 'b'))?.runId).toBe(runs[1]?.runId);
+        expect(await claim('runner-3', 'c')).toBeUndefined();
 
         const first = runs[0];
         if (first === undefined) throw new Error('expected first run');
         await orchestrator.report(first.runId, { ok: true });
-        expect((await claim('runner-2', 'b'))?.runId).toBe(runs[1]?.runId);
+        expect((await claim('runner-3', 'c'))?.runId).toBe(runs[2]?.runId);
       });
 
       it('does not admit a second live Codex claim against its exclusive credential lease', async () => {

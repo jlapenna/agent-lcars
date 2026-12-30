@@ -138,6 +138,33 @@
         },
         "required": ["defined", "code", "message", "data"]
       },
+      "BadRequest2": {
+        "title": "BAD_REQUEST",
+        "type": "object",
+        "properties": {
+          "defined": {
+            "const": true
+          },
+          "code": {
+            "const": "BAD_REQUEST"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "START_PASSED"
+              }
+            },
+            "required": ["reason"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["defined", "code", "message", "data"]
+      },
       "Unauthorized": {
         "title": "UNAUTHORIZED",
         "type": "object",
@@ -215,6 +242,23 @@
           },
           "code": {
             "const": "SERVICE_UNAVAILABLE"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        },
+        "required": ["defined", "code", "message"]
+      },
+      "Gone": {
+        "title": "GONE",
+        "type": "object",
+        "properties": {
+          "defined": {
+            "const": true
+          },
+          "code": {
+            "const": "GONE"
           },
           "message": {
             "type": "string"
@@ -725,6 +769,9 @@
                               "type": "string"
                             },
                             "updatedAt": {
+                              "type": "string"
+                            },
+                            "startAt": {
                               "type": "string"
                             },
                             "result": {
@@ -3360,6 +3407,9 @@
                             "updatedAt": {
                               "type": "string"
                             },
+                            "startAt": {
+                              "type": "string"
+                            },
                             "result": {
                               "type": "object",
                               "properties": {
@@ -4903,6 +4953,11 @@
                     "required": ["title", "description", "pipeline", "target"],
                     "additionalProperties": false
                   },
+                  "startAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
                   "thread": {
                     "type": "string",
                     "maxLength": 512
@@ -4916,7 +4971,7 @@
         },
         "responses": {
           "201": {
-            "description": "Created. A replay of the same id and spec returns the existing item.",
+            "description": "Created. A replay of the same id, spec and startAt returns the existing item.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5061,7 +5116,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -5422,6 +5477,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
+                    },
                     "runs": {
                       "type": "array",
                       "items": {
@@ -5748,6 +5807,9 @@
                             "type": "string"
                           },
                           "updatedAt": {
+                            "type": "string"
+                          },
+                          "startAt": {
                             "type": "string"
                           },
                           "result": {
@@ -6337,6 +6399,23 @@
               }
             }
           },
+          "400": {
+            "description": "Start time has already passed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest2"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "403": {
             "description": "Principal may not request this pipeline",
             "content": {
@@ -6355,7 +6434,7 @@
             }
           },
           "409": {
-            "description": "Item exists with a different spec",
+            "description": "Item exists with a different spec or start time",
             "content": {
               "application/json": {
                 "schema": {
@@ -6552,7 +6631,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -6913,6 +6992,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
+                    },
                     "runs": {
                       "type": "array",
                       "items": {
@@ -7239,6 +7322,9 @@
                             "type": "string"
                           },
                           "updatedAt": {
+                            "type": "string"
+                          },
+                          "startAt": {
                             "type": "string"
                           },
                           "result": {
@@ -8064,7 +8150,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -8425,6 +8511,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
+                    },
                     "runs": {
                       "type": "array",
                       "items": {
@@ -8751,6 +8841,9 @@
                             "type": "string"
                           },
                           "updatedAt": {
+                            "type": "string"
+                          },
+                          "startAt": {
                             "type": "string"
                           },
                           "result": {
@@ -9590,7 +9683,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -9951,6 +10044,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
+                    },
                     "runs": {
                       "type": "array",
                       "items": {
@@ -10277,6 +10374,9 @@
                             "type": "string"
                           },
                           "updatedAt": {
+                            "type": "string"
+                          },
+                          "startAt": {
                             "type": "string"
                           },
                           "result": {
@@ -11137,7 +11237,7 @@
                                   },
                                   "priority": {
                                     "type": "string",
-                                    "const": "background"
+                                    "enum": ["normal", "background"]
                                   },
                                   "target": {
                                     "type": "object",
@@ -11502,6 +11602,10 @@
                             "type": "boolean",
                             "const": true
                           },
+                          "retryBlocked": {
+                            "type": "string",
+                            "enum": ["job", "delivery"]
+                          },
                           "runs": {
                             "type": "array",
                             "items": {
@@ -11754,6 +11858,9 @@
                                   "type": "string"
                                 },
                                 "updatedAt": {
+                                  "type": "string"
+                                },
+                                "startAt": {
                                   "type": "string"
                                 },
                                 "result": {
@@ -12539,7 +12646,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -12900,6 +13007,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
+                    },
                     "runs": {
                       "type": "array",
                       "items": {
@@ -13226,6 +13337,9 @@
                             "type": "string"
                           },
                           "updatedAt": {
+                            "type": "string"
+                          },
+                          "startAt": {
                             "type": "string"
                           },
                           "result": {
@@ -14065,7 +14179,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -14426,6 +14540,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
+                    },
                     "runs": {
                       "type": "array",
                       "items": {
@@ -14752,6 +14870,9 @@
                             "type": "string"
                           },
                           "updatedAt": {
+                            "type": "string"
+                          },
+                          "startAt": {
                             "type": "string"
                           },
                           "result": {
@@ -15624,7 +15745,7 @@
                             },
                             "priority": {
                               "type": "string",
-                              "const": "background"
+                              "enum": ["normal", "background"]
                             },
                             "target": {
                               "type": "object",
@@ -15985,6 +16106,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
+                    },
                     "runs": {
                       "type": "array",
                       "items": {
@@ -16311,6 +16436,9 @@
                             "type": "string"
                           },
                           "updatedAt": {
+                            "type": "string"
+                          },
+                          "startAt": {
                             "type": "string"
                           },
                           "result": {
@@ -21392,6 +21520,30 @@
                                 "failure"
                               ]
                             },
+                            "agent": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                            },
+                            "prompt": {
+                              "type": "object",
+                              "properties": {
+                                "repo": {
+                                  "type": "string",
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": ["repo", "title", "description"],
+                              "additionalProperties": false
+                            },
                             "spec": {
                               "type": "object",
                               "properties": {
@@ -21553,6 +21705,30 @@
                                   "settled",
                                   "failure"
                                 ]
+                              },
+                              "agent": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                              },
+                              "prompt": {
+                                "type": "object",
+                                "properties": {
+                                  "repo": {
+                                    "type": "string",
+                                    "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": ["repo", "title", "description"],
+                                "additionalProperties": false
                               },
                               "spec": {
                                 "type": "object",
@@ -21936,6 +22112,30 @@
                                   "failure"
                                 ]
                               },
+                              "agent": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                              },
+                              "prompt": {
+                                "type": "object",
+                                "properties": {
+                                  "repo": {
+                                    "type": "string",
+                                    "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": ["repo", "title", "description"],
+                                "additionalProperties": false
+                              },
                               "spec": {
                                 "type": "object",
                                 "properties": {
@@ -22313,6 +22513,34 @@
                                         "settled",
                                         "failure"
                                       ]
+                                    },
+                                    "agent": {
+                                      "type": "string",
+                                      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                                    },
+                                    "prompt": {
+                                      "type": "object",
+                                      "properties": {
+                                        "repo": {
+                                          "type": "string",
+                                          "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                        },
+                                        "title": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 256
+                                        },
+                                        "description": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        }
+                                      },
+                                      "required": [
+                                        "repo",
+                                        "title",
+                                        "description"
+                                      ],
+                                      "additionalProperties": false
                                     },
                                     "spec": {
                                       "type": "object",
@@ -22711,6 +22939,30 @@
                                   "settled",
                                   "failure"
                                 ]
+                              },
+                              "agent": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                              },
+                              "prompt": {
+                                "type": "object",
+                                "properties": {
+                                  "repo": {
+                                    "type": "string",
+                                    "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": ["repo", "title", "description"],
+                                "additionalProperties": false
                               },
                               "spec": {
                                 "type": "object",
@@ -24411,6 +24663,10 @@
                   "reviewOnly": {
                     "type": "boolean",
                     "const": true
+                  },
+                  "skipBackground": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": ["runner"],
@@ -24448,6 +24704,11 @@
                       "minLength": 1,
                       "maxLength": 64
                     },
+                    "priority": {
+                      "default": "normal",
+                      "type": "string",
+                      "enum": ["urgent", "normal", "background"]
+                    },
                     "providerAuth": {
                       "type": "string",
                       "enum": ["claude", "agy"]
@@ -24459,7 +24720,13 @@
                       "type": "string"
                     }
                   },
-                  "required": ["runId", "pipeline", "token", "expiresAt"],
+                  "required": [
+                    "runId",
+                    "pipeline",
+                    "priority",
+                    "token",
+                    "expiresAt"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -24849,7 +25116,7 @@
                                 },
                                 "priority": {
                                   "type": "string",
-                                  "const": "background"
+                                  "enum": ["normal", "background"]
                                 },
                                 "target": {
                                   "type": "object",
@@ -29350,6 +29617,10 @@
                     },
                     "required": ["id", "key", "kind", "occurredAt"],
                     "additionalProperties": false
+                  },
+                  "createdCommentId": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,19}$"
                   }
                 },
                 "required": ["event"],
@@ -29373,6 +29644,10 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "receiptPending": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": ["eventId", "delivered"],
@@ -29969,6 +30244,30 @@
                       "source": {
                         "type": "string",
                         "enum": ["cli", "hook-passive", "register"]
+                      },
+                      "watch": {
+                        "type": "boolean"
+                      },
+                      "copyOf": {
+                        "type": "object",
+                        "properties": {
+                          "uri": {
+                            "type": "string",
+                            "maxLength": 512,
+                            "pattern": "^lcars:\\/\\/artifact\\/([a-z][a-z0-9-]{0,31})\\/([A-Za-z0-9][A-Za-z0-9._/@:-]{0,383})$"
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["uri", "revision"],
+                        "additionalProperties": false
+                      },
+                      "unpublished": {
+                        "type": "boolean",
+                        "const": true
                       }
                     },
                     "required": [
@@ -30155,6 +30454,36 @@
                         "source": {
                           "type": "string",
                           "enum": ["cli", "hook-passive", "register"]
+                        },
+                        "publicCopy": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 384,
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$"
+                                },
+                                "url": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 1024
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["name", "url", "revision"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "createdAt": {
                           "type": "string",
@@ -30457,6 +30786,36 @@
                                 "type": "string",
                                 "enum": ["cli", "hook-passive", "register"]
                               },
+                              "publicCopy": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 384,
+                                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$"
+                                      },
+                                      "url": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1024
+                                      },
+                                      "revision": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": ["name", "url", "revision"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "createdAt": {
                                 "type": "string",
                                 "format": "date-time",
@@ -30693,6 +31052,15 @@
                                     }
                                   ]
                                 },
+                                "usedBy": {
+                                  "maxItems": 64,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
                                 "jobOccurrence": {
                                   "type": "string",
                                   "pattern": "^[0-9a-f]{64}$"
@@ -30704,6 +31072,36 @@
                                 "source": {
                                   "type": "string",
                                   "enum": ["cli", "hook-passive", "register"]
+                                },
+                                "publicCopy": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 384,
+                                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$"
+                                        },
+                                        "url": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 1024
+                                        },
+                                        "revision": {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991
+                                        }
+                                      },
+                                      "required": ["name", "url", "revision"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 },
                                 "createdAt": {
                                   "type": "string",
@@ -30726,6 +31124,7 @@
                                 "totalFiles",
                                 "files",
                                 "owner",
+                                "usedBy",
                                 "source",
                                 "createdAt",
                                 "updatedAt"
@@ -30929,6 +31328,30 @@
                       "source": {
                         "type": "string",
                         "enum": ["cli", "hook-passive", "register"]
+                      },
+                      "watch": {
+                        "type": "boolean"
+                      },
+                      "copyOf": {
+                        "type": "object",
+                        "properties": {
+                          "uri": {
+                            "type": "string",
+                            "maxLength": 512,
+                            "pattern": "^lcars:\\/\\/artifact\\/([a-z][a-z0-9-]{0,31})\\/([A-Za-z0-9][A-Za-z0-9._/@:-]{0,383})$"
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["uri", "revision"],
+                        "additionalProperties": false
+                      },
+                      "unpublished": {
+                        "type": "boolean",
+                        "const": true
                       }
                     },
                     "required": [
@@ -31116,6 +31539,36 @@
                           "type": "string",
                           "enum": ["cli", "hook-passive", "register"]
                         },
+                        "publicCopy": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 384,
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$"
+                                },
+                                "url": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 1024
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["name", "url", "revision"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time",
@@ -31177,6 +31630,23 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/Unauthorized"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This run may not update the artifact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
                     },
                     {
                       "$ref": "#/components/schemas/UndefinedError"
@@ -31419,6 +31889,36 @@
                                 "type": "string",
                                 "enum": ["cli", "hook-passive", "register"]
                               },
+                              "publicCopy": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 384,
+                                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$"
+                                      },
+                                      "url": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1024
+                                      },
+                                      "revision": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": ["name", "url", "revision"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "createdAt": {
                                 "type": "string",
                                 "format": "date-time",
@@ -31655,6 +32155,15 @@
                                     }
                                   ]
                                 },
+                                "usedBy": {
+                                  "maxItems": 64,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
                                 "jobOccurrence": {
                                   "type": "string",
                                   "pattern": "^[0-9a-f]{64}$"
@@ -31666,6 +32175,36 @@
                                 "source": {
                                   "type": "string",
                                   "enum": ["cli", "hook-passive", "register"]
+                                },
+                                "publicCopy": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 384,
+                                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$"
+                                        },
+                                        "url": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 1024
+                                        },
+                                        "revision": {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991
+                                        }
+                                      },
+                                      "required": ["name", "url", "revision"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 },
                                 "createdAt": {
                                   "type": "string",
@@ -31688,6 +32227,7 @@
                                 "totalFiles",
                                 "files",
                                 "owner",
+                                "usedBy",
                                 "source",
                                 "createdAt",
                                 "updatedAt"
@@ -31753,7 +32293,7 @@
     "/artifacts": {
       "get": {
         "operationId": "listArtifacts",
-        "summary": "List artifact summaries for an owner filter",
+        "summary": "List artifacts for one owner filter, or every visible artifact",
         "tags": ["artifacts"],
         "parameters": [
           {
@@ -31825,6 +32365,46 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 64
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "feedback",
+            "schema": {
+              "type": "string",
+              "const": "new"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "public",
+            "schema": {
+              "type": "string",
+              "const": "true"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -31999,6 +32579,36 @@
                             "type": "string",
                             "enum": ["cli", "hook-passive", "register"]
                           },
+                          "publicCopy": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 384,
+                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$"
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 1024
+                                  },
+                                  "revision": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["name", "url", "revision"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time",
@@ -32008,6 +32618,14 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "feedback": {
+                            "type": "string",
+                            "enum": ["new", "none", "not-reported"]
+                          },
+                          "listening": {
+                            "type": "string",
+                            "enum": ["watching", "pending", "none"]
                           }
                         },
                         "required": [
@@ -32021,9 +32639,20 @@
                           "owner",
                           "source",
                           "createdAt",
-                          "updatedAt"
+                          "updatedAt",
+                          "feedback",
+                          "listening"
                         ],
                         "additionalProperties": false
+                      }
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "providers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       }
                     }
                   },
@@ -32034,7 +32663,7 @@
             }
           },
           "400": {
-            "description": "Exactly one owner filter is required",
+            "description": "Invalid artifact filters",
             "content": {
               "application/json": {
                 "schema": {
@@ -32316,6 +32945,15 @@
                             }
                           ]
                         },
+                        "usedBy": {
+                          "maxItems": 64,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          }
+                        },
                         "jobOccurrence": {
                           "type": "string",
                           "pattern": "^[0-9a-f]{64}$"
@@ -32327,6 +32965,36 @@
                         "source": {
                           "type": "string",
                           "enum": ["cli", "hook-passive", "register"]
+                        },
+                        "publicCopy": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 384,
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$"
+                                },
+                                "url": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 1024
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["name", "url", "revision"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "createdAt": {
                           "type": "string",
@@ -32349,6 +33017,7 @@
                         "totalFiles",
                         "files",
                         "owner",
+                        "usedBy",
                         "source",
                         "createdAt",
                         "updatedAt"
@@ -34034,6 +34703,28 @@
           },
           {
             "in": "query",
+            "name": "host",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 253
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
             "name": "limit",
             "schema": {
               "default": 100,
@@ -34293,6 +34984,382 @@
           },
           "503": {
             "description": "The view could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailable"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/views/sessions/{id}/files": {
+      "get": {
+        "operationId": "listSessionFiles",
+        "summary": "List the files the session archive keeps for one session",
+        "tags": ["console"],
+        "parameters": [
+          {
+            "in": "path",
+            "required": true,
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "main": {
+                      "type": "string"
+                    },
+                    "uploadedAt": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "bytes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["name", "bytes"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["main", "uploadedAt", "expiresAt", "files"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Unauthorized"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Console access or work.operator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No archived files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The transcript was deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Gone"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The archive could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailable"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/views/sessions/{id}/transcript": {
+      "post": {
+        "operationId": "requestSessionTranscript",
+        "summary": "Ask a local session's host to archive its latest activity",
+        "tags": ["console"],
+        "parameters": [
+          {
+            "in": "path",
+            "required": true,
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "type": "string"
+                    },
+                    "uploadedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Unauthorized"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Console access or work.operator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The session could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailable"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteSessionTranscript",
+        "summary": "Delete the archived files of a session marked as deleted",
+        "tags": ["console"],
+        "parameters": [
+          {
+            "in": "path",
+            "required": true,
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "files": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["files"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Unauthorized"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Console access or work.operator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session is not marked as deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The archive could not be changed",
             "content": {
               "application/json": {
                 "schema": {

@@ -386,7 +386,7 @@ test.describe('native and GitHub human decisions', () => {
     await detail.getByRole('button', { name: 'Reply', exact: true }).click();
     await expect(
       detail.getByRole('status', { name: 'Reply status' }),
-    ).toContainText('task-busy');
+    ).toContainText('already has a run or a pull request in progress');
     await expect(draft).toHaveValue('Keep this refused draft.');
     await draft.fill('Revised refused draft.');
     await expect(draft).toHaveValue('Revised refused draft.');
@@ -461,7 +461,9 @@ test.describe('native and GitHub human decisions', () => {
         .getByTestId(`queue-row-${E2E_ITEM_NUMBERS.humanNeeded}`)
         .getByRole('link')
         .click();
-      await expect(page.getByPlaceholder(/Reply/)).toBeVisible();
+      await expect(
+        page.getByRole('textbox', { name: 'GitHub comment', exact: true }),
+      ).toBeVisible();
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,

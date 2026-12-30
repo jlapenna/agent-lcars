@@ -379,6 +379,29 @@ func TestMemoryStateIsolatesGooseWithoutReadingSecret(t *testing.T) {
 	}
 }
 
+// Homelab's admission policy orders Queue Pods by this label, so the Pod must
+// carry it, and a value it does not know must not make the Job invalid.
+func TestQueueJobLabelsItsPodWithTheRunPriority(t *testing.T) {
+	q, _ := kubeQueueFixture(queueReadyNode())
+	for priority, want := range map[string]string{
+		"urgent": "urgent", "normal": "normal", "background": "background",
+		"": "", "not a label value!": "",
+	} {
+		job, err := q.job(directRunnerLaunch{runID: "work:priority/r1", pipeline: "codex", priority: priority})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, got := range map[string]map[string]string{"Job": job.Labels, "Pod": job.Spec.Template.Labels} {
+			if value, present := got["agent-lcars.priority"]; value != want || present != (want != "") {
+				t.Errorf("priority %q: %s label = %q (present %v), want %q", priority, name, value, present, want)
+			}
+			if got[queueJobLabel] != "true" {
+				t.Errorf("priority %q: %s lost the queue-job label", priority, name)
+			}
+		}
+	}
+}
+
 func TestQueueJobProjectsProviderTokenOnlyForItsRecipeHarness(t *testing.T) {
 	q, _ := kubeQueueFixture(queueReadyNode())
 	allocation := map[string]string{"cpu": "2", "memory": "6Gi", "ephemeral-storage": "24Gi"}
@@ -505,6 +528,47 @@ func TestQueueConfigValidatesReviewResources(t *testing.T) {
 		if err := config.validate(); err == nil {
 			t.Fatalf("%s: invalid review shape accepted", name)
 		}
+	}
+}
+
+// Homelab places background Pods with ordinary CI, so one can wait for hours.
+// It must hold back other background runs only.
+func TestReservationBehindWaitingBackgroundPod(t *testing.T) {
+	ctx := t.Context()
+	node := queueReadyNode()
+	q, client := kubeQueueFixture(node)
+	q.config.MaxConcurrent = 4
+	q.config.Requests = map[string]string{"cpu": "2", "memory": "6Gi", "ephemeral-storage": "24Gi"}
+	q.config.ReviewResources = map[string]string{"cpu": "1", "memory": "3Gi", "ephemeral-storage": "8Gi"}
+	full := core.Pod{ObjectMeta: meta.ObjectMeta{Name: "existing"}, Spec: core.PodSpec{NodeName: node.Name, Containers: []core.Container{{Name: "app", Resources: core.ResourceRequirements{Requests: core.ResourceList{core.ResourceMemory: resource.MustParse("8Gi")}}}}}}
+	if _, err := client.CoreV1().Pods("other").Create(ctx, &full, meta.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(name, priority string) {
+		t.Helper()
+		job, err := q.job(directRunnerLaunch{runID: "work:" + name + "/r1", pipeline: "codex", priority: priority})
+		if err != nil {
+			t.Fatal(err)
+		}
+		job.Spec.Suspend = new(false)
+		job.UID = types.UID(name)
+		if err := client.Tracker().Create(batch.SchemeGroupVersion.WithResource("jobs"), job, q.config.Namespace); err != nil {
+			t.Fatal(err)
+		}
+		pod := core.Pod{ObjectMeta: meta.ObjectMeta{Name: name, Labels: job.Spec.Template.Labels, OwnerReferences: []meta.OwnerReference{*meta.NewControllerRef(job, batch.SchemeGroupVersion.WithKind("Job"))}}, Spec: job.Spec.Template.Spec, Status: core.PodStatus{Phase: core.PodPending, Conditions: []core.PodCondition{{Type: core.PodScheduled, Status: core.ConditionFalse, Reason: "Unschedulable"}}}}
+		if _, err := client.CoreV1().Pods(q.config.Namespace).Create(ctx, &pod, meta.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait("background", "background")
+	res, err := q.reserve(ctx)
+	if err != nil || res == nil || !res.skipBackground || res.reviewOnly {
+		t.Fatalf("behind a background Pod: reservation=%+v err=%v, want any run but background", res, err)
+	}
+	res.release()
+	wait("normal", "normal")
+	if res, err := q.reserve(ctx); err != nil || res != nil {
+		t.Fatalf("behind a normal Pod with no free room: reservation=%+v err=%v, want none", res, err)
 	}
 }
 

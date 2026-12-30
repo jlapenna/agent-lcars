@@ -393,6 +393,22 @@ describe('provider fallback at the authenticated Work boundary', () => {
         () => true,
       ),
     ).toEqual(['codex']);
+    // An operator still needs the repository Jobs grant on every switch.
+    expect(
+      currentFallbackPipelines(
+        task,
+        jobRun,
+        [
+          {
+            principal: 'svc:job-scheduler',
+            subjects: ['operator'],
+            pipelines: ['claude', 'codex'],
+            scopes: ['work.operator'],
+          },
+        ],
+        () => true,
+      ),
+    ).toEqual([]);
     // Removing goose or adding a second work.cron+goose grant disables job automation fallback.
     expect(
       currentFallbackPipelines(

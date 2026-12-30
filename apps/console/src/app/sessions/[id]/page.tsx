@@ -1,10 +1,18 @@
 import { logger } from '@agent-lcars/logging';
 import type { SessionDoc } from '@agent-lcars/telemetry';
-import type { ArtifactSummary, HandoffRecord } from '@agent-lcars/work';
+import {
+  type ArtifactListing,
+  type HandoffRecord,
+  ownerIdentityKey,
+} from '@agent-lcars/work';
 import { Code, Stack, Text } from '@mantine/core';
 import { notFound } from 'next/navigation';
 
 import { anchorSessionReads } from '../../../lib/anchor-sessions';
+import {
+  artifactListingDeps,
+  toArtifactListings,
+} from '../../../lib/artifacts-listing-runtime';
 import { artifactStore } from '../../../lib/artifacts-store';
 import { readSessionHandoffs } from '../../../lib/handoffs';
 import type { QuickTaskSourceIdentity } from '../../../lib/quick-task-evidence';
@@ -17,7 +25,11 @@ import {
   type SessionMessagePanel,
   sessionMessagePanel,
 } from '../../../lib/session-messages';
-import type { SessionTranscriptResult } from '../../../lib/session-transcript';
+import {
+  resolveSessionTranscriptTarget,
+  type SessionTranscriptResult,
+  showsSharedCopy,
+} from '../../../lib/session-transcript';
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { ConversationPreview } from '../../decision-trajectory';
@@ -35,6 +47,7 @@ import {
 } from './session-header';
 import { SessionPlanPanel } from './session-plan-panel';
 import { sessionSubtitle } from './session-standing';
+import { TranscriptRequest } from './transcript-request';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -53,6 +66,22 @@ export function ArchivedSessionTranscript({
   doc: SessionDoc;
   transcript?: SessionTranscriptResult;
 }) {
+  if (doc.transcriptArchive) {
+    const target = resolveSessionTranscriptTarget(doc);
+    if (target.status === 'eligible')
+      return transcript ? (
+        <LoadedTranscript doc={doc} transcript={transcript} />
+      ) : null;
+    if (target.status !== 'ineligible')
+      return (
+        <OpsPanel title="Transcript">
+          <Text size="sm" c="dimmed" data-testid="archived-transcript-state">
+            {target.warning}
+          </Text>
+        </OpsPanel>
+      );
+  }
+
   if (!doc.transcriptGcsUri) {
     if (doc.source !== 'cli') return null;
     if (doc.cliTranscriptArchive?.live && !doc.cliTranscriptArchive.captureId)
@@ -112,11 +141,21 @@ export function ArchivedSessionTranscript({
     return null;
   }
 
+  return <LoadedTranscript doc={doc} transcript={transcript} />;
+}
+
+function LoadedTranscript({
+  doc,
+  transcript,
+}: {
+  doc: SessionDoc;
+  transcript: SessionTranscriptResult;
+}) {
   return (
     <PaginatedTranscriptView
       key={`${doc.sessionId}:${transcript.snapshotId ?? transcript.nextCursor}:${transcript.storageError ? 'error' : 'loaded'}`}
       sessionId={doc.sessionId}
-      agent={agent}
+      agent={doc.agent}
       snapshotId={transcript.snapshotId}
       initialEvents={transcript.events}
       initialNextCursor={transcript.nextCursor}
@@ -131,7 +170,7 @@ interface SessionDetailViewProps {
   messages?: SessionMessagePanel;
   handoffs?: HandoffRecord[];
   latest?: SessionLatestMessage[];
-  artifacts?: ArtifactSummary[];
+  artifacts?: ArtifactListing[];
 }
 
 /** The session's repository: the quick task's initial repository and the
@@ -174,10 +213,17 @@ function sessionSourceIdentities(
 /** A failed read never takes the page down: the list then loads itself. */
 async function readSessionArtifacts(
   doc: SessionDoc,
-): Promise<ArtifactSummary[] | undefined> {
+): Promise<ArtifactListing[] | undefined> {
   if (doc.source !== 'cli' || !doc.host) return undefined;
   try {
-    return await artifactStore.listBySession(doc.host, doc.sessionId);
+    const records = await artifactStore.recordsUsedBy(
+      ownerIdentityKey({
+        kind: 'session',
+        host: doc.host.toLowerCase(),
+        sessionId: doc.sessionId,
+      }),
+    );
+    return await toArtifactListings(records, artifactListingDeps);
   } catch (error) {
     logger.error(
       'agent-lcars: artifacts unreadable for session %s: %s',
@@ -257,6 +303,18 @@ function SessionDetailViewContent({
                 agent={detail.doc.agent}
               />
             )}
+            {detail.doc.source === 'cli' && (
+              <TranscriptRequest
+                key={detail.doc.sessionId}
+                sessionId={detail.doc.sessionId}
+                wanted={!detail.live && !showsSharedCopy(detail.doc)}
+                uploadedAt={
+                  detail.doc.transcriptArchive?.status === 'available'
+                    ? detail.doc.transcriptArchive.uploadedAt
+                    : undefined
+                }
+              />
+            )}
             <ArchivedSessionTranscript
               doc={detail.doc}
               transcript={detail.transcript}
@@ -264,7 +322,7 @@ function SessionDetailViewContent({
           </div>
 
           <div id="details">
-            <SessionDetails doc={detail.doc} />
+            <SessionDetails doc={detail.doc} now={generatedAt} />
           </div>
         </Stack>
       )}

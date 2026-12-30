@@ -26,7 +26,12 @@ import type {
   TaskId,
   WorkRevision,
 } from './model';
-import { isScheduledDream, queueOrderAt, taskKey } from './model';
+import {
+  isScheduledDream,
+  PULL_REQUEST_WORK_PARAM,
+  queueOrderAt,
+  taskKey,
+} from './model';
 import {
   type ProviderCooldown,
   providerIsCoolingDown,
@@ -41,8 +46,9 @@ import {
 } from './queue-admission-status';
 import type { ReviewBudgetWindow } from './review-budget';
 
-/** Server-owned direct-runner admission ceilings. OpenCode is serialized to
- * protect the shared local inference backend from measured contention. Codex
+/** Server-owned direct-runner admission ceilings. OpenCode and
+ * Pi share two claims to protect the shared local inference backend from
+ * measured contention. Codex
  * is serialized because its global subscription credential lease rejects a
  * second concurrent session. Claude remains bounded by fleet host capacity.
  * This policy is deliberately absent from the claim request contract. */
@@ -145,7 +151,16 @@ export function fitsReviewSlot(pipeline: string, mode: unknown): boolean {
   return mode === 'review' && isDispatchPipeline(pipeline);
 }
 
-/** Selects the provider using least live occupancy, then its oldest FIFO age.
+/** Which work finishes open pull requests, lowest first: a review, then other
+ * work on an open pull request, then everything else
+ * (docs/lifecycle/dispatch.md#claim-order). */
+function claimGroup(run: Run): number {
+  if (run.params?.['mode'] === 'review') return 0;
+  return run.params?.[PULL_REQUEST_WORK_PARAM] === 'true' ? 1 : 2;
+}
+
+/** Takes the first claim group with an eligible run, then selects the provider
+ * using least live occupancy, then its oldest FIFO age.
  * Priority influences only the chosen provider's durable 4:2:1 class turn.
  * Callers must pass only server-authorized pipelines. */
 export function selectFairQueuedRun(
@@ -177,10 +192,13 @@ export function selectFairQueuedRun(
 
   const heads = new Map<string, Run>();
   const candidates = new Map<string, Run[]>();
-  const eligible = queuedRuns.filter((run) => {
+  const claimable = queuedRuns.filter((run) => {
     if (deferScheduledDreams && isScheduledDream(run)) return false;
     if (!isQueueAdmissionCandidate(run, now) || !granted.has(run.pipeline))
       return false;
+    const mode = run.params?.['mode'];
+    if (mode === 'review' && atReviewLimit(run.pipeline)) return false;
+    if (reviewOnly && !fitsReviewSlot(run.pipeline, mode)) return false;
     const ceiling = pipelineLiveClaimCeiling(
       run.pipeline,
       now,
@@ -190,16 +208,9 @@ export function selectFairQueuedRun(
       ceiling === undefined || (occupancy.get(run.pipeline) ?? 0) < ceiling
     );
   });
-  const implementationWaiting =
-    !reviewOnly && eligible.some((run) => run.params?.['mode'] === 'implement');
-  for (const run of eligible) {
-    if (
-      run.params?.['mode'] === 'review' &&
-      (implementationWaiting || atReviewLimit(run.pipeline))
-    )
-      continue;
-    if (reviewOnly && !fitsReviewSlot(run.pipeline, run.params?.['mode']))
-      continue;
+  const group = Math.min(...claimable.map(claimGroup));
+  for (const run of claimable) {
+    if (claimGroup(run) !== group) continue;
     const providerRuns = candidates.get(run.pipeline) ?? [];
     providerRuns.push(run);
     candidates.set(run.pipeline, providerRuns);
@@ -295,10 +306,54 @@ export interface RunRef {
   updatedAt: string;
 }
 
+/** Console owns the proposal JSON. A draft reserves one workflow id, but
+ * only the workflow transaction can mark it approved and release children. */
+export const proposalDocumentSchema = z.strictObject({
+  id: z.string(),
+  owner: z.string(),
+  workflowId: z.string(),
+  version: z.int().positive(),
+  repo: z.string(),
+  title: z.string(),
+  report: z.string().max(131072),
+  updatedAt: z.string(),
+  source: z
+    .strictObject({
+      workId: z.string(),
+      runId: z.string(),
+      repo: z.string(),
+      issue: z.int().positive().optional(),
+    })
+    .optional(),
+  approved: z.boolean(),
+});
+export type ProposalDocument = z.infer<typeof proposalDocumentSchema>;
+export type ProposalSummary = Pick<
+  ProposalDocument,
+  'id' | 'repo' | 'title' | 'updatedAt'
+>;
+
+export interface ProposalEdit {
+  id: string;
+  decide: (current?: ProposalDocument) => ProposalDocument;
+}
+
 /** The Work layer owns the plan and projection. Only live dependencies
  * participate in the next transaction or receive event wakeups. */
 export const workflowDocumentSchema = z.strictObject({
+  proposalId: z.string().optional(),
   sourceJobWorkId: z.string().optional(),
+  agentPins: z
+    .array(
+      z.strictObject({
+        key: z.string(),
+        revision: z.string(),
+        digest: z.string(),
+        pipeline: z.string(),
+      }),
+    )
+    .max(24)
+    .optional(),
   id: z.string(),
   owner: z.string(),
   session: z.boolean(),
@@ -311,15 +366,20 @@ export interface WorkflowChild extends VersionedTask {
   latest: Run;
 }
 export interface WorkflowTransaction {
+  proposalId?: string;
   id: string;
   linkedIds: readonly string[];
   decide: (
     current: WorkflowDocument | undefined,
     children: ReadonlyMap<string, WorkflowChild>,
+    draft?: ProposalDocument,
   ) => { document: WorkflowDocument; decisions: Decision[] } | undefined;
 }
 
 export interface OrchestratorStore extends IssueSnapshotReader {
+  readProposal(id: string): Promise<ProposalDocument | undefined>;
+  openProposals(owner: string): Promise<ProposalSummary[]>;
+  editProposal(input: ProposalEdit): Promise<ProposalDocument>;
   readWorkflow(id: string): Promise<WorkflowDocument | undefined>;
   recentWorkflows(
     owner: string | { scheduled: true },
@@ -733,6 +793,8 @@ export interface OrchestratorStore extends IssueSnapshotReader {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    /** Leaves `background` runs queued. */
+    skipBackground?: boolean;
     deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;

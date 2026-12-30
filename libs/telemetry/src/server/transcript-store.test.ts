@@ -10,8 +10,10 @@ const mockFile = vi.fn().mockImplementation(() => ({
   download: mockDownload,
   createReadStream: mockCreateReadStream,
 }));
+const mockGetFiles = vi.fn();
 const mockBucket = vi.fn().mockImplementation(() => ({
   file: mockFile,
+  getFiles: mockGetFiles,
 }));
 
 vi.mock('@google-cloud/storage', () => ({
@@ -32,6 +34,7 @@ vi.mock('@agent-lcars/util-server', async () => ({
 import {
   _resetTranscriptStoreForTesting,
   DEFAULT_TRANSCRIPT_PAGE_BYTES,
+  deleteArchivedSession,
   fetchSessionTranscript,
   fetchSessionTranscriptByteRange,
   getAgentSessionTranscriptsBucketName,
@@ -48,6 +51,35 @@ describe('getAgentSessionTranscriptsBucketName', () => {
   });
 });
 
+describe('deleteArchivedSession', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    _resetTranscriptStoreForTesting();
+  });
+
+  it('deletes each match in the archive bucket once', async () => {
+    const files = [
+      'runs/1/codex/s1.jsonl',
+      'runs/2/codex/s1.jsonl',
+      'hosts/laforge/codex/s1/s1.jsonl',
+      'hosts/laforge/codex/s10/s10.jsonl',
+    ].map((name) => ({ name, delete: vi.fn().mockResolvedValue([]) }));
+    mockGetFiles.mockResolvedValue([files]);
+    expect(await deleteArchivedSession('s1')).toBe(3);
+    expect(mockBucket).toHaveBeenCalledExactlyOnceWith(
+      'test-project-session-archive',
+    );
+    expect(files.map((file) => file.delete.mock.calls.length)).toEqual([
+      1, 1, 1, 0,
+    ]);
+  });
+
+  it('searches for nothing that could be a pattern', async () => {
+    expect(await deleteArchivedSession('*')).toBe(0);
+    expect(mockGetFiles).not.toHaveBeenCalled();
+  });
+});
+
 describe('fetchSessionTranscript', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -58,14 +90,25 @@ describe('fetchSessionTranscript', () => {
     mockDownload.mockResolvedValue([Buffer.from('{"line":"one"}\n')]);
 
     const content = await fetchSessionTranscript(
-      'gs://test-project-agent-session-transcripts/runs/123/session-abc.jsonl',
+      'gs://test-project-session-transcripts/runs/123/session-abc.jsonl',
     );
 
-    expect(mockBucket).toHaveBeenCalledWith(
-      'test-project-agent-session-transcripts',
-    );
+    expect(mockBucket).toHaveBeenCalledWith('test-project-session-transcripts');
     expect(mockFile).toHaveBeenCalledWith('runs/123/session-abc.jsonl');
     expect(content).toBe('{"line":"one"}\n');
+  });
+
+  it('reads no bucket but the two that hold transcripts', async () => {
+    mockDownload.mockResolvedValue([Buffer.from('x')]);
+    await expect(
+      fetchSessionTranscript('gs://test-project-codex-auth/lineage.json'),
+    ).rejects.toThrow('not in a transcript bucket');
+    await expect(
+      fetchSessionTranscriptByteRange('gs://other/x', { startOffset: 0 }),
+    ).rejects.toThrow('not in a transcript bucket');
+    expect(mockBucket).not.toHaveBeenCalled();
+    await fetchSessionTranscript('gs://test-project-session-archive/hosts/x');
+    expect(mockBucket).toHaveBeenCalledWith('test-project-session-archive');
   });
 
   it('rejects a URI missing the gs:// scheme', async () => {
@@ -84,7 +127,9 @@ describe('fetchSessionTranscript', () => {
     mockDownload.mockRejectedValue(new Error('storage: object not found'));
 
     await expect(
-      fetchSessionTranscript('gs://bucket/runs/1/session.jsonl'),
+      fetchSessionTranscript(
+        'gs://test-project-session-transcripts/runs/1/session.jsonl',
+      ),
     ).rejects.toThrow('storage: object not found');
   });
 });
@@ -98,16 +143,22 @@ describe('bounded storage reads', () => {
     mockCreateReadStream.mockReturnValue(
       Readable.from([Buffer.from('abc'), Buffer.from('def')]),
     );
-    expect(await fetchSessionTranscript('gs://bucket/cli/a.jsonl', 6)).toBe(
-      'abcdef',
-    );
+    expect(
+      await fetchSessionTranscript(
+        'gs://test-project-session-transcripts/cli/a.jsonl',
+        6,
+      ),
+    ).toBe('abcdef');
     expect(mockDownload).not.toHaveBeenCalled();
   });
   it('aborts an oversized stream rather than rendering partial or unbounded content', async () => {
     const stream = Readable.from([Buffer.from('abcdefg')]);
     mockCreateReadStream.mockReturnValue(stream);
     await expect(
-      fetchSessionTranscript('gs://bucket/cli/a.jsonl', 6),
+      fetchSessionTranscript(
+        'gs://test-project-session-transcripts/cli/a.jsonl',
+        6,
+      ),
     ).rejects.toThrow('size limit');
     expect(stream.destroyed).toBe(true);
   });
@@ -155,7 +206,7 @@ describe('fetchSessionTranscriptByteRange', () => {
     mockGcsBackingBuffer(fourMiBLine);
 
     const range = await fetchSessionTranscriptByteRange(
-      'gs://bucket/runs/1/4mib.jsonl',
+      'gs://test-project-session-transcripts/runs/1/4mib.jsonl',
       { startOffset: 0, maxBytes: DEFAULT_TRANSCRIPT_PAGE_BYTES },
     );
     expect(range.skippedOversizedLine).toBeUndefined();
@@ -169,7 +220,7 @@ describe('fetchSessionTranscriptByteRange', () => {
     mockGcsBackingBuffer(backing);
 
     const first = await fetchSessionTranscriptByteRange(
-      'gs://bucket/runs/1/a.jsonl',
+      'gs://test-project-session-transcripts/runs/1/a.jsonl',
       { startOffset: 0, maxBytes: 10 },
     );
     expect(first.eof).toBe(false);
@@ -181,7 +232,7 @@ describe('fetchSessionTranscriptByteRange', () => {
     });
 
     const second = await fetchSessionTranscriptByteRange(
-      'gs://bucket/runs/1/a.jsonl',
+      'gs://test-project-session-transcripts/runs/1/a.jsonl',
       { startOffset: 6, maxBytes: 20 },
     );
     expect(second.eof).toBe(true);
@@ -192,7 +243,7 @@ describe('fetchSessionTranscriptByteRange', () => {
     mockGcsBackingBuffer(Buffer.alloc(0));
 
     const empty = await fetchSessionTranscriptByteRange(
-      'gs://bucket/runs/1/empty.jsonl',
+      'gs://test-project-session-transcripts/runs/1/empty.jsonl',
       { startOffset: 0, maxBytes: 1024 },
     );
     expect(empty).toEqual({ chunk: Buffer.alloc(0), eof: true });
@@ -204,7 +255,7 @@ describe('fetchSessionTranscriptByteRange', () => {
     mockGcsBackingBuffer(backing);
 
     const range = await fetchSessionTranscriptByteRange(
-      'gs://bucket/runs/1/long-line.jsonl',
+      'gs://test-project-session-transcripts/runs/1/long-line.jsonl',
       { startOffset: 0, maxBytes: 64, maxSingleLineBytes: 1024 },
     );
     expect(range.chunk.includes(0x0a)).toBe(true);
@@ -228,7 +279,7 @@ describe('fetchSessionTranscriptByteRange', () => {
       const backing = Buffer.from(raw, 'utf8');
       mockGcsBackingBuffer(backing);
       const range = await fetchSessionTranscriptByteRange(
-        'gs://bucket/runs/1/exact-limit.jsonl',
+        'gs://test-project-session-transcripts/runs/1/exact-limit.jsonl',
         { startOffset: 0, maxBytes: 64, maxSingleLineBytes: limit },
       );
       expect(range.skippedOversizedLine).toBeUndefined();
@@ -252,7 +303,7 @@ describe('fetchSessionTranscriptByteRange', () => {
       const backing = Buffer.from(raw, 'utf8');
       mockGcsBackingBuffer(backing);
       const range = await fetchSessionTranscriptByteRange(
-        'gs://bucket/runs/1/over-by-one.jsonl',
+        'gs://test-project-session-transcripts/runs/1/over-by-one.jsonl',
         { startOffset: 0, maxBytes: 64, maxSingleLineBytes: limit },
       );
       expect(range.chunk.length).toBe(0);
@@ -276,7 +327,7 @@ describe('fetchSessionTranscriptByteRange', () => {
     mockGcsBackingBuffer(backing);
 
     const range = await fetchSessionTranscriptByteRange(
-      'gs://bucket/runs/1/oversized.jsonl',
+      'gs://test-project-session-transcripts/runs/1/oversized.jsonl',
       { startOffset: 0, maxBytes: 64, maxSingleLineBytes: 128 },
     );
     expect(range.chunk.length).toBe(0);

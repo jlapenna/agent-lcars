@@ -3,8 +3,8 @@
   "private": true,
   "description": "Pinned OpenClaw distribution and ACP harness adapters for the claw runner image. npm ci verifies every package against package-lock.json integrity hashes.",
   "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.119.2",
+    "@agentclientprotocol/claude-agent-acp": "0.120.1",
     "@agentclientprotocol/codex-acp": "2.18.0",
-    "openclaw": "2026.12.20"
+    "openclaw": "2026.12.22"
   }
 }

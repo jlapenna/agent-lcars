@@ -2,6 +2,7 @@ import { parseRunGeneration } from '@agent-lcars/dispatch-contracts';
 import type { ItemTimelineEvent } from '@agent-lcars/work';
 import type { ItemRunView } from '@agent-lcars/work/derive';
 
+import { markdownText } from '../../lib/markdown-preview';
 import { outputHref, outputReport } from '../../lib/output-report';
 import { formatDuration } from '../format';
 import { sessionContinuity, sessionExplanation } from './session-continuity';
@@ -40,7 +41,7 @@ const changes = new Map([
 // Quote the agent's answer as inert text. Never promote a failed worker's
 // output (which can be the tail of its log) to a user-facing explanation.
 function answer(message?: string) {
-  const text = message?.trim().replace(/\s+/g, ' ');
+  const text = message && markdownText(message);
   if (!text || text.length <= 200) return text;
   return text.slice(0, 200).replace(/\s+\S*$/, '') + '…';
 }

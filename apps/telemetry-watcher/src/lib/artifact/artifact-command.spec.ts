@@ -3,7 +3,12 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import type { ArtifactRecord, ArtifactSummary } from '@agent-lcars/work';
+import {
+  type ArtifactRecord,
+  artifactRecordId,
+  type ArtifactSummary,
+  type ArtifactUpsertInput,
+} from '@agent-lcars/work';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -43,13 +48,13 @@ function memoryTransport(initial: ArtifactRecord[] = []): {
     transport: {
       mode: 'session',
       async upsert(input) {
-        const id = createHash('sha256')
-          .update(`session:pike:s1:${input.uri}`)
-          .digest('hex');
+        const { watch: _watch, ...fields } = input;
+        const id = artifactRecordId(input.uri);
         const prev = records.get(id);
         const record: ArtifactRecord = {
           id,
-          ...input,
+          ...fields,
+          usedBy: ['session:pike:s1'],
           revision: prev ? prev.revision + 1 : 1,
           owner: { kind: 'session', host: 'pike', sessionId: 's1' },
           createdAt: prev?.createdAt ?? '2026-12-23T00:00:00.000Z',
@@ -279,7 +284,7 @@ describe('lcars artifact CLI commands', () => {
       deps,
     );
     expect(refused).toBe(1);
-    expect(err.join('\n')).toMatch(/no prior remoteRevision/i);
+    expect(err.join('\n')).toMatch(/no agent revision recorded/i);
 
     const forced = await executeArtifactCommand(
       [
@@ -336,12 +341,62 @@ describe('lcars artifact CLI commands', () => {
     expect(await publish('--title', 'Renamed')).toBe(0);
     expect(doc.title).toBe('Renamed');
     expect(await publish('--replace', '--summary', 'Replacement')).toBe(1);
-    expect(errors.join('\n')).toMatch(/no prior remoteRevision/i);
+    expect(errors.join('\n')).toMatch(/no agent revision recorded/i);
     expect(doc.text).toBe('Existing prose');
     const [record] = records.values();
     expect(record?.title).toBe('Renamed');
     expect(record?.contentSha256).toBeUndefined();
     expect(record?.remoteRevision).toBeUndefined();
+  });
+
+  it('refuses --replace on a human edit made after a registration with --revision', async () => {
+    const id = '11111111-2222-4333-8444-555555555555';
+    const { transport } = memoryTransport();
+    const fetchMock = vi.fn(async (_url: string | URL) =>
+      Response.json({
+        data: { id, title: 'Spec', text: 'Human edited text', revision: 8 },
+      }),
+    );
+    const errors: string[] = [];
+    const out: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: { OUTLINE_AGENT_API_KEY: 'test-key' },
+      stdout: (line) => out.push(line),
+      stderr: (line) => errors.push(line),
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      transport,
+    };
+
+    expect(
+      await executeArtifactCommand(
+        [
+          'register',
+          `lcars://artifact/outline/${id}`,
+          ...['--title', 'Spec', '--provider', 'outline'],
+          ...['--revision', '7', '--no-watch', '--no-open'],
+        ],
+        deps,
+      ),
+    ).toBe(0);
+    expect(
+      await executeArtifactCommand(
+        ['publish', 'outline', '--doc', id, '--replace', '--summary', 'New'],
+        deps,
+      ),
+    ).toBe(1);
+    expect(errors.join('\n')).toMatch(/human edit conflict/i);
+    out.length = 0;
+    expect(await executeArtifactCommand(['feedback', id, '--json'], deps)).toBe(
+      0,
+    );
+    expect(JSON.parse(out.join('\n'))).toMatchObject({
+      conflictWithLocal: true,
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).endsWith('/documents.update'),
+      ),
+    ).toEqual([]);
   });
 
   it('routes .pdf attachments through share-viewer with a download fallback link', async () => {
@@ -617,6 +672,7 @@ describe('lcars artifact CLI commands', () => {
     }
 
     const { transport, records } = memoryTransport();
+    const upsert = vi.spyOn(transport, 'upsert');
     const runRclone = vi.fn(async () => ({
       status: 0,
       stdout: '',
@@ -673,6 +729,10 @@ describe('lcars artifact CLI commands', () => {
     const stored = [...records.values()][0]!;
     expect(stored.totalFiles).toBe(35);
     expect(stored.files).toHaveLength(32);
+    // Garage subscribes nobody, so it must not move a watch.
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ watch: false }),
+    );
   });
 
   it('keeps positional files after boolean --watch on publish, warns on failed upsert, and rejects invalid --limit', async () => {
@@ -884,6 +944,10 @@ describe('lcars artifact CLI commands', () => {
       '# RFC: Reviewer Personas (`.lcars/reviewers/`)\n\n## 1. Overview\n\nFull inline RFC prose.\n',
     );
     fs.writeFileSync(plotPath, 'PNGDATA');
+    const photoPath = path.join(dir, 'photo.jpg');
+    fs.writeFileSync(photoPath, 'JPGDATA');
+    const dotfilePath = path.join(dir, '.env');
+    fs.writeFileSync(dotfilePath, 'EXAMPLE=1');
 
     const docId = 'abababab-cdcd-4efe-8123-456789abcdef';
     const attId = '99999999-8888-4777-8666-555555555555';
@@ -997,24 +1061,44 @@ describe('lcars artifact CLI commands', () => {
         '--no-open',
         rfcPath,
         plotPath,
+        photoPath,
+        dotfilePath,
       ],
       deps,
     );
     expect(createCode).toBe(0);
     expect(err).toEqual([]);
-    // Only the PNG image was uploaded as an attachment; rfc.md was inlined!
-    expect(uploadedNames).toEqual(['diagram.png']);
+    // Everything but rfc.md, which was inlined, was uploaded as an attachment.
+    expect(uploadedNames).toEqual(['diagram.png', 'photo.jpg', '.env']);
     expect(currentText).toContain('Please review Section 2.');
     expect(currentText).toContain('## 1. Overview\n\nFull inline RFC prose.');
     expect(currentText).not.toContain('# RFC: Reviewer Personas');
     expect(currentText).not.toContain('rfc.md');
     expect(currentText).toContain(
-      `![diagram.png](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId})`,
+      [
+        `![diagram.png](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId})`,
+        '',
+        `- [diagram.png](https://share.lan.jlapenna.net/share-viewer/?doc=${docId}&att=${attId}&name=diagram.png) ([download](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId}))`,
+        '',
+        `![photo.jpg](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId})`,
+        '',
+        '- [photo.jpg](',
+      ].join('\n'),
+    );
+    // The viewer reads a dotfile's name as its extension.
+    const dotfileViewerUrl = `https://share.lan.jlapenna.net/share-viewer/?doc=${docId}&att=${attId}&name=.env`;
+    expect(currentText).toContain(
+      `- [.env](${dotfileViewerUrl}) ([download](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId}))`,
     );
 
     const stored = [...records.values()][0]!;
-    expect(stored.totalFiles).toBe(1);
-    expect(stored.files.map((f) => f.name)).toEqual(['diagram.png']);
+    expect(stored.totalFiles).toBe(3);
+    expect(stored.files.map((f) => f.name)).toEqual([
+      'diagram.png',
+      'photo.jpg',
+      '.env',
+    ]);
+    expect(stored.files[2]!.viewerUrl).toBe(dotfileViewerUrl);
 
     // --doc --replace with --title and duplicate --summary-file + positional .md
     // updates the title, deduplicates the body, and uploads zero attachments.
@@ -1253,5 +1337,242 @@ describe('lcars artifact CLI commands', () => {
     ).toBe(
       '- **Prettier-wrapped bold phrase before**\n  `someLongIdentifier` **in bullet:** details.',
     );
+  });
+});
+
+describe('one record per artifact', () => {
+  const docId = '33333333-4444-5555-6666-777777777777';
+  const docUrl = `https://outline.lan.jlapenna.net/doc/spec-abc123`;
+
+  async function register(extra: readonly string[], jobOccurrence?: string) {
+    const { transport, records } = memoryTransport();
+    const upsert = transport.upsert;
+    const inputs: ArtifactUpsertInput[] = [];
+    const watchKey = vi.fn(async () => ({ ok: true }));
+    const code = await executeArtifactCommand(
+      ['register', docUrl, '--title', 'Spec', '--no-open', ...extra],
+      {
+        env: { OUTLINE_AGENT_API_KEY: 'ol_test' },
+        stdout: vi.fn(),
+        stderr: vi.fn(),
+        watchKey,
+        fetchImpl: async () => Response.json({ data: { id: docId } }),
+        transport: {
+          ...transport,
+          async upsert(input) {
+            inputs.push(input);
+            const result = await upsert(input);
+            return result.ok
+              ? {
+                  ...result,
+                  artifact: { ...result.artifact, jobOccurrence },
+                }
+              : result;
+          },
+        },
+      },
+    );
+    expect(code).toBe(0);
+    return { input: inputs[0], watchKey, records };
+  }
+
+  it('registers an Outline URL under its document UUID and watches it', async () => {
+    const { input, watchKey } = await register(['--provider', 'outline']);
+    expect(input?.uri).toBe(`lcars://artifact/outline/${docId}`);
+    expect(input?.watch).toBeUndefined();
+    expect(watchKey).toHaveBeenCalledWith(`outline:doc:${docId}`);
+  });
+
+  it('ignores a comment UUID in the query of a copied Outline link', async () => {
+    const info: unknown[] = [];
+    const { transport } = memoryTransport();
+    const watchKey = vi.fn(async () => ({ ok: true }));
+    await executeArtifactCommand(
+      [
+        'register',
+        `${docUrl}?commentId=99999999-4444-5555-6666-777777777777`,
+        ...['--provider', 'outline', '--title', 'Spec', '--no-open'],
+      ],
+      {
+        env: { OUTLINE_AGENT_API_KEY: 'ol_test' },
+        stdout: vi.fn(),
+        stderr: vi.fn(),
+        watchKey,
+        transport,
+        fetchImpl: async (_url, init) => {
+          info.push(JSON.parse(String(init?.body)));
+          return Response.json({ data: { id: docId } });
+        },
+      },
+    );
+    expect(info).toEqual([{ id: 'spec-abc123' }]);
+    expect(watchKey).toHaveBeenCalledWith(`outline:doc:${docId}`);
+  });
+
+  it('sends --revision as remoteRevision', async () => {
+    const { input } = await register([
+      '--provider',
+      'x1c',
+      '--revision',
+      '7',
+      '--no-watch',
+    ]);
+    expect(input?.remoteRevision).toBe('7');
+  });
+
+  it.each([
+    ['--no-watch', ['--no-watch'], undefined],
+    ['passive capture', ['--source', 'hook-passive'], undefined],
+    ['a repository job', [], 'a'.repeat(64)],
+  ])('does not watch for %s', async (_name, extra, job) => {
+    const { input, watchKey } = await register(
+      ['--provider', 'outline', ...extra],
+      job,
+    );
+    expect(input?.watchKey).toBe(`outline:doc:${docId}`);
+    expect(watchKey).not.toHaveBeenCalled();
+  });
+
+  it('subscribes a publisher to the key the record already holds', async () => {
+    const { transport } = memoryTransport();
+    const watchKey = vi.fn(async () => ({ ok: true }));
+    const code = await executeArtifactCommand(
+      ['publish', 'outline', '--doc', docId, '--title', 'Spec', '--no-open'],
+      {
+        env: { OUTLINE_AGENT_API_KEY: 'ol_test' },
+        stdout: vi.fn(),
+        stderr: vi.fn(),
+        watchKey,
+        fetchImpl: async () =>
+          Response.json({
+            data: { id: docId, title: 'Spec', text: '', revision: 1 },
+          }),
+        transport: {
+          ...transport,
+          async upsert(input) {
+            const result = await transport.upsert(input);
+            return result.ok
+              ? {
+                  ...result,
+                  artifact: { ...result.artifact, watchKey: 'hook:reviews' },
+                }
+              : result;
+          },
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(watchKey).toHaveBeenCalledWith('hook:reviews');
+  });
+
+  it('registers a UUID link under its document without an Outline key', async () => {
+    const { transport, records } = memoryTransport();
+    const watchKey = vi.fn(async () => ({ ok: true }));
+    const code = await executeArtifactCommand(
+      [
+        'register',
+        `https://outline.lan.jlapenna.net/doc/${docId}?commentId=99999999-4444-5555-6666-777777777777`,
+        ...['--provider', 'outline', '--title', 'Spec', '--no-open'],
+      ],
+      {
+        // A run with no key, and no operator secret store to read one from.
+        env: { LCARS_RUN_ID: 'run-1' },
+        stdout: vi.fn(),
+        stderr: vi.fn(),
+        watchKey,
+        transport,
+      },
+    );
+    expect(code).toBe(0);
+    expect([...records.values()].map((record) => record.externalId)).toEqual([
+      docId,
+    ]);
+    expect(watchKey).toHaveBeenCalledWith(`outline:doc:${docId}`);
+  });
+
+  it('replaces after a handoff unless a human edited since the last agent write', async () => {
+    let text = 'Agent text';
+    let revision = 3;
+    const { transport } = memoryTransport([
+      {
+        id: artifactRecordId(`lcars://artifact/outline/${docId}`),
+        uri: `lcars://artifact/outline/${docId}`,
+        provider: 'outline',
+        externalId: docId,
+        title: 'Spec',
+        revision: 1,
+        contentSha256: createHash('sha256').update(text).digest('hex'),
+        remoteRevision: 3,
+        totalFiles: 0,
+        files: [],
+        owner: { kind: 'work', workId: 'w-earlier' },
+        usedBy: ['work:w-earlier'],
+        source: 'cli',
+        createdAt: '2026-12-23T00:00:00.000Z',
+        updatedAt: '2026-12-23T00:00:00.000Z',
+      },
+    ]);
+    const replace = () =>
+      executeArtifactCommand(
+        [
+          'publish',
+          'outline',
+          '--doc',
+          docId,
+          '--replace',
+          '--summary',
+          'New',
+          '--no-open',
+          '--no-watch',
+        ],
+        {
+          env: { OUTLINE_AGENT_API_KEY: 'ol_test' },
+          stdout: vi.fn(),
+          stderr: vi.fn(),
+          transport,
+          fetchImpl: async (input, init) => {
+            if (String(input).endsWith('/documents.update')) {
+              text = JSON.parse(String(init?.body)).text;
+              revision += 1;
+            }
+            return Response.json({
+              data: { id: docId, title: 'Spec', text, revision },
+            });
+          },
+        },
+      );
+
+    expect(await replace()).toBe(0);
+    text = 'A person changed this';
+    revision += 1;
+    expect(await replace()).toBe(1);
+    expect(text).toBe('A person changed this');
+  });
+});
+
+describe('lcars artifact list --all', () => {
+  it('pages the whole list with the operator credentials', async () => {
+    const out: string[] = [];
+    const fetchImpl = vi.fn(
+      async (_url: string | URL | Request) =>
+        new Response(JSON.stringify({ artifacts: [], next: 'abc' })),
+    );
+    const code = await executeArtifactCommand(
+      ['list', '--all', '--feedback', 'new', '--public-only', '--json'],
+      {
+        env: {
+          LCARS_API_URL: 'https://lcars.example.net',
+          LCARS_API_TOKEN: 'token',
+        },
+        stdout: (line) => out.push(line),
+        stderr: () => undefined,
+        fetchImpl,
+      },
+    );
+    expect(code).toBe(0);
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toBe(
+      'https://lcars.example.net/api/work/v1/artifacts?feedback=new&public=true&limit=20',
+    );
+    expect(JSON.parse(out[0] ?? '')).toEqual({ artifacts: [], next: 'abc' });
   });
 });

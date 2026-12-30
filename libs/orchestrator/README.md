@@ -56,29 +56,37 @@ from the snapshot.
 
 ## The decision layer
 
-### Priority within provider-fair claims
+### Claim order
 
 `Run.priority` is `urgent`, `normal`, or `background`. Missing historical
 values decode as `normal`; new runs validate and persist the selected value.
 The per-task mutex, provider cooldowns, and server-owned Codex/OpenCode live
 claim ceilings apply to every priority.
 
-Claim selection first chooses the provider with the least live claimed
-occupancy, then its oldest eligible queue head (regardless of priority) to
-break occupancy ties.
+Claim selection first takes the lowest claim group that has a run a provider
+can take now: code reviews, then work on an open pull request, then everything
+else. [Agent dispatch](../../docs/lifecycle/dispatch.md#claim-order) owns the
+groups and the reason for them. The rules below apply inside that group.
+
+It chooses the provider with the least live claimed occupancy, then its oldest
+eligible queue head (regardless of priority) to break occupancy ties.
 Inside that provider, successful atomic claim reservations follow the durable
 cycle `urgent, urgent, normal, urgent, urgent, normal, background`. Empty
 classes are skipped, and each class remains FIFO by creation time and run ID.
-With all classes continuously eligible this gives 4:2:1 service. With only
-normal work it preserves historical FIFO.
+With all classes of a group continuously eligible this gives 4:2:1 service.
+With only normal work in a group, that group is FIFO.
 
-A continuously eligible background **head** receives service within seven
-successful reservations for its provider, even under sustained urgent demand.
-An item with `k` older eligible background items has a bound of `7 × (k + 1)`
-provider reservations. This is not a wall-clock launch deadline: capacity,
-provider cooldowns, deferred lifecycle checks, and previously claimed work
-can delay service. A reservation later released by a lifecycle check still
-consumes its turn; the bound measures reservations, not worker launches.
+There is no bound on how long a run waits for the groups ahead of it: new
+work, background or urgent, waits while a review or pull request work can be
+claimed. Reviews are limited to four of the executor's five slots, so they
+alone cannot hold every slot. Priority is not a launch deadline either:
+capacity, provider cooldowns, deferred lifecycle checks, and previously
+claimed work can delay service. A reservation later released by a lifecycle
+check still consumes its turn.
+
+The claim response carries the run's priority, so the executor can label the
+worker Pod with it. That label orders Pods against other cluster work; it never
+changes which run is claimed.
 
 Every claim shares the provider's durable turn. Firestore commits the selected
 Run claim and the `<prefix>priority-positions` cursor together. Queue waits do

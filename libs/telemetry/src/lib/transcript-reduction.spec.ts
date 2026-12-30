@@ -85,6 +85,18 @@ const TRANSCRIPTS = {
       },
     },
   ],
+  openclaw: [
+    { type: 'openclaw_session', version: 1, sessionId: 's1' },
+    { type: 'session', id: 's1', cwd: '/w', timestamp: T(1) },
+    {
+      type: 'message',
+      timestamp: T(3),
+      message: {
+        role: 'assistant',
+        content: [{ type: 'toolCall', id: 'c1', name: 'exec', arguments: {} }],
+      },
+    },
+  ],
 } as const;
 
 describe('incremental reduction', () => {
@@ -99,7 +111,9 @@ describe('incremental reduction', () => {
         reduction.push(line);
         const soFar = reduction.read();
         expect(soFar).toEqual(adapter.reduce(lines.slice(0, index + 1)));
-        expect(soFar[0]?.sessionId).toBe('s1');
+        // OpenClaw's leading record names a session but gives it no start.
+        const started = agent !== 'openclaw' || index > 0;
+        expect(soFar[0]?.sessionId).toBe(started ? 's1' : undefined);
       });
       const [last] = reduction.read();
       expect(Object.values(last?.toolCallCounts ?? {})).toEqual([1]);

@@ -285,8 +285,8 @@ identity. The server derives claimable pipelines from the authenticated
 Admission is provider-aware. The server selects the FIFO head of the granted
 pipeline with the fewest live claimed runs; provider-head age breaks occupancy
 ties. This keeps a busy provider from taking the next released fleet slot while
-another granted provider has fewer live claims. OpenCode is serialized because
-its sessions share the local inference backend, and Codex is serialized because
+another granted provider has fewer live claims. OpenCode and Pi share two live
+claims because their sessions use the same local inference backend, and Codex is serialized because
 its global subscription credential lease admits one session. Claude remains
 bounded by `max_concurrent` and cluster capacity. The claim request cannot select pipelines or
 change these server-owned limits.
@@ -408,6 +408,21 @@ source's bounded OAuth HTTP refresh.
 A full process restart is required for backend, credentials, topology or
 resource configuration changes. `--check-config` performs the environment
 checks and the read-only Kubernetes preflight described above.
+
+Each Job and its Pod carry the label `agent-lcars.priority` with the claimed
+run's priority: `urgent`, `normal` or `background`. The claim response names it.
+The executor sets no scheduling class. Homelab reads the label when the Pod is
+created and decides the order
+([homelab#5053](https://github.com/jlapenna/homelab/issues/5053)). A Pod without
+the label came from a Console or executor older than this contract, or from a
+value the executor does not know.
+
+Homelab places `background` Pods with ordinary CI, so one can wait a long time.
+It must not hold up other work: while the only waiting Pod is `background`, the
+executor claims with `skipBackground`, and the Console returns only `urgent` and
+`normal` runs. A second background run is not admitted until the first is placed.
+A waiting `urgent` or `normal` Pod keeps the one-Pending gate: only a review that
+fits the free room may pass it.
 
 ### Declared runtimes and zone executors
 

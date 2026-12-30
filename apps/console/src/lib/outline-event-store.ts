@@ -23,12 +23,18 @@ export interface OutlineDeliveryReceipt {
 export interface OutlineEventStore {
   saveNotice(notice: OutlineEventNotice): Promise<void>;
   notice(id: string): Promise<OutlineEventNotice | undefined>;
+  /** When the notice was first received: records now on the first call and
+   * returns that time on every later one. */
+  receivedAt(noticeId: string): Promise<number>;
   wasRouted(noticeId: string): Promise<boolean>;
   markRouted(noticeId: string): Promise<void>;
   observe(documentId: string, agentCreated: boolean): Promise<void>;
   document(documentId: string): Promise<OutlineDocumentObservation | undefined>;
   saveReceipt(receipt: OutlineDeliveryReceipt): Promise<void>;
   receipt(deliveryId: string): Promise<OutlineDeliveryReceipt | undefined>;
+  /** LCARS's own "session has ended" comments, which are not agent replies. */
+  saveFallbackComment(commentId: string): Promise<void>;
+  isFallbackComment(commentId: string): Promise<boolean>;
 }
 
 /** Only immutable identifiers, positive creator observations and host delivery
@@ -51,9 +57,22 @@ export class FirestoreOutlineEventStore implements OutlineEventStore {
     const {
       expiresAt: _expiry,
       routed: _routed,
+      receivedAt: _receivedAt,
       ...notice
     } = result.data() ?? {};
     return notice as OutlineEventNotice;
+  }
+  async receivedAt(noticeId: string) {
+    const ref = this.firestore()
+      .collection('outlineAgentNotices')
+      .doc(noticeId);
+    return this.firestore().runTransaction(async (transaction) => {
+      const existing = (await transaction.get(ref)).data()?.receivedAt;
+      if (typeof existing === 'number') return existing;
+      const now = Date.now();
+      transaction.set(ref, { receivedAt: now }, { merge: true });
+      return now;
+    });
   }
   async wasRouted(noticeId: string) {
     const result = await this.firestore()
@@ -82,6 +101,20 @@ export class FirestoreOutlineEventStore implements OutlineEventStore {
     return result.exists
       ? (result.data() as OutlineDocumentObservation)
       : undefined;
+  }
+  async saveFallbackComment(commentId: string) {
+    // Shares the notices collection, and so its TTL policy.
+    await this.firestore()
+      .collection('outlineAgentNotices')
+      .doc(`fallback-${commentId}`)
+      .set({ expiresAt: expiresAt() });
+  }
+  async isFallbackComment(commentId: string) {
+    const result = await this.firestore()
+      .collection('outlineAgentNotices')
+      .doc(`fallback-${commentId}`)
+      .get();
+    return result.exists;
   }
   async saveReceipt(receipt: OutlineDeliveryReceipt) {
     await this.firestore()

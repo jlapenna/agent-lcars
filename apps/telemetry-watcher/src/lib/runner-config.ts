@@ -15,7 +15,7 @@ export interface RunnerConfig extends Pick<
   | 'firestoreProjectId'
   | 'firestoreWriterKeyJson'
   | 'firestoreEmulatorHost'
-  | 'transcriptsBucket'
+  | 'archiveBucket'
 > {
   /** Root to discover transcripts under. Defaults to
    * `defaultClaudeProjectsDir()` (`~/.claude/projects`, optionally
@@ -198,9 +198,7 @@ export function loadRunnerConfig(argv: string[]): RunnerConfig {
     firestoreProjectId: base.firestoreProjectId,
     firestoreWriterKeyJson: base.firestoreWriterKeyJson,
     firestoreEmulatorHost: base.firestoreEmulatorHost,
-    ...(base.transcriptsBucket && {
-      transcriptsBucket: base.transcriptsBucket,
-    }),
+    ...(base.archiveBucket && { archiveBucket: base.archiveBucket }),
     ...(flags.runId !== undefined && { runId: flags.runId }),
     ...(flags.intentId !== undefined && { intentId: flags.intentId }),
     ...(issueNumber !== undefined &&

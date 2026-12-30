@@ -7,6 +7,7 @@ import * as readline from 'node:readline';
 import { HARNESS_TRANSCRIPT } from '@agent-lcars/telemetry';
 import { Duration, PubSub } from '@google-cloud/pubsub';
 
+import { canArchive } from '../archive/archive-host';
 import {
   callHerdrCore,
   herdrCoreSocketPath,
@@ -33,6 +34,9 @@ import {
   readTranscriptSharingConsent,
   transcriptSharingPath,
 } from '../transcript-sharing-consent';
+import { archiveRequestHandler } from './archive-request-handler';
+import { bundleReplaced } from './bundle-watch';
+import type { ChildAgent } from './child-supervisor';
 import {
   codexDaemonSocket,
   sendCodexNotice,
@@ -82,6 +86,7 @@ import { outlineJobHandler } from './outline-job-handler';
 import { openOutlineJobInbox } from './outline-job-inbox';
 import { OutlineSource } from './outline-source';
 import { fileOutlineTextHashes } from './outline-source-state';
+import { SessionArchiveSupervisor } from './session-archive-supervisor';
 import {
   fileSessionAttentionStore,
   SESSION_ATTENTION_FILE,
@@ -102,12 +107,10 @@ import { fileSubscriptionLedger } from './subscription-ledger';
 import { terminalStatusRecorder } from './terminal-status';
 import { checkTerminalTarget } from './terminal-target';
 import { openTimedJsonMap } from './timed-json-map';
-import {
-  type SharerProcess,
-  TranscriptSharingSupervisor,
-} from './transcript-sharing-supervisor';
+import { TranscriptSharingSupervisor } from './transcript-sharing-supervisor';
 
 export const EVENTS_AGENT_USAGE = `Usage: lcars events agent
+       lcars events ensure   (start this host's agent service if it is stopped)
 
 Runs this host's event delivery agent (#3538): pulls the host's Pub/Sub
 subscription agent-events-<host>. A Claude Code, OpenCode or Pi session
@@ -249,8 +252,8 @@ export type OpenPullSubscriber = (
 ) => PullSubscriber;
 
 /** Holds a streaming pull of the host's subscription with
- * `@google-cloud/pubsub`. The client lives only in the events agent's own
- * bundle, so other `lcars` commands never load it. */
+ * `@google-cloud/pubsub`. The `lcars` bundle imports this module
+ * only for `lcars events`, so other commands never evaluate the client. */
 export const openPubSubSubscriber: OpenPullSubscriber = (config, handlers) => {
   const pubsub = new PubSub({
     projectId: config.projectId,
@@ -405,6 +408,9 @@ export interface EventsAgentProcess {
   ) => Promise<{ close(): void }>;
   /** Resolves when the process is asked to stop. */
   readonly stopSignal: () => Promise<void>;
+  /** The program file; the agent stops when it is replaced, and its service
+   * starts the new one. */
+  readonly bundlePath?: string;
   readonly openSubscriber?: OpenPullSubscriber;
   readonly serveSocket?: typeof serveEventsSocket;
   readonly createForwarder?: (
@@ -412,16 +418,27 @@ export interface EventsAgentProcess {
   ) => SubscriptionForwarder;
   /** Starts the transcript sharer; the flusher bundle beside this one by
    * default. */
-  readonly startSharer?: () => SharerProcess;
+  readonly startSharer?: () => ChildAgent;
+  readonly startArchiver?: () => ChildAgent;
 }
 
 /** `lcars-hook-flush.cjs share` as a child that stops with this agent. */
-export function spawnTranscriptSharer(): SharerProcess {
-  const child = spawn(process.execPath, [flusherBundlePath(), 'share'], {
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+/** Caps the archiver's heap: it shares the service's memory limit. */
+const ARCHIVER_HEAP = '--max-old-space-size=256';
+
+function spawnFlusherMode(mode: string, ...nodeArgs: string[]): ChildAgent {
+  const child = spawn(
+    process.execPath,
+    [...nodeArgs, flusherBundlePath(), mode],
+    {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    },
+  );
   const lines = readline.createInterface({ input: child.stdout });
+  // It may exit before a line reaches it.
+  child.stdin.on('error', () => undefined);
   return {
+    send: (line) => void child.stdin.write(`${line}\n`),
     onLine: (listener) => lines.on('line', listener),
     onExit: (listener) => {
       // `close`, not `exit`: every line it printed has been read by then.
@@ -431,6 +448,10 @@ export function spawnTranscriptSharer(): SharerProcess {
     stop: () => child.kill('SIGTERM'),
   };
 }
+
+export const spawnTranscriptSharer = () => spawnFlusherMode('share');
+export const spawnSessionArchiver = () =>
+  spawnFlusherMode('archive-sessions', ARCHIVER_HEAP);
 
 export const workApiForwarderFor = (
   config: EventsAgentConfig & { readonly credentialsFile: string },
@@ -510,6 +531,9 @@ export async function executeEventsAgentCommand(
     return 2;
   }
   const { config } = loaded;
+  const replaced = proc.bundlePath
+    ? bundleReplaced(proc.bundlePath)
+    : undefined;
   const log = jsonLineLog(proc.stdout);
   const metrics = new DeliveryMetrics();
   const server = await proc.serveMetrics(metrics, config.metricsPort);
@@ -582,6 +606,13 @@ export async function executeEventsAgentCommand(
     return 1;
   }
 
+  const archiving = new SessionArchiveSupervisor({
+    wanted: () => canArchive(proc.env, proc.home),
+    start: proc.startArchiver ?? spawnSessionArchiver,
+    metrics,
+    log,
+    now: Date.now,
+  });
   let stop: (() => Promise<void>) | undefined;
   let notices: NoticesServer | undefined;
   let stopReporting: (() => void) | undefined;
@@ -764,6 +795,13 @@ export async function executeEventsAgentCommand(
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       next: (message) => agent.handle(message),
     });
+    const archiveRequests = archiveRequestHandler({
+      host: config.host,
+      request: (request) => archiving.request(request),
+      log,
+      now: Date.now,
+      next: operatorMessages.handle,
+    });
     const handler = outlineJobHandler({
       host: config.host,
       ...(outline ? { outline } : {}),
@@ -775,7 +813,7 @@ export async function executeEventsAgentCommand(
       metrics,
       log,
       now: Date.now,
-      deliver: operatorMessages.handle,
+      deliver: archiveRequests,
     });
     if (outline) {
       handler.pump();
@@ -900,13 +938,29 @@ export async function executeEventsAgentCommand(
     log,
     now: Date.now,
   });
-  sharing.tick();
-  const sharingTimer = setInterval(() => sharing.tick(), SHARER_TICK_MS);
+  const tickChildren = () => {
+    sharing.tick();
+    archiving.tick();
+  };
+  tickChildren();
+  const childTimer = setInterval(tickChildren, SHARER_TICK_MS);
 
-  await proc.stopSignal();
-  log({ level: 'info', msg: 'events agent stopping' });
-  clearInterval(sharingTimer);
+  let upgradeTimer: NodeJS.Timeout | undefined;
+  const upgraded = new Promise<'upgraded'>((resolve) => {
+    if (!replaced) return;
+    upgradeTimer = setInterval(() => {
+      if (replaced()) resolve('upgraded');
+    }, HEALTH_TICK_MS);
+  });
+  const reason = await Promise.race([
+    proc.stopSignal().then(() => 'signal' as const),
+    upgraded,
+  ]);
+  clearInterval(upgradeTimer);
+  log({ level: 'info', msg: 'events agent stopping', reason });
+  clearInterval(childTimer);
   sharing.stop();
+  archiving.stop();
   stopReporting?.();
   await githubStreams?.stop();
   await stop?.();

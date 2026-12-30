@@ -168,6 +168,7 @@ export function currentFallbackPipelines(
     grant.principal === jobAutomationPrincipalForGrants(grants);
   if (
     grant === undefined ||
+    (run.params?.['jobOccurrence'] && !grant.pipelines.includes('goose')) ||
     (!grant.scopes.includes('work.operator') && !isJobAutomation)
   )
     return [];

@@ -11,6 +11,9 @@ vi.mock('next/navigation', () => ({
     throw new Error(`redirect:${href}`);
   },
 }));
+vi.mock('@/lib/work-grants', () => ({
+  loginCanCreateWork: (login?: string) => login === 'octo',
+}));
 vi.mock('@/lib/github-client', () => ({
   getWatchedRepos: () => [{ owner: 'example', name: 'console' }],
 }));
@@ -161,32 +164,19 @@ describe('resolveConsolePage', () => {
     expect(within(rail).queryByRole('link', { name: 'Costs' })).toBeNull();
   });
 
-  it('withholds the quick task when the page says the login cannot create work', async () => {
-    await show({
-      current: 'work',
-      title: 'Schedules',
-      access: 'signed-in',
-      render: () => ({
-        subtitle: 'Recurring native work',
-        utilities: { includeQuickTask: false },
-        body: null,
-      }),
-    });
-    expect(screen.queryByText(/Quick task/)).toBeNull();
-  });
-
   it.each([
-    ['signed-in', false],
-    ['login', false],
-    ['admin', true],
+    ['work', admin, true],
+    ['work', operator, false],
+    ['deck', admin, false],
   ] as const)(
-    'offers the quick task on a %s page that says nothing: %s',
-    async (access, offered) => {
+    'offers the quick task by area and grant alone: %s',
+    async (current, session, offered) => {
+      auth.mockResolvedValue(session);
       await show({
-        current: 'work',
-        title: 'Performance',
-        access,
-        render: () => ({ subtitle: 'Outcomes', body: null }),
+        current,
+        title: 'Page',
+        access: 'signed-in',
+        render: () => ({ subtitle: 'Subtitle', body: null }),
       });
       expect(screen.queryAllByText(/Quick task/).length > 0).toBe(offered);
     },

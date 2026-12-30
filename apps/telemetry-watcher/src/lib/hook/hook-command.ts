@@ -770,6 +770,9 @@ async function handleRuntimeHook(
   const sessionTag = payload.sessionId.slice(0, 8);
 
   let repo: { owner: string; name: string } | undefined;
+  // The session itself now works outside the allowlist: report that it is
+  // alive, and nothing about where or on what.
+  let outside = false;
   if (config.runner) {
     repo = config.runner.repo;
   } else if (parentLiveness) {
@@ -789,11 +792,30 @@ async function handleRuntimeHook(
           by: SESSION_ITSELF,
           interrupted: payload.hookEventName === 'Interrupt',
         });
-      log(
-        'skipped-unlisted',
-        `session=${sessionTag} event=${payload.hookEventName}`,
-      );
-      return { action: 'skipped-unlisted' };
+      // What it asks, and that it waits, stays on this host. An `end` alone
+      // introduces no session, and a host that lists nothing reports nothing.
+      if (
+        payload.isSubagent ||
+        attention ||
+        (config.repos.length === 0 && config.workspaces.length === 0) ||
+        (kind === 'end' &&
+          !readHookSessionState(stateDirectory, payload.sessionId))
+      ) {
+        log(
+          'skipped-unlisted',
+          `session=${sessionTag} event=${payload.hookEventName}`,
+        );
+        return { action: 'skipped-unlisted' };
+      }
+      outside = true;
+      payload = {
+        ...payload,
+        cwd: undefined,
+        model: undefined,
+        blockAsk: undefined,
+        asksOpenQuestion: undefined,
+        stopFailureReason: undefined,
+      };
     }
   }
 
@@ -801,6 +823,7 @@ async function handleRuntimeHook(
   // every model request. Runs outside the telemetry throttle.
   if (
     HARNESS_CONTEXT[runtime].afterTool === 'pre-invocation' &&
+    !outside &&
     !payload.isSubagent &&
     !config.runner
   ) {
@@ -836,7 +859,7 @@ async function handleRuntimeHook(
   // Platform-level delivered-artifact auto-publishing on Stop: when an
   // admitted workstation session's final message links local/sandbox files
   // (e.g. sandbox:/mnt/data/...), publish them detached to Outline + LCARS.
-  if (kind === 'stop' && !payload.isSubagent && !config.runner) {
+  if (kind === 'stop' && !outside && !payload.isSubagent && !config.runner) {
     const delivered = scheduleDeliveredArtifactPublish(rawStdin, {
       env: deps.env,
       homeDir: deps.homeDirectory,
@@ -880,7 +903,7 @@ async function handleRuntimeHook(
     }
     const state = readHookSessionState(stateDirectory, payload.sessionId);
     // A session that shipped under a repository and then moved to a
-    // workspace root still reports that it is alive, or Console ages it out
+    // workspace root or an unlisted checkout still reports that it is alive, or Console ages it out
     // and refuses its event subscriptions while it works (#3805). The event
     // carries no summary, so the flusher applies it on top of the stored doc
     // and the repository evidence that doc holds stays as it was.
@@ -890,6 +913,7 @@ async function handleRuntimeHook(
       kind,
       at: now,
       by: payload.agentId ?? SESSION_ITSELF,
+      outside,
       ...(payload.durationMs !== undefined && {
         durationMs: payload.durationMs,
       }),
@@ -926,6 +950,10 @@ async function handleRuntimeHook(
       log('superseded', `session=${sessionTag} event=${payload.hookEventName}`);
       return { action: 'ignored', detail: 'superseded' };
     }
+    // From outside, an event also says that the session exists, for the case
+    // that nothing is stored: it started there, and any earlier event may
+    // have been dropped from the spool. The flusher ignores it otherwise.
+    const introduces = outside && kind !== 'end';
     if (parentLiveness && !state) {
       // Nothing stored for the parent to apply liveness on top of; never
       // start a summary-less parent from a child's tool call.
@@ -941,6 +969,7 @@ async function handleRuntimeHook(
     const livenessOnly =
       parentLiveness ||
       attention ||
+      outside ||
       (!config.runner && !repo && state?.repoScoped === true);
     if (livenessOnly && payload.isSubagent && !parentLiveness) {
       log(
@@ -1029,7 +1058,13 @@ async function handleRuntimeHook(
       now,
       herdrPaneIsStale(deps, state),
     );
-    let summary: SessionSummary | undefined;
+    let summary: SessionSummary | undefined = introduces
+      ? {
+          ...zeroSummary(agent, payload.sessionId, now, payload),
+          host: config.host,
+          ...(herdrPane.herdrPaneId && { herdrPaneId: herdrPane.herdrPaneId }),
+        }
+      : undefined;
     if (!livenessOnly && (reduced || kind !== 'end')) {
       const base =
         reduced ?? zeroSummary(agent, payload.sessionId, now, payload);
@@ -1119,12 +1154,19 @@ async function handleRuntimeHook(
     // Claude Code runs a failed turn's hook beside its SessionEnd hook, so
     // either can be recorded first. A failure that comes second is added to
     // the end: the session must not read as idle again.
+    // From outside the allowlist the failure ships as a plain stop, decided
+    // only here so that its order against the end stays the same.
     const recordedKind =
-      kind === 'stop-failed' && state?.lastKind === 'end' ? 'end' : kind;
+      kind === 'stop-failed' && state?.lastKind === 'end'
+        ? 'end'
+        : kind === 'stop-failed' && outside
+          ? 'stop'
+          : kind;
     // `claude -p` can kill the failed turn's hook before it records anything,
     // but waits for SessionEnd, when the transcript already names the error.
-    const stopFailureReason =
-      kind === 'stop-failed'
+    const stopFailureReason = outside
+      ? undefined
+      : kind === 'stop-failed'
         ? (payload.stopFailureReason ?? 'unknown')
         : kind === 'end' && state?.lastKind !== 'stop-failed'
           ? own?.turnFailure
@@ -1145,6 +1187,7 @@ async function handleRuntimeHook(
         clientVersion: HOOK_CLIENT_VERSION,
       },
       ...(summary && { summary }),
+      ...(introduces && { introduces }),
       ...(kind === 'blocked' && {
         blocked: {
           reason: payload.blockReason ?? 'unknown',

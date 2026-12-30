@@ -125,8 +125,11 @@ import { toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
+import { workForbiddenReason } from './work-authorization';
+import { grantForPrincipal } from './work-grants';
 import { sessionsForRuns } from './work-sessions';
 import { refreshSlackWork } from './work-slack';
+import { plannerMessage } from './workflow-directory';
 
 // The telemetry document follows the session to its next run. Snapshot the
 // evidence before releasing this claim, within a bounded best-effort read.
@@ -150,6 +153,27 @@ async function completionActivity(run: Run, read = sessionsForRuns) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/** Whether a scheduled item's run still rests on its creator's grant: the run
+ * with the start time, or its automatic retry or fallback, which carries none.
+ * A later request was authorized for whoever made it, and so are the
+ * successors of that run. */
+async function onCreatorsAuthority(
+  store: Pick<OrchestratorStore, 'listRuns'>,
+  run: Run,
+): Promise<boolean> {
+  if (run.startAt !== undefined) return true;
+  if (
+    run.requestSource !== 'auto-retry' &&
+    run.requestSource !== 'provider-fallback'
+  )
+    return false;
+  const runs = await store.listRuns(run.task);
+  return !runs.some(
+    (earlier) =>
+      earlier.requestSource === 'caller' && earlier.startAt === undefined,
+  );
 }
 
 export interface RunsContext {
@@ -742,9 +766,10 @@ function authenticateRunToken(context: RunsContext, run: Run | undefined): Run {
 function authorizedRecipeProfile(
   jobs: RepositoryJobs,
   occurrence: JobOccurrence,
+  pipeline: string,
 ): JobProfile {
   try {
-    return jobs.authorizeOccurrence(occurrence);
+    return jobs.authorizeOccurrence(occurrence, pipeline);
   } catch {
     throw new ORPCError('FORBIDDEN', {
       message: 'Reserved execution profile changed or grant revoked',
@@ -792,11 +817,18 @@ async function requireCodexRun(
       occurrence.definition.repository !== repository ||
       (purpose !== 'restore'
         ? occurrence.profile.providerAuth
-        : authorizedRecipeProfile(jobs, occurrence).providerAuth) !== 'codex'
+        : authorizedRecipeProfile(jobs, occurrence, run.pipeline)
+            .providerAuth) !== 'codex'
     )
       throw new ORPCError('FORBIDDEN', {
         message: 'Codex provider not authorized for this recipe occurrence',
       });
+  } else if (purpose === 'restore' && run.params?.['jobOccurrence']) {
+    // Renewal and saving must remain possible to retire an existing lease.
+    const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
+      expectedRepo: repository,
+    });
+    authorizedRecipeProfile(jobs, occurrence, run.pipeline);
   }
   return { run, repository };
 }
@@ -1052,7 +1084,7 @@ async function mintCheckoutToken(
     const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
       expectedRepo: target.repo,
     });
-    profile = authorizedRecipeProfile(jobs, occurrence);
+    profile = authorizedRecipeProfile(jobs, occurrence, run.pipeline);
     if (profile.credentialSet) {
       if (run.params?.['mode'] === 'review')
         throw new ORPCError('FORBIDDEN', {
@@ -1241,7 +1273,7 @@ export const runsRouter = os.router({
     const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
       expectedRepo: anchorTarget(run, task?.task).repo,
     });
-    const profile = authorizedRecipeProfile(jobs, occurrence);
+    const profile = authorizedRecipeProfile(jobs, occurrence, run.pipeline);
     if (!profile.credentialSet) return { environment: {}, files: {} };
     const service = context.jobCredentials ?? jobSecrets();
     if (!service || !occurrence.secretSnapshot)
@@ -1335,6 +1367,7 @@ export const runsRouter = os.router({
         claimedBy: input.runner,
         placementAware: input.placementAware,
         reviewOnly: input.reviewOnly,
+        skipBackground: input.skipBackground,
         deferScheduledDreams: context.deferScheduledDreams,
         excludeReviews,
         automaticReviewsEnabledSince: policy.automaticReviewsEnabledSince,
@@ -1346,6 +1379,34 @@ export const runsRouter = os.router({
       const storedTask = isWorkAnchor(claimed.task)
         ? (await context.store.readTask(claimed.task))?.task
         : undefined;
+      if (
+        storedTask?.work['startAt'] !== undefined &&
+        (await onCreatorsAuthority(context.store, claimed))
+      ) {
+        // The creator chose when this runs, so their grant must still hold
+        // now, as a schedule's must at each occurrence. No run token has left
+        // this handler, so canceling interrupts no worker.
+        const { origin, spec } = storedWorkPayloadSchema.parse(storedTask.work);
+        const grant = grantForPrincipal(origin.principal);
+        const forbidden = workForbiddenReason(
+          {
+            principal: origin.principal,
+            pipelines: grant?.scopes.includes('work.operator')
+              ? grant.pipelines
+              : [],
+          },
+          // A fallback runs on another agent than the spec names.
+          { ...spec, pipeline: claimed.pipeline },
+        );
+        if (forbidden !== undefined) {
+          const canceled = await context.orchestrator.cancel(
+            claimed.runId,
+            forbidden,
+          );
+          if (!isRefusal(canceled)) await context.drain();
+          return undefined;
+        }
+      }
       const source = isWorkAnchor(claimed.task)
         ? storedTask === undefined
           ? undefined
@@ -1449,6 +1510,7 @@ export const runsRouter = os.router({
         ...(typeof claimed.params?.['mode'] === 'string'
           ? { mode: claimed.params['mode'] }
           : {}),
+        priority: claimed.priority ?? 'normal',
         ...(claimed.pipeline === 'goose' &&
         (claimed.params?.['providerAuth'] === 'claude' ||
           claimed.params?.['providerAuth'] === 'agy')
@@ -1469,7 +1531,7 @@ export const runsRouter = os.router({
     const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
       requireGoose: true,
     });
-    const profile = authorizedRecipeProfile(jobs, occurrence);
+    const profile = authorizedRecipeProfile(jobs, occurrence, run.pipeline);
     const previous =
       occurrence.baselineOccurrence === undefined
         ? undefined
@@ -1697,7 +1759,7 @@ export const runsRouter = os.router({
       // A repository-owned agent: the round pins the definition and message;
       // the brief carries the pinned files read back from GitHub.
       const workId = run.task.workId;
-      const agent = await agentRunBrief(
+      const pinned = await agentRunBrief(
         run.sourceRevision?.input,
         createDispatchTokenProvider(process.env, { contents: 'read' }),
       ).catch((error: unknown) => {
@@ -1710,6 +1772,15 @@ export const runsRouter = os.router({
           message: 'agent definition unavailable',
         });
       });
+      const agent = {
+        ...pinned,
+        message: await plannerMessage(
+          pinned.agent,
+          parsed.data.origin.principal,
+          pinned.message,
+          context.agents,
+        ),
+      };
       return {
         id: run.task.workId,
         spec: claw,

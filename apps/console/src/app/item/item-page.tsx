@@ -14,6 +14,7 @@ import { ArtifactList } from '@/components/artifact-list';
 import type { ItemAnchor } from '../../lib/item-href';
 import { itemTimeline } from '../../lib/item-timeline';
 import type { LogicalWork, LogicalWorkState } from '../../lib/logical-work';
+import { markdownText } from '../../lib/markdown-preview';
 import type { TaskDetailResult } from '../../lib/task-detail';
 import {
   replyOptions,
@@ -21,6 +22,7 @@ import {
   type WatchedRepo,
 } from '../../lib/watched-repo';
 import { PipelineBadge } from '../agent-activity-panel';
+import { ConsoleMarkdown } from '../console-markdown';
 import { ConsoleWorkspace } from '../console-workspace';
 import { IssueSourcePanel } from '../issue-source';
 import { ItemOverflowMenu } from '../item-overflow-menu';
@@ -120,6 +122,7 @@ export const ITEM_PAGE = {
 interface Sections {
   summary: ReactNode;
   source?: ReactNode;
+  editor?: ReactNode;
   actions?: ReactNode;
   timeline?: ItemTimelineEvent[];
   history?: ItemView;
@@ -146,7 +149,8 @@ export function nativeItemActions(
     isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
     item.state === 'canceled' ||
     (!canDispatch && item.state === 'done') ||
-    (item.spec.pipeline === 'goose' && item.state === 'done')
+    ((item.spec.pipeline === 'goose' || item.retryBlocked === 'job') &&
+      item.state === 'done')
   ) {
     if (
       workspace &&
@@ -185,6 +189,7 @@ export function nativeItemActions(
       }}
       issueBacked={Boolean(item.issue) || item.origin.channel === 'linear'}
       recipe={item.spec.pipeline === 'goose'}
+      retryBlocked={item.retryBlocked}
       id={item.id}
       latestRunId={latestRun(item.runs)?.runId}
       state={item.state}
@@ -214,6 +219,11 @@ function nativeSections(
     origin: item.origin,
     spec: item.spec,
   });
+  const editable =
+    !item.issue &&
+    !sourceManaged &&
+    item.spec.pipeline !== 'goose' &&
+    canOperate;
   return {
     summary: (
       <WorkItemSummary
@@ -224,14 +234,17 @@ function nativeSections(
     ),
     source: item.issue ? (
       <IssueSourcePanel issue={item.issue} />
-    ) : sourceManaged || item.spec.pipeline === 'goose' || !canOperate ? (
-      <Text>{item.spec.description}</Text>
-    ) : item.state === 'running' ? undefined : (
+    ) : !editable ? (
+      <div className="conversation">
+        <ConsoleMarkdown hideImages>{item.spec.description}</ConsoleMarkdown>
+      </div>
+    ) : undefined,
+    editor: editable && (
       <EditWork
         id={item.id}
         title={item.spec.title}
         description={item.spec.description}
-        running={false}
+        running={item.state === 'running'}
         update={updateItem}
       />
     ),
@@ -333,7 +346,7 @@ function githubSections(task: GithubItemDetail, isAdmin: boolean): Sections {
           {spec.title}
         </Text>
         <Text size="sm" c="dimmed" lineClamp={3}>
-          {spec.description}
+          {markdownText(spec.description)}
         </Text>
       </div>
     ),
@@ -409,6 +422,7 @@ export function ItemPageContent({
     : { kind: 'work' as const, workId: detail.item.id };
   const source = (
     <>
+      {sections.editor}
       {sections.source && <OpsPanel title="Source">{sections.source}</OpsPanel>}
       {sections.history && <WorkSourceEvents item={sections.history} />}
       {sections.timeline && (

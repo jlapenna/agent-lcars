@@ -1,6 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { markDeletedWith } from './lib/archive/mark-deleted';
 import {
   CLI_ARCHIVE_USAGE,
   defaultCliArchiveDependencies,
@@ -23,17 +24,37 @@ import {
   transcriptSharingPath,
 } from './lib/transcript-sharing-consent';
 
+/** Runs until asked to stop, or until its parent is gone: a child must not go
+ * on under nobody. */
+function childLifetime() {
+  const parent = process.ppid;
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  const { signal } = abort;
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => {
+      if (process.ppid !== parent) abort.abort();
+      if (signal.aborted) return resolve();
+      const timer = setTimeout(done, ms);
+      function done() {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        resolve();
+      }
+      signal.addEventListener('abort', done);
+    });
+  return { signal, sleep: pause };
+}
+
 /** `lcars-hook-flush.cjs share`: run by the events agent while the operator's
  * standing consent is in force. Prints one JSON line per event for it. */
 async function share(): Promise<void> {
   const home = os.homedir();
   const consentFile = transcriptSharingPath(home);
   const stateDirectory = path.join(home, SESSION_STATE_DIRECTORY);
-  const parent = process.ppid;
-  const abort = new AbortController();
-  const stop = () => abort.abort();
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  const { signal, sleep } = childLifetime();
   const sharer = new TranscriptSharer({
     readConsent: () => readTranscriptSharingConsent(consentFile),
     allowlist: () => loadHookClientConfig({ homeDirectory: home }).repos,
@@ -54,26 +75,40 @@ async function share(): Promise<void> {
   });
   await runTranscriptSharer({
     sharer,
-    signal: abort.signal,
-    sleep: (ms, signal) =>
-      new Promise<void>((resolve) => {
-        // A lost parent must not leave a sharer running under nobody.
-        if (process.ppid !== parent) abort.abort();
-        if (signal.aborted) return resolve();
-        const timer = setTimeout(done, ms);
-        function done() {
-          clearTimeout(timer);
-          signal.removeEventListener('abort', done);
-          resolve();
-        }
-        signal.addEventListener('abort', done);
-      }),
+    signal,
+    sleep,
   });
 }
 
 // `lcars-hook-flush.cjs`: spawned by `lcars hook <runtime>` and `lcars hook
 // flush`. Never fails its caller; outcomes are recorded in hook.log.
 void (async () => {
+  if (process.argv[2] === 'archive-sessions') {
+    try {
+      // eslint-disable-next-line no-restricted-syntax -- loaded on demand: a hook flush must not evaluate the archiver.
+      const { runSessionArchiver } = await import('./lib/archive/run-archiver');
+      const { signal, sleep } = childLifetime();
+      await runSessionArchiver(signal, sleep);
+      process.exitCode = 0;
+    } catch {
+      process.stderr.write('Session archiver unavailable.\n');
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (process.argv[2] === 'mark-deleted') {
+    try {
+      const { writer } = loadHookClientConfig({ homeDirectory: os.homedir() });
+      const sessionId = process.argv[3];
+      if (!writer || !sessionId) throw new Error('no telemetry key');
+      const result = await markDeletedWith(writer, sessionId);
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+      process.exitCode = 0;
+    } catch {
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (process.argv[2] === 'share') {
     try {
       await share();

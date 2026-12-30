@@ -8,6 +8,7 @@ import type { ActionItem } from '../../lib/action-items';
 import type { Pipeline } from '../../lib/primary-action';
 import { replyOptions, repoItemKey } from '../../lib/watched-repo';
 import { type ReplyResult, replyToItem } from '../actions';
+import { githubReplyLabels } from '../item/github-reply';
 import { ReplyDialog } from '../item/reply-dialog';
 import { NewSessionCheckbox } from '../new-session-checkbox';
 import { RetryReplyDispatch } from '../retry-reply-dispatch';
@@ -35,7 +36,9 @@ export function GithubDetailReply({
     useState<Extract<ReplyResult, { ok: true }>['retry']>();
   const [pending, startTransition] = useTransition();
   const { assigned, targets, freshAvailable } = replyOptions(item);
-  const canStartFresh = freshAvailable && Boolean(assigned ?? chosen);
+  const target = assigned ?? chosen;
+  const labels = githubReplyLabels(item, target);
+  const canStartFresh = freshAvailable && Boolean(target);
   return (
     <Stack gap="xs">
       <Group>
@@ -46,19 +49,11 @@ export function GithubDetailReply({
           disabled={pending}
           onClick={() => setOpened(true)}
         >
-          {secondary ? 'Reply on GitHub' : 'Reply'}
+          {labels.title}
         </Button>
       </Group>
       <ReplyDialog
-        title={secondary ? 'Reply on GitHub' : undefined}
-        inputLabel={secondary ? 'GitHub comment' : undefined}
-        submitLabel={
-          secondary
-            ? (assigned ?? chosen)
-              ? 'Post and hand off'
-              : 'Post comment'
-            : undefined
-        }
+        {...labels}
         context={{ title: item.title, message }}
         opened={opened}
         pending={pending}
@@ -71,7 +66,7 @@ export function GithubDetailReply({
               item.repo,
               item.number,
               text.trim(),
-              assigned ?? chosen,
+              target,
               {
                 handoff: assigned === undefined && chosen !== undefined,
                 ...(canStartFresh && fresh ? { resume: false } : {}),
@@ -97,16 +92,12 @@ export function GithubDetailReply({
           })
         }
       >
-        {secondary && (
-          <Text size="sm">
-            {(assigned ?? chosen)
-              ? `Posts a GitHub comment and requests a handoff to ${assigned ?? chosen}.`
-              : 'Posts a GitHub comment only. The agent will stay paused.'}
-          </Text>
+        {secondary && !target && (
+          <Text size="sm">The agent will stay paused.</Text>
         )}
         {targets.length > 0 && (
           <Select
-            label="Reply, handing off to"
+            label="Hand off after posting"
             value={chosen ?? ''}
             data={[
               { value: '', label: 'Comment only' },

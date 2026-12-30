@@ -98,10 +98,8 @@ export async function expectDesktopLcarsElbow(header: Locator) {
   expect(layout.titleLeft).toBeGreaterThan(layout.headRight);
   expect(layout.navTop).toBeGreaterThan(layout.titleTop);
   expect(layout.navLeft).toBeGreaterThan(layout.headRight);
-  const diagnostic = ['deck', 'agents', 'shuttlebay', 'costs'].includes(
-    (await header.getAttribute('data-current')) ?? '',
-  );
-  expect(layout.modules).toHaveLength(diagnostic ? 4 : 3);
+  // Developer and Diagnostics each have four destinations.
+  expect(layout.modules).toHaveLength(4);
   for (const module of layout.modules) {
     expect(module.top).toBeGreaterThan(layout.armBottom);
     expect(module.background).not.toBe('rgba(0, 0, 0, 0)');

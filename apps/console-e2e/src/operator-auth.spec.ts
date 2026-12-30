@@ -73,7 +73,6 @@ test.describe('Work operator access', () => {
     await expect(page.getByTestId('work-stopped')).toHaveCount(0);
     await expect(page.getByTestId('work-claimed-idle')).toHaveCount(0);
     // The Work sub-navigation reaches every Work sub-page.
-    await page.getByText('Work tools', { exact: true }).click();
     const workPages = page.getByRole('navigation', { name: 'Work pages' });
     await workPages
       .getByRole('link', { name: 'Schedules', exact: true })
@@ -136,6 +135,7 @@ test.describe('Work operator access', () => {
       'Shuttlebay',
       'Agents',
       'Sessions',
+      'Artifacts',
       'Costs',
     ]) {
       await expect(
@@ -153,6 +153,7 @@ test.describe('Work operator access', () => {
       '/agents',
       '/shuttlebay',
       '/sessions',
+      '/artifacts',
       '/costs',
       '/sessions/unknown',
       '/task/owner/repo/1',
@@ -233,12 +234,11 @@ test.describe('Work operator access', () => {
       page
         .getByRole('navigation', { name: 'Console sections' })
         .getByRole('link'),
-    ).toHaveCount(4);
+    ).toHaveCount(5);
     await page.getByRole('link', { name: 'Diagnostics', exact: true }).click();
     await expect(page).toHaveURL('/');
     await page.getByRole('link', { name: 'Developer', exact: true }).click();
     await expect(page).toHaveURL('/work');
-    await page.getByText('Work tools', { exact: true }).click();
     await expect(
       page
         .getByRole('navigation', { name: 'Work pages' })

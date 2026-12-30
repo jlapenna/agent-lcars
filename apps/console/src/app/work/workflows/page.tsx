@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { controlPlaneRepository } from '@/lib/deployment';
-import { loginCanCreateWork } from '@/lib/work-grants';
 
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
@@ -21,6 +20,7 @@ import {
   workflowTelemetry,
 } from './inspection';
 import { Outcomes, progress } from './outcomes';
+import { ProposalReview } from './proposal-review';
 import { tone } from './tone';
 import { WorkflowControls } from './workflow-controls';
 
@@ -32,6 +32,17 @@ async function Detail({
   query,
 }: { view: WorkflowView } & Access) {
   const ctx = await context();
+  const workflow = await ctx.runtime.store.readWorkflow(view.id);
+  const proposal =
+    workflow?.proposalId && workflow.owner === ctx.principal?.principal
+      ? await ctx.runtime.store.readProposal(workflow.proposalId)
+      : undefined;
+  const source =
+    proposal?.approved &&
+    proposal.workflowId === view.id &&
+    proposal.owner === ctx.principal?.principal
+      ? proposal.source
+      : undefined;
   const { spend, inspection } = await workflowTelemetry(
     view.steps,
     isAdmin,
@@ -53,6 +64,25 @@ async function Detail({
           {view.id} · Up to {view.plan.parallelism} concurrent steps · Deadline{' '}
           {view.deadline}
         </Text>
+        {source && (
+          <Group gap="xs">
+            <Link href={'/work/' + source.workId}>
+              Planner report · {source.runId}
+            </Link>
+            {source.issue && (
+              <a
+                href={
+                  'https://github.com/' +
+                  source.repo +
+                  '/issues/' +
+                  source.issue
+                }
+              >
+                {source.repo}#{source.issue}
+              </a>
+            )}
+          </Group>
+        )}
         {view.reason && <Text>{view.reason}</Text>}
         <Outcomes view={view} now={ctx.now().getTime()} spend={spend} />
         {isAdmin && <LiveDashboard />}
@@ -77,6 +107,11 @@ async function Detail({
                       {result.state}
                     </StateMark>
                     <Text fw={600}>{result.key}</Text>
+                    {step.prompt && (
+                      <Text>
+                        {step.prompt.title} · {step.prompt.repo} · {step.agent}
+                      </Text>
+                    )}
                     {step.spec && (
                       <Text>
                         {step.spec.title} · {step.spec.target?.repo}
@@ -138,7 +173,12 @@ async function Content({ query, isAdmin }: Access) {
     <OpsPanel
       title="Recent workflows"
       count={data.workflows.length}
-      actions={<WorkflowControls repo={controlPlaneRepository()} />}
+      actions={
+        <Group gap="xs">
+          <ProposalReview repo={controlPlaneRepository()} />
+          <WorkflowControls repo={controlPlaneRepository()} />
+        </Group>
+      }
     >
       <Stack>
         {!data.workflows.length && (
@@ -175,7 +215,6 @@ export default consolePage<{ searchParams: Promise<Query> }>({
     const query = await route.searchParams;
     return {
       subtitle: 'Dependent Work items',
-      utilities: { includeQuickTask: loginCanCreateWork(session.user?.login) },
       body: (
         <>
           <WorkSubnav current="workflows" />

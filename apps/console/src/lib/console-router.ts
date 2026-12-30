@@ -18,6 +18,8 @@ import {
   sessionCardAsk,
 } from '../app/inbox-card';
 import { filterInboxCards, windowMs } from '../app/inbox-filter';
+import { requestTranscript, type TranscriptRequest } from './archive-request';
+import { SessionFilesError } from './archived-session-files';
 import { clearNeedsHumanLabel } from './backend-actions';
 import {
   agentsView,
@@ -38,6 +40,7 @@ import { parseRepoFilterParam, repoKey } from './github-client';
 import { answerGithubItem, answerWorkItem } from './inbox-answer';
 import { inboxItem } from './inbox-item';
 import { loadInbox } from './inbox-view';
+import { deleteSessionFiles, listSessionFiles } from './session-files';
 import { isWorkOperatorPrincipal, type WorkContext } from './work-mint';
 
 /** Who sees the Console, and whose snoozes they act on. */
@@ -373,6 +376,52 @@ const views = {
   ),
   session: admin.views.session.handler(({ input }) =>
     served(sessionView(input.id)),
+  ),
+  sessionFiles: admin.views.sessionFiles.handler(async ({ input, errors }) => {
+    try {
+      return await listSessionFiles(input.id);
+    } catch (error) {
+      if (!(error instanceof SessionFilesError)) {
+        logger.error(
+          'agent-lcars: session files read failed: %s',
+          String(error),
+        );
+        throw errors.SERVICE_UNAVAILABLE();
+      }
+      throw error.deleted ? errors.GONE() : errors.NOT_FOUND();
+    }
+  }),
+  requestTranscript: admin.views.requestTranscript.handler(
+    async ({ input, errors }) => {
+      let asked: TranscriptRequest | undefined;
+      try {
+        asked = await requestTranscript(input.id);
+      } catch (error) {
+        logger.error(
+          'agent-lcars: transcript request failed: %s',
+          String(error),
+        );
+        throw errors.SERVICE_UNAVAILABLE();
+      }
+      if (!asked) throw errors.NOT_FOUND();
+      return asked;
+    },
+  ),
+  deleteTranscript: operator.views.deleteTranscript.handler(
+    async ({ input, errors }) => {
+      let files: number | undefined;
+      try {
+        files = await deleteSessionFiles(input.id);
+      } catch (error) {
+        logger.error(
+          'agent-lcars: session files delete failed: %s',
+          String(error),
+        );
+        throw errors.SERVICE_UNAVAILABLE();
+      }
+      if (files === undefined) throw errors.CONFLICT();
+      return { files };
+    },
   ),
   shuttlebay: admin.views.shuttlebay.handler(({ input }) =>
     served(shuttlebayView(input)),

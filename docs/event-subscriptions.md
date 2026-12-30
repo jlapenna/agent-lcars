@@ -41,6 +41,10 @@ The host retries that cleanup with the original registration timestamp while
 the agent is running. It never retries without the guard or resends a successful
 session-end report to clean up listeners.
 
+## Refused session watches
+
+Only a host's events agent reports that a session is idle or has ended, and it reports only that host's own CLI sessions. A session that LCARS started as a run never produces those events, so the Console refuses a watch on one with HTTP 403. Watch the run's pull request, issue or Actions run instead. A session with no telemetry yet is accepted.
+
 ## Refused pull request watches
 
 A pull request outside the App's repositories is watched by the host's events agent through its GitHub CLI. The agent confirms a watch only after the event stream is attached and the pull request's current state is read and accepted. It decides within 90 seconds, before the command gives up, so a watch that failed is never confirmed later. Otherwise `lcars watch` fails, removes the new registration and names the cause: `watch not confirmed (<reason>): <what it means>`. The agent's log carries the same `reason`.
@@ -210,7 +214,7 @@ than five minutes to appear can still allow a duplicate.
 
 1. Before sending the write, the CLI generates an operation UUID and registers it against the caller's active exact-self watches on the canonical key. The Console authenticates the caller through its live host session or native run token. Each reservation belongs to that subscriber alone.
 2. GitHub assigns a comment ID. Outline accepts a writer-generated UUID and confirms it in the create response. The CLI confirms the exact provider ID against the same operation. It issues the external create once. An ambiguous response or a failed receipt confirmation must tell the operator whether the comment may already exist.
-3. A trusted source adapter supplies the immutable ID from a comment-creation event. The router compares it to receipts for that key and subscriber. A confirmed match skips that subscriber. A different subscriber, a different comment, or an edit to the same comment remains eligible. A comment received during a pending write can retry for the affected subscriber. Other subscribers proceed immediately. This handles webhook-before-response ordering without inferring authorship from text, timestamps, account or branch.
+3. A trusted source adapter supplies the immutable ID from a comment-creation event. The router compares it to receipts for that key and subscriber. A confirmed match skips that subscriber. A different subscriber, a different comment, or an edit to the same comment remains eligible. A comment received during a pending write can retry for the affected subscriber. Other subscribers proceed immediately. For a pull request outside the App, the host's preview stream sends the ID with its report and reports again after a few seconds while a write is pending. This handles webhook-before-response ordering without inferring authorship from text, timestamps, account or branch.
 4. Pending writes expire after one minute. Missing or expired evidence leaves the event eligible. GitHub also delivers an unconfirmed event on its final queue attempt. Each subscription retains the latest 64 operations, preserving active reservations. Removing the subscription removes its receipts. A later subscription starts with an empty history.
 
 Outline's existing agent-created document and administrator checks continue to govern admission. Exact-self watches additionally accept comment creations from the verified shared Agents account. These shared-account notices never generate fallback comments, including when a target dies after publication. Existing watches retain their original admission behavior.

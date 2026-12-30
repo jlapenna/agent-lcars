@@ -16,7 +16,6 @@ export default consolePage({
       ) === true;
     return {
       subtitle: 'Secrets, credential sets and job access',
-      utilities: { includeQuickTask: false },
       body: (
         <>
           <WorkSubnav current="jobs" />

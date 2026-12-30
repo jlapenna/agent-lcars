@@ -82,6 +82,8 @@ const GITHUB_MAX_BODY = 'x'.repeat(65_536);
 describe('interpretDelivery', () => {
   it.each([
     ['issues', 'agent', 'agent:claude', 'agent:codex'],
+    ['issues', 'agent', 'agent:codex', 'agent:planner'],
+    ['issues', 'agent', 'agent:planner', 'agent:other'],
     ['pull_request', 'agent', 'agent:claude', 'agent:opencode'],
     ['pull_request', 'review', 'review:codex', 'review:opencode'],
   ])(
@@ -125,6 +127,31 @@ describe('interpretDelivery', () => {
       }
     },
   );
+
+  it('ignores a custom issue profile on a pull request even alongside a coding label', () => {
+    const profile = { name: 'agent:planner' };
+    const coding = { name: 'agent:codex' };
+    const request = (label: { name: string }) =>
+      interpretDelivery({
+        event: 'pull_request',
+        deliveryId: DELIVERY_ID,
+        payload: pullRequestLabeledPayload({
+          label,
+          pull_request: {
+            ...pullRequestLabeledPayload().pull_request,
+            labels: [profile, coding],
+          },
+        }),
+      });
+    expect(request(profile)).toEqual({
+      kind: 'ignore',
+      reason: 'no-trigger-label',
+    });
+    expect(request(coding)).toMatchObject({
+      kind: 'request',
+      pipeline: 'codex',
+    });
+  });
 
   it.each([
     ['agent:claude', 'claude', 'implement'],

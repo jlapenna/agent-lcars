@@ -16,7 +16,6 @@ const {
   auth,
   authenticateWorkRequest,
   controlPlaneRepository,
-  verifySessionExpiryOidcToken,
   sessionsForRuns,
   sessionForResume,
   sessionDocsForRuns,
@@ -25,7 +24,6 @@ const {
   auth: vi.fn(),
   authenticateWorkRequest: vi.fn(),
   controlPlaneRepository: vi.fn(() => 'jlapenna/agent-lcars'),
-  verifySessionExpiryOidcToken: vi.fn(),
   sessionsForRuns: vi.fn(async () => []),
   sessionForResume: vi.fn(async () => undefined),
   sessionDocsForRuns: vi.fn(async () => []),
@@ -43,7 +41,7 @@ vi.mock('@/lib/deployment', () => ({
   controlPlaneRepositories: () => ['jlapenna/agent-lcars'],
   isControlPlaneRepository: (repo: string) => repo === 'jlapenna/agent-lcars',
 }));
-vi.mock('@/lib/github-actions-oidc', () => ({ verifySessionExpiryOidcToken }));
+vi.mock('@/lib/github-actions-oidc', () => ({}));
 vi.mock('@/lib/work-auth', () => ({
   authenticateWorkRequest,
   googleIdTokenVerifier: () => async () => ({
@@ -277,6 +275,19 @@ describe('a work.reader-only principal (#2502)', () => {
     );
   });
 
+  it('cannot download a session file', async () => {
+    authenticateWorkRequest.mockResolvedValue(readerPrincipal);
+    const response = await GET(
+      new Request(
+        'https://lcars.test/api/work/v1/views/sessions/s1/files/subagents/a.jsonl',
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: 'Console admin access required',
+    });
+  });
+
   it('answers the owner query', async () => {
     authenticateWorkRequest.mockResolvedValue(readerPrincipal);
     const response = await GET(
@@ -393,6 +404,29 @@ describe('shared Work HTTP origin policy', () => {
       expect(response.headers.get('cache-control')).toBe('no-store');
     },
   );
+
+  it('covers a signed-in admin without a Work grant', async () => {
+    authenticateWorkRequest.mockImplementationOnce(
+      async (_request: Request, deps: { session(): Promise<unknown> }) => {
+        await deps.session();
+        return undefined;
+      },
+    );
+    auth.mockResolvedValueOnce({ user: { login: 'admin', isAdmin: true } });
+    const response = await GET(
+      new Request(
+        'https://lcars.test/api/work/v1/views/sessions/s1/transcript',
+        {
+          method: 'POST',
+          headers: { origin: 'https://foreign.example' },
+        },
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: 'Same-origin request required',
+    });
+  });
 
   it.each(['http://127.0.0.1:4200', 'http://runner.internal:8080'])(
     'accepts the configured public origin through internal request URL %s',

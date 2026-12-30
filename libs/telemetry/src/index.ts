@@ -1,8 +1,10 @@
 export * from './lib/antigravity-transcript-adapter';
+export * from './lib/archived-file';
 export * from './lib/cli-transcript-archive';
 export * from './lib/codex-transcript-adapter';
 export * from './lib/harness';
 export * from './lib/liveness';
+export * from './lib/openclaw-transcript-adapter';
 export * from './lib/opencode-transcript-adapter';
 export * from './lib/pi-transcript-adapter';
 export * from './lib/plan-parser';
@@ -22,6 +24,7 @@ export * from './lib/session-title-selection';
 export * from './lib/token-minutes';
 export * from './lib/tokens';
 export * from './lib/transcript-adapter';
+export * from './lib/transcript-archive';
 export * from './lib/transcript-timeline';
 export * from './lib/types';
 export {

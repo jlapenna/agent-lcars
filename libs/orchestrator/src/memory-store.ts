@@ -30,6 +30,7 @@ import {
   GITHUB_ANCHOR_MERGE_EVIDENCE_FIELDS,
   githubAnchorMergeEvidenceSchema,
   githubAnchorProjectionSchema,
+  initialQueue,
   isLive,
   isWorkAnchor,
   queueOrderAt,
@@ -60,6 +61,8 @@ import {
   type OpenGithubAnchorProjectionCursor,
   type OpenGithubAnchorProjectionPage,
   type OrchestratorStore,
+  type ProposalDocument,
+  type ProposalEdit,
   queuePriorityTurnAfter,
   type RequestBinding,
   type RequestTransactionState,
@@ -138,6 +141,25 @@ export class MemoryStore implements OrchestratorStore {
       ...(entries.length > page.length ? { nextCursor: page.at(-1)?.[0] } : {}),
     };
   }
+  readonly #proposals = new Map<string, ProposalDocument>();
+  async readProposal(id: string) {
+    return structuredClone(this.#proposals.get(id));
+  }
+  async openProposals(owner: string) {
+    return [...this.#proposals.values()]
+      .filter((p) => p.owner === owner && !p.approved)
+      .map(({ id, repo, title, updatedAt }) => ({
+        id,
+        repo,
+        title,
+        updatedAt,
+      }));
+  }
+  async editProposal(input: ProposalEdit) {
+    const next = input.decide(structuredClone(this.#proposals.get(input.id)));
+    this.#proposals.set(input.id, structuredClone(next));
+    return next;
+  }
   readonly #workflows = new Map<string, WorkflowDocument>();
   async readWorkflow(id: string) {
     return structuredClone(this.#workflows.get(id));
@@ -170,7 +192,10 @@ export class MemoryStore implements OrchestratorStore {
       if (!latest) throw new Error('Missing workflow run');
       children.set(workId, structuredClone({ ...item, latest }));
     }
-    const change = input.decide(current, children);
+    const draft = input.proposalId
+      ? this.#proposals.get(input.proposalId)
+      : undefined;
+    const change = input.decide(current, children, structuredClone(draft));
     if (!change) return current;
     const writes = change.decisions.map((decision) => {
       const anchor = decision.task.task;
@@ -181,6 +206,7 @@ export class MemoryStore implements OrchestratorStore {
       return { decision, expectedRevision };
     });
     for (const write of writes) this.#apply(write);
+    if (draft) this.#proposals.set(draft.id, { ...draft, approved: true });
     this.#workflows.set(input.id, structuredClone(change.document));
     return change.document;
   }
@@ -1081,7 +1107,7 @@ export class MemoryStore implements OrchestratorStore {
       return;
     this.#runs.set(input.runId, {
       ...run,
-      queue: { state: 'queued' },
+      queue: initialQueue(run),
       updatedAt: input.now,
     });
   }
@@ -1116,6 +1142,7 @@ export class MemoryStore implements OrchestratorStore {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    skipBackground?: boolean;
     deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
@@ -1130,7 +1157,11 @@ export class MemoryStore implements OrchestratorStore {
         ),
     );
     const candidate = selectFairQueuedRun(
-      runs.filter((run) => reviewRunAllowed(run, input)),
+      runs.filter(
+        (run) =>
+          reviewRunAllowed(run, input) &&
+          !(input.skipBackground && run.priority === 'background'),
+      ),
       runs,
       eligible,
       input.now,

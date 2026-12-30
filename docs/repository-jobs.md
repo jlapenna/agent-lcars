@@ -56,15 +56,21 @@ an explicit disable still records a sticky veto until re-enabled.
 Goose jobs (`execution.recipe: ./recipe.yaml`) accept a timeout up to `45m`,
 leaving the runner time to report inside the executor's 50-minute Goose Pod
 deadline.
-Native harness jobs (`execution.harness` with `execution.prompt: ./prompt.md`
-or `execution.workflow: ./workflow.js`,
-optional `fallbackHarnesses`, timeout up to `80m`, and `result.contract` of
-`report-v1` or `deliverable-v1`) mint standard Work items on the requested
+Native coding jobs (a [fixed agent or pool](#named-agents) with `prompt.md` or a
+[Claude Code workflow](#claude-code-workflow-jobs)) allow up to `80m`. Prompt jobs
+support `report-v1` or `deliverable-v1`. These jobs mint standard Work items on the requested
 pipeline with `jobOccurrence` fencing and stage `report.md` from the settled
 run's full message on physical retirement. Where their harness is armed for the
 [provider drive](lifecycle/provider-drive.md#provider-drive), these jobs use it too.
 They can be interrupted by a cancel but not steered: an occurrence runs its
 pinned definition and inputs. Goose jobs are not driven.
+
+`execution.priority` is `background` (the default) or `normal`. Use `normal`
+only for a job that development waits on, such as repairing a failed pull
+request or verifying a deployment. LCARS gives normal work more claim turns
+than background work, which keeps a reserved turn. On the k3s fleet a normal
+job starts ahead of ordinary CI; a background job queues with CI. The value
+applies to scheduled and manual occurrences.
 
 Jobs activate on merge to the default branch. Every maintenance tick refreshes
 the catalogs of all control-plane repositories
@@ -103,6 +109,93 @@ admission. A recipe cannot install extensions, change model settings, nest jobs,
 retry, or choose a shell command. The configured worker image supplies Goose and
 the profile's tools. Runtime credentials/configuration remain Homelab-owned.
 
+## Named agents
+
+A prompt job can select an agent by name. The rest of the version 1 job
+still supplies triggers, inputs, concurrency and the result contract.
+
+```yaml
+execution:
+  agent: planner
+  prompt: ./prompt.md
+  profile: repository
+  timeout: 20m
+  maxAttempts: 1
+  resources:
+    requests: { cpu: 2, memory: 6Gi, storage: 24Gi }
+    limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
+```
+
+Use a name when a job requires a particular agent. The five fixed names
+(`codex`, `claude`, `opencode`, `agy`, `pi`) select their coding harnesses.
+When the providers are interchangeable, replace the name in the execution
+block with a pool.
+
+```yaml
+agent: { pool: proprietary }
+```
+
+| Pool          | Members in tie-breaking order        |
+| ------------- | ------------------------------------ |
+| `proprietary` | Claude, Codex, Antigravity           |
+| `any`         | Claude, Codex, Antigravity, OpenCode |
+
+Only these two pools exist. Pi and repository agents require explicit names.
+Scalar `any` and `proprietary` remain ordinary repository agent names.
+A pool is for prompt jobs only. It cannot be combined with a fallback list,
+workflow script, recipe, harness selector or a profile with a
+`fallbackProfile`. A pooled job recovers within its pool and profile.
+
+The scheduler requires the usual Jobs and profile permissions and at least
+one authorized member. The reservation records the authorized members.
+Before creating Work, intersect them with current grants and use the
+orchestrator's queue snapshot. Prefer agents that operators have enabled.
+If all are off, the selected agent waits for the operator as usual. The claim
+gate still applies if settings are unavailable. Among enabled providers,
+prefer a provider outside cooldown with a free
+claim, then one outside cooldown with a full lane. Within a tier prefer the
+fewest live claims plus waiting runs, breaking ties in table order. OpenCode
+shares capacity with Pi. If all members are cooling down, queue on the one
+whose hold expires first. No eligible grant means no dispatch.
+
+The actual provider of each run must remain in both the reservation and the
+current grants for checkout, job secrets, Codex restore, administrative API
+access and scheduled follow-up. The Jobs grant stays mandatory on a switch.
+A scheduled `hindsight-dream` that switches to OpenCode observes the same
+Spark readiness hold as one that starts on OpenCode.
+
+The snapshot reflects known quota and capacity holds. It cannot guarantee
+remaining quota. Claims still enforce live limits. Work records the chosen
+provider and the other authorized members for [provider recovery](lifecycle/provider-fallback.md).
+A cooldown or a provider limit or capacity failure may move the same work to
+another untried member after rechecking authority. Ordinary job failures do
+not trigger a switch. Baselines are scoped to the pool, so changing providers
+inside a pool keeps the comparison window. Changing the named target to a
+pool or switching pools starts a new comparison window.
+
+Existing `agent` with `fallbackAgents` and `harness` with `fallbackHarnesses`
+remain readable for compatibility. Each alternative must be a distinct fixed
+coding agent different from the primary. Use one spelling per execution block.
+New jobs should use a single name or a pool.
+
+A custom name selects the repository's own [agent](repository-agents.md#named-execution-targets).
+It cannot specify a fallback list or appear in one.
+It accepts a background `report-v1` prompt job on the built-in `repository`
+job profile. The job allocation check remains in force. The agent runs within
+its own operator-managed runtime limits. Job secrets, administrative authority,
+cross-repository credentials and fallback profiles are unavailable to it.
+
+Both the job principal's ordinary Jobs grant and agent admission are required.
+A schedule runs under its enabled principal. The agent pin is saved with
+the reservation and participates in baseline compatibility. If the definition
+changes or is removed before a reserved job starts, close the unused Work id in the admission
+transaction and retire the reservation as unsuccessful. A concurrent admission
+that already created Work keeps its original pin. Each occurrence
+owns its own Work id and returns the agent report as `report.md` after
+retirement. The stricter retry policy wins. The launcher's time budget is
+the smaller of the job timeout and the runtime cap. Existing schedule, overlap,
+cancellation and idempotency rules still apply.
+
 ## Built-in jobs
 
 Several repositories often need the same job. LCARS keeps the one copy of such a
@@ -127,7 +220,19 @@ with:
 | `with`        | String values for the parameters the built-in declares. Every required one must be set and an unknown one is an error.                                                                         |
 | `description` | Replaces the built-in's description.                                                                                                                                                           |
 | `triggers`    | Replaces the built-in's triggers whole; `triggers: { manual: true }` drops its schedule.                                                                                                       |
-| `execution`   | Replaces any of `harness`, `fallbackHarnesses`, `profile`, `timeout` and `maxAttempts`. Changing only `harness` also removes that harness from the built-in's fallbacks.                       |
+| `execution`   | Replaces any of `agent`, `profile`, `timeout` and `maxAttempts`. Legacy provider overrides are still accepted.                                                                                 |
+
+The built-ins that open PRs (`ci-times`, `dev-speed`, `session-review`) use
+the [proprietary pool](#named-agents). `hindsight-dream` and
+`skill-regressions` default to OpenCode. Switching a job to a pool starts a
+new baseline on its first successful run.
+
+An execution override can select a different pool or pin a fixed coding
+agent. Other overrides leave the provider selection alone. For compatibility,
+a legacy fallback list without a primary on one of the three PR jobs keeps
+its original Codex primary and exactly the supplied alternatives. An empty
+list pins Codex alone. A pool and a fallback list cannot appear together
+in an override.
 
 No other field is accepted beside `uses`. The built-in keeps its resources,
 concurrency, state and result contract.
@@ -257,7 +362,7 @@ receipt or records a skipped overlap. Changed parameters under an existing manua
 request ID conflict. Reservations contain deterministic Work identity; an
 interrupted mint is retried by the existing maintenance tick without duplicating
 Work. Goose jobs use the internal `goose` pipeline and native harness jobs run on
-their declared coding pipeline (`claude`, `codex`, `opencode`, `agy`, `pi`) with a
+their named or pool-selected coding pipeline (`claude`, `codex`, `opencode`, `agy`, `pi`) with a
 server-minted `jobOccurrence` binding; public coding intake cannot forge a job
 snapshot.
 
@@ -480,8 +585,8 @@ the same trusted shell boundary as other runtimes, not a command sandbox.
 
 A job on the `lcars-admin` profile may call the Work and Console APIs as an
 operator, for fleet reviews, audits and other development or administrative work
-that otherwise needs an interactive session. It must be a prompt job with an
-`execution.harness`: a recipe's tools never receive the run token. Its run sends
+that otherwise needs an interactive session. It must be a prompt job with a
+fixed coding agent or coding pool. A recipe's tools never receive the run token. Its run sends
 that token with its run ID:
 
 ```sh
@@ -753,7 +858,10 @@ without an operator. repo-tools reports Claude and Antigravity quota stops as
 ### Scheduled audit templates
 
 The approved `jlapenna/agent-lcars` job `spec-drift` carries an `audit-v1`
-template in `job.yaml` under `followUp`. The target comes from the job.
+template in `job.yaml` under `followUp`. Its scheduled `report-v1` inventory
+uses `job-artifacts` and the `proprietary` pool. The Codex grant remains
+required regardless of which member runs the inventory. A fixed Codex
+target is also accepted for this binding.
 Only a scheduled successful native report with the pinned revision as its
 inspected HEAD can start the workflow. Use the same atomic handoff, authority
 checks and occurrence link as frontend scans. No model output can choose a

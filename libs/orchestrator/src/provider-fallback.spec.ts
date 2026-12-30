@@ -20,7 +20,10 @@ import {
   rerouteStalledReview,
   settleProviderFallback,
 } from './provider-fallback';
-import type { OrchestratorStore } from './store';
+import {
+  type OrchestratorStore,
+  QUEUE_PIPELINE_MAX_LIVE_CLAIMS,
+} from './store';
 
 const NOW = '2026-10-10T02:00:00.000Z';
 const PIPELINES = ['claude', 'codex', 'opencode'];
@@ -349,6 +352,56 @@ function runFallbackContract(
       expect((await f.store.readActiveRun(TASK))?.pipeline).toBe('codex');
     });
 
+    it('moves a review off a full provider early, only to one that could start it', async () => {
+      const f = fixture();
+      const hold = async (runId: string) => {
+        await f.store.enqueueRun({ runId, now: f.now() });
+        const held = await f.store.transactRun({
+          runId,
+          decide: ({ task, run }) => {
+            if (!task || !run) throw new Error('missing run');
+            return {
+              task: task.task,
+              run: { ...run, queue: { state: 'claimed' } },
+              outbox: [],
+            };
+          },
+        });
+        expect(isRefusal(held)).toBe(false);
+      };
+      const review = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: review.runId, now: f.now() });
+      // Its provider has room, so the wait is not the provider's.
+      f.advanceMinutes(6);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+
+      // Two other reviews fill Claude, and coding work holds Codex's one claim.
+      for (const issue of [21, 22]) {
+        const other = await f.request({
+          task: { repo: 'octo/example', issue },
+          params: { mode: 'review' },
+          alternatives: [],
+        });
+        await hold(other.runId);
+      }
+      const coding = await f.request({
+        task: { repo: 'octo/example', issue: 23 },
+        pipeline: 'codex',
+        alternatives: [],
+      });
+      await hold(coding.runId);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      // Codex comes first in the policy but is full too.
+      const moved = await f.store.readActiveRun(TASK);
+      expect(moved).toMatchObject({
+        pipeline: 'opencode',
+        providerFallback: { trigger: { reason: 'queue-stall' } },
+      });
+    });
+
     // Live 2026-12-14: with automatic reviews paused, ten merged PRs' reviews
     // cycled 25-29 times through every provider, then sat queued for days.
     it('settles an automatic review the code-review policy holds instead of rerouting it (#4070)', async () => {
@@ -443,7 +496,7 @@ function runFallbackContract(
     });
 
     // Live 2026-12-05: claude, codex and agy were all cooling down for days
-    // while OpenCode's single lane was busy. Every 30 minutes each stalled
+    // while OpenCode's lanes were busy. Every 30 minutes each stalled
     // review left OpenCode for a cooling provider, then bounced back to the
     // end of OpenCode's queue whenever its lane was momentarily free.
     async function coolClaude(f: ReturnType<typeof fixture>) {
@@ -462,19 +515,22 @@ function runFallbackContract(
       pipeline: string,
       issue = 9002,
     ) {
-      const busy = await f.request({
-        task: { repo: 'octo/example', issue },
-        pipeline,
-      });
-      await f.store.enqueueRun({ runId: busy.runId, now: f.now() });
-      const claimed = await f.store.claimQueuedRun({
-        pipelines: [pipeline],
-        now: f.now(),
-        claimedBy: 'busy-executor',
-        claimedBySubject: 'executor@example.com',
-        tokenHash: 'a'.repeat(64),
-      });
-      expect(claimed?.runId).toBe(busy.runId);
+      const lanes = QUEUE_PIPELINE_MAX_LIVE_CLAIMS[pipeline] ?? 1;
+      for (let lane = 0; lane < lanes; lane++) {
+        const busy = await f.request({
+          task: { repo: 'octo/example', issue: issue + lane * 100 },
+          pipeline,
+        });
+        await f.store.enqueueRun({ runId: busy.runId, now: f.now() });
+        const claimed = await f.store.claimQueuedRun({
+          pipelines: [pipeline],
+          now: f.now(),
+          claimedBy: 'busy-executor',
+          claimedBySubject: 'executor@example.com',
+          tokenHash: 'a'.repeat(64),
+        });
+        expect(claimed?.runId).toBe(busy.runId);
+      }
     }
 
     it('queues a stalled review behind a busy provider rather than a cooling one', async () => {
@@ -1188,7 +1244,11 @@ function runFallbackContract(
     it('retains one fresh authorized intent when every alternative is occupied, then claims after capacity frees', async () => {
       const f = fixture();
       const busy = [];
-      for (const [index, pipeline] of ['codex', 'opencode'].entries()) {
+      for (const [index, pipeline] of [
+        'codex',
+        'opencode',
+        'opencode',
+      ].entries()) {
         const run = await f.request({
           task: { repo: 'octo/example', issue: index + 1 },
           pipeline,

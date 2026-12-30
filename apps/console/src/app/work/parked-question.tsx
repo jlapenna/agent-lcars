@@ -2,14 +2,22 @@
 
 import { Button, Stack, Text } from '@mantine/core';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useState,
+  useTransition,
+} from 'react';
 
 import type { ActionItem } from '../../lib/action-items';
 import { repoItemKey } from '../../lib/watched-repo';
 import { type ActionResult, continueGithubWork } from '../actions';
+import { AgentOptions } from '../item/reply-context';
 import { ReplyDialog } from '../item/reply-dialog';
+import { LazyConsoleMarkdown } from '../lazy-console-markdown';
 import { NewSessionCheckbox } from '../new-session-checkbox';
-import { AgentForm, openQuestion, useAgentQuestion } from './agent-form';
+import { AgentForm, useAgentQuestion } from './agent-form';
 import { useResolution } from './triage';
 
 export interface Question {
@@ -19,16 +27,34 @@ export interface Question {
   comment?: string;
 }
 
-export function ParkedQuestion({
+// The prompt and the separate action bar must agree on the same read.
+const QuestionContext = createContext<ReturnType<
+  typeof useAgentQuestion
+> | null>(null);
+
+export function QuestionProvider({
   id,
+  runId,
+  children,
+}: {
+  id: string;
+  runId?: string;
+  children: ReactNode;
+}) {
+  const read = useAgentQuestion(id, runId);
+  return <QuestionContext value={read}>{children}</QuestionContext>;
+}
+
+export function ParkedQuestion({
   question,
   label,
 }: {
-  id: string;
   question: Question;
   label: string;
 }) {
-  const asked = openQuestion(useAgentQuestion(id, question.runId));
+  const read = useContext(QuestionContext);
+  if (!read) return null;
+  const { asked, unknown, notice } = read;
   return (
     <section
       aria-label="Decision needed"
@@ -37,18 +63,28 @@ export function ParkedQuestion({
     >
       <div className="desk-question">
         <small>Agent paused · {label}</small>
-        {asked ? <AgentForm view={asked} /> : <strong>{question.ask}</strong>}
-        {!asked && question.options.length > 0 && (
-          <ul aria-label="Options from the agent">
-            {question.options.map((option) => (
-              <li key={option}>{option}</li>
-            ))}
-          </ul>
+        {asked ? (
+          <AgentForm view={asked} notice={notice} disabled={unknown} />
+        ) : unknown ? (
+          notice
+        ) : (
+          <>
+            <div className="conversation" style={{ fontWeight: 600 }}>
+              <LazyConsoleMarkdown hideImages>
+                {question.ask}
+              </LazyConsoleMarkdown>
+            </div>
+            <AgentOptions options={question.options} />
+          </>
         )}
         {question.comment && (
           <div className="desk-comment">
             <small>Your GitHub comment</small>
-            <p>{question.comment}</p>
+            <div className="conversation">
+              <LazyConsoleMarkdown hideImages>
+                {question.comment}
+              </LazyConsoleMarkdown>
+            </div>
             <p>Review and send this comment to the agent to continue.</p>
           </div>
         )}
@@ -73,11 +109,8 @@ export function AnswerAgent({
   const [fresh, setFresh] = useState(false);
   const [feedback, setFeedback] = useState<ActionResult>();
   const [pending, start] = useTransition();
-  const asked = openQuestion(
-    useAgentQuestion(repoItemKey(item.repo, item.number), question.runId),
-  );
-  // The question is answered where it is shown.
-  if (asked) return null;
+  const read = useContext(QuestionContext);
+  if (!read || read.unknown || read.asked) return null;
   if (feedback?.ok) return <Text role="status">{feedback.note}</Text>;
   return (
     <Stack gap="xs">
@@ -94,10 +127,8 @@ export function AnswerAgent({
         inputLabel="Instructions for the agent"
         context={{
           title: item.title,
-          message: [
-            question.ask,
-            ...question.options.map((option) => '• ' + option),
-          ].join('\n'),
+          message: question.ask,
+          options: question.options,
         }}
         opened={suggestion !== undefined}
         pending={pending}

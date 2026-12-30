@@ -264,6 +264,27 @@ describe('sessionWriteForEvent', () => {
     });
   });
 
+  it('introduces a session once, and never over what is stored', () => {
+    const introduction = event({ introduces: true, summary });
+    expect(
+      sessionWriteForEvent(introduction, undefined, NOW)?.doc,
+    ).toMatchObject({ sessionId: 'sess-1', liveness: 'live' });
+    const stored = sessionWriteForEvent(
+      event({ summary: { ...summary, title: 'Known', turns: 7 } }),
+      undefined,
+      NOW,
+    )?.doc;
+    const write = sessionWriteForEvent(
+      event({
+        introduces: true,
+        summary: { ...summary, title: undefined, turns: 0 },
+      }),
+      stored,
+      NOW,
+    );
+    expect(write?.doc).toMatchObject({ title: 'Known', turns: 7 });
+  });
+
   it('advances activity for a liveness-only event and keeps the stored repository (#3805)', () => {
     const stored = {
       sessionId: 'sess-1',

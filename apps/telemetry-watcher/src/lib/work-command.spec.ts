@@ -741,12 +741,46 @@ describe('lcars work', () => {
       expect(d.calls).toHaveLength(1);
     },
   );
+  it('create sends --start-at and shows the item as scheduled', async () => {
+    const startAt = '2099-12-28T09:47:00-08:00';
+    const d = deps({
+      'PUT /api/work/v1/items/{id}': ({ body }) => {
+        expect(JSON.parse(body as string).startAt).toBe(startAt);
+        return { ...item('running'), runs: [{ startAt }] };
+      },
+    });
+    const lines: string[] = [];
+    d.stdout = (text) => lines.push(text);
+    expect(
+      await executeWorkCommand(
+        [
+          'create',
+          '--repo',
+          'o/r',
+          '--pipeline',
+          'claude',
+          '--title',
+          't',
+          '--description',
+          'd',
+          '--start-at',
+          startAt,
+        ],
+        d,
+      ),
+    ).toEqual({ ok: true });
+    expect(lines[0]).toMatch(/ scheduled .*\(starts Dec 2\d, 2099, /u);
+  });
   it.each([
+    ['--start-at'],
+    ['--start-at=2099-12-28T09:47:00Z'],
+    ['--start-at', 'tomorrow'],
+    ['--start-at', '2099-12-28T09:47:00'],
     ['--priority', 'invalid'],
     ['--priority'],
     ['--priority', '--title', 't'],
   ])(
-    'rejects invalid priority before credentials or HTTP: %j',
+    'rejects an invalid option before credentials or HTTP: %j',
     async (...flags) => {
       const d = deps({});
       d.token = vi.fn(async () => 'tok');

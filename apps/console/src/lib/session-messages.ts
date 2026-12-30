@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { logger } from '@agent-lcars/logging';
-import type { SessionDoc } from '@agent-lcars/telemetry';
+import { type SessionDoc } from '@agent-lcars/telemetry';
 import {
   agentEventSessionIdSchema,
   normalizeSessionMessageText,
@@ -78,7 +78,9 @@ function publicationRejected(error: unknown): boolean {
  * display value (docs/lifecycle/operator-messages.md, "Sending"): a session
  * left quiet at its prompt stays messaged, because the host is the final
  * authority and reports what it cannot type into. A recorded end — `ended`,
- * or a stored `stale` as the terminal watch already treats it — closes it. */
+ * or a stored `stale` as the terminal watch already treats it — closes it;
+ * a conversation that switched its pane to another session is refused at
+ * the host, never decayed away here. */
 export function sessionMessageHost(
   doc: SessionDoc | undefined,
 ): string | undefined {

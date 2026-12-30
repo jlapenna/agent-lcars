@@ -12,13 +12,17 @@ respective artifact facts.
 
 - `type:*` classifies the work. Prefer one primary type.
 - `status:*` records durable workflow state. `status:needs-human` means a
-  maintainer must take the next action; `status:blocked` means an external
-  dependency or prerequisite is preventing progress. They are not aliases.
+  maintainer must take the next action; `status:blocked` means work cannot
+  proceed because of an obstacle the agent cannot resolve on its own. Record
+  the concrete obstacle and the external action needed to unblock it.
+  Requesting or awaiting review, pending CI, and review feedback the agent
+  can address are normal delivery work, never reasons to add `status:blocked`.
+  It is not a general-purpose merge hold. They are not aliases.
   On a pull request either label holds the merge: auto-merge is disarmed
   while the label is present and armed again when the last of them is
-  removed. To hold a pull request that waits on something other than a
-  person (a deployment, a published image, another merge), add
-  `status:blocked` and say in a comment what it waits on.
+  removed. This merge behavior does not authorize adding either label merely
+  to prevent a pull request from merging; branch protection enforces review
+  and required checks.
   `status:needs-human` also puts the item in the Decision Inbox and in
   Work's Needs you, so use it only when a maintainer must act.
   `status:ledger` marks an anchor kept open on purpose as a durable ledger or
@@ -26,14 +30,25 @@ respective artifact facts.
   item, so no surface counts it as pending or stale.
 - `merge:*` identifies a pull request blocked by stale GitHub base data or
   a missing workflow permission on the merge App.
-- `agent:*` requests the canonical executor to take the anchor over -- on an
-  issue, implement it and open a PR; on a pull request, take the PR over and
-  keep pushing commits to its branch. Apply one of `agent:claude`,
+- The five fixed default agents are available in every agent-enabled repository.
+  Each default `agent:*` label requests a coding executor. On an
+  issue it implements the change and opens a PR. On a pull request it
+  continues work on the branch. Apply one of `agent:claude`,
   `agent:codex`, `agent:opencode`, `agent:agy`, or `agent:pi`. Label-triggered admission checks the
   complete delivered anchor label set and refuses multiple choices with
   `routing-label-conflict`, the namespace, sorted conflicting labels, and
   explicit maintainer resolution guidance. Immutable Work admission remains
   a second fence; neither gate self-heals intent by rewriting labels.
+- A custom `agent:<name>` label requests a [repository agent report](repository-agents.md#github-issue-agent-profiles)
+  on an open issue. The watched repository's `issueProfiles` map
+  binds the label to one of its own `.lcars/agents/` definitions. Only
+  `jlapenna/agent-lcars` declares `agent:planner` initially.
+  Repositories can add names but cannot replace a default. An issue with
+  multiple `agent:*` labels blocks dispatch for every choice. A custom
+  agent cannot use `agent-option:cross-repo`.
+  While a custom agent label is present, automatic GitHub bug triage must
+  neither start nor publish a pending result that could request coding.
+  Custom agent labels have no effect on pull requests or tagged replies.
 - `review:*` and `review` / `/review` (pull requests only; declared fleet-wide
   since #1312 -- #567 introduced it on Agent LCARS alone, while the native
   verifier's `MODE=review` support was already fleet-wide) ask an agent to
@@ -95,7 +110,7 @@ Each manifest entry follows one of four profiles:
 - **Standard** (Homelab, Repo Tools and most member repositories): the shared families
   below and no `automation:*`, `ci:*`, or `app:*` labels. Repo Tools also retains
   its existing GitHub issue labels.
-- **Agent LCARS**: Standard plus its own `app:*` labels.
+- **Agent LCARS**: Standard plus its own `app:*` labels and `agent:planner`.
 - **Sprinkles**: Standard plus its automation/CI controls and `app:*` labels.
 - **Empty**: an entry with no declared labels and empty
   `migrations`/`remove` lists (currently `dev` and `fleet-runtime`), so the sync changes nothing there.
@@ -105,7 +120,7 @@ Each manifest entry follows one of four profiles:
 | `type:*`          | All canonical types                                               | All canonical types                   | All canonical types                                               |
 | `status:*`        | Ready, blocked, needs-human, post-deploy, ledger                  | Same as Standard                      | Same as Standard                                                  |
 | `merge:*`         | `merge:stale-base-detected`, `merge:workflow-permission-required` | Same as Standard                      | Same as Standard                                                  |
-| `agent:*`         | Claude, Codex, OpenCode, Antigravity, Pi                          | Same as Standard                      | Same as Standard                                                  |
+| `agent:*`         | Claude, Codex, OpenCode, Antigravity, Pi                          | Standard plus Planner                 | Same as Standard                                                  |
 | `review:*`        | `review`; Claude, Codex, OpenCode, Antigravity, Pi                | Same as Standard                      | Same as Standard                                                  |
 | `agent-option:*`  | Cross-repo                                                        | Cross-repo                            | Cross-repo                                                        |
 | Intake/provenance | Quick task, Renovate                                              | Quick task, Renovate                  | Quick task, Renovate                                              |
@@ -117,7 +132,7 @@ Repository profiles deliberately share names without requiring every
 repository to install every label. Every watched repository uses the same
 canonical Claude, Codex, OpenCode, Antigravity, and Pi integrations unless it explicitly opts
 out with `agents: false`. The admitted Work pipeline remains historical intent. An authorized sole
-`agent:*` replacement requests a fresh execution-provider handoff through the
+built-in `agent:*` replacement requests a fresh execution-provider handoff through the
 controller; the console does not rewrite historical provider facts.
 
 ## State boundaries
@@ -140,7 +155,7 @@ Work keeps its original text, and the run's issue snapshot carries the edit.
 Any other change, such as pipeline, priority or target, is refused with
 `work-spec-mismatch`. An administrator
 (from the existing Console administrator allowlist) may replace the sole
-`agent:*` label to request a different execution provider. The signed delivery
+built-in `agent:*` label to request a different execution provider. The signed delivery
 must carry a source timestamp newer than the last admitted/refused label
 request; equal or older source clocks fail closed. Missing source evidence
 cannot authorize a handoff. Review-label requests retain immutable admission.

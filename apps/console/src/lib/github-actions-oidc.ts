@@ -49,63 +49,6 @@ function positiveIntegerClaim(value: unknown, name: string): number {
   return parsed;
 }
 
-// The session-expiry workflow: applies a native work item's lifecycle to
-// its telemetry session docs (no expireAt while open, close + retention
-// once closed). Dispatched by the console on item close or reopen, never
-// scheduled. One canonical caller, pinned to the control-plane home, not
-// the allow-list.
-const SESSION_EXPIRY_OIDC_AUDIENCE = 'agent-lcars-session-expiry';
-export const SESSION_EXPIRY_WORKFLOW_FILE = 'work-session-expiry.yml';
-const SESSION_EXPIRY_WORKFLOW_PATH = `.github/workflows/${SESSION_EXPIRY_WORKFLOW_FILE}`;
-
-export interface SessionExpiryOidcIdentity {
-  repository: string;
-  repositoryId: number;
-  runId: number;
-}
-
-export function assertSessionExpiryOidcClaims(
-  claims: JWTPayload,
-  repository: string,
-): SessionExpiryOidcIdentity {
-  const expectedJobWorkflowRef = `${repository}/${SESSION_EXPIRY_WORKFLOW_PATH}@refs/heads/main`;
-  if (claims['repository'] !== repository) {
-    throw new Error('OIDC repository claim does not match the control plane');
-  }
-  if (claims['job_workflow_ref'] !== expectedJobWorkflowRef) {
-    throw new Error(
-      'OIDC job_workflow_ref claim is not the session expiry workflow on main',
-    );
-  }
-  if (claims['ref'] !== 'refs/heads/main') {
-    throw new Error('OIDC ref claim is not main');
-  }
-  if (claims['event_name'] !== 'workflow_dispatch') {
-    throw new Error(
-      'OIDC event_name claim is not an allowed session-expiry event',
-    );
-  }
-  return {
-    repository,
-    repositoryId: positiveIntegerClaim(
-      claims['repository_id'],
-      'repository_id',
-    ),
-    runId: positiveIntegerClaim(claims['run_id'], 'run_id'),
-  };
-}
-
-export async function verifySessionExpiryOidcToken(
-  token: string,
-  repository: string,
-): Promise<SessionExpiryOidcIdentity> {
-  const { payload } = await jwtVerify(token, githubActionsJwks, {
-    issuer: GITHUB_ACTIONS_ISSUER,
-    audience: SESSION_EXPIRY_OIDC_AUDIENCE,
-  });
-  return assertSessionExpiryOidcClaims(payload, repository);
-}
-
 /**
  * `workflow_ref` names ANY workflow file in this repository's own
  * `.github/workflows/` on `main` -- not one pinned path, unlike the

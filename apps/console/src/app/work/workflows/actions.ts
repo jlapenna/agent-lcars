@@ -6,6 +6,11 @@ import { workflowRouter } from '@/lib/workflow-router';
 
 import { context } from '../context';
 import type { ServerFunctionInput } from '../server-function-input';
+import {
+  type ProposalCommand,
+  proposalDirectory,
+  reviewProposal,
+} from './proposal-service';
 
 const functionable = createServerFunctionable({ context });
 
@@ -32,4 +37,12 @@ export async function cancelWorkflow(
   input: ServerFunctionInput<typeof cancelWorkflowFn>,
 ) {
   return cancelWorkflowFn(input);
+}
+
+export async function listWorkflowAgents() {
+  return proposalDirectory(await context());
+}
+
+export async function handleProposal(input: ProposalCommand) {
+  return reviewProposal(await context(), input);
 }

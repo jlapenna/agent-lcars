@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import {
   type ArtifactFileEntry,
   type ArtifactRecord,
+  artifactRecordId,
   type ArtifactSummary,
   MAX_ARTIFACT_FILES,
 } from '@agent-lcars/work';
@@ -42,21 +43,33 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.txt': 'text/plain',
 };
 
-const VIEWABLE_EXTS = new Set([
-  '.pdf',
-  '.stl',
-  '.3mf',
-  '.step',
-  '.stp',
-  '.tsv',
-  '.csv',
-  '.json',
-  '.html',
-  '.htm',
-]);
+/**
+ * What `share-viewer` renders, apart from Markdown, which is inlined below.
+ * tools/contract-tests/artifact-viewer-types.test.ts keeps this equal to the
+ * viewer's own surfaces (docs/artifacts.md §5.2).
+ */
+export const VIEWABLE_EXTS: ReadonlySet<string> = new Set(
+  [
+    ...['html', 'htm', 'pdf', 'stl', '3mf', 'step', 'stp'],
+    ...['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'],
+    ...['csv', 'tsv', 'jsonl', 'ndjson', 'json'],
+    ...['txt', 'log', 'diff', 'patch', 'yaml', 'yml', 'toml', 'ini', 'env'],
+    ...['sql', 'py', 'ts', 'tsx', 'js', 'jsx', 'go', 'rs', 'sh', 'xml', 'css'],
+  ].map((ext) => `.${ext}`),
+);
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
-const MARKDOWN_EXTS = new Set(['.md', '.markdown']);
+export const MARKDOWN_EXTS = new Set(['.md', '.markdown']);
+
+/**
+ * Reads the extension as the viewer's `extensionOf` does. `path.extname` finds
+ * none in a dotfile such as `.env`, which the viewer renders.
+ */
+function fileExtension(filePath: string): string {
+  const name = path.basename(filePath);
+  const dot = name.lastIndexOf('.');
+  return dot === -1 ? '' : name.slice(dot).toLowerCase();
+}
 
 const ASCII_PUNCTUATION = new Set(
   '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~'.split(''),
@@ -842,7 +855,7 @@ async function uploadAttachment(
   sha256: string;
 }> {
   const name = path.basename(filePath);
-  const ext = path.extname(name).toLowerCase();
+  const ext = fileExtension(name);
   const mimeType = MIME_BY_EXT[ext] ?? 'application/octet-stream';
   const { bytes, sha256 } = sha256File(filePath);
 
@@ -884,21 +897,31 @@ interface OutlineDocInfo {
   readonly revision?: number;
 }
 
+/** The UUID a document address carries, which needs no API lookup. */
+export function outlineDocumentUuid(value: string): string | undefined {
+  return UUID_PATTERN.exec(documentSegment(value))?.[1].toLowerCase();
+}
+
+/** Only the document segment: a query such as `?commentId=<uuid>` is not it. */
+function documentSegment(value: string): string {
+  let path = value.trim();
+  try {
+    path = new URL(value).pathname;
+  } catch {
+    // Not a URL: a UUID, slug or bare path.
+  }
+  return path.replace(/\/+$/u, '').split('/').at(-1) ?? path;
+}
+
 export async function resolveOutlineDocId(
   origin: string,
   key: string,
   value: string,
   fetchImpl: typeof fetch,
 ): Promise<string> {
-  const uuidMatch = UUID_PATTERN.exec(value);
-  if (uuidMatch) return uuidMatch[1].toLowerCase();
-  let slug = value.trim();
-  try {
-    const parsed = new URL(value);
-    slug = parsed.pathname.replace(/\/+$/u, '').split('/').at(-1) ?? slug;
-  } catch {
-    slug = slug.replace(/\/+$/u, '').split('/').at(-1) ?? slug;
-  }
+  const uuid = outlineDocumentUuid(value);
+  if (uuid) return uuid;
+  const slug = documentSegment(value);
   const info = await outlineApi<OutlineDocInfo>(
     origin,
     key,
@@ -925,12 +948,15 @@ function buildFileLines(
   const lines: string[] = [];
   const entries: ArtifactFileEntry[] = [];
   for (const u of uploads) {
-    const ext = path.extname(u.name).toLowerCase();
+    const ext = fileExtension(u.name);
     const downloadUrl = `${origin}/api/attachments.redirect?id=${encodeURIComponent(u.id)}`;
     let itemViewerUrl: string | undefined;
     if (IMAGE_EXTS.has(ext) && !viewerSlug) {
-      lines.push(`![${u.name}](${downloadUrl})`);
-    } else if (VIEWABLE_EXTS.has(ext) || viewerSlug) {
+      // A paragraph of its own, not part of the list item before or after it.
+      if (lines.length > 0) lines.push('');
+      lines.push(`![${u.name}](${downloadUrl})`, '');
+    }
+    if (VIEWABLE_EXTS.has(ext) || viewerSlug) {
       const params = new URLSearchParams({
         doc: docId,
         att: u.id,
@@ -960,16 +986,13 @@ function buildFileLines(
   return { markdown: lines.join('\n'), entries };
 }
 
+/** The one record for `uri`, whoever wrote it last (§5.2). */
 async function findExistingArtifactByUri(
   transport: ArtifactTransport,
   uri: string,
 ): Promise<ArtifactRecord | undefined> {
-  const listed = await transport.list({ limit: 64 });
-  if (!listed.ok) return undefined;
-  const match = listed.artifacts.find((item) => item.uri === uri);
-  if (!match) return undefined;
-  const full = await transport.get(match.id);
-  return full.ok && full.artifact ? full.artifact : undefined;
+  const found = await transport.get(artifactRecordId(uri));
+  return found.ok && found.artifact ? found.artifact : undefined;
 }
 
 export async function publishOutline(
@@ -998,7 +1021,7 @@ export async function publishOutline(
   const markdownPaths: string[] = [];
   const attachPaths: string[] = [];
   for (const filePath of options.files) {
-    if (MARKDOWN_EXTS.has(path.extname(filePath).toLowerCase())) {
+    if (MARKDOWN_EXTS.has(fileExtension(filePath))) {
       markdownPaths.push(filePath);
     } else {
       attachPaths.push(filePath);
@@ -1040,14 +1063,13 @@ export async function publishOutline(
       currentTitle = current.title;
       if (priorRecord?.remoteRevision === undefined) {
         throw new Error(
-          `Refusing --replace on ${docId}: no prior remoteRevision recorded for this owner. Run \`lcars artifact feedback ${uri}\` to inspect human edits, then retry with --force-replace.`,
+          `Refusing --replace on ${docId}: no agent revision recorded or readable. Run \`lcars artifact feedback ${uri}\` to inspect human edits, then retry with --force-replace.`,
         );
       }
       const currentSha = sha256Text(current.text ?? '');
       if (
         current.revision !== undefined &&
         String(current.revision) !== String(priorRecord.remoteRevision) &&
-        priorRecord.contentSha256 !== undefined &&
         currentSha !== priorRecord.contentSha256
       ) {
         throw new Error(
@@ -1215,6 +1237,11 @@ export async function publishOutline(
       totalFiles,
       files: fileEntries,
       source: 'cli',
+      ...(options.noWatch
+        ? { watch: false }
+        : options.watch
+          ? { watch: true }
+          : {}),
     });
     if (upserted.ok) {
       artifact = upserted.artifact;
@@ -1229,7 +1256,8 @@ export async function publishOutline(
           watchWarning =
             'This run cannot be woken by LCARS events; artifact was published without a watch.';
         } else if (deps.watchDoc) {
-          const watched = await deps.watchDoc(watchKey);
+          // The record keeps its first key, and the Console moved that one.
+          const watched = await deps.watchDoc(artifact.watchKey ?? watchKey);
           if (!watched.ok) {
             watchWarning = `Artifact published, but watch registration failed: ${watched.error ?? 'unknown error'}`;
           }

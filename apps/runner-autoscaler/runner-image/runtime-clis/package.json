@@ -5,7 +5,7 @@
   "description": "Image-only native CLI dependencies, updated by Renovate and installed with npm ci.",
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.358",
-    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
     "@openai/codex": "0.180.0",
     "@opencode/cli": "2.6.7",
     "@vectorize-io/hindsight-coding-agents": "0.10.1"

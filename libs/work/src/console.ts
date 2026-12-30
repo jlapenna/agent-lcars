@@ -128,6 +128,7 @@ export const CONSOLE_VIEWS = [
   { view: 'agents', page: '/agents', path: '/views/agents' },
   { view: 'sessions', page: '/sessions', path: '/views/sessions' },
   { view: 'session', page: '/sessions/[id]', path: '/views/sessions/{id}' },
+  { view: 'artifacts', page: '/artifacts', path: '/artifacts' },
   { view: 'shuttlebay', page: '/shuttlebay', path: '/views/shuttlebay' },
   { view: 'costs', page: '/costs', path: '/views/costs' },
   { view: 'settings', page: '/settings', path: '/views/settings' },
@@ -382,6 +383,9 @@ export const consoleContract = {
       .input(
         z.strictObject({
           ...archiveFilters,
+          host: z.string().min(1).max(253).optional(),
+          /** `next` from the previous page. */
+          cursor: z.string().min(1).max(512).optional(),
           limit: z.coerce.number().int().min(1).max(500).default(100),
         }),
       )
@@ -393,6 +397,66 @@ export const consoleContract = {
     )
       .input(z.strictObject({ id: z.string().min(1).max(256) }))
       .output(viewSchema),
+    sessionFiles: consoleBase
+      .meta(
+        openapi({
+          method: 'GET',
+          path: '/views/sessions/{id}/files',
+          operationId: 'listSessionFiles',
+          summary: 'List the files the session archive keeps for one session',
+        }),
+      )
+      .errors({
+        NOT_FOUND: { message: 'No archived files' },
+        GONE: { message: 'The transcript was deleted' },
+        SERVICE_UNAVAILABLE: { message: 'The archive could not be read' },
+      })
+      .input(z.strictObject({ id: z.string().min(1).max(256) }))
+      .output(
+        z.strictObject({
+          main: z.string(),
+          uploadedAt: z.string(),
+          expiresAt: z.string(),
+          files: z.array(
+            z.strictObject({ name: z.string(), bytes: z.number().int() }),
+          ),
+        }),
+      ),
+    requestTranscript: consoleBase
+      .meta(
+        openapi({
+          method: 'POST',
+          path: '/views/sessions/{id}/transcript',
+          operationId: 'requestSessionTranscript',
+          summary: "Ask a local session's host to archive its latest activity",
+        }),
+      )
+      .errors({
+        NOT_FOUND: { message: 'No such session' },
+        SERVICE_UNAVAILABLE: { message: 'The session could not be read' },
+      })
+      .input(z.strictObject({ id: z.string().min(1).max(256) }))
+      .output(
+        z.strictObject({
+          host: z.string().optional(),
+          uploadedAt: z.string().optional(),
+        }),
+      ),
+    deleteTranscript: consoleBase
+      .meta(
+        openapi({
+          method: 'DELETE',
+          path: '/views/sessions/{id}/transcript',
+          operationId: 'deleteSessionTranscript',
+          summary: 'Delete the archived files of a session marked as deleted',
+        }),
+      )
+      .errors({
+        CONFLICT: { message: 'The session is not marked as deleted' },
+        SERVICE_UNAVAILABLE: { message: 'The archive could not be changed' },
+      })
+      .input(z.strictObject({ id: z.string().min(1).max(256) }))
+      .output(z.strictObject({ files: z.number().int() })),
     shuttlebay: view('Shuttlebay', '/views/shuttlebay', 'Read Shuttlebay')
       .input(
         z.strictObject({ repo: repositorySchema.optional(), ...runFilters }),

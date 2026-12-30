@@ -77,6 +77,14 @@ export function formatAbsoluteLocal(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** "Dec 28, 2026, 9:47 AM" in the runtime's time zone: client only. */
+export function formatStartTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
 /** Compact duration for run rows: "42s", "4m 32s", "1h 12m". */
 export function formatDuration(totalSeconds: number): string {
   const seconds = Math.max(0, Math.round(totalSeconds));

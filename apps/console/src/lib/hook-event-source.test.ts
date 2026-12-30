@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MemoryAgentEventSubscriptionStore } from './agent-event-store';
 import {
+  FirestoreHookDeliveryStore,
   HOOK_CLAIM_MS,
   HOOK_MAX_BODY_BYTES,
   HOOK_RATE_PER_MINUTE,
@@ -45,7 +46,7 @@ function fixture() {
   const routed: AgentEvent[] = [];
   const claimed = new Map<
     string,
-    { at: number; done: boolean; token: string }
+    { at: number; receivedAt: number; done: boolean; token: string }
   >();
   let tokens = 0;
   const deliveries: HookDeliveryStore = {
@@ -55,16 +56,22 @@ function fixture() {
       if (existing && now - existing.at < HOOK_CLAIM_MS)
         return { state: 'active' };
       const token = `t${++tokens}`;
-      claimed.set(`${source}:${id}`, { at: now, done: false, token });
-      return { state: 'claimed', token };
+      const receivedAt = existing?.receivedAt ?? now;
+      claimed.set(`${source}:${id}`, {
+        at: now,
+        receivedAt,
+        done: false,
+        token,
+      });
+      return { state: 'claimed', token, receivedAt };
     }),
     complete: vi.fn(async (source, id, token) => {
       const existing = claimed.get(`${source}:${id}`);
       if (existing?.token === token) existing.done = true;
     }),
     release: vi.fn(async (source, id, token) => {
-      if (claimed.get(`${source}:${id}`)?.token === token)
-        claimed.delete(`${source}:${id}`);
+      const existing = claimed.get(`${source}:${id}`);
+      if (existing?.token === token) Object.assign(existing, { at: 0 });
     }),
   };
   const sources = parseHookSources(registryText);
@@ -185,7 +192,7 @@ describe('hook event receiver', () => {
     const response = await receiveHookEvent(post(event), 'bambu', f.deps);
     // Retryable, and the id is given back, but the healthy watch was served.
     expect(response.status).toBe(503);
-    expect(f.claimed.size).toBe(0);
+    expect([...f.claimed.values()].map((claim) => claim.at)).toEqual([0]);
     expect(f.routed.map((e) => e.key)).toEqual(['hook:bambu:job-7']);
   });
 
@@ -324,7 +331,7 @@ describe('hook event receiver', () => {
     vi.mocked(f.deps.route).mockRejectedValueOnce(new Error('pubsub down'));
     const failed = await receiveHookEvent(post(event), 'bambu', f.deps);
     expect(failed.status).toBe(503);
-    expect(f.claimed.size).toBe(0);
+    expect([...f.claimed.values()].map((claim) => claim.at)).toEqual([0]);
     expect((await receiveHookEvent(post(event), 'bambu', f.deps)).status).toBe(
       200,
     );
@@ -670,5 +677,106 @@ describe('hook source registry', () => {
     now += 60_000;
     expect(await registry.get('bambu')).toMatchObject({ secret: SECRET });
     expect(read).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('artifact feedback marks', () => {
+  it('marks the object key with nobody subscribed, never later than now', async () => {
+    const f = fixture();
+    const markFeedback = vi.fn(async () => undefined);
+    const response = await receiveHookEvent(
+      post({ ...event, occurredAt: new Date(NOW + 1000).toISOString() }),
+      'bambu',
+      { ...f.deps, markFeedback },
+    );
+    expect(response.status).toBe(200);
+    expect(markFeedback).toHaveBeenCalledExactlyOnceWith(
+      'hook:bambu:job-7',
+      new Date(NOW).toISOString(),
+    );
+  });
+
+  it('keeps the first receipt time when an event without one is retried', async () => {
+    const f = fixture();
+    let now = NOW;
+    const markFeedback = vi.fn(async () => undefined);
+    const deps = { ...f.deps, markFeedback, now: () => now };
+    vi.mocked(f.deps.route).mockRejectedValueOnce(new Error('down'));
+    const body = { id: 'e1', kind: 'print-finished', object: 'job-7' };
+    expect((await receiveHookEvent(post(body), 'bambu', deps)).status).toBe(
+      503,
+    );
+    now += 60_000;
+    expect(
+      (await receiveHookEvent(post(body, { at: now }), 'bambu', deps)).status,
+    ).toBe(200);
+    const first = new Date(NOW).toISOString();
+    expect(markFeedback.mock.calls).toEqual([
+      ['hook:bambu:job-7', first],
+      ['hook:bambu:job-7', first],
+    ]);
+    expect(f.routed.map((e) => e.occurredAt)).toEqual(
+      f.routed.map(() => first),
+    );
+  });
+
+  it('caps a fast publisher clock at the first receipt on a retry', async () => {
+    const f = fixture();
+    let now = NOW;
+    const markFeedback = vi.fn(async () => undefined);
+    const deps = { ...f.deps, markFeedback, now: () => now };
+    vi.mocked(f.deps.route).mockRejectedValueOnce(new Error('down'));
+    const body = {
+      ...event,
+      occurredAt: new Date(NOW + 120_000).toISOString(),
+    };
+    expect((await receiveHookEvent(post(body), 'bambu', deps)).status).toBe(
+      503,
+    );
+    now += 60_000;
+    expect(
+      (await receiveHookEvent(post(body, { at: now }), 'bambu', deps)).status,
+    ).toBe(200);
+    const first = new Date(NOW).toISOString();
+    expect(markFeedback.mock.calls).toEqual([
+      ['hook:bambu:job-7', first],
+      ['hook:bambu:job-7', first],
+    ]);
+  });
+
+  it('keeps the receipt time in the claim across release and expiry', async () => {
+    const docs = new Map<string, Record<string, unknown>>();
+    const firestore = {
+      collection: () => ({ doc: (id: string) => id }),
+      runTransaction: async (run: (tx: unknown) => unknown) =>
+        run({
+          get: async (id: string) => ({ data: () => docs.get(id) }),
+          set: (id: string, data: Record<string, unknown>) =>
+            docs.set(id, data),
+          update: (id: string, data: Record<string, unknown>) =>
+            docs.set(id, { ...docs.get(id), ...data }),
+        }),
+    };
+    const store = new FirestoreHookDeliveryStore(() => firestore as never);
+    const first = await store.claim('bambu', 'e1', NOW);
+    if (first.state !== 'claimed') throw new Error('not claimed');
+    await store.release('bambu', 'e1', first.token);
+    const second = await store.claim('bambu', 'e1', NOW + 1);
+    expect(second).toMatchObject({ state: 'claimed', receivedAt: NOW });
+    expect(
+      await store.claim('bambu', 'e1', NOW + 1 + HOOK_CLAIM_MS),
+    ).toMatchObject({ state: 'claimed', receivedAt: NOW });
+  });
+
+  it('still routes when the mark fails', async () => {
+    const f = fixture();
+    const response = await receiveHookEvent(post(event), 'bambu', {
+      ...f.deps,
+      markFeedback: async () => {
+        throw new Error('unavailable');
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(f.routed).toHaveLength(2);
   });
 });

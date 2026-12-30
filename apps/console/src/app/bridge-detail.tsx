@@ -1,5 +1,5 @@
 import { isSourceManagedWork } from '@agent-lcars/work';
-import type { WorkSummary } from '@agent-lcars/work/derive';
+import { latestRun, type WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Stack, Text, Title } from '@mantine/core';
 
 import { ActionItemCard } from './action-item-card';
@@ -11,7 +11,11 @@ import { OpsPanel } from './ops-primitives';
 import { renderCardMarkdown } from './render-card-markdown';
 import { DispatchRow, FinishedRunRow } from './run-rows';
 import { SessionRow } from './session-row';
-import { type WorkAction, WorkActions } from './work/work-actions';
+import {
+  type CancelAction,
+  type RedispatchAction,
+  WorkActions,
+} from './work/work-actions';
 
 /** Every run of a stopped item with its outcome, so the preview answers
  * "why did it stop, and what did it try" before the item page is opened. */
@@ -75,8 +79,8 @@ export function BridgeDetail({
   /** Only ever invoked for the `parkedWork` kind; every other kind renders
    *  without them, so tests exercising those kinds need not supply either -
    *  the no-op defaults keep this pane's own contract self-sufficient. */
-  cancel?: WorkAction;
-  redispatch?: WorkAction;
+  cancel?: CancelAction;
+  redispatch?: RedispatchAction;
 }) {
   if (detail.kind === 'none') {
     return (
@@ -142,7 +146,10 @@ export function BridgeDetail({
                   Boolean(detail.item.issue) ||
                   detail.item.origin.channel === 'linear'
                 }
+                retryBlocked={detail.item.retryBlocked}
                 id={detail.item.anchor.workId}
+                context={{ title: detail.item.spec.title }}
+                latestRunId={latestRun(detail.item.runs)?.runId}
                 state={detail.item.state}
                 cancel={cancel}
                 redispatch={redispatch}

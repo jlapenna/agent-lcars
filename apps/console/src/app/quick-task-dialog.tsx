@@ -19,6 +19,8 @@ import {
   Stack,
   Text,
   Textarea,
+  TextInput,
+  useMatches,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
@@ -39,6 +41,7 @@ import {
   type QuickTaskSourceContext,
   type QuickTaskSourceIdentity,
 } from '../lib/quick-task-evidence';
+import { QUICK_TASK_EVIDENCE_MAX_AGE_MS } from '../lib/quick-task-evidence-contract';
 import {
   type AgentPipeline,
   repoDisplayName,
@@ -46,6 +49,8 @@ import {
   supportedAgentPipelines,
   type WatchedRepo,
 } from '../lib/watched-repo';
+import { formatStartTime } from './format';
+import { ReplyContext } from './item/reply-context';
 import { NewSessionCheckbox } from './new-session-checkbox';
 import {
   readQuickTaskPreferences,
@@ -78,6 +83,8 @@ interface QuickTaskSubmission {
   priority: QueuePriority;
   fallbackPipelines?: AgentPipeline[];
   deliverable?: 'report';
+  /** Canonical UTC; omitted starts now. */
+  startAt?: string;
   description: string;
   source: QuickTaskSourceContext;
   file?: File;
@@ -104,11 +111,11 @@ export interface QuickTaskFollowUp {
  * Creates a native Work item from Developer and dispatches it through
  * the canonical Work API.
  *
- * A centered Modal rather than a Popover: an autosizing Popover grows and
- * shifts position as its content grows, so pasting a long description made
- * the whole dropdown jump around under the cursor - see #2773. A centered
- * Modal does not have that jump problem, so it does not need to be
- * full-screen - see #267.
+ * A Modal rather than a Popover: an autosizing Popover grows and shifts
+ * position as its content grows, so pasting a long description made the
+ * whole dropdown jump around under the cursor - see #2773. New work takes
+ * the full view so creation has room to grow; a follow-up stays centered
+ * over the task it continues.
  */
 export function QuickTaskDialog({
   watchedRepos,
@@ -118,6 +125,7 @@ export function QuickTaskDialog({
   openInWorkspace,
   onReady,
   followUp,
+  recovery,
 }: {
   /** Passed down from the server component that already resolved
    * getWatchedRepos() - this is a client component, and AGENT_LCARS_
@@ -132,26 +140,47 @@ export function QuickTaskDialog({
   openInWorkspace?: boolean;
   onReady?: () => void;
   followUp?: QuickTaskFollowUp;
+  /** A refused submission owns its own editor, independent of later drafts. */
+  recovery?: { request: QuickTaskSubmission; localStart: string };
 }) {
   const router = useRouter();
   const [opened, setOpened] = useState(false);
-  const [localDescription, setLocalDescription] = useState('');
+  const original = recovery?.request;
+  const [localDescription, setLocalDescription] = useState(
+    original?.description ?? '',
+  );
   const description = followUp?.draft?.text ?? localDescription;
   const setDescription = followUp?.draft?.onChange ?? setLocalDescription;
-  const [screenshot, setScreenshot] = useState<File | null>(null);
-  const [source, setSource] =
-    useState<QuickTaskSourceContext>(emptySourceContext);
-  const [targetKey, setTargetKey] = useState(
-    () => initialRepoKey ?? (watchedRepos[0] && repoKey(watchedRepos[0])),
+  const [screenshot, setScreenshot] = useState<File | null>(
+    original?.file ?? null,
+  );
+  const [source, setSource] = useState<QuickTaskSourceContext>(
+    original?.source ?? emptySourceContext,
+  );
+  const [targetKey, setTargetKey] = useState(() =>
+    original
+      ? repoKey(original.repository)
+      : (initialRepoKey ?? (watchedRepos[0] && repoKey(watchedRepos[0]))),
   );
   const initialized = useRef<{ scope?: string } | null>(null);
-  const [pipeline, setPipeline] = useState<AgentPipeline>('claude');
-  const [priority, setPriority] = useState<QueuePriority>('normal');
-  const [fallbackPipelines, setFallbackPipelines] = useState<AgentPipeline[]>(
-    [],
+  const [pipeline, setPipeline] = useState<AgentPipeline>(
+    original?.pipeline ?? 'claude',
   );
-  const [fileGithubIssue, setFileGithubIssue] = useState(false);
-  const [readOnlyReport, setReadOnlyReport] = useState(false);
+  const [priority, setPriority] = useState<QueuePriority>(
+    original?.priority ?? 'normal',
+  );
+  const [fallbackPipelines, setFallbackPipelines] = useState<AgentPipeline[]>(
+    original?.fallbackPipelines ?? [],
+  );
+  const [fileGithubIssue, setFileGithubIssue] = useState(
+    original?.fileGithubIssue ?? false,
+  );
+  const [readOnlyReport, setReadOnlyReport] = useState(
+    original?.deliverable === 'report',
+  );
+  /** `datetime-local` value in the browser's time zone; empty starts now. */
+  const [startAt, setStartAt] = useState(recovery?.localStart ?? '');
+  const startAtRef = useRef<HTMLInputElement>(null);
   const [separateTask, setSeparateTask] = useState(!followUp?.continueTask);
   const [fresh, setFresh] = useState(false);
   const [continuing, setContinuing] = useState(false);
@@ -168,6 +197,7 @@ export function QuickTaskDialog({
   // Live updates replace the watched list. Apply URL and browser defaults
   // only on entry to a scope, never over a draft's explicit target or agent.
   useEffect(() => {
+    if (original) return;
     if (initialized.current && initialized.current.scope === initialRepoKey)
       return;
     const remembered = readQuickTaskPreferences();
@@ -184,7 +214,7 @@ export function QuickTaskDialog({
         ? remembered.pipeline
         : (pipelines[0] ?? 'claude'),
     );
-  }, [initialRepoKey, watchedRepos]);
+  }, [initialRepoKey, watchedRepos, original]);
 
   const selectedRepo = watchedRepos.find((repo) => repoKey(repo) === targetKey);
   const supportedPipelines = selectedRepo
@@ -241,7 +271,9 @@ export function QuickTaskDialog({
     open();
     onReady?.();
   });
-  useEffect(() => openForActivation(), [activation]);
+  useEffect(() => {
+    if (!recovery) openForActivation();
+  }, [activation, recovery]);
 
   const submissionNotificationId = (request: QuickTaskSubmission) =>
     `quick-task:${request.requestId}`;
@@ -257,22 +289,39 @@ export function QuickTaskDialog({
   function showSubmissionFailure(
     request: QuickTaskSubmission,
     message: string,
+    action: 'Retry' | 'Edit draft' | 'Start now' = 'Retry',
   ): void {
+    let used = false;
     notifications.update({
       id: submissionNotificationId(request),
       message: (
         <Stack gap={6}>
           <Text size="sm">{message}</Text>
-          <Button
-            size="compact-xs"
-            variant="light"
-            onClick={() => {
-              notifications.update(pendingNotification(request));
-              launchSubmission(request);
-            }}
-          >
-            Retry
-          </Button>
+          {action === 'Edit draft' ? (
+            <QuickTaskDialog
+              watchedRepos={watchedRepos}
+              activation={activation}
+              openInWorkspace={openInWorkspace}
+              recovery={{ request, localStart: request.startAt ? startAt : '' }}
+            />
+          ) : (
+            <Button
+              size="compact-xs"
+              variant="light"
+              onClick={() => {
+                if (used) return;
+                used = true;
+                notifications.update(pendingNotification(request));
+                const { startAt: _start, ...immediate } = request;
+                launchSubmission(
+                  action === 'Start now' ? immediate : request,
+                  action === 'Retry',
+                );
+              }}
+            >
+              {action}
+            </Button>
+          )}
         </Stack>
       ),
       color: 'red',
@@ -318,9 +367,13 @@ export function QuickTaskDialog({
     }
   }
 
-  async function settleSubmission(request: QuickTaskSubmission): Promise<void> {
+  async function settleSubmission(
+    request: QuickTaskSubmission,
+    uncertain: boolean,
+  ): Promise<void> {
     try {
-      let error: { message: string } | null | undefined;
+      let error:
+        { code?: string; message: string; data?: unknown } | null | undefined;
       if (request.file) {
         // The tracking-issue choice runs after creation in this browser;
         // the strict evidence intent rejects it as an unknown key.
@@ -332,6 +385,9 @@ export function QuickTaskDialog({
       } else {
         [error] = await createItem({
           id: request.workId,
+          ...(request.startAt === undefined
+            ? {}
+            : { startAt: request.startAt }),
           spec: {
             title: deriveQuickTaskTitle(request.description),
             pipeline: request.pipeline,
@@ -356,7 +412,31 @@ export function QuickTaskDialog({
           },
         });
       }
-      if (error) throw new Error(error.message);
+      if (error) {
+        // A refusal on a retry cannot rule out an earlier successful mint.
+        const expired =
+          request.startAt &&
+          error.code === 'BAD_REQUEST' &&
+          error.data &&
+          typeof error.data === 'object' &&
+          'reason' in error.data &&
+          error.data.reason === 'START_PASSED';
+        const refused =
+          error.code === 'BAD_REQUEST' ||
+          error.code === 'FORBIDDEN' ||
+          error.code === 'UNAUTHORIZED' ||
+          error.code === 'CONFLICT';
+        showSubmissionFailure(
+          request,
+          error.message,
+          uncertain || !refused
+            ? 'Retry'
+            : expired
+              ? 'Start now'
+              : 'Edit draft',
+        );
+        return;
+      }
       const destination = openInWorkspace
         ? '/work?' +
           new URLSearchParams({
@@ -383,6 +463,8 @@ export function QuickTaskDialog({
             <Text size="xs">
               {request.repository.owner}/{request.repository.name} ·{' '}
               {request.pipeline}
+              {request.startAt &&
+                ` · Starts ${formatStartTime(request.startAt)}`}
             </Text>
             {issueNote}
           </Stack>
@@ -402,8 +484,11 @@ export function QuickTaskDialog({
     }
   }
 
-  function launchSubmission(request: QuickTaskSubmission): void {
-    startTransition(() => settleSubmission(request));
+  function launchSubmission(
+    request: QuickTaskSubmission,
+    uncertain = false,
+  ): void {
+    startTransition(() => settleSubmission(request, uncertain));
   }
 
   /** Ctrl+Enter (Cmd+Enter on Mac) submits from the description, mirroring
@@ -458,6 +543,7 @@ export function QuickTaskDialog({
     setPriority('normal');
     setFallbackPipelines([]);
     setReadOnlyReport(false);
+    setStartAt('');
     setFresh(false);
     setSeparateTask(!followUp?.continueTask);
     setScreenshot(null);
@@ -473,6 +559,26 @@ export function QuickTaskDialog({
       !selectedRepo ||
       submitInFlightRef.current
     ) {
+      return;
+    }
+    // A half-typed date reads as empty, which must not mean "now".
+    if (startAtRef.current?.validity.badInput) {
+      showErrorToast('Finish the start time, or clear it.');
+      return;
+    }
+    const start = startAt ? new Date(startAt) : undefined;
+    if (start && !(start.getTime() > Date.now())) {
+      showErrorToast('Choose a start time in the future, or clear it.');
+      return;
+    }
+    if (
+      start &&
+      screenshot &&
+      start.getTime() - Date.now() >= QUICK_TASK_EVIDENCE_MAX_AGE_MS
+    ) {
+      showErrorToast(
+        'A screenshot can be read for 30 days. Choose an earlier start or remove it.',
+      );
       return;
     }
     let requestId: string;
@@ -513,6 +619,7 @@ export function QuickTaskDialog({
             ),
           }),
       ...(readOnlyReport ? { deliverable: 'report' } : {}),
+      ...(start ? { startAt: start.toISOString() } : {}),
       description: requestDescription,
       source,
       ...(screenshot ? { file: screenshot } : {}),
@@ -520,15 +627,28 @@ export function QuickTaskDialog({
     };
     resetDraft();
     close();
+    if (original) notifications.hide(submissionNotificationId(original));
     notifications.show(pendingNotification(request));
     launchSubmission(request);
   };
 
+  // There is room for every option from 48em up, so nothing folds there.
+  const wide = useMatches({ base: false, sm: true });
+  if (original && !opened) {
+    return (
+      <Button size="compact-xs" variant="light" onClick={open}>
+        Edit draft
+      </Button>
+    );
+  }
   const options = (
     <>
       {pipelineOptions.length > 1 && (
-        <details className="lcars-disclosure">
-          <summary className="lcars-disclosure__summary">
+        <details
+          className={wide ? undefined : 'lcars-disclosure'}
+          open={wide || undefined}
+        >
+          <summary className="lcars-disclosure__summary" hidden={wide}>
             Fallback agents
           </summary>
           <Checkbox.Group
@@ -569,10 +689,6 @@ export function QuickTaskDialog({
           </Checkbox.Group>
         </details>
       )}
-      <QuickTaskScreenshotField
-        value={screenshot ?? undefined}
-        onChange={(file) => setScreenshot(file ?? null)}
-      />
       <Checkbox
         label="File a GitHub issue to track this work"
         description={
@@ -592,6 +708,12 @@ export function QuickTaskDialog({
       onClose={close}
       title={followUp ? 'Follow up' : 'New work'}
       size="lg"
+      fullScreen={!followUp}
+      classNames={
+        followUp
+          ? undefined
+          : { header: 'lcars-full-dialog', body: 'lcars-full-dialog' }
+      }
       closeButtonProps={{ 'aria-label': 'Close' }}
     >
       <Stack gap="sm">
@@ -600,19 +722,7 @@ export function QuickTaskDialog({
             <Text component="a" href={followUp.sourceHref} fw={600}>
               {followUp.context.title}
             </Text>
-            {followUp.context.message && (
-              <Text
-                size="sm"
-                style={{
-                  maxHeight: '25dvh',
-                  overflow: 'auto',
-                  whiteSpace: 'pre-wrap',
-                  overflowWrap: 'anywhere',
-                }}
-              >
-                {followUp.context.message}
-              </Text>
-            )}
+            <ReplyContext message={followUp.context.message} />
             {followUp.continueTask && watchedRepos.length > 0 ? (
               <Radio.Group
                 aria-label="Follow-up outcome"
@@ -658,8 +768,8 @@ export function QuickTaskDialog({
               : 'What should change? How will you know it works?'
           }
           autosize
-          minRows={4}
-          maxRows={10}
+          minRows={followUp ? 4 : 10}
+          maxRows={followUp ? 10 : 24}
         />
         {continuingTask && (
           <>
@@ -692,6 +802,10 @@ export function QuickTaskDialog({
                 {lowInformationGuidance} You can still file this task as-is.
               </Text>
             )}
+            <QuickTaskScreenshotField
+              value={screenshot ?? undefined}
+              onChange={(file) => setScreenshot(file ?? null)}
+            />
             <Radio.Group
               aria-label="Outcome"
               value={readOnlyReport ? 'report' : 'change'}
@@ -749,11 +863,17 @@ export function QuickTaskDialog({
               )}
             </div>
             <details
-              className="lcars-disclosure"
-              open={openInWorkspace ? undefined : true}
+              // React skips an unchanged `open`, so reopen one the user closed
+              // before widening: its summary is hidden from here up.
+              ref={(node) => {
+                if (node && wide) node.open = true;
+              }}
+              className={wide ? undefined : 'lcars-disclosure'}
+              open={wide || !openInWorkspace || undefined}
             >
-              <summary className="lcars-disclosure__summary">
+              <summary className="lcars-disclosure__summary" hidden={wide}>
                 Options · {effectivePipeline} · {priority}
+                {startAt && ' · scheduled'}
               </summary>
               <Stack gap="sm">
                 <Select
@@ -783,6 +903,14 @@ export function QuickTaskDialog({
                   onChange={(event) =>
                     setPriority(event.currentTarget.value as QueuePriority)
                   }
+                />
+                <TextInput
+                  ref={startAtRef}
+                  type="datetime-local"
+                  label="Start at"
+                  description="Leave empty to start now. Your local time."
+                  value={startAt}
+                  onChange={(event) => setStartAt(event.currentTarget.value)}
                 />
                 {options}
               </Stack>

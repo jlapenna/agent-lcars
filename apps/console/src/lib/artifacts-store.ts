@@ -1,20 +1,27 @@
 import 'server-only';
 
+import { isDeepStrictEqual } from 'node:util';
+
 import { required } from '@agent-lcars/util-server';
 import {
+  type ArtifactMarks,
   type ArtifactOwner,
   type ArtifactRecord,
   artifactRecordByteLength,
   artifactRecordId,
   type ArtifactSummary,
   type ArtifactUpsertInput,
+  canonicalWatchKey,
   DEFAULT_ARTIFACT_LIST_LIMIT,
+  jobUsedByKey,
   MAX_ARTIFACT_LIST_LIMIT,
   MAX_ARTIFACT_RECORD_BYTES,
+  MAX_ARTIFACT_USED_BY,
   MAX_ARTIFACTS_PER_GITHUB_ANCHOR,
   MAX_ARTIFACTS_PER_SESSION,
   MAX_ARTIFACTS_PER_WORK,
   ownerIdentityKey,
+  type StoredArtifactRecord,
   toArtifactSummary,
 } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
@@ -29,31 +36,69 @@ export class ArtifactTooLargeError extends Error {
   override name = 'ArtifactTooLargeError';
 }
 
+export class ArtifactForbiddenError extends Error {
+  override name = 'ArtifactForbiddenError';
+}
+
+/** A public copy's original, or an unpublished item, has no record. */
+export class ArtifactNotFoundError extends Error {
+  override name = 'ArtifactNotFoundError';
+}
+
 export interface UpsertArtifactParams {
   readonly input: ArtifactUpsertInput;
+  /** The caller. It becomes current unless this is a passive capture. */
   readonly owner: ArtifactOwner;
   readonly repository?: string;
+  /** A dispatched run's write, refused unless `runMayUpdate`. */
+  readonly dispatchedRun?: boolean;
   readonly now: Date;
 }
 
+export interface UpsertArtifactResult {
+  readonly record: ArtifactRecord;
+  /** The key the record held before this write: the only watch it may end. */
+  readonly priorWatchKey?: string;
+}
+
 export interface ArtifactStore {
-  upsert(params: UpsertArtifactParams): Promise<ArtifactRecord>;
-  get(id: string): Promise<ArtifactRecord | undefined>;
-  listBySession(
-    host: string,
-    sessionId: string,
-    limit?: number,
-  ): Promise<ArtifactSummary[]>;
-  listByWork(workId: string, limit?: number): Promise<ArtifactSummary[]>;
-  listByJobOccurrence(
-    jobOccurrence: string,
-    limit?: number,
-  ): Promise<ArtifactSummary[]>;
-  listByGithubAnchor(
-    repo: string,
-    issue: number,
-    limit?: number,
-  ): Promise<ArtifactSummary[]>;
+  upsert(params: UpsertArtifactParams): Promise<UpsertArtifactResult>;
+  get(id: string): Promise<StoredArtifactRecord | undefined>;
+  /** Artifacts `key` (see `usedBy`) worked on, newest first. */
+  listUsedBy(key: string, limit?: number): Promise<ArtifactSummary[]>;
+  /** `listUsedBy` with the marks a listing needs. */
+  recordsUsedBy(key: string, limit?: number): Promise<StoredArtifactRecord[]>;
+  /** Every record, for the Artifacts list (§8.1). */
+  listAll(): Promise<StoredArtifactRecord[]>;
+  /** Moves `mark` forward to `at` on every record watching the object key
+   * `watchKey`, however its address is spelled. */
+  markActivity(
+    watchKey: string,
+    mark: keyof ArtifactMarks,
+    at: string,
+  ): Promise<void>;
+  /** Records `holder` currently owns. */
+  listOwnedBy(holder: WatchHolder): Promise<OwnedArtifact[]>;
+}
+
+export type WatchHolder =
+  | { readonly kind: 'session'; readonly sessionId: string }
+  | { readonly kind: 'work'; readonly workId: string };
+
+export type OwnedArtifact = Pick<ArtifactRecord, 'id' | 'owner' | 'watchKey'>;
+
+/** A run may update (and read by id) a record of its own repository, or one
+ * its owner already used. */
+export function runMayUpdate(
+  record: Pick<ArtifactRecord, 'repository' | 'usedBy'>,
+  ownerKey: string,
+  repository: string | undefined,
+): boolean {
+  return (
+    record.usedBy.includes(ownerKey) ||
+    (repository !== undefined &&
+      record.repository?.toLowerCase() === repository.toLowerCase())
+  );
 }
 
 function clampLimit(limit: number | undefined): number {
@@ -69,6 +114,15 @@ function ownerCap(owner: ArtifactOwner): number {
       return MAX_ARTIFACTS_PER_WORK;
     case 'github':
       return MAX_ARTIFACTS_PER_GITHUB_ANCHOR;
+  }
+}
+
+function assertUnderCap(owner: ArtifactOwner, count: number): void {
+  const cap = ownerCap(owner);
+  if (count >= cap) {
+    throw new ArtifactLimitError(
+      `Artifact limit (${cap}) reached for ${ownerIdentityKey(owner)}`,
+    );
   }
 }
 
@@ -104,60 +158,302 @@ function normalizeOwner(owner: ArtifactOwner): ArtifactOwner {
   };
 }
 
-function buildRecord(
-  params: UpsertArtifactParams,
-  existing: ArtifactRecord | undefined,
-): { record: ArtifactRecord; unchanged: boolean } {
-  const owner = normalizeOwner(params.owner);
-  const id = artifactRecordId(owner, params.input.uri);
-  const nowIso = params.now.toISOString();
-  const jobOccurrence = owner.kind === 'work' ? owner.jobOccurrence : undefined;
-
-  if (
-    existing !== undefined &&
-    params.input.contentSha256 !== undefined &&
-    existing.contentSha256 === params.input.contentSha256
-  ) {
-    return { record: existing, unchanged: true };
+/** Appends the caller's keys, dropping the oldest ones that are not the
+ * current owner's when the list is full. */
+function addUsedBy(
+  usedBy: readonly string[],
+  caller: ArtifactOwner,
+  currentKey: string,
+): string[] {
+  const added = [
+    ownerIdentityKey(caller),
+    ...(caller.kind === 'work' && caller.jobOccurrence !== undefined
+      ? [jobUsedByKey(caller.jobOccurrence)]
+      : []),
+  ];
+  const next = [...usedBy.filter((key) => !added.includes(key)), ...added];
+  while (next.length > MAX_ARTIFACT_USED_BY) {
+    next.splice(
+      next.findIndex((key) => key !== currentKey),
+      1,
+    );
   }
+  return next;
+}
 
-  const revision =
-    existing === undefined
-      ? 1
-      : params.input.contentSha256 !== undefined &&
-          params.input.contentSha256 !== existing.contentSha256
-        ? existing.revision + 1
-        : existing.revision;
+/** An address with options is kept as sent, because the publisher subscribes
+ * with the stored value. */
+function storedWatchKey(watchKey: string | undefined): string | undefined {
+  if (watchKey === undefined || watchKey.includes('?')) return watchKey;
+  return canonicalWatchKey(watchKey) ?? watchKey;
+}
 
-  const record: ArtifactRecord = stripUndefined({
-    id,
-    uri: params.input.uri,
-    provider: params.input.provider,
-    viewer: params.input.viewer,
-    displayName: params.input.displayName,
-    externalId: params.input.externalId,
-    title: params.input.title,
-    revision,
-    contentSha256: params.input.contentSha256,
-    remoteRevision: params.input.remoteRevision,
-    viewerUrl: params.input.viewerUrl,
-    watchKey: params.input.watchKey,
-    totalFiles: params.input.totalFiles,
-    files: params.input.files.map((entry) => stripUndefined({ ...entry })),
-    owner,
-    jobOccurrence,
-    repository: params.repository ?? existing?.repository,
-    source: params.input.source,
-    createdAt: existing?.createdAt ?? nowIso,
-    updatedAt: nowIso,
-  });
+/** The schemes of the addresses that differ from their object key. */
+const WATCH_ADDRESS_PREFIXES = ['lcars://', 'https://'];
 
+function watches(
+  record: Pick<ArtifactRecord, 'watchKey'>,
+  key: string,
+): boolean {
+  return (
+    record.watchKey !== undefined && canonicalWatchKey(record.watchKey) === key
+  );
+}
+
+/** What an explicit registration that uploads nothing leaves as stored. */
+function registeredFields(
+  input: ArtifactUpsertInput,
+  existing: ArtifactRecord | undefined,
+) {
+  const {
+    watch: _watch,
+    copyOf: _copyOf,
+    unpublished: _unpublished,
+    ...fields
+  } = input;
+  if (existing === undefined || input.source !== 'register') return fields;
+  return {
+    ...fields,
+    viewer: input.viewer ?? existing.viewer,
+    displayName: input.displayName ?? existing.displayName,
+    viewerUrl: input.viewerUrl ?? existing.viewerUrl,
+    contentSha256: input.contentSha256 ?? existing.contentSha256,
+    remoteRevision: input.remoteRevision ?? existing.remoteRevision,
+    ...(input.files.length === 0 && input.totalFiles === 0
+      ? { files: existing.files, totalFiles: existing.totalFiles }
+      : {}),
+  };
+}
+
+function assertRunMayUpdate(
+  params: UpsertArtifactParams,
+  record: StoredArtifactRecord,
+): void {
+  if (
+    params.dispatchedRun &&
+    !runMayUpdate(record, ownerIdentityKey(params.owner), params.repository)
+  ) {
+    throw new ArtifactForbiddenError(
+      'This artifact belongs to another repository and this run has not used it',
+    );
+  }
+}
+
+function assertRecordSize(record: ArtifactRecord): void {
   if (artifactRecordByteLength(record) > MAX_ARTIFACT_RECORD_BYTES) {
     throw new ArtifactTooLargeError(
       `Artifact record exceeds ${MAX_ARTIFACT_RECORD_BYTES} UTF-8 bytes`,
     );
   }
+}
+
+/** A public publish, which takes its folder name from every other record. */
+function isPublicPublish(input: ArtifactUpsertInput): boolean {
+  return input.provider === 'public' && input.source === 'cli';
+}
+
+/** `holders` of a public name, other than `keepId`, lose their copy. */
+function releasedCopies(
+  params: UpsertArtifactParams,
+  holders: readonly StoredArtifactRecord[],
+  keepId: string,
+): StoredArtifactRecord[] {
+  return holders
+    .filter((holder) => holder.id !== keepId)
+    .map((holder) => {
+      assertRunMayUpdate(params, holder);
+      const { publicCopy: _publicCopy, ...rest } = holder;
+      return { ...rest, updatedAt: params.now.toISOString() };
+    });
+}
+
+/** Whether the write records a public copy or its removal (§5.3) instead of
+ * registering the item itself. */
+function changesPublicCopy(input: ArtifactUpsertInput): boolean {
+  return input.copyOf !== undefined || input.unpublished === true;
+}
+
+interface PublicCopyRecords {
+  /** Records holding the public name. */
+  readonly holders: readonly StoredArtifactRecord[];
+  /** The public item's own record. */
+  readonly own?: StoredArtifactRecord;
+  /** The record `copyOf` names. */
+  readonly original?: StoredArtifactRecord;
+}
+
+interface PublicCopyPlan {
+  readonly writes: readonly StoredArtifactRecord[];
+  readonly deleteId?: string;
+  readonly record: StoredArtifactRecord;
+}
+
+/** `owner`'s records after the plan's deletion, which its cap counts. */
+function countAfter(
+  plan: PublicCopyPlan,
+  own: StoredArtifactRecord | undefined,
+  ownerKey: string,
+  count: number,
+): number {
+  return plan.deleteId !== undefined && own?.usedBy.includes(ownerKey)
+    ? count - 1
+    : count;
+}
+
+function planPublicCopy(
+  params: UpsertArtifactParams,
+  { holders, own, original }: PublicCopyRecords,
+): PublicCopyPlan {
+  const { input, owner } = params;
+  const nowIso = params.now.toISOString();
+  if (input.copyOf === undefined) {
+    const released = releasedCopies(params, holders, own?.id ?? '');
+    if (own !== undefined) assertRunMayUpdate(params, own);
+    const unlisted =
+      own === undefined
+        ? undefined
+        : { ...own, publicCopy: null, updatedAt: nowIso };
+    const record = released[0] ?? unlisted;
+    if (record === undefined) {
+      throw new ArtifactNotFoundError(
+        `No artifact records the public item ${input.externalId}`,
+      );
+    }
+    return {
+      writes: unlisted === undefined ? released : [...released, unlisted],
+      record,
+    };
+  }
+  // The schema requires `viewerUrl` with `copyOf`.
+  if (original === undefined || input.viewerUrl === undefined) {
+    throw new ArtifactNotFoundError(
+      `No artifact is registered as ${input.copyOf.uri}`,
+    );
+  }
+  assertRunMayUpdate(params, original);
+  if (own !== undefined) assertRunMayUpdate(params, own);
+  const record: StoredArtifactRecord = {
+    ...original,
+    publicCopy: {
+      name: input.externalId,
+      url: input.viewerUrl,
+      // A version published during the upload is not in the copy.
+      revision: Math.min(input.copyOf.revision, original.revision),
+    },
+    usedBy: addUsedBy(original.usedBy, owner, ownerIdentityKey(original.owner)),
+    updatedAt: nowIso,
+  };
+  assertRecordSize(record);
+  return {
+    writes: [...releasedCopies(params, holders, record.id), record],
+    ...(own && { deleteId: own.id }),
+    record,
+  };
+}
+
+function buildRecord(
+  params: UpsertArtifactParams,
+  existing: StoredArtifactRecord | undefined,
+): { record: StoredArtifactRecord; unchanged: boolean } {
+  const caller = params.owner;
+  const callerKey = ownerIdentityKey(caller);
+  if (existing !== undefined) assertRunMayUpdate(params, existing);
+  const nowIso = params.now.toISOString();
+  let record: StoredArtifactRecord;
+  if (existing !== undefined && params.input.source === 'hook-passive') {
+    record = {
+      ...existing,
+      usedBy: addUsedBy(
+        existing.usedBy,
+        caller,
+        ownerIdentityKey(existing.owner),
+      ),
+    };
+  } else {
+    const fields = registeredFields(params.input, existing);
+    const revision =
+      existing === undefined
+        ? 1
+        : fields.contentSha256 !== undefined &&
+            fields.contentSha256 !== existing.contentSha256
+          ? existing.revision + 1
+          : existing.revision;
+    record = stripUndefined({
+      ...fields,
+      id: artifactRecordId(fields.uri),
+      // Fixed once set, so a caller cannot point a handoff at another watch.
+      watchKey: existing?.watchKey ?? storedWatchKey(fields.watchKey),
+      feedbackAt: existing?.feedbackAt,
+      repliedAt: publishedNewVersion(params.input, existing)
+        ? later(existing?.repliedAt, nowIso)
+        : existing?.repliedAt,
+      revision,
+      files: fields.files.map((entry) => stripUndefined({ ...entry })),
+      owner: caller,
+      usedBy: addUsedBy(existing?.usedBy ?? [], caller, callerKey),
+      jobOccurrence: caller.kind === 'work' ? caller.jobOccurrence : undefined,
+      // Fixed at creation, even when absent: a later caller never widens who
+      // can read the retained files.
+      repository:
+        existing === undefined ? params.repository : existing.repository,
+      // A publish of the public item itself makes it public again.
+      publicCopy: isPublicPublish(params.input)
+        ? undefined
+        : existing?.publicCopy,
+      createdAt: existing?.createdAt ?? nowIso,
+      updatedAt: existing?.updatedAt ?? nowIso,
+    });
+  }
+  if (existing !== undefined && isDeepStrictEqual(record, existing)) {
+    return { record: existing, unchanged: true };
+  }
+  // A passive capture changes only `usedBy`, so it never reorders lists.
+  if (existing === undefined || params.input.source !== 'hook-passive') {
+    record = { ...record, updatedAt: nowIso };
+  }
+
+  assertRecordSize(record);
   return { record, unchanged: false };
+}
+
+function newestFirst(
+  records: StoredArtifactRecord[],
+  limit: number | undefined,
+): StoredArtifactRecord[] {
+  return records
+    .sort(
+      (a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
+    )
+    .slice(0, clampLimit(limit));
+}
+
+/** A publish that creates the artifact or changes its content, or a register
+ * that changes a stored revision. A write that sends no hash or revision shows
+ * no new version, and neither does a passive capture. */
+function publishedNewVersion(
+  input: ArtifactUpsertInput,
+  existing: ArtifactRecord | undefined,
+): boolean {
+  const { source, contentSha256, remoteRevision } = input;
+  if (source === 'hook-passive') return false;
+  if (existing === undefined) return source === 'cli';
+  // The CLI's `--revision` is a string; an adapter's revision may be a number.
+  const revisionDiffers =
+    remoteRevision !== undefined &&
+    String(remoteRevision) !== String(existing.remoteRevision);
+  // A register's first revision is only recorded.
+  if (source === 'register') {
+    return existing.remoteRevision !== undefined && revisionDiffers;
+  }
+  return (
+    (contentSha256 !== undefined && contentSha256 !== existing.contentSha256) ||
+    revisionDiffers
+  );
+}
+
+function later(current: string | undefined, at: string): string {
+  return current !== undefined && current > at ? current : at;
 }
 
 export class FirestoreArtifactStore implements ArtifactStore {
@@ -167,229 +463,279 @@ export class FirestoreArtifactStore implements ArtifactStore {
     return this.firestore().collection(ARTIFACTS_COLLECTION);
   }
 
-  private ownerQuery(owner: ArtifactOwner) {
-    switch (owner.kind) {
-      case 'session':
-        return this.collection()
-          .where('owner.kind', '==', 'session')
-          .where('owner.host', '==', owner.host.toLowerCase())
-          .where('owner.sessionId', '==', owner.sessionId);
-      case 'work':
-        return this.collection()
-          .where('owner.kind', '==', 'work')
-          .where('owner.workId', '==', owner.workId);
-      case 'github':
-        return this.collection()
-          .where('owner.kind', '==', 'github')
-          .where('owner.repo', '==', owner.repo.toLowerCase())
-          .where('owner.issue', '==', owner.issue);
-    }
+  private usedByQuery(key: string) {
+    return this.collection().where('usedBy', 'array-contains', key);
   }
 
-  async upsert(params: UpsertArtifactParams): Promise<ArtifactRecord> {
-    const owner = normalizeOwner(params.owner);
-    const id = artifactRecordId(owner, params.input.uri);
-    const ref = this.collection().doc(id);
-    const cap = ownerCap(owner);
+  private copyHoldersQuery(name: string) {
+    return this.collection().where('publicCopy.name', '==', name);
+  }
 
+  private async upsertPublicCopy(
+    params: UpsertArtifactParams,
+  ): Promise<UpsertArtifactResult> {
+    const { input, owner } = params;
+    const ownerKey = ownerIdentityKey(owner);
+    const collection = this.collection();
     return this.firestore().runTransaction(async (tx) => {
-      const existingSnap = await tx.get(ref);
-      const existing = existingSnap.exists
-        ? (existingSnap.data() as ArtifactRecord)
-        : undefined;
-
-      if (existing === undefined) {
-        const countSnap = await tx.get(this.ownerQuery(owner).count());
-        if (countSnap.data().count >= cap) {
-          throw new ArtifactLimitError(
-            `Artifact limit (${cap}) reached for ${ownerIdentityKey(owner)}`,
-          );
-        }
+      const read = async (uri: string | undefined) => {
+        if (uri === undefined) return undefined;
+        const snap = await tx.get(collection.doc(artifactRecordId(uri)));
+        return snap.exists ? (snap.data() as StoredArtifactRecord) : undefined;
+      };
+      const held = await tx.get(this.copyHoldersQuery(input.externalId));
+      const records = {
+        holders: held.docs.map((doc) => doc.data() as StoredArtifactRecord),
+        own: await read(input.uri),
+        original: await read(input.copyOf?.uri),
+      };
+      const plan = planPublicCopy(params, records);
+      if (
+        records.original !== undefined &&
+        !records.original.usedBy.includes(ownerKey)
+      ) {
+        const counted = await tx.get(this.usedByQuery(ownerKey).count());
+        assertUnderCap(
+          owner,
+          countAfter(plan, records.own, ownerKey, counted.data().count),
+        );
       }
-
-      const { record, unchanged } = buildRecord({ ...params, owner }, existing);
-      if (!unchanged) {
-        tx.set(ref, record);
+      for (const record of plan.writes) {
+        tx.set(collection.doc(record.id), record);
       }
-      return record;
+      if (plan.deleteId) tx.delete(collection.doc(plan.deleteId));
+      return { record: plan.record };
     });
   }
 
-  async get(id: string): Promise<ArtifactRecord | undefined> {
+  async upsert(params: UpsertArtifactParams): Promise<UpsertArtifactResult> {
+    const owner = normalizeOwner(params.owner);
+    const ownerKey = ownerIdentityKey(owner);
+    if (changesPublicCopy(params.input)) {
+      return this.upsertPublicCopy({ ...params, owner });
+    }
+    const ref = this.collection().doc(artifactRecordId(params.input.uri));
+    return this.firestore().runTransaction(async (tx) => {
+      const existingSnap = await tx.get(ref);
+      const existing = existingSnap.exists
+        ? (existingSnap.data() as StoredArtifactRecord)
+        : undefined;
+      const { record, unchanged } = buildRecord({ ...params, owner }, existing);
+      if (!existing?.usedBy.includes(ownerKey)) {
+        const counted = await tx.get(this.usedByQuery(ownerKey).count());
+        assertUnderCap(owner, counted.data().count);
+      }
+      const released = isPublicPublish(params.input)
+        ? releasedCopies(
+            { ...params, owner },
+            (
+              await tx.get(this.copyHoldersQuery(params.input.externalId))
+            ).docs.map((doc) => doc.data() as StoredArtifactRecord),
+            record.id,
+          )
+        : [];
+      if (!unchanged) {
+        tx.set(ref, record);
+      }
+      for (const holder of released) {
+        tx.set(this.collection().doc(holder.id), holder);
+      }
+      return { record, priorWatchKey: existing?.watchKey };
+    });
+  }
+
+  async get(id: string): Promise<StoredArtifactRecord | undefined> {
     const snap = await this.collection().doc(id).get();
-    return snap.exists ? (snap.data() as ArtifactRecord) : undefined;
+    return snap.exists ? (snap.data() as StoredArtifactRecord) : undefined;
   }
 
-  async listBySession(
-    host: string,
-    sessionId: string,
+  async listUsedBy(key: string, limit?: number): Promise<ArtifactSummary[]> {
+    return (await this.recordsUsedBy(key, limit)).map(toArtifactSummary);
+  }
+
+  async recordsUsedBy(
+    key: string,
     limit?: number,
-  ): Promise<ArtifactSummary[]> {
-    const snap = await this.collection()
-      .where('owner.kind', '==', 'session')
-      .where('owner.host', '==', host.toLowerCase())
-      .where('owner.sessionId', '==', sessionId)
-      .orderBy('updatedAt', 'desc')
-      .limit(clampLimit(limit))
-      .get();
-    return snap.docs.map((doc) =>
-      toArtifactSummary(doc.data() as ArtifactRecord),
+  ): Promise<StoredArtifactRecord[]> {
+    // The per-owner caps bound the result, so it is sorted here and needs no
+    // composite index.
+    const snap = await this.usedByQuery(key).get();
+    return newestFirst(
+      snap.docs.map((doc) => doc.data() as StoredArtifactRecord),
+      limit,
     );
   }
 
-  async listByWork(workId: string, limit?: number): Promise<ArtifactSummary[]> {
-    const snap = await this.collection()
-      .where('owner.kind', '==', 'work')
-      .where('owner.workId', '==', workId)
-      .orderBy('updatedAt', 'desc')
-      .limit(clampLimit(limit))
-      .get();
-    return snap.docs.map((doc) =>
-      toArtifactSummary(doc.data() as ArtifactRecord),
-    );
+  async listAll(): Promise<StoredArtifactRecord[]> {
+    const snap = await this.collection().get();
+    return snap.docs.map((doc) => doc.data() as StoredArtifactRecord);
   }
 
-  async listByJobOccurrence(
-    jobOccurrence: string,
-    limit?: number,
-  ): Promise<ArtifactSummary[]> {
-    const snap = await this.collection()
-      .where('jobOccurrence', '==', jobOccurrence)
-      .orderBy('updatedAt', 'desc')
-      .limit(clampLimit(limit))
-      .get();
-    return snap.docs.map((doc) =>
-      toArtifactSummary(doc.data() as ArtifactRecord),
-    );
+  async markActivity(
+    watchKey: string,
+    mark: keyof ArtifactMarks,
+    at: string,
+  ): Promise<void> {
+    await this.firestore().runTransaction(async (tx) => {
+      // The key itself, then every longer spelling an address can take.
+      const queries = [
+        this.collection().where('watchKey', '==', watchKey),
+        ...WATCH_ADDRESS_PREFIXES.map((prefix) =>
+          this.collection()
+            .where('watchKey', '>=', prefix)
+            .where('watchKey', '<', `${prefix}\uf8ff`),
+        ),
+      ];
+      const found = await Promise.all(queries.map((query) => tx.get(query)));
+      for (const doc of found.flatMap((snapshot) => snapshot.docs)) {
+        const data = doc.data() as StoredArtifactRecord;
+        const current = data[mark];
+        if (
+          watches(data, watchKey) &&
+          (current === undefined || current < at)
+        ) {
+          tx.update(doc.ref, { [mark]: at });
+        }
+      }
+    });
   }
 
-  async listByGithubAnchor(
-    repo: string,
-    issue: number,
-    limit?: number,
-  ): Promise<ArtifactSummary[]> {
-    // Equality-only filter sorted in memory so no extra composite index is
-    // needed until high-volume GitHub-anchor queries require one.
-    const snap = await this.collection()
-      .where('owner.kind', '==', 'github')
-      .where('owner.repo', '==', repo.toLowerCase())
-      .where('owner.issue', '==', issue)
-      .get();
-    return snap.docs
-      .map((doc) => toArtifactSummary(doc.data() as ArtifactRecord))
-      .sort(
-        (a, b) =>
-          b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
-      )
-      .slice(0, clampLimit(limit));
+  async listOwnedBy(holder: WatchHolder): Promise<OwnedArtifact[]> {
+    const snap = await (
+      holder.kind === 'session'
+        ? this.collection().where('owner.sessionId', '==', holder.sessionId)
+        : this.collection().where('owner.workId', '==', holder.workId)
+    ).get();
+    return snap.docs.map((doc) => doc.data() as ArtifactRecord);
   }
 }
 
 export class MemoryArtifactStore implements ArtifactStore {
-  readonly documents = new Map<string, ArtifactRecord>();
+  readonly documents = new Map<string, StoredArtifactRecord>();
 
-  async upsert(params: UpsertArtifactParams): Promise<ArtifactRecord> {
+  private usedByRecords(key: string): StoredArtifactRecord[] {
+    return [...this.documents.values()].filter((doc) =>
+      doc.usedBy.includes(key),
+    );
+  }
+
+  private copyHolders(name: string): StoredArtifactRecord[] {
+    return [...this.documents.values()].filter(
+      (doc) => doc.publicCopy?.name === name,
+    );
+  }
+
+  async upsert(params: UpsertArtifactParams): Promise<UpsertArtifactResult> {
     const owner = normalizeOwner(params.owner);
-    const id = artifactRecordId(owner, params.input.uri);
+    const ownerKey = ownerIdentityKey(owner);
+    const { input } = params;
+    const id = artifactRecordId(input.uri);
     const existing = this.documents.get(id);
-    if (existing === undefined) {
-      const key = ownerIdentityKey(owner);
-      const count = [...this.documents.values()].filter(
-        (doc) => ownerIdentityKey(doc.owner) === key,
-      ).length;
-      const cap = ownerCap(owner);
-      if (count >= cap) {
-        throw new ArtifactLimitError(
-          `Artifact limit (${cap}) reached for ${key}`,
+    if (changesPublicCopy(input)) {
+      const original =
+        input.copyOf === undefined
+          ? undefined
+          : this.documents.get(artifactRecordId(input.copyOf.uri));
+      const plan = planPublicCopy(
+        { ...params, owner },
+        {
+          holders: this.copyHolders(input.externalId),
+          own: existing,
+          original,
+        },
+      );
+      if (original !== undefined && !original.usedBy.includes(ownerKey)) {
+        assertUnderCap(
+          owner,
+          countAfter(
+            plan,
+            existing,
+            ownerKey,
+            this.usedByRecords(ownerKey).length,
+          ),
         );
       }
+      for (const record of plan.writes) {
+        this.documents.set(record.id, structuredClone(record));
+      }
+      if (plan.deleteId) this.documents.delete(plan.deleteId);
+      return { record: structuredClone(plan.record) };
     }
     const { record, unchanged } = buildRecord({ ...params, owner }, existing);
+    if (!existing?.usedBy.includes(ownerKey)) {
+      assertUnderCap(owner, this.usedByRecords(ownerKey).length);
+    }
+    const released = isPublicPublish(input)
+      ? releasedCopies(
+          { ...params, owner },
+          this.copyHolders(input.externalId),
+          record.id,
+        )
+      : [];
     if (!unchanged) {
       this.documents.set(id, structuredClone(record));
     }
-    return structuredClone(record);
+    for (const holder of released) {
+      this.documents.set(holder.id, holder);
+    }
+    return {
+      record: structuredClone(record),
+      priorWatchKey: existing?.watchKey,
+    };
   }
 
-  async get(id: string): Promise<ArtifactRecord | undefined> {
+  async get(id: string): Promise<StoredArtifactRecord | undefined> {
     const found = this.documents.get(id);
     return found === undefined ? undefined : structuredClone(found);
   }
 
-  private sortAndSlice(
-    records: ArtifactRecord[],
-    limit?: number,
-  ): ArtifactSummary[] {
-    return records
-      .sort(
-        (a, b) =>
-          b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
-      )
-      .slice(0, clampLimit(limit))
-      .map((record) => toArtifactSummary(structuredClone(record)));
+  async listUsedBy(key: string, limit?: number): Promise<ArtifactSummary[]> {
+    return (await this.recordsUsedBy(key, limit)).map(toArtifactSummary);
   }
 
-  async listBySession(
-    host: string,
-    sessionId: string,
+  async recordsUsedBy(
+    key: string,
     limit?: number,
-  ): Promise<ArtifactSummary[]> {
-    const lowerHost = host.toLowerCase();
-    return this.sortAndSlice(
-      [...this.documents.values()].filter(
-        (doc) =>
-          doc.owner.kind === 'session' &&
-          doc.owner.host === lowerHost &&
-          doc.owner.sessionId === sessionId,
-      ),
-      limit,
-    );
+  ): Promise<StoredArtifactRecord[]> {
+    return newestFirst(structuredClone(this.usedByRecords(key)), limit);
   }
 
-  async listByWork(workId: string, limit?: number): Promise<ArtifactSummary[]> {
-    return this.sortAndSlice(
-      [...this.documents.values()].filter(
-        (doc) => doc.owner.kind === 'work' && doc.owner.workId === workId,
-      ),
-      limit,
-    );
+  async listAll(): Promise<StoredArtifactRecord[]> {
+    return structuredClone([...this.documents.values()]);
   }
 
-  async listByJobOccurrence(
-    jobOccurrence: string,
-    limit?: number,
-  ): Promise<ArtifactSummary[]> {
-    return this.sortAndSlice(
-      [...this.documents.values()].filter(
-        (doc) => doc.jobOccurrence === jobOccurrence,
-      ),
-      limit,
-    );
+  async markActivity(
+    watchKey: string,
+    mark: keyof ArtifactMarks,
+    at: string,
+  ): Promise<void> {
+    for (const [id, record] of this.documents) {
+      const current = record[mark];
+      if (!watches(record, watchKey)) continue;
+      if (current === undefined || current < at) {
+        this.documents.set(id, { ...record, [mark]: at });
+      }
+    }
   }
 
-  async listByGithubAnchor(
-    repo: string,
-    issue: number,
-    limit?: number,
-  ): Promise<ArtifactSummary[]> {
-    const lowerRepo = repo.toLowerCase();
-    return this.sortAndSlice(
-      [...this.documents.values()].filter(
-        (doc) =>
-          doc.owner.kind === 'github' &&
-          doc.owner.repo === lowerRepo &&
-          doc.owner.issue === issue,
+  async listOwnedBy(holder: WatchHolder): Promise<OwnedArtifact[]> {
+    return structuredClone(
+      [...this.documents.values()].filter(({ owner }) =>
+        holder.kind === 'session'
+          ? owner.kind === 'session' && owner.sessionId === holder.sessionId
+          : owner.kind === 'work' && owner.workId === holder.workId,
       ),
-      limit,
     );
   }
 }
 
 let firestore: Firestore | undefined;
+export function artifactsFirestore(): Firestore {
+  return (firestore ??= new Firestore({
+    projectId: required('PROJECT_ID'),
+    databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
+  }));
+}
 export const artifactStore: ArtifactStore = new FirestoreArtifactStore(
-  () =>
-    (firestore ??= new Firestore({
-      projectId: required('PROJECT_ID'),
-      databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
-    })),
+  artifactsFirestore,
 );

@@ -14,20 +14,21 @@ succeeds. Never echo a secret value into terminal output, chat, or shell
 history — move values with pipes, `read -rs`, or files created under
 `umask 077`, and delete temporaries when done.
 
-| Credential                | Consumed by                                                                                                                                                                                                                                   | Canonical home                                                                           | Mintable by                           |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Console QueueExecutor (run time)                                                                                                                                                                                                              | Secret Manager `CLAUDE_CODE_OAUTH_TOKEN` (project `agent-lcars`)                         | maintainer only (browser OAuth)       |
-| Codex `auth.json` lineage | Console QueueExecutor (run time)                                                                                                                                                                                                              | GCS `gs://agent-lcars-codex-auth/jlapenna/agent-lcars/auth.json`, one LCARS-owned object | maintainer only (`codex login`)       |
-| Claude quota login        | Console review admission (usage read only, never inference)                                                                                                                                                                                   | GCS `gs://agent-lcars-codex-auth/claude/quota-login.json`, one LCARS-owned object        | maintainer only (`claude auth login`) |
-| `OPENCODE_LLM_API_KEY`    | Console QueueExecutor (run time)                                                                                                                                                                                                              | age store + homelab vault (`lcars-runner-credentials`)                                   | anyone with the LiteLLM master key    |
-| `antigravity-oauth-token` | Console QueueExecutor (run time)                                                                                                                                                                                                              | homelab vault `agent_lcars_antigravity_oauth_token` (`lcars-runner-credentials`)         | maintainer only (`agy auth login`)    |
-| `hindsight-api-token`     | Console QueueExecutor (run time, per-repo `agent-lcars::<repo>` memory)                                                                                                                                                                       | homelab vault `hindsight_api_token` + age store `HINDSIGHT_API_TOKEN`                    | maintainer (homelab secrets)          |
-| `AGENT_LCARS_PRIVATE_KEY` | every pipeline's token mint; console                                                                                                                                                                                                          | Secret Manager `AGENT_LCARS_APP_PRIVATE_KEY` (project `agent-lcars`)                     | maintainer (App settings UI)          |
-| Autoscaler App key        | runner registration (homelab autoscaler)                                                                                                                                                                                                      | homelab vault `github_autoscaler_lcars_app_private_key`                                  | maintainer (App settings UI)          |
-| Actions exporter key      | github-actions-exporter (homelab) Pub/Sub subscriber                                                                                                                                                                                          | homelab vault `github_actions_exporter_key_json`                                         | maintainer (`gcloud` keys create)     |
-| Agent event delivery keys | `lcars events agent` on provisioned hosts (`homelab`, `laforge`, `laptop`, `pike`, `worf`; currently key-allowlisted for `laforge`, `pike` and `worf` in `tools/iam-contract/model.json`): Pub/Sub subscriber and `events.deliver` Work grant | homelab vault `agent_events_<host>_key_json`                                             | maintainer (`gcloud` keys create)     |
-| `work-reader` ID token    | interactive sessions' authorized Work CLI operations (Console Work API)                                                                                                                                                                       | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
-| `claw-operator` ID token  | interactive claw admission (`POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`, cancel)                                                                                                                                               | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
+| Credential                | Consumed by                                                                                                                                                                                                                                                 | Canonical home                                                                           | Mintable by                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Console QueueExecutor (run time)                                                                                                                                                                                                                            | Secret Manager `CLAUDE_CODE_OAUTH_TOKEN` (project `agent-lcars`)                         | maintainer only (browser OAuth)       |
+| Codex `auth.json` lineage | Console QueueExecutor (run time)                                                                                                                                                                                                                            | GCS `gs://agent-lcars-codex-auth/jlapenna/agent-lcars/auth.json`, one LCARS-owned object | maintainer only (`codex login`)       |
+| Claude quota login        | Console review admission (usage read only, never inference)                                                                                                                                                                                                 | GCS `gs://agent-lcars-codex-auth/claude/quota-login.json`, one LCARS-owned object        | maintainer only (`claude auth login`) |
+| `OPENCODE_LLM_API_KEY`    | Console QueueExecutor (run time)                                                                                                                                                                                                                            | age store + homelab vault (`lcars-runner-credentials`)                                   | anyone with the LiteLLM master key    |
+| `antigravity-oauth-token` | Console QueueExecutor (run time)                                                                                                                                                                                                                            | homelab vault `agent_lcars_antigravity_oauth_token` (`lcars-runner-credentials`)         | maintainer only (`agy auth login`)    |
+| `hindsight-api-token`     | Console QueueExecutor (run time, per-repo `agent-lcars::<repo>` memory)                                                                                                                                                                                     | homelab vault `hindsight_api_token` + age store `HINDSIGHT_API_TOKEN`                    | maintainer (homelab secrets)          |
+| `AGENT_LCARS_PRIVATE_KEY` | every pipeline's token mint; console                                                                                                                                                                                                                        | Secret Manager `AGENT_LCARS_APP_PRIVATE_KEY` (project `agent-lcars`)                     | maintainer (App settings UI)          |
+| Autoscaler App key        | runner registration (homelab autoscaler)                                                                                                                                                                                                                    | homelab vault `github_autoscaler_lcars_app_private_key`                                  | maintainer (App settings UI)          |
+| Actions exporter key      | github-actions-exporter (homelab) Pub/Sub subscriber                                                                                                                                                                                                        | homelab vault `github_actions_exporter_key_json`                                         | maintainer (`gcloud` keys create)     |
+| Agent event delivery keys | `lcars events agent` on provisioned hosts (`homelab`, `laforge`, `laptop`, `pike`, `worf`; each key-allowlisted in `tools/iam-contract/model.json`): Pub/Sub subscriber, `events.deliver` Work grant, and upload to the host's own `session-archive` folder | homelab vault `agent_events_<host>_key_json`                                             | maintainer (`gcloud` keys create)     |
+| OpenClaw archive key      | the OpenClaw account's archiver on worf (key-allowlisted in `tools/iam-contract/model.json`): upload to `hosts/worf-openclaw/` in `session-archive`, and nothing else                                                                                       | homelab vault `archive_worf_openclaw_key_json`                                           | maintainer (`gcloud` keys create)     |
+| `work-reader` ID token    | interactive sessions' authorized Work CLI operations (Console Work API)                                                                                                                                                                                     | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
+| `claw-operator` ID token  | interactive claw admission (`POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`, cancel)                                                                                                                                                             | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
 
 Three GitHub Apps serve separate roles:
 
@@ -269,6 +270,48 @@ LCARS_SERVICE_ACCOUNT=claw-operator@agent-lcars.iam.gserviceaccount.com \
     --impersonate-service-account=claw-operator@agent-lcars.iam.gserviceaccount.com \
     --audiences=agent-lcars-work --include-email)
 ```
+
+## `host-telemetry` and `telemetry-writer` (session telemetry)
+
+Two accounts write session telemetry, each with one user-managed key
+(allowlisted in
+[`tools/iam-contract/model.json`](../tools/iam-contract/model.json)):
+
+|                  | `host-telemetry`                                                                         | `telemetry-writer`                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Used by          | Hooks and transcript sharing on enrolled workstations                                    | The Homelab QueueExecutor and its runner pods                                       |
+| Canonical source | Homegit secret `AGENT_TELEMETRY_WRITER_KEY_JSON_B64` (base64 of the key JSON)            | Homelab vault `agent_lcars_writer_key_json`                                         |
+| Delivery         | `homegit publish`, which installs `~/.config/agent-lcars/writer-key.json` on every host  | Homelab's fleet reconciler                                                          |
+| Other copies     | None                                                                                     | Secret Manager `AGENT_TELEMETRY_WRITER_KEY_JSON`                                    |
+| Authority        | Session entries and consented seven-day copies. No Work grant and no runner transcripts. | Session entries, runner transcripts, and the `svc:telemetry-writer` `work.executor` |
+
+Never install the `telemetry-writer` key on a workstation: it can claim and
+finish jobs. Minting either key needs permission to create keys on the account
+(`roles/iam.serviceAccountKeyAdmin` or project owner), which only the
+maintainer holds.
+
+To rotate the workstation key, mint a new one and store it without writing it
+to a file, then commit and publish as homegit describes:
+
+```bash
+gcloud iam service-accounts keys create /dev/stdout \
+  --iam-account=host-telemetry@agent-lcars.iam.gserviceaccount.com \
+  | base64 -w0 | secrets set --capture AGENT_TELEMETRY_WRITER_KEY_JSON_B64
+```
+
+To rotate the runner key, pipe a new `telemetry-writer` key into
+`./bin/manage-secrets.sh set agent_lcars_writer_key_json` in a Homelab feature
+worktree, and add it as a new Secret Manager version. Runner pods keep the key
+they started with.
+
+The events agent loads the workstation key once, when it starts, and shares
+transcripts with it. After the new key file is on a host, restart the agent
+there (`systemctl --user restart lcars-events-agent`), or its sharing fails
+from the moment the old key is deleted.
+
+For both, delete the old key with `gcloud iam service-accounts keys delete`
+only after every host or pod has moved. A compromised key is the exception:
+delete it at once and accept the gap in telemetry.
 
 ## `claw-homelab-ops` (claw zone executor)
 

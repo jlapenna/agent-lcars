@@ -135,6 +135,11 @@ Scope control rules by **position**, not by component class. The header's
 utility slot is fed by different components on different routes; a rule keyed
 on where a control is cannot be missed by the next component that lands there.
 
+The header's utility slot is one row of equal blocks. Its commands and the
+identity avatar share one height: `--lcars-control-h` from 64em, where the
+icon-only menu trigger and the avatar are squares of that size, and
+`--lcars-target-min` below 64em.
+
 ### 5. One elbow
 
 The elbow — a broad rail turning through a concentric quarter-circle into a
@@ -152,7 +157,8 @@ the leading edge (`.lcars-rail-head` and `.lcars-rail-body`, rendered by
 arm. It is still one elbow; it encloses the workspace from the side as well as
 from above. The rail's blocks carry the fleet readouts (fleet online, queue
 depth, tokens and merges over the last day, the date) and the header carries
-the live status and identity; all come from `/api/console/shell-readouts`,
+the live status and identity (the initials avatar alone; the login is the
+avatar's accessible name and tooltip, and Settings shows it with the grant list); all come from `/api/console/shell-readouts`,
 and a figure that could not be read shows as `—`, never as zero.
 
 For the same reason the theme sets `defaultRadius: 0`. Buttons, inputs, tags,
@@ -166,14 +172,46 @@ What each destination shows, and where a thing can be opened, is owned by
 [`docs/console-information-architecture.md`](../docs/console-information-architecture.md).
 This rule covers the frame those destinations share.
 
-Work Home uses a dedicated developer frame inside the shared shell.
-Keep the single LCARS elbow, signal bands, square modules and condensed
-display type. The broad rail turns into the top arm above Work and carries
-New work, numbered task groups and repositories in place of fleet figures.
-Keep tools and Diagnostics secondary. A single column holds the action list, repository overview or
-full task thread. Reserve accent color for the next action and status.
-Use a compact elbow and horizontal task navigation on phones. Keep long conversations readable and
-actions within reach.
+Every destination, Work Home included, draws the same header, elbow rail and
+destination rail; no route replaces or restates them. Work Home's queues and
+repository choice sit in its workspace toolbar, under the shared Work
+sub-navigation. A single column holds the action list or repository overview.
+A focused task uses the workspace width: its Back link, repository and title
+share the leading edge. When the task workspace is at least 72rem wide, show
+the conversation beside a 20–24rem status panel holding the current update,
+actions, contextual starts and delivery evidence. The conversation takes the
+remaining width; constrain prose to 72ch, not the whole workspace, so code,
+tables and presentation surfaces can use the wider column.
+The conversation is one chronological column at every viewport width. Stack
+each human turn above its agent reply; never turn messages into columns to
+fill spare space.
+Keep the status panel's actions reachable while reading, without trapping a
+tall panel or covering the conversation. Below that width, put status and
+actions before the conversation in one column, with document scrolling and
+no tall sticky summary. Interactive screens and presentation surfaces keep
+the conversation column's width rather than being squeezed into the status
+panel; an interactive exchange may span the workspace before its history.
+Reserve accent color for the next action and status. Keep long conversations
+readable and actions within reach.
+
+Below 48em, fold Work's secondary pages and its queue/repository controls
+behind separate labeled disclosures. Their closed labels name the current
+page and scope. Retain the shared header's New work control. Desktop keeps
+the navigation and selectors directly visible.
+
+Human form replies show the question, chosen action and readable field
+values across Work, Full details, Inbox Recent messages and Sessions Latest,
+never the serialized answer envelope. Keep unrecognized payloads as authored
+and retain the original data under **Original reply** in Full details. Leave
+original session transcripts intact. Long tasks first
+open at their latest round; explicit links and a saved per-task reading
+position take precedence. An outstanding decision keeps its question and
+actions as the entry point. Refreshes and new rounds never force a reader to
+leave earlier history. The messages remain one chronological column.
+
+The three-line current-update preview has **Show full update** and **Show
+less** controls. Expand the text in place, including qualifications and
+missing verification. A taller expanded status panel scrolls with the page.
 
 **Work forms belong in dialogs.** Open creation, reply, follow-up and edit
 fields only on request. Keep the action that opens each dialog visible,
@@ -181,6 +219,12 @@ focus its first field and return focus to the action on dismissal. An agent's
 [interactive screen](../docs/work-interactions.md#interactive-screens) or
 [presentation surface](../docs/work-interactions.md#public-update-content) is
 the exception: it is the current exchange, so it shows in place.
+
+**New work takes the full view.** Its dialog fills the viewport at every
+width, so creation can grow without crowding the page it opened from. Title,
+close action and form share one centered reading column, and the description
+gets the height. Reply, follow-up and edit dialogs stay centered over their
+context.
 
 Every primary destination puts its content in `ConsoleWorkspace`. The frame
 owns the ground, the edge, the warning band and the toolbar band; a route
@@ -203,12 +247,12 @@ is the `message` variant with a panel spine. Anything rendering its content as b
 text on the page ground is a bug, not a simpler case: it reads as an unstyled
 fragment under an otherwise complete LCARS header.
 
-A route that admits ungranted users must not offer Work creation controls.
-`/work`, `/work/workflows` and `/work/schedules` resolve the signed-in principal's
-`work.operator` scope before enabling `New work`; admin-only routes inherit
-the production admin grant. The page helper withholds the control on every
-other route unless the page says the principal holds the scope. The modal submits through the same native Work
-procedure and grant checks as every other Work client.
+The header offers `New work` by one rule on every page: a Developer page, and a
+signed-in principal holding the `work.operator` scope. Pages do not opt in or
+out, so the header's commands match across them. Diagnostics pages never offer
+it. On a page filtered to a repository, `New work` preselects that repository.
+The modal submits through the same native Work procedure and grant checks
+as every other Work client.
 
 ## Token scales (spacing, density, type, focus, motion)
 
@@ -267,7 +311,7 @@ metadata must not squeeze each other out of the frame.
 
 The rail names the active workspace and numbers its modules from 01. A
 separate, outlined link at the trailing edge switches workspaces. Developer
-shows Work, Inbox and Sessions. Diagnostics shows Bridge, Agents, Shuttlebay
+shows Work, Inbox, Sessions and Artifacts. Diagnostics shows Bridge, Agents, Shuttlebay
 and Costs. Only Diagnostics shows runner and token blocks, including in the
 compact strip. Settings opens from the console menu. A destination with sub-pages (Work: Items, Workflows, Schedules,
 Jobs, Issue sources) opens each with one sub-navigation row above its

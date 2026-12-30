@@ -318,17 +318,16 @@ describe('lcars hook claude', () => {
       const home = tempHome();
       await run(home, 'SessionStart', START);
       const unlisted = await run(home, 'PostToolUse', {}, UNLISTED);
-      expect(unlisted.action).toBe('skipped-unlisted');
+      // Its liveness may ship; its transcript is out of scope from here on.
+      expect(unlisted.action).toBe('throttled');
       await run(home, 'PostToolUse');
       expect(scope(home)?.leftScope).toBe(true);
     });
 
-    it('marks a session that starts in an unlisted checkout, before it has any state', async () => {
+    it('marks a session that starts in an unlisted checkout, from its first event', async () => {
       const home = tempHome();
       await run(home, 'SessionStart', START, UNLISTED);
-      expect(
-        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID),
-      ).toBeUndefined();
+      expect(scope(home)).toEqual({ leftScope: true, repos: [] });
       await run(home, 'PostToolUse');
       expect(scope(home)).toEqual({ leftScope: true, repos: [] });
     });
@@ -421,8 +420,12 @@ describe('lcars hook claude', () => {
     });
   });
 
-  it('skips sessions whose repository is not allowlisted, without touching state', async () => {
+  it('reports nothing from a host that lists no repository and no workspace', async () => {
     const home = tempHome();
+    fs.writeFileSync(
+      path.join(home, '.config/agent-lcars/config.json'),
+      JSON.stringify({ repos: [] }),
+    );
     const d = deps(home, payload('PostToolUse'), {
       resolveGitRepo: async () => ({ owner: 'someone', name: 'private' }),
     });
@@ -624,46 +627,50 @@ describe('lcars hook claude', () => {
       expect(deliverables?.commitShas).toEqual([]);
     });
 
+    function expectIntroductionOnly(home: string) {
+      const events = spooledEvents(home);
+      expect(events.map((event) => event.introduces)).toEqual([true]);
+      // No directory, repository, title or usage.
+      for (const field of ['cwd', 'repo', 'title', 'model', 'lastToolCall'])
+        expect(events[0].summary).not.toHaveProperty(field);
+      expect(events[0].summary?.turns).toBe(0);
+    }
+
     it.each([
       ['no workspace is configured', [], 'p'],
       ['the cwd is a sibling sharing the root prefix', ['~/p'], 'p2'],
       ['the root is relative', ['p'], 'p'],
-    ])('skips it when %s', async (_case, workspaces, dir) => {
+    ])('only introduces it when %s', async (_case, workspaces, dir) => {
       const home = workspaceHome(workspaces);
       const d = deps(
         home,
         payload('PostToolUse', { cwd: path.join(home, dir) }),
         outsideGit,
       );
-      expect((await executeHookCommand(['claude'], d)).action).toBe(
-        'skipped-unlisted',
-      );
-      expect(spooledEvents(home)).toEqual([]);
+      expect((await executeHookCommand(['claude'], d)).action).toBe('spooled');
+      expectIntroductionOnly(home);
     });
 
-    it('keeps an unresolvable checkout under a workspace root private', async () => {
+    it('only introduces a session in an unresolvable checkout under a workspace root', async () => {
       const home = workspaceHome(['~']);
       const d = deps(
         home,
         payload('PostToolUse', { cwd: path.join(home, 'p/local-only') }),
         { resolveGitRepo: async () => undefined },
       );
-      expect((await executeHookCommand(['claude'], d)).action).toBe(
-        'skipped-unlisted',
-      );
-      expect(spooledEvents(home)).toEqual([]);
+      expect((await executeHookCommand(['claude'], d)).action).toBe('spooled');
+      expectIntroductionOnly(home);
     });
 
-    it('keeps an unlisted repository under a workspace root private', async () => {
+    it('only introduces a session in an unlisted repository under a workspace root', async () => {
       const home = workspaceHome(['~']);
       const d = deps(
         home,
         payload('PostToolUse', { cwd: path.join(home, 'p/private') }),
         { resolveGitRepo: async () => ({ owner: 'someone', name: 'private' }) },
       );
-      expect((await executeHookCommand(['claude'], d)).action).toBe(
-        'skipped-unlisted',
-      );
+      expect((await executeHookCommand(['claude'], d)).action).toBe('spooled');
+      expectIntroductionOnly(home);
     });
   });
 
@@ -1277,11 +1284,12 @@ describe('lcars hook opencode', () => {
       const d = deps(
         home,
         opencodePayload('Stop', { transcript_path: snapshot, cwd }),
-        // An unlisted repo exits before the transcript is read.
+        // From an unlisted repo the transcript is never read.
         cwd ? {} : { resolveGitRepo: async () => undefined },
       );
       const result = await executeHookCommand(['opencode'], d);
-      expect(result.action).toBe(cwd ? 'spooled' : 'skipped-unlisted');
+      expect(result.action).toBe('spooled');
+      expect(spooledEvents(home)[0].introduces).toBe(cwd ? undefined : true);
       expect(fs.existsSync(scratch)).toBe(false);
     }
   });
@@ -2444,8 +2452,7 @@ describe('blocked sessions and failed stops', () => {
     for (const [second, event] of [
       ['01', 'PermissionRequest'],
       ['02', 'Elicitation'],
-      ['03', 'ElicitationResult'],
-      ['04', 'StopFailure'],
+      ['04', 'ElicitationResult'],
     ] as const)
       expect(
         (await run(home, `12:00:${second}`, event, {}, 'claude', 'someone'))
@@ -2468,6 +2475,133 @@ describe('blocked sessions and failed stops', () => {
     await run(home, '12:00:08', 'PermissionRequest');
     expect(kinds(home).at(-1)).toBe('blocked');
     expect(state()?.outsideAt).toBeUndefined();
+  });
+
+  it('keeps a session alive from an unlisted checkout, and says nothing about it', async () => {
+    const home = tempHome();
+    const state = () =>
+      readHookSessionState(path.join(home, STATE_DIR), SESSION_ID);
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    const secret = { cwd: '/home/someone/private-checkout', prompt: 'secret' };
+    for (const [at, event, extra] of [
+      ['12:01:00', 'PostToolUse', secret],
+      ['12:02:00', 'UserPromptSubmit', secret],
+      ['12:03:00', 'StopFailure', { ...secret, error: 'rate_limit' }],
+      ['12:04:00', 'Stop', secret],
+      ['12:05:00', 'SessionEnd', secret],
+    ] as const)
+      expect(
+        (await run(home, at, event, extra, 'claude', 'someone')).action,
+      ).toBe('spooled');
+    expect(kinds(home)).toEqual([
+      'prompt',
+      'tool',
+      'prompt',
+      'stop',
+      'stop',
+      'end',
+    ]);
+    for (const event of spooledEvents(home).slice(1)) {
+      expect(event.introduces).toBe(event.kind === 'end' ? undefined : true);
+      expect(event.summary?.turns ?? 0).toBe(0);
+      expect(event.blocked).toBeUndefined();
+      expect(event.stopFailure).toBeUndefined();
+      expect(JSON.stringify(event)).not.toMatch(/private|someone|secret/u);
+    }
+    expect(state()?.outsideAt).toBe('2026-10-10T12:05:00.000Z');
+  });
+
+  it('keeps the end when a failure from an unlisted checkout is recorded after it', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    await run(home, '12:01:00', 'SessionEnd', {}, 'claude', 'someone');
+    await run(
+      home,
+      '12:01:00',
+      'StopFailure',
+      { error: 'rate_limit' },
+      'claude',
+      'someone',
+    );
+    expect(kinds(home).at(-1)).toBe('end');
+    expect(kinds(home)).not.toContain('stop');
+    for (const event of spooledEvents(home))
+      expect(event.stopFailure).toBeUndefined();
+  });
+
+  it.each(['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop'] as const)(
+    'introduces a session that starts in an unlisted checkout by its %s, and says nothing else',
+    async (event) => {
+      const home = tempHome();
+      const secret = {
+        cwd: '/home/someone/private-checkout',
+        prompt: 'secret',
+        model: 'secret-model',
+      };
+      await run(home, '12:00:00', event, secret, 'claude', 'someone');
+      await run(home, '12:01:00', 'Stop', secret, 'claude', 'someone');
+      const [first, second, ...rest] = spooledEvents(home);
+      expect(rest).toEqual([]);
+      expect(first.introduces).toBe(true);
+      expect(first.summary).toEqual({
+        sessionId: SESSION_ID,
+        source: 'cli',
+        agent: 'claude-code',
+        host: 'laforge',
+        startedAt: '2026-10-10T12:00:00.000Z',
+        lastActivityAt: '2026-10-10T12:00:00.000Z',
+        turns: 0,
+        toolCallCounts: {},
+        tokens: {
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheCreationTokens: 0,
+          cacheReadTokens: 0,
+        },
+        deliverables: { prNumbers: [], commitShas: [] },
+      });
+      // The first may never arrive, so the next introduces the session too.
+      expect(second.introduces).toBe(true);
+      expect(second.summary).toEqual({
+        ...first.summary,
+        startedAt: '2026-10-10T12:01:00.000Z',
+        lastActivityAt: '2026-10-10T12:01:00.000Z',
+      });
+      expect(JSON.stringify([first, second])).not.toMatch(
+        /private|someone|secret/u,
+      );
+      expect(
+        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID)?.outsideAt,
+      ).toBe('2026-10-10T12:01:00.000Z');
+    },
+  );
+
+  it('registers a session that started outside when its first event never arrives', async () => {
+    const home = tempHome();
+    await run(home, '12:00:00', 'SessionStart', {}, 'claude', 'someone');
+    // The spool drops its oldest events when it is full.
+    fs.rmSync(spoolPath(path.join(home, STATE_DIR)));
+    await run(home, '12:01:00', 'UserPromptSubmit', {}, 'claude', 'someone');
+    const [later] = spooledEvents(home);
+    expect(
+      sessionWriteForEvent(later, undefined, later.occurredAt)?.doc,
+    ).toMatchObject({
+      sessionId: SESSION_ID,
+      source: 'cli',
+      host: 'laforge',
+      liveness: 'live',
+    });
+  });
+
+  it('introduces no session by an end, a block or a subagent from an unlisted checkout', async () => {
+    const home = tempHome();
+    for (const [event, extra] of [
+      ['SessionEnd', {}],
+      ['PermissionRequest', {}],
+      ['PostToolUse', { agent_id: 'child-a' }],
+    ] as const)
+      await run(home, '12:00:00', event, extra, 'claude', 'someone');
+    expect(spooledEvents(home)).toEqual([]);
   });
 
   it('drops a failure recorded after the next prompt', async () => {

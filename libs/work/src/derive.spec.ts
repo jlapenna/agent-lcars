@@ -263,6 +263,20 @@ describe('toItemView', () => {
     ).toBeUndefined();
   });
 
+  it('names why a retry would be refused', () => {
+    const blocked = (runs: Run[], over?: Partial<Task>) =>
+      toItemView({ workId: WORK_ID, task: task(over), runs }).retryBlocked;
+    expect(blocked([run(1, 'finished')])).toBeUndefined();
+    expect(
+      blocked([run(1, 'finished', { params: { jobOccurrence: 'a' } })]),
+    ).toBe('job');
+    expect(
+      blocked([run(1, 'finished')], {
+        delivery: { state: 'waiting' } as Task['delivery'],
+      }),
+    ).toBe('delivery');
+  });
+
   it('projects task, runs, and sessions', () => {
     const view = toItemView({
       workId: WORK_ID,

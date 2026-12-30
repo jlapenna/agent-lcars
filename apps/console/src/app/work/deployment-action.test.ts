@@ -206,11 +206,17 @@ it('keeps a newer failure over an older manual recovery', async () => {
     [{ ...run, run_number: 34, id: 106, conclusion: 'failure' }],
     [manual],
   );
-  expect((await inspectDeployment('a/console', 1)).state).toBe('Failed');
+  expect((await inspectDeployment('a/console', 1)).state).toBe(
+    'Workflow failed',
+  );
 });
 it('does not use an older success after a failed attempt', async () => {
   deployments([run, { ...run, run_number: 32, conclusion: 'failure' }]);
-  expect((await inspectDeployment('a/console', 1)).state).toBe('Failed');
+  expect(await inspectDeployment('a/console', 1)).toEqual({
+    state: 'Workflow failed',
+    sha,
+    href: run.html_url + '/attempts/2',
+  });
 });
 it('does not treat an open PR test merge SHA as delivery', async () => {
   github.pull.mockResolvedValue({

@@ -6,8 +6,7 @@ triggers:
     cron: '0 9 * * 3'
     timezone: America/Los_Angeles
 execution:
-  harness: codex
-  fallbackHarnesses: [agy, claude]
+  agent: { pool: proprietary }
   prompt: ./prompt.md
   profile: job-artifacts
   timeout: 20m

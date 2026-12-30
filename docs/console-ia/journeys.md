@@ -4,11 +4,11 @@ Part of [Console information architecture](../console-information-architecture.m
 
 ## Developer journeys
 
-Work Home is the developer workspace. The LCARS elbow frames a persistent
-rail with developer destinations and repositories. Keep automation and
-diagnostics separate. At narrow widths keep New work
-and repository choice within reach and fold secondary navigation. Use the
-shared login, role gates and account menu. Keep forms in dialogs.
+Work Home is the developer workspace. It uses the shared header and destination
+rail, then the Work sub-navigation, then a toolbar with the queues (Overview,
+Needs you, In progress, Results) and the repository choice. Keep automation and
+diagnostics separate. Use the shared login, role gates and account menu. Keep
+forms in dialogs; a quick task started on Work Home opens there.
 
 **One task from request to delivery.** Both lists open the same full-page
 conversation at `?focus=<id>`. A GitHub task uses its qualified repository
@@ -37,6 +37,13 @@ next one. Say so in the confirmation, stay on the task, and offer no new
 session, since the message joins the one at work. Other running work cannot
 receive a follow-up until it stops.
 
+**Canceling native work.** In Work, Full details, stopped cards and their
+preview, **Cancel** opens **Cancel work?**. Name the item and explain that
+stopping it keeps its conversation in Results. Opening, closing, pressing
+Escape or choosing **Keep working** makes no change. **Cancel work** sends
+one request for the displayed item and round. Disable repeat submission while
+pending, allow retry after an error and reject stale confirmations.
+
 **Paused GitHub work.** When an open issue or pull request needs a human
 and its latest run is parked, lead with the agent's full question and any
 stated options, including on phones. A closing summary can precede the
@@ -53,6 +60,15 @@ and make comment-only behavior clear before submission. Preserve drafts on
 dismissal and refusal. Advance the review queue only on admission. Keep
 delivery evidence below the decision and retire the prompt on a new run
 even if GitHub's label still says it needs a human.
+
+**Reply on GitHub.** In Full details, Work and Inbox, label the action
+“Reply on GitHub” and the field “GitHub comment”. Before submission show
+`owner/repo#number` and explain that everyone who can read the issue or pull
+request can see the comment under the operator's GitHub identity. Use
+“Post comment” for a comment alone and “Post and hand off to [agent]” for
+an assigned or selected agent. Update the label as the selection changes.
+Posting precedes the handoff request. Keep “Answer agent” and native replies
+separate from this action.
 
 **Progress.** For each observed pull request show implementation,
 review, checks, merge and deployment together. Unknown or partial evidence
@@ -71,7 +87,11 @@ distinct pull requests. Retain older links. Match the exact repository and merge
 commit from a completed delivery or a merged PR's stored projection. Keep
 missing observations distinct from unavailable data. Omit deploy information
 for work without merge evidence. A workflow result alone does not confirm
-a production rollout. These observations never change the item's state.
+a production rollout. Show “Workflow failed” for a completed console workflow
+failure, including on a fresh lookup. This does not establish an outage.
+A green workflow without a successful serving check remains unverified.
+A fresh lookup takes precedence in the stage while history retains the exact
+recorded attempt link. These observations never change the item's state.
 See [deploy observations](../github-app-webhook-events.md#deploy-observations).
 
 **Cross-repository queue.** Open on a scannable list with no automatic
@@ -92,14 +112,17 @@ pull requests, automation failure groups and the link to Items.
   included. A row leads with the agent's question or the name of the check
   that failed and gives the task's title as context. A failed run leads
   with its task, because its last message is rarely a reason. These are
-  the only rows with an action control, named for the action (Answer,
-  Retry, Review). When nothing is waiting, say so in one line.
+  the only rows with an action control. The whole row opens the task, so
+  its control names what opening it is for (Answer, Review) and never an
+  operation it does not perform: a failed run's row says Review, not Retry.
+  When nothing is waiting, say so in one line.
 - **In progress** and **Results** rows are compact: the state first, then
   the title. A pull request names its own state (Agent working, Blocked,
   Checks failed, Draft, Checks running, Open); native work says Queued or
   Running, then Completed, Report or Canceled. Blocked is a pull request
-  whose merge is held by `status:blocked`: it waits on something other than
-  you, so the hold alone never puts it in Needs you. They have no action control: the row
+  with `status:blocked`: an obstacle the agent cannot resolve on its own
+  prevents progress. Review and CI waits do not qualify, and the label alone
+  never puts it in Needs you. They have no action control: the row
   opens the task. A task with an agent running sorts above idle pull requests.
 - **Previews are the agent's words or nothing.** Preview a question, a
   failure or a completed outcome as plain text on one line. Never preview a
@@ -118,6 +141,52 @@ the scoped list when clear. Stay on refusals, partial submissions, manual
 refreshes and actions elsewhere. Overview and repository conversations
 stay focused even after a successful reply.
 
+**Focused task layout.** Use the space beside the Work navigation rail rather
+than centering a narrow task inside another constrained column. In a wide
+workspace, the conversation and a compact current-status panel sit side by
+side beneath the task heading. The panel owns the current update, decision,
+actions, contextual starts and delivery evidence; the main column owns the
+conversation and any interactive screen or presentation. An interactive
+exchange may expand across the workspace before its history. Constrain prose
+line length independently of code and tables. Keep the conversation in one
+chronological column at every width, with human and agent turns stacked.
+Additional workspace width never creates parallel message columns.
+In smaller workspaces, status
+and actions precede the conversation in document order. Every action and
+piece of evidence remains reachable at short heights and browser zoom;
+neither layout pins a tall summary over the thread.
+
+**Readable replies and reading position.** Work conversations, Full details,
+Inbox Recent messages and Sessions Latest use the same form-answer projection.
+Render a stored form answer as
+its question, optional selected action and labeled values, with readable
+boolean and multiple-choice values. Recognize only the published
+`question`/`action`/`values` envelope; ordinary text, unrelated JSON and
+malformed payloads retain their original text. This is a display projection:
+stored replies and original session transcripts do not change. Full details
+keeps a recognized envelope available in an **Original reply** disclosure;
+ordinary replies remain directly readable without an extra disclosure.
+On a first visit to a task with multiple rounds, enter at the latest round;
+an outstanding decision stays at its current question and actions.
+Keep earlier rounds above it in the same chronological column. An explicit
+fragment takes precedence. Remember each task's reading position within the
+browser tab and restore it on return, reload and live refresh. New rounds
+must not pull a reader away from an earlier message. Missing or unavailable
+browser storage must not prevent opening or reading a task.
+
+**Phone navigation.** Below 48em, collapse Work's secondary pages behind
+**Work pages**, labeled with the current page, and collapse the queue and
+repository controls behind a scope control that names both current values.
+Opening either reveals the existing links and selectors with keyboard access.
+Keep the shared header and **New work** control, task heading, return link
+and task action accessible. Wider screens show the same controls directly.
+
+**Complete status updates.** A current-update summary may start at three
+lines, but must have an explicit **Show full update** control. Expand the
+same text in place, including any verification limits, and offer **Show
+less**. Expansion must remain keyboard operable and must let a panel that
+outgrows the viewport return to ordinary document scrolling.
+
 **Repository overview.** Choosing a repository (`?repo=owner/name`)
 brings its questions, open pull requests, active work and recent results
 together, in that order. Pull requests linked from its tasks' results are
@@ -128,8 +197,15 @@ conversation.
 **Actions.** Open creation, edits, replies and follow-ups in dialogs.
 Use **Retry** for the same native retry action in Work, stopped-work rows and
 Full details, with **Retry requested** as its acceptance feedback. Keep the
-existing admission and session choices. The creation dialog is **New work**;
-its submission says **Start work** for a change or **Start report** for a
+existing admission and session choices. Never offer a Retry the server is
+known to refuse. The item read names why in `retryBlocked`: `job` for a
+repository job's run, which also takes no reply, so the page says to start a
+new run from Work → Jobs; `delivery` for an item whose pull request is still
+being delivered, which takes a reply instead, so the page says so. A refused
+request is explained in a sentence, never as the refusal code the API
+returns (`task-busy`). The creation dialog is **New work** and takes the full
+view at every width, unlike the centered reply, follow-up and edit dialogs.
+Its submission says **Start work** for a change or **Start report** for a
 read-only report. Follow-up submission retains **Continue task** and
 **Create task**, which distinguish its two outcomes.
 For each open pull request with failing checks, offer one **Request a fix**
@@ -206,7 +282,11 @@ The idle section is drawn under "All work" as it is under the default.
 1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
    A watched repository in scope takes precedence over a remembered default.
-   Keep agent and priority visible, with fallback routing behind a disclosure.
+   The screenshot picker is always shown with the description, never inside a
+   disclosure. From 48em up, show every option expanded: agent, priority, start
+   time, fallback routing and issue filing. On narrower screens fallback routing
+   stays behind a disclosure, and a dialog opened into the workspace also
+   folds the options under a summary naming the agent and priority.
    Show the target and a link to the created item until dismissed. Schedules,
    Jobs and Issue sources remain available through Work pages.
 2. **Continue work**. Answer decisions opens the repository's Inbox for an

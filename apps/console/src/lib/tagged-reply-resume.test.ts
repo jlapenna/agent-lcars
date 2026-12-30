@@ -109,10 +109,9 @@ describe('attemptTaggedReplyResume', () => {
       },
     });
     expect(result?.status).toBe(200);
-    expect(
-      (await store.listRuns({ repo: REPO, issue: ISSUE })).at(-1)
-        ?.sessionDecision?.scope,
-    ).toBe('pr');
+    const run = (await store.listRuns({ repo: REPO, issue: ISSUE })).at(-1);
+    expect(run?.sessionDecision?.scope).toBe('pr');
+    expect(run?.params).toMatchObject({ pullRequestWork: 'true' });
   });
 
   it('resumes the session when a tagged comment lands on a parked anchor', async () => {
@@ -130,6 +129,7 @@ describe('attemptTaggedReplyResume', () => {
       replyChannel: 'github',
       replyPrincipal: 'github:jlapenna',
     });
+    expect(runs.at(-1)?.params).not.toHaveProperty('pullRequestWork');
   });
 
   it('resumes the session when a tagged comment lands on a DONE anchor', async () => {

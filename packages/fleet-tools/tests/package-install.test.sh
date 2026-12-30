@@ -72,11 +72,11 @@ cat > "$tmp/fake-bin/gcloud" <<'EOF'
 set -euo pipefail
 case "${2:-}" in
   ls)
-    [ "${3:-}" = 'gs://agent-lcars-session-transcripts/runs/octo/example#42/r1/claude-code/*.jsonl' ] || {
+    [ "${3:-}" = 'gs://agent-lcars-session-archive/runs/octo/example#42/r1/claude-code/*.jsonl' ] || {
       echo "unexpected archive lookup: ${3:-}" >&2
       exit 1
     }
-    printf '%s\n' 'gs://agent-lcars-session-transcripts/runs/octo/example#42/r1/claude-code/session-42.jsonl'
+    printf '%s\n' 'gs://agent-lcars-session-archive/runs/octo/example#42/r1/claude-code/session-42.jsonl'
     ;;
   cp)
     printf 'transcript\n' > "$4"

@@ -11,13 +11,12 @@ This app ships:
 
 - the `lcars` operator CLI bundle (`session-title-cli` target,
   `lcars-session-title.cjs`): session titles/status, Work, watches,
-  integrations, and investigation commands, installed on workstations and baked
-  into the runner image;
+  integrations, investigation commands and the
+  [event delivery agent](#event-delivery-agent-lcars-events-agent), installed on
+  workstations and baked into the runner image;
 - the hook client (`hook-cli` target, `lcars-hook.cjs`), installed on
   workstations and baked into the runner image;
 - the hook spool flusher (`hook-flush-cli` target);
-- the event delivery agent (`events-agent-cli` target, `lcars events agent`),
-  workstations only; see [Event delivery agent](#event-delivery-agent-lcars-events-agent);
 - the runner bundle (`bundle` target, `sidecar.cjs`): QueueExecutor's
   `runner finalize` and `runner resume` passes.
 
@@ -30,9 +29,15 @@ including the retired `runner sidecar`, is a usage error.
 
 Both installed launchers (the workstation one from `bin/lcars-launcher.sh` and the runner
 image's `lcars.sh`) send `lcars hook ...` to a separate bundle built from
-`src/hook-cli.ts`; the workstation launcher also routes `lcars events ...` to
-`lcars-events-agent.cjs` (`src/events-agent-cli.ts`), and every remaining
-command goes to the operator CLI dispatched by `src/session-title-cli.ts`. The hook bundle prints usage to stderr for a
+`src/hook-cli.ts`, and every other command to the operator CLI dispatched by
+`src/session-title-cli.ts`. That bundle holds the Pub/Sub client and React for
+one command each, so both are imported only when that command runs, and the
+bundle is minified: Node parses the whole file on every start.
+The launchers also turn on Node's compile cache
+(`~/.cache/agent-lcars/node-compile`). Agents wait for the hook bundle on
+every tool call, so `bin/verify-workstation-cli.sh` caps its size. Measured on
+laforge on 2026-12-28 (medians, bare Node 31 ms): a `PostToolUse` hook 57 ms, an
+operator command 156 ms. The hook bundle prints usage to stderr for a
 missing or unknown hook subcommand and always exits 0, even then; its other
 decisions go to `hook.log`. Other commands report errors their own way: for
 example, a bare `lcars investigate` reports `invalid-input`, and its usage is
@@ -46,11 +51,18 @@ printed only for `--help`.
 - `lcars session share on [<owner>/<name> ...]` / `off` / `status`: standing
   consent to share this host's session transcripts
   ([Standing consent](#standing-consent)).
+- `lcars session exclude [<owner>/<name> | <directory>]` / `include` and
+  `lcars session coverage`: keep a repository or directory out
+  of the session archive, and see what this host has and has not archived
+  ([Session archive](#session-archive)).
 - `lcars session messages on|off|status`: whether this host types messages
   an admin sends from the Console into its sessions' terminals
   ([operator messages](../../docs/lifecycle/operator-messages.md#operator-messages-to-local-sessions)).
   Off by default. The switch is the owner-only file
   `~/.config/agent-lcars/session-messages.json`, which is never uploaded.
+- `lcars session openclaw list [--agent <id>]` and
+  `lcars session openclaw read <session-id> [--agent <id>]`: read OpenClaw
+  sessions stored on this host ([OpenClaw sessions](#openclaw-sessions)).
 - `lcars watch` / `lcars watches` / `lcars unwatch`: subscribe the current
   session (or dispatched Work) to event notices, list active watches, or
   remove one (`src/lib/session-events-command.ts`). The retired
@@ -68,6 +80,8 @@ printed only for `--help`.
   installed integration always passes it.
 - `lcars events agent`: the workstation event delivery agent
   ([Event delivery agent](#event-delivery-agent-lcars-events-agent)).
+- `lcars events ensure`: start this host's events agent service if it is
+  installed, enabled and stopped ([Starting it](#starting-the-events-agent)).
 - `lcars integration <install|uninstall|status> <claude|codex|opencode|agy|pi|all>`:
   installs or removes the runtime hook entries ([Host setup](#host-setup)).
 - `lcars work ...`: the Work API client (`create`, `status`, `list`,
@@ -86,14 +100,15 @@ work only when their condition holds. Operator `work` commands send the run
 token, which the Work API accepts only from an
 [administrative job](../../docs/repository-jobs.md#administrative-jobs):
 
-| Command                                             | Works in a run when                                           |
-| --------------------------------------------------- | ------------------------------------------------------------- |
-| `session title`, `session status`                   | Always                                                        |
-| `artifact register`, `artifact list`                | Always                                                        |
-| `watch`, `watches`, `unwatch`                       | The run belongs to native Work, in a mode an event can resume |
-| `artifact publish outline`, `artifact feedback`     | The run was granted `OUTLINE_AGENT_API_KEY`                   |
-| `artifact publish garage`                           | The run was granted the `garage-rclone` file                  |
-| `work owner` and the other operator `work` commands | The run is an administrative job                              |
+| Command                                                                   | Works in a run when                                           |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `session title`, `session status`                                         | Always                                                        |
+| `artifact register`, `artifact list`                                      | Always                                                        |
+| `watch`, `watches`, `unwatch`                                             | The run belongs to native Work, in a mode an event can resume |
+| `artifact publish outline`, `artifact feedback`                           | The run was granted `OUTLINE_AGENT_API_KEY`                   |
+| `artifact publish garage`                                                 | The run was granted the `garage-rclone` file                  |
+| `artifact publish public`, `artifact unpublish`, `artifact list --public` | Never: jobs are not given the public files credential         |
+| `work owner` and the other operator `work` commands                       | The run is an administrative job                              |
 
 The help of `watch`, `artifact` and `work` states these limits, and
 `src/lib/run-commands.spec.ts` runs each command with only a run's credentials.
@@ -129,7 +144,9 @@ publish-then-pin scheme whose pin silently went stale for months (#29).
    drains the hook spool (so no late hook event can reopen an ended
    session), then runs `sidecar-lifecycle.sh finalize`, which does one last
    reduce pass with liveness hardcoded to `'ended'`, uploads the raw
-   transcript to `AGENT_TELEMETRY_TRANSCRIPTS_BUCKET`, and upserts the
+   transcript and Claude Code's `tool-results` to
+   `AGENT_TELEMETRY_ARCHIVE_BUCKET`, where they expire 90 days after the
+   session's last activity, and upserts the
    authoritative final doc with `transcriptGcsUri` attached — see
    `src/lib/finalize.ts`. It runs whether or not live hooks were active, so
    every run still gets an ended doc and a browsable archived transcript.
@@ -161,7 +178,7 @@ publish-then-pin scheme whose pin silently went stale for months (#29).
 `lcars session archive --consent /absolute/path/to/transcript.jsonl` creates
 one snapshot of the current Claude Code, Codex, or Antigravity session. It uses
 the existing session-id environment resolution, host identity, repository
-allowlist and telemetry-writer credential. Consent is specific to this
+allowlist and host-telemetry credential. Consent is specific to this
 invocation: it does not enable background uploads, discover other sessions or
 change hook privacy. The session must already exist in telemetry on this host.
 Validation streams line by line into a private immutable staging snapshot before
@@ -310,6 +327,181 @@ over once a sharer has run for ten minutes. It reports:
 - `lcars_events_agent_transcript_sharing_snapshots_total{outcome}`:
   snapshots `archived` and `failed`.
 
+## Session archive
+
+The [events agent](#event-delivery-agent-lcars-events-agent) runs an archiver
+that keeps a full copy of every agent session on this host in the private
+session archive bucket for 90 days after its last activity
+([the stored fields](../../libs/telemetry/README.md#transcript-archive)). It is
+part of installing LCARS: nothing has to be turned on, and
+[exclusions](#exclusions) keep sessions out.
+
+Sessions that started before the date in `src/lib/archive/archive-start.ts` are
+never uploaded.
+
+Every hour the archiver looks at each agent's own storage. It
+does not depend on hooks.
+
+| Agent       | Read from                                                            | Uploaded                                                     |
+| ----------- | -------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Claude Code | `$CLAUDE_CONFIG_DIR` (default `~/.claude`) `/projects`               | Transcript, `subagents/` and `tool-results/`                 |
+| Codex       | `$CODEX_HOME` (default `~/.codex`) `/sessions`, `/archived_sessions` | Session file, uncompressed                                   |
+| Pi          | `~/.pi/agent/sessions`                                               | Session file                                                 |
+| OpenCode    | `$XDG_DATA_HOME` (default `~/.local/share`) `/opencode/opencode.db`  | `opencode session export`, complete                          |
+| Antigravity | `~/.gemini/antigravity-cli` `/brain`, `/conversations`               | Full transcript when present, and `conversation.db`          |
+| OpenClaw    | `$OPENCLAW_STATE_DIR` (default `~/.openclaw`) `/agents`              | [The reader's output](#openclaw-sessions), and `trace.jsonl` |
+
+The last three keep sessions in databases, so each session is first written out
+to private scratch space, which is deleted afterwards:
+
+- **OpenCode:** sessions and their directories are listed from its database,
+  read-only. So are those of an OpenCode 1 that has not been upgraded yet. Each is exported with this account's own `opencode`, up to 128 MiB
+  and 60 seconds. An export over 32 MiB is archived with less detail in its
+  entry. The runners' restricted export is never used here.
+- **Antigravity:** `conversation.db` is a snapshot in which secrets are
+  overwritten in place, so it still opens. It is up to 128 MiB. A conversation
+  without a transcript is archived as its database alone.
+- **OpenClaw:** the transcript and the runtime trace (prompts as sent, model
+  results) are each up to 128 MiB.
+
+A session is uploaded when it changed since its last upload and has been quiet
+for ten minutes. One already uploaded waits two minutes for each MB of its last
+upload, if that is longer. No change waits more than four hours. The archiver
+looks every hour, or ten minutes after a failed pass, so add up to an hour. All
+its files are uploaded again together, so they expire together.
+
+Opening a session on the Console, or `lcars session show`, asks for it at once.
+The Console publishes `{ sessionId, host, expiresAt }` to the agent events topic
+with source `archive-request`, and the events agent passes it to the archiver.
+Only the wait is skipped: the start date, the enabled agents, exclusions, secret
+removal, deletion and size checks still apply. A session whose files
+move while they are read is tried again until the request expires, five minutes
+after it was made. A copy's `uploadedAt` is when reading it began, so activity
+written during the reading can still be asked for. A runner cannot be asked.
+
+One session is handled at a time:
+
+1. Its files are copied to `~/.local/state/agent-lcars/archive-staging/` with
+   known secrets removed. The copy is deleted afterwards.
+2. The exclusions are read again and checked against every working directory
+   the session recorded, in its subagents too.
+3. The copy is uploaded to `hosts/<host>/<agent>/<session>/`.
+4. The session's entry gets the transcript's address, in a transaction that
+   refuses if the transcript was deleted meanwhile. The upload is then removed.
+   A session hooks never reported gets an entry, which later uploads refresh.
+   An entry made by hooks or a runner keeps its own facts. A subagent whose own
+   transcript was deleted is left out.
+
+Secrets removed are GitHub token shapes, the private keys in the LCARS key
+files, the values in the sign-in files of Claude Code, Codex, OpenCode,
+Antigravity, Pi, OpenClaw and the GitHub CLI, and the secrets written into the
+settings of OpenCode, Antigravity, Pi and OpenClaw, including one-word files that
+OpenCode's settings name with `{file:…}` and the environment files OpenClaw's
+services load. This is best effort: a secret that
+settings only name by its environment variable is not known. If one of those
+files exists but cannot be read, nothing is uploaded.
+
+A session that is not uploaded is a gap, with one of these reasons:
+
+- `excluded`: a working directory or repository is excluded.
+- `held_back`: something is excluded, and the session's directories or
+  repository cannot be worked out, for example because its worktree is gone.
+- `too_large`: over a limit above, a line over 32 MiB, or a file that is not
+  JSON lines over 32 MiB.
+- `shrunk`: the main file is smaller than the one already archived, so the
+  archived copy is kept. Files that are written out again each time may shrink
+  to half.
+- `duplicate_id`: two OpenClaw agents hold a session with this ID, so their
+  copies would overwrite each other.
+- `unreadable`: a file could not be read, or a session could not be written out.
+
+A gap is looked at again when the session or the exclusions change, and once a
+day.
+
+The archiver uploads with the host's events key, which can create and delete
+files under its own folder and read nothing, and writes entries with the
+telemetry key. `LCARS_ARCHIVE_CREDENTIALS_FILE` and `LCARS_ARCHIVE_HOST` replace
+the events key and the folder name, and `AGENT_TELEMETRY_ARCHIVE_BUCKET` the
+bucket. `~/.local/state/agent-lcars/transcript-archive.json` remembers what was
+uploaded. If it is lost, sessions active in the last 90 days are uploaded again.
+
+### Exclusions
+
+`lcars session exclude <owner>/<name>` excludes a repository, with `*` allowed
+for either part. `lcars session exclude <directory>` excludes a directory and
+everything under it; a relative one must start with `.`. Excluding the home
+directory excludes the whole host, sessions that ran outside it included. `lcars session include` with the same
+argument reverses it, and `lcars session exclude` alone lists them.
+
+They live in `~/.config/agent-lcars/archive-exclusions.json` and apply to this
+host only. No file means nothing is excluded. A file that cannot be read means
+nothing is uploaded. Copies already archived stay until they expire.
+
+### Coverage
+
+`lcars session coverage` lists this host's sessions that are waiting or are
+gaps. The events agent publishes, all prefixed `lcars_events_agent_archive_`:
+
+- `state{state}`: 1 for the current state: `off` (a key is missing),
+  `running`, or `failed` (the exclusions, a sign-in file or an agent's session
+  list cannot be read, no upload worked in the last pass, or the archiver
+  exited). An agent whose list cannot be read does not hold up the others.
+- `oldest_waiting_seconds{agent}`: age of the oldest change due for upload, 0
+  if none.
+- `last_success_timestamp_seconds`: the last completed pass.
+- `sessions_total{agent,outcome}`: sessions `uploaded` and `failed`.
+- `gaps{agent,reason}`: sessions not uploaded, by the reasons above.
+
+Logs and metrics never contain transcript text, titles or file contents.
+
+### Reading and deleting
+
+These commands read through the Console and need a Console admin's sign-in, the
+one `lcars work` uses.
+
+`lcars session list` lists sessions, newest first: ID, last activity, agent, host
+or `runner`, repository, transcript status and title. `--days <1-90>` (default
+14), `--host` (a host's name or `runner`), `--agent` and `--repo <owner/name>` narrow it. `--limit` sets the
+page size, up to 500, and `--cursor` continues from the value printed at the end.
+`--json` prints the Console's answer instead.
+
+`lcars session show <id>` prints the archived transcript. If the session has newer
+activity, it asks the session's host for it and waits up to a minute.
+`--output <directory>` saves all of the session's files in that new directory
+instead, once every one is complete. Treat them as private.
+
+`lcars session delete <id>` deletes a session's archived transcript for good,
+with its Claude Code subagents'. Sessions it started that have their own IDs, as
+Codex's do, are kept, and the command lists them. It needs a host with the telemetry key and a sign-in with
+`work.operator`. It first marks the session's entry as deleted, then asks the
+Console to delete every file stored under that ID. If the second part fails, run
+it again. The archiver and runners never upload a session marked as deleted, and
+a finished run leaves its entry alone. If the session is still running or is
+resumed, hooks keep reporting its live status, which holds no transcript.
+
+The entry stays, with its title, status, working directory and to-do list. So do
+the agent's own files on its host. A runner transcript from before the session
+archive cannot be deleted this way. The command says so when a copy shared with
+`lcars session share` is still there for its seven days.
+
+## OpenClaw sessions
+
+`lcars session openclaw list` prints one JSON record per stored session,
+newest first: `sessionId`, `agentId`, `sessionKey`, and when recorded
+`title`, `status`, `channel`, `startedAt`, `endedAt` and `spawnedBy` (the
+session key that started it). `--agent` limits it to one OpenClaw agent.
+
+`lcars session openclaw read <session-id>` prints that session as JSONL: the
+same record with `type: "openclaw_session"` and `version: 1`, then every event
+as OpenClaw stored it. It is complete and unredacted, so treat the output as
+private.
+
+Both read `$OPENCLAW_STATE_DIR` (default `~/.openclaw`), open databases
+read-only and work while the Gateway runs. Neither reports nor uploads
+anything. Sessions deleted in OpenClaw are not listed. Exit status is 0, 1 when
+a session or database cannot be read, or 2 for a usage error. See
+[the format contract](../../docs/hooks-telemetry-design.md#openclaw-sessions).
+
 ## Session titles (issue #1212)
 
 Every tracked session gets a title, chosen by rank: `declared` >
@@ -351,8 +543,8 @@ each coding agent's own hooks run `lcars hook <runtime>` (Claude Code, Codex
 and Antigravity; OpenCode reports through its `lcars-telemetry/` plugin), which reads one hook payload on stdin, reduces the session's
 transcript with the same summary-only reducer, and appends a
 `SessionEventV1` to a local spool. A detached `lcars hook flush` then writes
-each event to the `sessions` collection as the `telemetry-writer` service
-account, in one Firestore transaction
+each event to the `sessions` collection as the `host-telemetry` service
+account (`telemetry-writer` on a runner), in one Firestore transaction
 that refuses an event older than what is stored.
 
 The telemetry hook process never touches the network, never prints to stdout, and
@@ -363,7 +555,8 @@ always exits 0. Every decision is one line in
 
 1. `~/.config/agent-lcars/config.json` names the repositories whose
    sessions may be reported; anything else is skipped before the transcript
-   is read (the privacy boundary):
+   is read. This limits what hooks report, not the
+   [session archive](#session-archive), which has its own exclusions:
 
    ```json
    { "repos": ["jlapenna/*", "supersprinklesracing/*"] }
@@ -394,8 +587,8 @@ always exits 0. Every decision is one line in
    ```
 
 2. `~/.config/agent-lcars/writer-key.json` (mode 0600) holds the
-   `telemetry-writer` key, the value of `AGENT_TELEMETRY_WRITER_KEY_JSON`.
-   The environment variable of that name overrides the file; on a runner,
+   `host-telemetry` key. `AGENT_TELEMETRY_WRITER_KEY_JSON` in the environment
+   overrides the file; on a runner,
    `LCARS_TELEMETRY_CREDENTIALS_FILE` is preferred (falling back to
    `GOOGLE_APPLICATION_CREDENTIALS` when unset). Without credentials events stay
    in the spool (capped at 5 MB) until one appears.
@@ -433,21 +626,21 @@ and `lcars hook <runtime> --inline` posts synchronously for debugging.
 All via environment variables (see `src/lib/config.ts` and, for the hook
 client, `src/lib/hook/hook-config.ts`):
 
-| Variable                                | Default                                                                   | Purpose                                                                                                                                                                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENT_TELEMETRY_CLAUDE_PROJECTS_DIR`   | `~/.claude/projects`                                                      | Runner finalize/resume default.                                                                                                                                                                                                         |
-| `AGENT_TELEMETRY_CODEX_SESSIONS_DIR`    | `~/.codex/sessions`                                                       | Runner finalize/resume default.                                                                                                                                                                                                         |
-| `AGENT_TELEMETRY_ANTIGRAVITY_BRAIN_DIR` | `~/.gemini/antigravity-cli/brain`                                         | Runner finalize/resume default for Antigravity.                                                                                                                                                                                         |
-| `LCARS_TELEMETRY_REPOS`                 | —                                                                         | Comma-separated repository patterns; with at least one nonblank pattern, overrides `repos` in `~/.config/agent-lcars/config.json` for the hook client. An empty, whitespace-only or comma-only value falls back to that file's `repos`. |
-| `LCARS_TELEMETRY_WORKSPACES`            | —                                                                         | Comma-separated workspace roots; overrides `workspaces` in the same file.                                                                                                                                                               |
-| `AGENT_TELEMETRY_HOST`                  | `os.hostname()`                                                           | Host label the hook client records on each session doc.                                                                                                                                                                                 |
-| `AGENT_TELEMETRY_PROJECT_ID`            | —                                                                         | Firestore project id for the real store.                                                                                                                                                                                                |
-| `AGENT_TELEMETRY_DATABASE_ID`           | `(default)`                                                               | Firestore database id within that project (`src/lib/store.ts`).                                                                                                                                                                         |
-| `AGENT_TELEMETRY_WRITER_KEY_JSON`       | —                                                                         | Service-account key JSON for the real store's writer credentials.                                                                                                                                                                       |
-| `LCARS_TELEMETRY_CREDENTIALS_FILE`      | —                                                                         | Runner-only path to the telemetry-writer credentials file (preferred over `GOOGLE_APPLICATION_CREDENTIALS` so it never becomes ambient credentials for the agent).                                                                      |
-| `AGENT_TELEMETRY_TRANSCRIPTS_BUCKET`    | `${AGENT_TELEMETRY_PROJECT_ID}-session-transcripts` (when project ID set) | GCS bucket where `runner finalize` archives sanitized transcripts.                                                                                                                                                                      |
-| `FIRESTORE_EMULATOR_HOST`               | —                                                                         | If set, writes to the emulator instead (takes precedence over the above).                                                                                                                                                               |
-| `SESSION_EXPIRY_BEARER`                 | required (`bin/session-expiry.ts` only)                                   | GitHub-Actions-OIDC bearer (`work.reaper` scope) the session-expiry script reads the work API with — see `work-session-expiry.yml`. `SESSION_EXPIRY_ITEM` (required) names the closed item.                                             |
+| Variable                                | Default                                                               | Purpose                                                                                                                                                                                                                                 |
+| --------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENT_TELEMETRY_CLAUDE_PROJECTS_DIR`   | `~/.claude/projects`                                                  | Runner finalize/resume default.                                                                                                                                                                                                         |
+| `AGENT_TELEMETRY_CODEX_SESSIONS_DIR`    | `~/.codex/sessions`                                                   | Runner finalize/resume default.                                                                                                                                                                                                         |
+| `AGENT_TELEMETRY_ANTIGRAVITY_BRAIN_DIR` | `~/.gemini/antigravity-cli/brain`                                     | Runner finalize/resume default for Antigravity.                                                                                                                                                                                         |
+| `LCARS_TELEMETRY_REPOS`                 | —                                                                     | Comma-separated repository patterns; with at least one nonblank pattern, overrides `repos` in `~/.config/agent-lcars/config.json` for the hook client. An empty, whitespace-only or comma-only value falls back to that file's `repos`. |
+| `LCARS_TELEMETRY_WORKSPACES`            | —                                                                     | Comma-separated workspace roots; overrides `workspaces` in the same file.                                                                                                                                                               |
+| `AGENT_TELEMETRY_HOST`                  | `os.hostname()`                                                       | Host label the hook client records on each session doc.                                                                                                                                                                                 |
+| `AGENT_TELEMETRY_PROJECT_ID`            | —                                                                     | Firestore project id for the real store.                                                                                                                                                                                                |
+| `AGENT_TELEMETRY_DATABASE_ID`           | `(default)`                                                           | Firestore database id within that project (`src/lib/store.ts`).                                                                                                                                                                         |
+| `AGENT_TELEMETRY_WRITER_KEY_JSON`       | —                                                                     | Service-account key JSON for the real store's writer credentials.                                                                                                                                                                       |
+| `LCARS_TELEMETRY_CREDENTIALS_FILE`      | —                                                                     | Runner-only path to the telemetry-writer credentials file (preferred over `GOOGLE_APPLICATION_CREDENTIALS` so it never becomes ambient credentials for the agent).                                                                      |
+| `AGENT_TELEMETRY_ARCHIVE_BUCKET`        | `${AGENT_TELEMETRY_PROJECT_ID}-session-archive` (when project ID set) | GCS bucket where `runner finalize` archives redacted transcripts.                                                                                                                                                                       |
+| `AGENT_TELEMETRY_TRANSCRIPTS_BUCKET`    | `${AGENT_TELEMETRY_PROJECT_ID}-session-transcripts`                   | GCS bucket for seven-day shared copies.                                                                                                                                                                                                 |
+| `FIRESTORE_EMULATOR_HOST`               | —                                                                     | If set, writes to the emulator instead (takes precedence over the above).                                                                                                                                                               |
 
 `runner finalize` picks its store in this order: the emulator when
 `FIRESTORE_EMULATOR_HOST` is set; the writer key JSON when both
@@ -491,7 +684,7 @@ telemetry-tool runtime path.
 The `lcars session title "..."` and `lcars hook` commands depend on a
 `lcars` launcher existing on the workstation. Homegit installs it on the
 hosts it enrolls for telemetry: `.github/workflows/publish-workstation-cli.yml`
-packs the four bundles and the launcher from each `main` revision that
+packs the three bundles and the launcher from each `main` revision that
 passes CI (`bin/package-workstation-cli.sh`, checked by
 `bin/verify-workstation-cli.sh`) and publishes them as
 `lcars-workstation-cli.tar.gz` on the `workstation-cli` release. Homegit
@@ -534,9 +727,14 @@ source in its own `telemetry-watcher-build` stage.
 ## Event delivery agent (`lcars events agent`)
 
 A long-running user service on each workstation (#3538, #3568) that
-delivers event notices to the sessions that subscribed to them. The workstation
-launcher sends `lcars events ...` to its own bundle
-(`src/events-agent-cli.ts`), so no other command loads the Pub/Sub client.
+delivers event notices to the sessions that subscribed to them. It is a command
+of the operator CLI bundle (`src/lib/events/run-events-agent.ts`), run as its
+own process; no other command evaluates the Pub/Sub client. The service must
+restart when homegit replaces `lcars-session-title.cjs`, and the agent does that
+itself: on its 30-second check it compares the bundle's size and modification
+time with those at start, and once a change has held for one more check it stops
+normally and exits 0, so the service's `Restart=always` runs the new version.
+Pub/Sub holds deliveries meanwhile.
 
 - **Scope:** besides delivering Pub/Sub notices, the agent runs `gh event`
   PR streams, runs Outline API jobs on pike (`LCARS_OUTLINE_API_KEY`,
@@ -612,3 +810,20 @@ launcher sends `lcars events ...` to its own bundle
   never carry notice text. A delivery's `channel`, in its log line and in
   `lcars_events_agent_deliveries_total`, says how it arrived
   ([values](../../docs/lifecycle/events.md#host-delivery-outcomes)).
+
+### Starting the events agent
+
+When nothing answers on the agent's socket, `lcars watch`, `watches`, `unwatch`
+and `lcars events ensure` ask systemd for the user service
+`lcars-events-agent.service`:
+
+| Service                | Result                                                       |
+| ---------------------- | ------------------------------------------------------------ |
+| Installed and enabled  | Started; the command waits up to 10 seconds, then carries on |
+| Installed but disabled | Error naming the command that turns it on                    |
+| Masked                 | Error naming the command that turns it on                    |
+| Missing, or no systemd | Error: the agent is not running on this host                 |
+
+`lcars events ensure` exits 0 only when the agent answers. Nothing is started for
+a socket named by `LCARS_EVENTS_SOCKET` or inside a dispatched run. Hooks and
+other commands never start it.

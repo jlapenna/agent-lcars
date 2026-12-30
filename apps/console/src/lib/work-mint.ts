@@ -38,6 +38,7 @@ import { authorizeProviderFallback } from './work-provider-fallback';
 export interface WorkContext {
   /** Server-only guard for a previously displayed operator decision. */
   expectedWork?: { runId: string; state: string };
+  expectedProse?: { title: string; description: string };
   deferScheduledDreams?: boolean;
   /** A parked structured question accepts only a validated form answer. */
   awaitingForm?: (id: string, runId: string) => Promise<boolean>;
@@ -182,6 +183,7 @@ export function sameSpec(a: unknown, b: unknown): boolean {
 export type MintOutcome =
   | { kind: 'forbidden'; message: string }
   | { kind: 'conflict'; message: string }
+  | { kind: 'start-passed'; message: string }
   | { kind: 'existing'; task: Task }
   | { kind: 'minted'; task: Task };
 
@@ -202,21 +204,37 @@ export async function mintItem(
     params?: Record<string, string>;
     requestId?: string;
     grantsPrincipal: GrantsPrincipal;
+    /** Earliest start of the first run (libs/work/README.md, "Start time"). */
+    startAt?: string;
   },
 ): Promise<MintOutcome> {
   const forbidden = forbiddenReason(input.grantsPrincipal, input.spec);
   if (forbidden !== undefined) return { kind: 'forbidden', message: forbidden };
 
+  // Run times are compared as text, so store the one canonical UTC form.
+  const startAt =
+    input.startAt === undefined
+      ? undefined
+      : new Date(input.startAt).toISOString();
+  const matches = (payload: unknown) => {
+    const stored = storedWorkPayloadSchema.parse(payload);
+    return sameSpec(stored.spec, input.spec) && stored.startAt === startAt;
+  };
+  const conflict = {
+    kind: 'conflict' as const,
+    message: `item ${input.id} already exists with a different spec or start time`,
+  };
+
   const existing = await context.runtime.store.readTask({ workId: input.id });
   if (existing !== undefined) {
-    const stored = storedWorkPayloadSchema.parse(existing.task.work);
-    if (!sameSpec(stored.spec, input.spec)) {
-      return {
-        kind: 'conflict',
-        message: `item ${input.id} already exists with a different spec`,
-      };
-    }
+    if (!matches(existing.task.work)) return conflict;
     return { kind: 'existing', task: existing.task };
+  }
+  if (startAt !== undefined && Date.parse(startAt) <= Date.now()) {
+    return {
+      kind: 'start-passed',
+      message: `start time ${startAt} has already passed`,
+    };
   }
 
   // Intake is durable even when workers are full. QueueExecutor reserves
@@ -233,21 +251,20 @@ export async function mintItem(
       input.spec.fallbackPipelines,
     ),
     params: input.params ?? { mode: 'implement' },
-    work: { origin: input.origin, spec: input.spec },
+    ...(startAt === undefined ? {} : { startAt }),
+    work: {
+      origin: input.origin,
+      spec: input.spec,
+      ...(startAt === undefined ? {} : { startAt }),
+    },
     ...(input.issue === undefined ? {} : { issue: input.issue }),
     // This comparison must execute in the store transaction. Two native
     // creates can both observe an absent Task above; the loser must not mint
     // a Run against the winner's immutable Work specification.
-    isStoredWorkCompatible: (stored) =>
-      sameSpec(storedWorkPayloadSchema.parse(stored).spec, input.spec),
+    isStoredWorkCompatible: matches,
   });
   if (isRefusal(outcome)) {
-    if (outcome.reason === 'work-spec-mismatch') {
-      return {
-        kind: 'conflict',
-        message: `item ${input.id} already exists with a different spec`,
-      };
-    }
+    if (outcome.reason === 'work-spec-mismatch') return conflict;
     return { kind: 'conflict', message: outcome.reason };
   }
   await context.runtime.drain();

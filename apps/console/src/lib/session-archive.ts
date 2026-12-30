@@ -10,6 +10,7 @@ import type {
   SessionPlan,
   SessionSource,
   SessionStopFailure,
+  TranscriptArchive,
 } from '@agent-lcars/telemetry';
 import {
   displayLiveness,
@@ -74,6 +75,8 @@ export interface SessionArchiveQuery {
   repo?: WatchedRepo;
   /** Narrows to one agent after the fetch, like `repo`. */
   agent?: SessionAgent;
+  /** Narrows to the sessions of one host, or of `runner`, after the fetch. */
+  host?: string;
   /** FIND (matchesSessionFind), after the fetch. /costs sets it so its ledger
    * sums only the matching sessions; /sessions narrows its rows itself. */
   q?: string;
@@ -197,6 +200,10 @@ export interface SessionRow {
   startedAt: string;
   lastActivityAt: string;
   liveness: SessionLiveness;
+  /** Absent when the session archive never held its transcript. */
+  transcript?:
+    | { status: 'available'; expiresAt: string }
+    | { status: 'expired' | 'deleted' };
   blocked?: SessionBlock;
   stopFailure?: SessionStopFailure;
   plan?: Pick<
@@ -231,6 +238,17 @@ function historicalWorkflowRunUrl(
   runId: string,
 ): string | undefined {
   return /^[1-9][0-9]*$/u.test(runId) ? runUrl(repo, runId) : undefined;
+}
+
+export function transcriptStatus(
+  archive: TranscriptArchive,
+  now: string,
+): NonNullable<SessionRow['transcript']> {
+  if (archive.status === 'deleted') return { status: 'deleted' };
+  const { expiresAt } = archive;
+  return Date.parse(expiresAt) <= Date.parse(now)
+    ? { status: 'expired' }
+    : { status: 'available', expiresAt };
 }
 
 /** Converts a stored doc into the archive table's row view-model. `now` is
@@ -288,6 +306,9 @@ export function toSessionRow(doc: SessionDoc, now: string): SessionRow {
       now,
       doc.observedAt,
     ),
+    ...(doc.transcriptArchive && {
+      transcript: transcriptStatus(doc.transcriptArchive, now),
+    }),
     ...(doc.blocked && { blocked: doc.blocked }),
     ...(doc.stopFailure && { stopFailure: doc.stopFailure }),
     ...(doc.plan && {
@@ -511,6 +532,13 @@ export async function getSessionArchive(
   if (query.agent) {
     const agentFilter = query.agent;
     docs = docs.filter((doc) => doc.agent === agentFilter);
+  }
+
+  if (query.host) {
+    const { host } = query;
+    docs = docs.filter((doc) =>
+      doc.source === 'cli' ? doc.host === host : host === 'runner',
+    );
   }
 
   if (query.q) {

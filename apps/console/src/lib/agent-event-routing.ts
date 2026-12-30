@@ -8,6 +8,7 @@ import {
   agentEventDeliveryId,
   agentEventSchema,
   type AgentEventTarget,
+  commentPredatesSubscription,
   eventEndsSubscription,
   isPendingSubscription,
   renderAgentEventNotice,
@@ -139,6 +140,8 @@ export async function routeAgentEventToSubscriptions(
     origin?: AgentEventTarget;
     createdCommentId?: string;
     finalAttempt?: boolean;
+    /** The event was read from a snapshot that can predate a registration. */
+    snapshot?: boolean;
     /** Watches reached by an ending event earlier in this source delivery. */
     endedSubscriptions?: Set<string>;
   } = {},
@@ -149,6 +152,10 @@ export async function routeAgentEventToSubscriptions(
       (subscription) =>
         !attribution.endedSubscriptions?.has(subscription.id) &&
         !isPendingSubscription(subscription) &&
+        !(
+          attribution.snapshot &&
+          commentPredatesSubscription(event, subscription)
+        ) &&
         subscriptionMatches(subscription, event, {
           origin: attribution.origin,
         }),

@@ -27,6 +27,24 @@ function show(events: Event[]) {
   fireEvent.click(screen.getByRole('button', { name: 'Session outline' }));
 }
 
+it('uses readable text for prompts and replies and preserves literal tool errors', () => {
+  show([
+    user('/review `config.ts`'),
+    reply('See [results](https://example.org/report)'),
+    user('Why?'),
+    { kind: 'tool_result', isError: true, content: '**denied**' },
+  ]);
+  expect(
+    screen.getByRole('button', { name: /Prompt\s*\/review config\.ts/ }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole('button', { name: /Reply\s*See results/ }),
+  ).not.toHaveTextContent('https:');
+  expect(screen.getByRole('button', { name: /Failure/ })).toHaveTextContent(
+    '**denied**',
+  );
+});
+
 it('jumps by position through duplicate turns and nested failures in collapsed history', () => {
   show([
     user('Repeat'),

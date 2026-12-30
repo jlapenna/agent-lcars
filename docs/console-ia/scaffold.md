@@ -257,9 +257,9 @@ What this changed on screen:
 
 - On a phone, Shuttlebay, Work and its sub-pages, and Jobs meet the screen's
   edges and give every button a 44px target, as Sessions and Costs did.
-- At 40em and below, the Work tabs above the workspace share four columns.
-  Jobs lines up with Home, Issue sources spans the two middle columns and
-  Performance lines up with Schedules. Work Home keeps its Work tools menu.
+- Below 48em, Work's secondary pages sit behind a disclosure labeled with the
+  current page. Opening it reveals wrapping links with 44px targets. At larger
+  widths the links stay directly available; see the [Work journey](journeys.md).
 - Work's tables follow the compact density setting, as Sessions' and Costs'
   did.
 - Costs' "no spend" note sits in the shared 14px inset (it was 18px).
@@ -324,9 +324,12 @@ routed page builds its frame. A page declares:
   the subtitle, a title that replaces the declared one once data names the
   page (a session or issue title), the data age when the page shows cached
   data, its scope (the repository, and on Sessions and Costs the archive
-  query), the utility options (quick task offered or not, its initial
-  repository and source identities, whether refresh re-reads the
+  query), the utility options (the quick task's initial repository and source
+  identities, whether it opens in Work Home, whether refresh re-reads the
   authoritative queue) and the body.
+
+No page replaces or hides the header. The helper offers the quick task on a
+Developer page to a login holding `work.operator`, and nowhere else.
 
 The helper owns everything else: the first-load streaming boundary and its
 fallback, which is the real header with the declared title and destination

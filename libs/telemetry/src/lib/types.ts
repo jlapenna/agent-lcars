@@ -9,7 +9,13 @@ export type SessionSource = 'cli' | 'issue-agent';
  * remains reserved in the persisted union for CLI/console badge compatibility.
  */
 export type SessionAgent =
-  'claude-code' | 'codex' | 'gemini' | 'antigravity' | 'opencode' | 'pi';
+  | 'claude-code'
+  | 'codex'
+  | 'gemini'
+  | 'antigravity'
+  | 'opencode'
+  | 'pi'
+  | 'openclaw';
 
 /** Every {@link SessionAgent} value, for validating config/env input against
  * the union at runtime (TypeScript unions have no runtime representation). */
@@ -20,6 +26,7 @@ export const SESSION_AGENTS: readonly SessionAgent[] = [
   'antigravity',
   'opencode',
   'pi',
+  'openclaw',
 ];
 
 export function isSessionAgent(value: unknown): value is SessionAgent {
@@ -229,7 +236,7 @@ export interface SessionSummary {
    * alongside `status`; the two are always joined and cleared together. */
   statusUpdatedAt?: string;
   deliverables: SessionDeliverables;
-  /** Filenames the share-media hook has written under this session's share
+  /** Filenames the retired share-media hook wrote under this session's share
    * dir on its host (see `discoverSessionArtifacts` in the watcher). */
   artifacts?: string[];
   /** Running total accumulated from each turn's `costUSD` field (present on
@@ -341,15 +348,8 @@ interface BaseSessionDoc {
   /** See {@link SessionSummary.statusUpdatedAt}. */
   statusUpdatedAt?: string;
   deliverables: SessionDeliverables;
-  /** ISO timestamp `lastActivityAt + CLI_SESSION_RETENTION_DAYS` (`cli`
-   * docs) or `lastActivityAt + ISSUE_AGENT_SESSION_RETENTION_DAYS`
-   * (`issue-agent` docs) — see `session-doc.ts` for why the two sources get
-   * different retention (#3107 follow-up 2). Written as a Firestore
-   * `Timestamp` (see `upsertSession`) so the `sessions` collection's TTL
-   * policy can garbage-collect it — see issue #2708. Omitted when
-   * `lastActivityAt` has no parseable timestamp (e.g. a transcript with no
-   * timestamped lines yet), and for a native work item's session, whose
-   * expiry is set when the item closes (`isNativeWorkSessionWrite`). */
+  /** No longer written: session entries are permanent. Entries written while
+   * they expired still carry it, and nothing acts on it. */
   expireAt?: string;
   /** See {@link SessionSummary.totalCostUsd}. */
   totalCostUsd?: number;
@@ -360,6 +360,9 @@ interface BaseSessionDoc {
   result?: SessionResult;
   /** See {@link SessionSummary.plan}. */
   plan?: SessionPlan;
+  /** The transcript kept in the session archive bucket. Absent when none was
+   * archived there, including for older runner transcripts. */
+  transcriptArchive?: import('./transcript-archive').TranscriptArchive;
 }
 
 export interface CliSessionDoc extends BaseSessionDoc {
@@ -457,6 +460,7 @@ export interface BuildSessionDocOptions {
   /** `issue-agent` sessions only. Only ever set when `transcriptGcsUri` is
    * also set — see {@link ArchivedIssueAgentSessionDoc.resumeGcsUri}. */
   resumeGcsUri?: string;
+  transcriptArchive?: import('./transcript-archive').TranscriptArchive;
 }
 
 /**
@@ -481,6 +485,7 @@ export type ClearableSessionField =
   | 'resolvedModel'
   | 'codexUsage'
   | 'cliTranscriptArchive'
+  | 'transcriptArchive'
   | 'resumeGcsUri'
   | 'transcriptGcsUri'
   | 'renderable';
@@ -505,4 +510,8 @@ export type ClearableSessionField =
 export interface SessionWrite {
   readonly doc: SessionDoc;
   readonly clearFields: readonly ClearableSessionField[];
+  /** The transcript could not be reduced, so `doc` holds placeholders. An
+   * entry that already exists keeps its own facts and takes only the ended
+   * state and the transcript fields. */
+  readonly transcriptOnly?: true;
 }

@@ -7,14 +7,25 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { ActionItem } from '../../lib/action-items';
 import { withConsoleReplyMarker } from '../../lib/console-reply-marker';
 import { continueGithubWork } from '../actions';
 import { githubAttention, parkedQuestion } from './parked-handoff';
-import { AnswerAgent, ParkedQuestion } from './parked-question';
+import {
+  AnswerAgent,
+  ParkedQuestion,
+  QuestionProvider,
+} from './parked-question';
 
+vi.mock('../lazy-console-markdown', async () => ({
+  LazyConsoleMarkdown: (
+    await vi.importActual<typeof import('../console-markdown')>(
+      '../console-markdown',
+    )
+  ).ConsoleMarkdown,
+}));
 vi.mock('../actions', () => ({ continueGithubWork: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const item = {
@@ -39,20 +50,25 @@ const run = {
       'The work is finished.\n\nHuman ask: Which upgrade path? The new release cannot read the old data.\n\nHuman option: Upgrade in stages\nHuman option: Start fresh\nHuman option: Wait\n\nMore details.',
   },
 };
+beforeEach(() => {
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ id: 'org/repo#12', runId: run.runId, state: 'parked' }),
+  );
+});
 afterEach(() => vi.unstubAllGlobals());
 const history = { state: 'parked', runs: [run] } as ItemView;
 
-it('leads with the full question, plain options and a separate posted comment', () => {
+it('leads with the full question, plain options and a separate posted comment', async () => {
   const question = parkedQuestion(item, history, 'joe')!;
   render(
-    <ParkedQuestion
-      id="org/repo#12"
-      question={question}
-      label="Pull request #12 · draft"
-    />,
+    <MantineProvider>
+      <QuestionProvider id="org/repo#12" runId={run.runId}>
+        <ParkedQuestion question={question} label="Pull request #12 · draft" />
+      </QuestionProvider>
+    </MantineProvider>,
   );
   expect(
-    screen.getByText(
+    await screen.findByText(
       'Which upgrade path? The new release cannot read the old data.',
     ),
   ).toBeVisible();
@@ -67,6 +83,33 @@ it('leads with the full question, plain options and a separate posted comment', 
   ).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
 });
+it('formats the paused question and comment but keeps the proposed reply and options literal', async () => {
+  const question = {
+    runId: run.runId,
+    ask: 'Choose a **path**.',
+    options: ['Keep `v1`', 'Use v2'],
+    comment: 'See [plan](https://example.org/plan).',
+  };
+  render(
+    <MantineProvider>
+      <QuestionProvider id="org/repo#12" runId={run.runId}>
+        <ParkedQuestion label="PR #12" question={question} />
+        <AnswerAgent item={item} question={question} />
+      </QuestionProvider>
+    </MantineProvider>,
+  );
+  expect((await screen.findByText('path')).tagName).toBe('STRONG');
+  expect(screen.getByRole('link', { name: 'plan' })).toHaveAttribute(
+    'href',
+    'https://example.org/plan',
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Answer agent' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.querySelector('strong')).toHaveTextContent('path');
+  expect(dialog.querySelector('li')).toHaveTextContent('Keep `v1`');
+  expect(screen.getByRole('textbox')).toHaveValue(question.comment);
+});
+
 it('never repurposes another author’s comment, old text or an unmarked reply', () => {
   for (const change of [
     { lastCommentAuthor: 'someone' },
@@ -93,10 +136,12 @@ it('reviews a posted comment in a dialog, keeps edits on refusal and sends only 
   const question = parkedQuestion(item, history, 'joe')!;
   render(
     <MantineProvider>
-      <AnswerAgent item={item} question={question} />
+      <QuestionProvider id="org/repo#12" runId={run.runId}>
+        <AnswerAgent item={item} question={question} />
+      </QuestionProvider>
     </MantineProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Answer agent' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Answer agent' }));
   const text = await screen.findByRole('textbox');
   expect(text).toHaveValue('Keep the data.');
   expect(continueGithubWork).not.toHaveBeenCalled();
@@ -183,12 +228,16 @@ it('refreshes an untouched answer only on reopen and keeps local edits', async (
   const question = parkedQuestion(item, history, 'joe')!;
   const view = (comment?: string) => (
     <MantineProvider>
-      <AnswerAgent item={item} question={{ ...question, comment }} />
+      <QuestionProvider id="org/repo#12" runId={run.runId}>
+        <AnswerAgent item={item} question={{ ...question, comment }} />
+      </QuestionProvider>
     </MantineProvider>
   );
   const { rerender } = render(view());
   const open = async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Answer agent' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Answer agent' }),
+    );
     return screen.findByRole('textbox');
   };
   const close = async () => {
@@ -234,8 +283,10 @@ it('answers an open question where it is shown, in place of the plain reply', as
   vi.stubGlobal('fetch', fetch);
   render(
     <MantineProvider>
-      <ParkedQuestion id="org/repo#12" question={question} label="PR #12" />
-      <AnswerAgent item={item} question={question} />
+      <QuestionProvider id="org/repo#12" runId={run.runId}>
+        <ParkedQuestion question={question} label="PR #12" />
+        <AnswerAgent item={item} question={question} />
+      </QuestionProvider>
     </MantineProvider>,
   );
   fireEvent.click(
@@ -284,11 +335,13 @@ it('shows the later handoff of a run that already read its answer', async () => 
   vi.stubGlobal('fetch', fetch);
   render(
     <MantineProvider>
-      <ParkedQuestion id="org/repo#12" question={question} label="PR #12" />
-      <AnswerAgent item={item} question={question} />
+      <QuestionProvider id="org/repo#12" runId={run.runId}>
+        <ParkedQuestion question={question} label="PR #12" />
+        <AnswerAgent item={item} question={question} />
+      </QuestionProvider>
     </MantineProvider>,
   );
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   await act(() => Promise.resolve());
   expect(screen.queryByText('Which day?')).toBe(null);
   expect(screen.getAllByRole('listitem')).toHaveLength(3);

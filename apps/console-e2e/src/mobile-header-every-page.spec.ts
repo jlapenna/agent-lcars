@@ -65,6 +65,12 @@ const AUTHENTICATED_VIEWS = [
   },
   { name: 'Costs', path: '/costs', current: 'costs', overflowMenu: true },
   {
+    name: 'Artifacts',
+    path: '/artifacts',
+    current: 'artifacts',
+    overflowMenu: true,
+  },
+  {
     name: 'Settings',
     path: '/settings',
     current: 'settings',
@@ -86,30 +92,7 @@ const AUTHENTICATED_VIEWS = [
   },
 ] as const;
 
-async function openWorkTools(page: Page, path: string) {
-  if (path === '/work')
-    await page.getByText('Work tools', { exact: true }).click();
-}
-
 async function expectOneSharedMobileHeader(page: Page, current: string) {
-  if (new URL(page.url()).pathname === '/work' && !new URL(page.url()).search) {
-    await expect(page.locator('.console-header')).toHaveCount(0);
-    await expect(
-      page.getByRole('heading', { name: 'Work', level: 1 }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole('navigation', { name: 'Recent work' }).getByRole('link'),
-    ).toHaveCount(4);
-    await expect(
-      page.getByRole('button', { name: 'New work' }),
-    ).toBeInViewport();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
-    return;
-  }
   const header = page.locator(
     `.console-header[data-current="${current}"]:not([data-streaming-fallback])`,
   );
@@ -152,6 +135,22 @@ async function expectOneSharedMobileHeader(page: Page, current: string) {
       ),
     };
   });
+  // The header's commands and the avatar read as one row of equal blocks.
+  const blocks = await header
+    .locator('.lcars-command-utilities')
+    .locator('button, .console-identity__avatar')
+    .evaluateAll((elements) =>
+      elements
+        .map((element) => element.getBoundingClientRect())
+        .filter((box) => box.width > 0 && box.height > 0)
+        .map((box) => `${Math.round(box.height)}@${Math.round(box.top)}`),
+    );
+  expect(new Set(blocks).size, blocks.join(' ')).toBeLessThanOrEqual(1);
+  // Below 64em that shared height is the touch target.
+  if ((page.viewportSize()?.width ?? 0) < 1024) {
+    for (const block of blocks) expect(parseInt(block, 10)).toBe(44);
+  }
+
   expect(geometry.outsideFrame).toBe(false);
   expect(geometry.overlapping).toBe(false);
   await expect(page.locator('.console-page-content')).toHaveCSS(
@@ -201,11 +200,9 @@ async function expectOneHeaderOverflowMenu(
   const header = page.locator(
     `.console-header[data-current="${current}"]:not([data-streaming-fallback])`,
   );
-  const utilities = (
-    new URL(page.url()).pathname === '/work' && !new URL(page.url()).search
-      ? page.locator('.workspace-account')
-      : header
-  ).locator(`.console-utilities--${desktopSlot ? 'desktop' : 'mobile'}`);
+  const utilities = header.locator(
+    `.console-utilities--${desktopSlot ? 'desktop' : 'mobile'}`,
+  );
   const trigger = utilities.getByRole('button', {
     name: 'More console options',
   });
@@ -262,8 +259,14 @@ test.describe('shared mobile header on every console page and view @mobile-layou
       for (const subpage of WORK_SUBPAGES) {
         await test.step(subpage.path, async () => {
           await page.goto(subpage.path);
-          await openWorkTools(page, subpage.path);
           const subnav = page.getByRole('navigation', { name: 'Work pages' });
+          const toggle = subnav.getByRole('button', {
+            name: `Work pages · ${subpage.current}`,
+          });
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          await expect(subnav.getByRole('link')).toHaveCount(0);
+          await toggle.click();
+          await expect(toggle).toHaveAttribute('aria-expanded', 'true');
           const links = subnav.getByRole('link');
           await expect(links).toHaveText([
             'Home',
@@ -390,7 +393,7 @@ test.describe('shared mobile header on every console page and view @mobile-layou
       );
       const links = diagnostic
         ? ['Bridge', 'Agents', 'Shuttlebay', 'Costs', 'Developer']
-        : ['Work', 'Inbox', 'Sessions', 'Diagnostics'];
+        : ['Work', 'Inbox', 'Sessions', 'Artifacts', 'Diagnostics'];
 
       test(`fits ${view.name} in a ${viewport.width}px viewport`, async ({
         page,

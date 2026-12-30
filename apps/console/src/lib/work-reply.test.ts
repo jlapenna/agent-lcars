@@ -177,6 +177,24 @@ describe('selectResumeSession', () => {
 });
 
 describe('resumeUriFor', () => {
+  it('refuses an archived transcript that is deleted or about to expire', () => {
+    const archive = {
+      status: 'available',
+      mainFile: 'gs://b/runs/r1/claude-code/s1.jsonl',
+      folder: 'gs://b/runs/r1/claude-code/s1/',
+      bytes: 1,
+      sourceBytes: 1,
+      uploadedAt: '2027-01-01T00:00:00.000Z',
+      expiresAt: '2027-04-01T00:00:00.000Z',
+    } as const;
+    const doc = session({ transcriptArchive: archive });
+    expect(resumeUriFor(doc, new Date('2027-03-30T00:00:00Z'))).toBeDefined();
+    expect(resumeUriFor(doc, new Date('2027-03-31T00:00:00Z'))).toBeUndefined();
+    expect(
+      resumeUriFor(session({ transcriptArchive: { status: 'deleted' } })),
+    ).toBeUndefined();
+  });
+
   it('returns undefined for claude subagent sessions', () => {
     expect(
       resumeUriFor(
@@ -964,7 +982,7 @@ describe('replies while a driven run works', () => {
 
   it('admits a reply nobody accepted as an ordinary run in the same session', async () => {
     const f = await working();
-    await f.reply({ ref: 'comment-1' });
+    await f.reply({ ref: 'comment-1', githubKind: 'pr' });
     const settled = await f.orchestrator.report(f.runId, {
       ok: true,
       summary: 'park',
@@ -989,6 +1007,7 @@ describe('replies while a driven run works', () => {
         reply: 'Use the other API.',
         replyPrincipal: 'github:jlapenna',
         resumeSessionId: 'sess-1',
+        pullRequestWork: 'true',
       },
     });
     expect(await f.waiting()).toEqual([]);

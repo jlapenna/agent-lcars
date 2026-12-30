@@ -1,4 +1,5 @@
 import {
+  type ArtifactListing,
   type ArtifactRecord,
   type ArtifactSummary,
   type ArtifactUpsertInput,
@@ -45,6 +46,22 @@ export interface ArtifactListQuery {
   readonly limit?: number;
 }
 
+export interface ArtifactListAllQuery {
+  readonly feedback?: 'new';
+  readonly provider?: string;
+  readonly publicOnly?: boolean;
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+export type ArtifactListAllResult =
+  | {
+      readonly ok: true;
+      readonly artifacts: readonly ArtifactListing[];
+      readonly next?: string;
+    }
+  | { readonly ok: false; readonly error: string };
+
 export interface ArtifactTransport {
   readonly mode: 'run' | 'session' | 'operator' | 'none';
   upsert(input: ArtifactUpsertInput): Promise<ArtifactUpsertResult>;
@@ -63,6 +80,46 @@ async function readJsonError(res: Response): Promise<string> {
     return body.message ?? body.error ?? `HTTP ${res.status}`;
   } catch {
     return `HTTP ${res.status}`;
+  }
+}
+
+/** The whole list is an operator read: no session or run credential grants
+ * it. */
+export async function listEveryArtifact(
+  deps: Pick<ArtifactTransportDeps, 'env' | 'fetchImpl'>,
+  query: ArtifactListAllQuery,
+): Promise<ArtifactListAllResult> {
+  const origin = apiOrigin(deps.env);
+  const token = deps.env['LCARS_API_TOKEN']?.trim();
+  if (!origin || !token) {
+    return {
+      ok: false,
+      error:
+        'Listing every artifact requires LCARS_API_URL and LCARS_API_TOKEN',
+    };
+  }
+  const params = new URLSearchParams();
+  if (query.feedback) params.set('feedback', query.feedback);
+  if (query.provider) params.set('provider', query.provider);
+  if (query.publicOnly) params.set('public', 'true');
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  if (query.cursor) params.set('cursor', query.cursor);
+  try {
+    const res = await (deps.fetchImpl ?? fetch)(
+      `${origin}/api/work/v1/artifacts?${params.toString()}`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    if (!res.ok) return { ok: false, error: await readJsonError(res) };
+    const data = (await res.json()) as {
+      artifacts: ArtifactListing[];
+      next?: string;
+    };
+    return { ok: true, artifacts: data.artifacts, next: data.next };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 
@@ -122,7 +179,8 @@ export function createArtifactTransport(
       },
       async get(id) {
         try {
-          const res = await fetchImpl(`${base}?id=${encodeURIComponent(id)}`, {
+          const params = new URLSearchParams({ id });
+          const res = await fetchImpl(`${base}?${params.toString()}`, {
             headers,
           });
           if (!res.ok) return { ok: false, error: await readJsonError(res) };

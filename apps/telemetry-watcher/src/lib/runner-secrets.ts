@@ -36,7 +36,8 @@ function jsonStringLeaves(value: unknown, out: string[]): void {
   }
 }
 
-function secretsInFile(contents: string): string[] {
+/** The values in one credential file: its longer JSON strings, or all of it. */
+export function secretsInFile(contents: string): string[] {
   const trimmed = contents.trim();
   try {
     const parsed: unknown = JSON.parse(trimmed);
@@ -87,19 +88,9 @@ export function loadRunnerSecrets(
  * again; a third level covers output nested once more. */
 const JSON_ESCAPE_DEPTH = 3;
 
-/**
- * Replaces every occurrence of each secret, with or without surrounding
- * whitespace, raw or JSON-string-escaped up to
- * {@link JSON_ESCAPE_DEPTH} times, and every GitHub token shape, with
- * {@link REDACTED}. Replacing inside a JSON string keeps the document valid,
- * so an OpenCode resume export still parses after redaction. `mask` replaces
- * a match with something else, for a format that fixes a value's length.
- */
-export function redactSecrets(
-  text: string,
-  secrets: readonly string[],
-  mask: (match: string) => string = () => REDACTED,
-): string {
+/** Every spelling of each secret to look for, longest first, so a secret that
+ * contains another is replaced whole. */
+function secretNeedles(secrets: readonly string[]): string[] {
   const needles = new Set<string>();
   // A shell capture strips a value's trailing newline (a PEM key's, for
   // one), so the trimmed value is a needle too.
@@ -117,10 +108,59 @@ export function redactSecrets(
       needles.add(form);
     }
   }
-  // Longest first, so a secret that contains another is replaced whole.
+  return [...needles].sort((a, b) => b.length - a.length);
+}
+
+function replaceNeedles(
+  text: string,
+  needles: readonly string[],
+  mask: (match: string) => string,
+): string {
   let redacted = text;
-  for (const needle of [...needles].sort((a, b) => b.length - a.length)) {
-    redacted = redacted.split(needle).join(mask(needle));
+  for (const needle of needles) {
+    if (redacted.includes(needle))
+      redacted = redacted.split(needle).join(mask(needle));
   }
   return redacted.replace(GITHUB_TOKEN_PATTERN, (match) => mask(match));
+}
+
+/**
+ * Replaces every occurrence of each secret, with or without surrounding
+ * whitespace, raw or JSON-string-escaped up to
+ * {@link JSON_ESCAPE_DEPTH} times, and every GitHub token shape, with
+ * {@link REDACTED}. Replacing inside a JSON string keeps the document valid,
+ * so an OpenCode resume export still parses after redaction. `mask` replaces
+ * a match with something else, for a format that fixes a value's length.
+ */
+export function redactSecrets(
+  text: string,
+  secrets: readonly string[],
+  mask: (match: string) => string = () => REDACTED,
+): string {
+  return replaceNeedles(text, secretNeedles(secrets), mask);
+}
+
+/** {@link redactSecrets} for bytes of any encoding, which it leaves intact:
+ * one character stands for one byte, in the contents and the secrets alike.
+ * Made once and used for many pieces, such as a transcript's lines. */
+export function secretByteRedactor(
+  secrets: readonly string[],
+  mask: (match: string) => string = () => REDACTED,
+): (contents: Uint8Array) => Buffer {
+  const needles = secretNeedles(
+    secrets.map((secret) => Buffer.from(secret).toString('latin1')),
+  );
+  return (contents) =>
+    Buffer.from(
+      replaceNeedles(Buffer.from(contents).toString('latin1'), needles, mask),
+      'latin1',
+    );
+}
+
+export function redactSecretBytes(
+  contents: Uint8Array,
+  secrets: readonly string[],
+  mask?: (match: string) => string,
+): Buffer {
+  return secretByteRedactor(secrets, mask)(contents);
 }

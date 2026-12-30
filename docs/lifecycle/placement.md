@@ -50,6 +50,8 @@ Goose recipes; the executor negotiates placement on every claim), not
 permission to run after control-plane settlement. Exact-claim foreground retirement and Pod
 drain still precede admission of a successor. The one-Pending gate, provider
 serialization, requests, selectors, taints and `max_concurrent` are unchanged.
+A waiting `background` Pod does not close the one-Pending gate to `urgent` and
+`normal` runs ([executor README](../../apps/runner-autoscaler/README.md)).
 
 Bridge, canonical task history and Work show the same execution phase and
 source age; an open tab expires stale placement without replacing its source

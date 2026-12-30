@@ -30,8 +30,8 @@ minimumReleaseAgeExclude:
 # Transitive Dependabot remediations (#3058): each parent pins a range that
 # excludes the first patched release, so floor the vulnerable range only.
 overrides:
-  'katex@<0.18.2': 0.19.1
-  'glob@>=9.0.0 <=14.0.1': 15.0.11
+  'katex@<0.18.2': 0.19.4
+  'glob@>=9.0.0 <=14.0.1': 15.0.16
   # @naxodev/gonx needs go-blueprint only for its project-scaffolding
   # generator, which this repository never runs. Its platform executables
   # are prebuilt with Go 1.23 and carry CVE-2025-68121 into every image that

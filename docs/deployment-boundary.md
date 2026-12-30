@@ -35,7 +35,7 @@ else asks it:
 | Ovis URL per session host  | `AGENT_LCARS_OVIS_URL_BY_HOST`                      | `{"pike":"https://herdr.lan.jlapenna.net","worf":"https://…/?machine=hc-…"}`; optional, only a `machine` query, unlisted host: no link, malformed: no start   |
 | control-plane repository   | `AGENT_LCARS_CONTROL_PLANE_REPOSITORY`              | `jlapenna/agent-lcars`                                                                                                                                        |
 | control-plane repositories | `AGENT_LCARS_CONTROL_PLANE_REPOSITORIES`            | required; matches `AGENT_LCARS_WATCHED_REPOS`                                                                                                                 |
-| watched repos              | `AGENT_LCARS_WATCHED_REPOS`                         | required (parsed in `watched-repos-config.ts`, cross-checked in `deployment.ts`); matches control-plane set                                                   |
+| watched repos              | `AGENT_LCARS_WATCHED_REPOS`                         | required, matches control-plane set. Optional [issueProfiles](repository-agents.md#github-issue-agent-profiles) maps labels to local agents                   |
 | this console's own URL     | `AGENT_LCARS_CONSOLE_URL`                           | `https://lcars.jlapenna.net` -- **required**, no fallback                                                                                                     |
 | console description        | `AGENT_LCARS_CONSOLE_DESCRIPTION`                   | `jlapenna/agent-lcars — multi-agent issue activity`; unset falls back to a generic, deployment-neutral string (build-time metadata can't read a required var) |
 | console repository URL     | derived from `AGENT_LCARS_CONTROL_PLANE_REPOSITORY` | `https://github.com/jlapenna/agent-lcars` -- no separate var                                                                                                  |
@@ -214,7 +214,6 @@ when a caller omits or empties the legacy override variables.
 | `GCP_DEPLOYER_WIF_PROVIDER`       | `projects/611425338852/…/workloadIdentityPools/github-deployer/providers/github` | deploy-console only; provider accepts `deploy-console.yml` from `main`                                                                                                                     |
 | `GCP_DEPLOYER_SA`                 | `github-deployer@agent-lcars…`                                                   | deploy-console only; the App Hosting deploy impersonates it through `GCP_DEPLOYER_WIF_PROVIDER`                                                                                            |
 | `GCP_WEBHOOK_CONFIG_WIF_PROVIDER` | Terraform output `github_app_webhook_configurator_workload_identity_provider`    | configure-github-app-webhook only; provider accepts that workflow from `main`                                                                                                              |
-| `GCP_TELEMETRY_WRITER_SA`         | `telemetry-writer@agent-lcars…` (required)                                       | `work-session-expiry.yml` and QueueExecutor telemetry                                                                                                                                      |
 | `GCP_CODEX_AGENT_SA`              | `codex-agent@agent-lcars…`                                                       | `work-create.yml`, QueueExecutor Codex auth broker, and console-session verification                                                                                                       |
 | `GCP_WEBHOOK_CONFIG_SA`           | Terraform output `github_app_webhook_configurator_service_account`               | configure-github-app-webhook; reads only the webhook HMAC secret                                                                                                                           |
 | `GCP_APP_AUDIT_WIF_PROVIDER`      | Terraform output `app_registration_audit_workload_identity_provider`             | onboarding-audit only; provider accepts that workflow from `main`                                                                                                                          |
@@ -452,7 +451,8 @@ _containers_ but never secret _values_ (see `AGENTS.md`).
 The shared `agent-protocol` names `jlapenna` and `agent-lcars-bot` directly
 because they are fleet-wide constants across every onboarded repository.
 Agent LCARS-specific deployment and infrastructure policy stays in
-`agent-lcars-dev`; the `lcars` skill describes control-plane internals only.
+`agent-lcars-dev`, whose `references/control-plane.md` describes control-plane
+internals.
 
 ## If you fork this
 

@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 export const GITHUB_PREVIEW_EVENTS = [
   'review.submitted',
+  'comment.created',
   'state.changed',
   'head.changed',
   'merge_conflict',
@@ -43,6 +44,12 @@ const review = z.object({
   author_association: z.string(),
   submitted_at: z.string().nullable(),
   state: z.string(),
+});
+const comment = z.object({
+  id: z.number().int().positive(),
+  user: user.nullable(),
+  author_association: z.string(),
+  created_at: z.string(),
 });
 const timeline = z.object({
   id: z.number().int().positive(),
@@ -91,15 +98,28 @@ export function validGithubPreviewNotice(
     url.hash
   )
     return false;
-  const prefix = `/repos/${repository}/`;
-  if (!url.pathname.toLowerCase().startsWith(prefix.toLowerCase()))
-    return false;
+  // GitHub names the repository by its numeric ID here. The stream is already
+  // bound to one pull request and this URL is never fetched, so the ID needs
+  // no lookup.
+  const named = `/repos/${repository}/`;
+  const prefix = url.pathname.toLowerCase().startsWith(named.toLowerCase())
+    ? named
+    : /^\/repositories\/[1-9][0-9]*\//u.exec(url.pathname)?.[0];
+  if (prefix === undefined) return false;
   const rest = url.pathname.slice(prefix.length);
   if (parsed.data.type.includes('review.submitted'))
     return new RegExp(`^pulls/${number}/reviews/[1-9][0-9]*$`, 'u').test(rest);
+  if (parsed.data.type.includes('comment.created'))
+    return /^issues\/comments\/[1-9][0-9]*$/u.test(rest);
   if (parsed.data.type.includes('check_suite.'))
     return /^check-suites\/[1-9][0-9]*$/u.test(rest);
   return rest === `pulls/${number}`;
+}
+
+/** An event with GitHub's comment ID, which the Console compares with
+ * writers' receipts. It is attribution, not part of the event. */
+export interface GithubPreviewEvent extends AgentEvent {
+  readonly createdCommentId?: string;
 }
 
 /** One authoritative read after attach/reconnect and every notification.
@@ -113,7 +133,7 @@ export async function readGithubPreviewEvents(
   number: number,
   since: string,
   now: string,
-): Promise<AgentEvent[]> {
+): Promise<GithubPreviewEvent[]> {
   const root = `repos/${repository}`;
   const pr = pull.parse(await api.get(`${root}/pulls/${number}`));
   if (
@@ -122,13 +142,14 @@ export async function readGithubPreviewEvents(
   )
     throw new Error('GitHub PR identity mismatch');
   const key = `github:pr:${repository.toLowerCase()}#${number}`;
-  const events: AgentEvent[] = [];
+  const events: GithubPreviewEvent[] = [];
   const add = (
     kind: string,
     identity: string,
     occurredAt: string,
     actor?: string,
     detail?: string,
+    createdCommentId?: string,
   ) => {
     const id = `github.preview.${createHash('sha256').update(`${key}:${identity}`).digest('hex')}`;
     const parsed = agentEventSchema.safeParse({
@@ -139,7 +160,11 @@ export async function readGithubPreviewEvents(
       ...(actor ? { actor } : {}),
       ...(detail ? { detail } : {}),
     });
-    if (parsed.success) events.push(parsed.data);
+    if (parsed.success)
+      events.push({
+        ...parsed.data,
+        ...(createdCommentId && { createdCommentId }),
+      });
   };
   const reviews = (
     await api.pages(`${root}/pulls/${number}/reviews?per_page=100`)
@@ -168,6 +193,33 @@ export async function readGithubPreviewEvents(
         r.submitted_at,
         r.user?.login,
         state.replaceAll('_', ' '),
+      );
+  }
+  // GitHub reports whole seconds, so the cutoff drops its fraction too.
+  // `since` here filters on the edit time, so an old edited comment still
+  // comes back and is dropped by its creation time.
+  const commentsFrom = Math.floor(Date.parse(since) / 1000) * 1000;
+  const comments = (
+    await api.pages(
+      `${root}/issues/${number}/comments?per_page=100&since=${encodeURIComponent(new Date(commentsFrom - 1000).toISOString())}`,
+    )
+  ).flat();
+  for (const raw of comments) {
+    const c = comment.parse(raw);
+    if (
+      Date.parse(c.created_at) >= commentsFrom &&
+      isTrustedGitHubActor({
+        login: c.user?.login,
+        association: c.author_association,
+      })
+    )
+      add(
+        'comment',
+        `comment:${c.id}`,
+        c.created_at,
+        c.user?.login,
+        undefined,
+        String(c.id),
       );
   }
   if (pr.merged && pr.merged_by && pr.merged_at) {

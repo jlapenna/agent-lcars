@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadRunnerSecrets, REDACTED, redactSecrets } from './runner-secrets';
+import {
+  loadRunnerSecrets,
+  REDACTED,
+  redactSecretBytes,
+  redactSecrets,
+} from './runner-secrets';
 
 describe('loadRunnerSecrets', () => {
   const files: Record<string, string> = {
@@ -105,6 +110,22 @@ describe('redactSecrets', () => {
   it('leaves text without secrets unchanged', () => {
     expect(redactSecrets('plain text', ['hindsight-token-value'])).toBe(
       'plain text',
+    );
+  });
+});
+
+describe('redactSecretBytes', () => {
+  it('finds a non-ASCII secret and keeps bytes that are not text', () => {
+    const secret = 'pässwörd-value';
+    const contents = Buffer.concat([
+      Buffer.from([0xff, 0x00]),
+      Buffer.from(`é ${secret} é`),
+    ]);
+    expect(redactSecretBytes(contents, [secret])).toEqual(
+      Buffer.concat([
+        Buffer.from([0xff, 0x00]),
+        Buffer.from(`é ${REDACTED} é`),
+      ]),
     );
   });
 });

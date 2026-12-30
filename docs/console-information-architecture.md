@@ -23,6 +23,11 @@ session details. Selecting Pi leaves the other agents and their defaults
 unchanged. Pi session timelines show user and assistant text and tool
 calls and results, omitting internal reasoning and system prompts.
 
+OpenClaw appears as `openclaw` wherever a session names its agent. It is not a
+Work agent and has no entry in the agent picker. Its timeline follows the same
+rules as Pi's. No OpenClaw session reaches the Console yet: LCARS can read
+them on their host but does not collect them.
+
 ## Contents
 
 Each part has its own file, so changes to different parts do not collide. Read

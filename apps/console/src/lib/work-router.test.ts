@@ -914,6 +914,26 @@ describe('claw work read and cancel rules', () => {
 });
 
 describe('items routes', () => {
+  it('refuses a stale editor even when both writes share a timestamp', async () => {
+    const ctx = context({
+      expectedProse: { title: spec.title, description: spec.description },
+    });
+    await call(ctx, 'PUT', `/items/${ID}`, { spec });
+    await ctx.runtime.orchestrator.report(`work:${ID}/r1`, { ok: false });
+    const path = `/items/${ID}`;
+    const first = { title: 'Concurrent edit', description: spec.description };
+    expect((await call(ctx, 'PATCH', path, first)).status).toBe(200);
+    expect(
+      (
+        await call(ctx, 'PATCH', path, {
+          title: spec.title,
+          description: 'Local edit',
+        })
+      ).status,
+    ).toBe(409);
+    expect((await call(ctx, 'GET', path)).json.spec).toMatchObject(first);
+  });
+
   it.each(['inbox-summary', 'handoff-summary'])(
     'exposes %s history while rejecting coding mutations',
     async (pipeline) => {
@@ -1550,7 +1570,7 @@ describe('items routes', () => {
     }
   });
 
-  describe('a work.reaper-only principal (the session-expiry workflow)', () => {
+  describe('a work.reaper-only principal', () => {
     it('refuses create/cancel/redispatch -- reaper is read-only', async () => {
       const ctx = context({ principal: reaperOnly });
       for (const [m, p, b] of [
@@ -1593,6 +1613,92 @@ describe('items routes', () => {
     const again = await call(ctx, 'PUT', `/items/${ID}`, { spec });
     expect(again.status).toBe(201);
     expect(again.json.runs).toHaveLength(1);
+  });
+
+  describe('start time', () => {
+    const startAt = '2099-12-28T09:47:00-08:00';
+    const utc = '2099-12-28T17:47:00.000Z';
+
+    it('creates the item now and holds its first run until then', async () => {
+      const ctx = context();
+      const r = await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt });
+      expect(r.status).toBe(201);
+      expect(r.json).toMatchObject({
+        state: 'running',
+        spec,
+        runs: [{ startAt: utc }],
+      });
+      const runId = `work:${ID}/r1`;
+      await ctx.runtime.store.enqueueRun({ runId, now: utc });
+      expect((await ctx.runtime.store.readRun(runId))?.queue).toEqual({
+        state: 'queued',
+        deferredUntil: utc,
+      });
+    });
+
+    it('replays the same instant and refuses any other', async () => {
+      const ctx = context();
+      await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt });
+      const replay = await call(ctx, 'PUT', `/items/${ID}`, {
+        spec,
+        startAt: utc,
+      });
+      expect(replay.status).toBe(201);
+      expect(replay.json.runs).toHaveLength(1);
+      for (const body of [{ spec }, { spec, startAt: '2099-12-29T00:00:00Z' }])
+        expect((await call(ctx, 'PUT', `/items/${ID}`, body)).status).toBe(409);
+    });
+
+    it('refuses a passed or ambiguous time without creating the item', async () => {
+      const ctx = context();
+      const expired = await call(ctx, 'PUT', `/items/${ID}`, {
+        spec,
+        startAt: '2020-01-01T00:00:00Z',
+      });
+      expect(expired.status).toBe(400);
+      expect(expired.json.data).toEqual({ reason: 'START_PASSED' });
+      for (const bad of [
+        '2099-12-28T09:47:00',
+        // Year 10000, in UTC or once its lease is added, cannot be stored.
+        '9999-12-31T23:59:59-08:00',
+        '9999-12-31T23:30:00Z',
+      ])
+        expect(
+          (await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt: bad }))
+            .status,
+        ).toBe(400);
+      expect(await ctx.runtime.store.readTask({ workId: ID })).toBeUndefined();
+    });
+
+    it('still answers a replay once the time has passed', async () => {
+      const ctx = context();
+      vi.useFakeTimers({ now: Date.parse(utc) - 1_000, toFake: ['Date'] });
+      try {
+        await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt });
+        vi.setSystemTime(Date.parse(utc) + 1_000);
+        const replay = await call(ctx, 'PUT', `/items/${ID}`, {
+          spec,
+          startAt,
+        });
+        expect(replay.status).toBe(201);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('gives the start time to the first run only', async () => {
+      const ctx = context();
+      await call(ctx, 'PUT', `/items/${ID}`, { spec, startAt });
+      await ctx.runtime.orchestrator.report(`work:${ID}/r1`, {
+        ok: false,
+        summary: 'blocked',
+      });
+      const again = await call(ctx, 'POST', `/items/${ID}/redispatch`);
+      expect(again.status).toBe(200);
+      const run = await ctx.runtime.store.readRun(`work:${ID}/r2`);
+      expect(run).toMatchObject({ state: 'pending' });
+      expect(run).not.toHaveProperty('startAt');
+    });
   });
 
   describe('origin thread and channel (#1804)', () => {
@@ -1677,7 +1783,9 @@ describe('items routes', () => {
     const conflict = outcomes.find((outcome) => outcome.status === 409);
     expect(created).toBeDefined();
     expect(conflict).toMatchObject({
-      json: { message: `item ${ID} already exists with a different spec` },
+      json: {
+        message: `item ${ID} already exists with a different spec or start time`,
+      },
     });
     expect(await ctx.runtime.store.listRuns({ workId: ID })).toHaveLength(1);
   });
@@ -1918,55 +2026,6 @@ describe('items routes', () => {
     },
   );
 
-  it('starts session expiry when it closes a parked item, but leaves a live run to the outbox', async () => {
-    const expireItemSessions = vi.fn().mockResolvedValue(undefined);
-    const base = context();
-    const ctx = context({
-      runtime: { ...base.runtime, expireItemSessions },
-    });
-    await call(ctx, 'PUT', `/items/${ID}`, { spec });
-    // Live run: cancelling it settles the run, whose outbox outcome
-    // dispatches the expiry (orchestrator-dispatch), not this handler.
-    await call(ctx, 'POST', `/items/${ID}/cancel`);
-    expect(expireItemSessions).not.toHaveBeenCalled();
-
-    const parked = context({
-      runtime: { ...context().runtime, expireItemSessions },
-    });
-    await call(parked, 'PUT', `/items/${ID}`, { spec });
-    await parked.runtime.orchestrator.report(`work:${ID}/r1`, {
-      ok: true,
-      summary: 'park',
-    });
-    const closed = await call(parked, 'POST', `/items/${ID}/cancel`);
-    expect(closed.json.state).toBe('canceled');
-    expect(expireItemSessions).toHaveBeenCalledExactlyOnceWith(ID);
-  });
-
-  it('clears the close stamp when a failed item is redispatched or a done item gets a reply', async () => {
-    const expireItemSessions = vi.fn().mockResolvedValue(undefined);
-    const ctx = context({
-      runtime: { ...context().runtime, expireItemSessions },
-    });
-    await call(ctx, 'PUT', `/items/${ID}`, { spec });
-    await ctx.runtime.orchestrator.report(`work:${ID}/r1`, {
-      ok: false,
-      summary: 'blocked',
-    });
-    expect((await call(ctx, 'POST', `/items/${ID}/redispatch`)).status).toBe(
-      200,
-    );
-    expect(expireItemSessions).toHaveBeenCalledExactlyOnceWith(ID);
-
-    await ctx.runtime.orchestrator.report(`work:${ID}/r2`, { ok: true });
-    expect((await call(ctx, 'GET', `/items/${ID}`)).json.state).toBe('done');
-    const reply = await call(ctx, 'POST', `/items/${ID}/reply`, {
-      text: 'one more thing',
-    });
-    expect(reply.status).toBe(200);
-    expect(expireItemSessions).toHaveBeenCalledTimes(2);
-  });
-
   it('creates an item with a long description and takes a long reply whole, refusing only past the byte budgets', async () => {
     const ctx = context();
     // Both past the retired 16,384-character cap.
@@ -1994,22 +2053,6 @@ describe('items routes', () => {
       spec: { ...spec, description: 'x'.repeat(WORK_PAYLOAD_MAX_BYTES) },
     });
     expect(tooLargeItem.status).toBe(400);
-  });
-
-  it('does not touch session expiry when a parked item is redispatched', async () => {
-    const expireItemSessions = vi.fn().mockResolvedValue(undefined);
-    const ctx = context({
-      runtime: { ...context().runtime, expireItemSessions },
-    });
-    await call(ctx, 'PUT', `/items/${ID}`, { spec });
-    await ctx.runtime.orchestrator.report(`work:${ID}/r1`, {
-      ok: true,
-      summary: 'park',
-    });
-    expect((await call(ctx, 'POST', `/items/${ID}/redispatch`)).status).toBe(
-      200,
-    );
-    expect(expireItemSessions).not.toHaveBeenCalled();
   });
 
   it('redispatches only a parked item', async () => {
@@ -2326,6 +2369,34 @@ describe('items routes', () => {
       expect((await call(ctx, 'GET', `/items/${ID}`)).json.runs).toHaveLength(
         1,
       );
+    });
+
+    it('refuses CONFLICT for a session whose archived transcript has expired', async () => {
+      const mainFile = 'gs://bucket/runs/x/claude-code/sess_4.jsonl';
+      const ctx = context({
+        getSessionDoc: async () =>
+          sessionDoc({
+            sessionId: 'sess_4',
+            intentId: `work:${ID}/r1`,
+            transcriptGcsUri: mainFile,
+            transcriptArchive: {
+              status: 'available',
+              mainFile,
+              folder: 'gs://bucket/runs/x/claude-code/sess_4/',
+              bytes: 1,
+              sourceBytes: 1,
+              uploadedAt: '2026-01-01T00:00:00.000Z',
+              expiresAt: '2026-04-01T00:00:00.000Z',
+            },
+          }),
+      });
+      await parkedItem(ctx);
+
+      const r = await call(ctx, 'POST', `/items/${ID}/redispatch`, {
+        resumeSessionId: 'sess_4',
+      });
+      expect(r.status).toBe(409);
+      expect(await ctx.runtime.store.listRuns({ workId: ID })).toHaveLength(1);
     });
   });
 
@@ -3089,7 +3160,7 @@ describe('GitHub-anchor dispatch route', () => {
               resumeSessionId: 'sess_1',
               resumeTranscriptGcsUri: 'gs://bucket/codex.jsonl',
             }
-          : {}),
+          : { pullRequestWork: 'true' }),
       });
     },
   );

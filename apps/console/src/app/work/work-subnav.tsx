@@ -1,5 +1,7 @@
 import Link from 'next/link';
 
+import { CompactDisclosure } from './compact-disclosure';
+
 export type WorkSubpage =
   | 'home'
   | 'items'
@@ -27,7 +29,8 @@ export const WORK_SUBPAGES: ReadonlyArray<{
 
 /**
  * The one sub-navigation row every Work sub-page renders first in its body,
- * above its workspace. Server-safe (plain `next/link`, no hooks), so a page
+ * above its workspace. The links render on the server; a phone disclosure
+ * keeps secondary navigation compact. A page
  * renders it whatever its own access rule decided: a sub-page that refuses a
  * login still shows where the other sub-pages are.
  */
@@ -40,24 +43,30 @@ export function WorkSubnav({
 }) {
   return (
     <nav className="console-subnav" aria-label="Work pages">
-      {WORK_SUBPAGES.map((page) => (
-        <Link
-          key={page.key}
-          href={
-            repo && (page.key === 'home' || page.key === 'items')
-              ? page.href +
-                (page.key === 'home' ? '?' : '&') +
-                new URLSearchParams({ repo })
-              : page.href
-          }
-          className="console-subnav__option"
-          data-wide={page.key === 'issues' ? '' : undefined}
-          data-active={page.key === current ? '' : undefined}
-          aria-current={page.key === current ? 'page' : undefined}
-        >
-          {page.label}
-        </Link>
-      ))}
+      <CompactDisclosure
+        label={
+          'Work pages · ' +
+          WORK_SUBPAGES.find((page) => page.key === current)?.label
+        }
+      >
+        {WORK_SUBPAGES.map((page) => (
+          <Link
+            key={page.key}
+            href={
+              repo && (page.key === 'home' || page.key === 'items')
+                ? page.href +
+                  (page.key === 'home' ? '?' : '&') +
+                  new URLSearchParams({ repo })
+                : page.href
+            }
+            className="console-subnav__option"
+            data-active={page.key === current ? '' : undefined}
+            aria-current={page.key === current ? 'page' : undefined}
+          >
+            {page.label}
+          </Link>
+        ))}
+      </CompactDisclosure>
     </nav>
   );
 }

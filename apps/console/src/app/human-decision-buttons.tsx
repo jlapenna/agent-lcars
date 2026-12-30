@@ -1,6 +1,21 @@
-import { Button, Group } from '@mantine/core';
+import { Button, Group, Text } from '@mantine/core';
 
 import type { HumanDecision } from '../lib/human-ask';
+import { LazyConsoleMarkdown } from './lazy-console-markdown';
+
+export function HumanAsk({ ask }: { ask: string }) {
+  return (
+    <Text
+      component="div"
+      className="conversation"
+      size="sm"
+      fw={600}
+      aria-label="Human ask"
+    >
+      <LazyConsoleMarkdown hideImages>{ask}</LazyConsoleMarkdown>
+    </Text>
+  );
+}
 
 export function HumanDecisionButtons({
   decision,

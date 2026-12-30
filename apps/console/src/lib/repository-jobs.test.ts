@@ -3,10 +3,11 @@ import { join } from 'node:path';
 
 import {
   externalizeRunMessage,
+  isScheduledDream,
   MemoryStore,
   Orchestrator,
 } from '@agent-lcars/orchestrator';
-import { workSpecSchema } from '@agent-lcars/work';
+import { storedWorkPayloadSchema, workSpecSchema } from '@agent-lcars/work';
 import { deriveItemState } from '@agent-lcars/work/derive';
 import { describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml, stringify } from 'yaml';
@@ -14,6 +15,7 @@ import { parse as parseYaml, stringify } from 'yaml';
 import { GcsCodexAuthStore } from './codex-auth-store';
 import { releaseCodexCredentialLease } from './codex-credential-operations';
 import { deliveryCorrectionAuthorized } from './ready-delivery';
+import { REMOVED, SOURCE_FAILED } from './repository-agent-definition';
 import {
   gooseJobExecutionSchema,
   harnessJobExecutionSchema,
@@ -778,6 +780,9 @@ it('bounds recipe and harness timeouts and maxAttempts within Pod deadlines', ()
   expect(gooseJobExecutionSchema.shape.timeout.safeParse('46m').success).toBe(
     false,
   );
+  expect(
+    gooseJobExecutionSchema.shape.priority.safeParse('urgent').success,
+  ).toBe(false);
   expect(gooseJobExecutionSchema.shape.maxAttempts.safeParse(1).success).toBe(
     true,
   );
@@ -1231,6 +1236,32 @@ describe('provider-limit fallback', () => {
 });
 
 describe('operational extensions: maxAttempts, manual-only, native harness and apphosting', () => {
+  it.each([
+    [undefined, 'background'],
+    ['normal', 'normal'],
+  ] as const)(
+    'runs a job that asks for %s priority as %s work',
+    async (requested, expected) => {
+      const f = fixture();
+      f.definition.job.execution.priority = requested;
+      const occurrence = await f.jobs.admit(
+        f.id,
+        'priority',
+        'user:joe',
+        'manual',
+        f.definition.digest,
+      );
+      const taskId = { workId: occurrence.workId };
+      const [run] = await f.native.listRuns(taskId);
+      expect(run?.priority).toBe(expected);
+      const task = (await f.native.readTask(taskId))!.task;
+      // The runner's brief is refused unless the stored payload parses.
+      expect(storedWorkPayloadSchema.parse(task.work).spec.priority).toBe(
+        expected,
+      );
+    },
+  );
+
   it('retries a maxAttempts=2 job once on worker loss and reconciles the highest generation after all claims retire', async () => {
     const f = fixture();
     f.definition.job.execution.maxAttempts = 2;
@@ -1379,6 +1410,7 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
             profile: 'repository',
             timeout: '60m',
             maxAttempts: 2,
+            ...(name === 'onduty-daily' ? { priority: 'normal' } : {}),
             resources: {
               requests: { ...allocation },
               limits: { ...allocation },
@@ -1442,6 +1474,9 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
       expect(spec.pipeline).toBe('opencode');
       expect(spec.deliverable).toBe('report');
       expect(spec.fallbackPipelines).toEqual(['claude']);
+      expect(spec.priority).toBe(
+        name === 'onduty-daily' ? 'normal' : 'background',
+      );
       expect(spec.description).toContain('Inspect fleet over 24h.');
       expect(spec.description).toContain('Prior report:\nnone');
 
@@ -2075,4 +2110,432 @@ it('reserves a final-profile recovery once and rejects a stale, vetoed or supers
   expect(attempt.trigger).toBe('manual');
   expect((await retry()).workId).toBe(attempt.workId);
   expect(f.store.occurrences.size).toBe(2);
+});
+
+describe('named agent jobs', () => {
+  function prepare(agent = 'planner', fallbackAgents?: string[]) {
+    const f = fixture([], 'repository');
+    const { resources } = f.definition.job.execution;
+    const manifest = {
+      ...f.definition.job,
+      execution: {
+        agent,
+        ...(fallbackAgents ? { fallbackAgents } : {}),
+        prompt: './prompt.md',
+        timeout: '10m',
+        maxAttempts: 1,
+        profile: 'repository',
+        resources,
+      },
+      result: { contract: 'report-v1', requiredArtifacts: ['report.md'] },
+    };
+    const definition = parseJobDefinition(
+      'octo/repo',
+      'a'.repeat(40),
+      'audit',
+      stringify(manifest),
+      'Plan {{ scope }}',
+    );
+    f.store.jobs.get(f.id)!.definition = definition;
+    const entry = {
+      id: 'e'.repeat(64),
+      name: agent,
+      repository: 'octo/repo',
+      enabled: true,
+      refreshedAt: '2026-10-27T06:00:00.000Z',
+      definition: {
+        name: agent,
+        repository: 'octo/repo',
+        manifest: { description: 'Plan' },
+        revision: 'f'.repeat(40),
+        digest: 'c'.repeat(64),
+        fileCount: 4,
+      },
+    };
+    f.jobs.deps.agents = { read: async () => entry };
+    f.jobs.deps.agentGrant = (principal) => ({
+      principal,
+      pipelines: ['goose', 'claw-default'],
+      subjects: ['github:joe'],
+      scopes: ['work.operator', 'work.claw.admit'],
+    });
+    const admit = () =>
+      f.jobs.admit(f.id, 'once', 'user:joe', 'manual', definition.digest);
+    return { ...f, manifest, admit, entry };
+  }
+  function pooled(pool: 'proprietary' | 'any', name = 'audit') {
+    const f = prepare();
+    const definition = parseJobDefinition(
+      'octo/repo',
+      'a'.repeat(40),
+      name,
+      stringify({
+        ...f.manifest,
+        execution: { ...f.manifest.execution, agent: { pool } },
+      }),
+      'Plan {{ scope }}',
+    );
+    f.store.jobs.get(f.id)!.definition = definition;
+    const admit = () =>
+      f.jobs.admit(f.id, 'once', 'user:joe', 'manual', definition.digest);
+    return { ...f, definition, admit };
+  }
+
+  it.each([
+    ['proprietary', ['claude', 'codex', 'agy']],
+    ['any', ['claude', 'codex', 'agy', 'opencode']],
+  ] as const)(
+    'selects and pins exactly the %s coding agents',
+    async (pool, members) => {
+      const f = pooled(pool);
+      f.jobs.deps.agentDispatch = async () => ({ off: ['claude'] });
+      const occurrence = await f.admit();
+      expect(jobOccurrenceSchema.parse(occurrence).poolMembers).toEqual(
+        members,
+      );
+      expect(occurrence.agentPin).toBeUndefined();
+      const [run] = await f.native.listRuns({ workId: occurrence.workId });
+      expect(run?.pipeline).toBe('codex');
+      expect(run?.providerFallback?.allowedPipelines).toEqual([
+        ...members.slice(2),
+        'claude',
+      ]);
+      expect((await f.admit()).workId).toBe(occurrence.workId);
+      expect(
+        await f.native.listRuns({ workId: occurrence.workId }),
+      ).toHaveLength(1);
+    },
+  );
+
+  it('keeps a provider-limit retry inside the pool and the same Work', async () => {
+    const f = pooled('proprietary');
+    const orchestrator = new Orchestrator(
+      f.native,
+      { now: () => f.jobs.deps.now().toISOString() },
+      {
+        pipelines: ['claude', 'codex', 'agy', 'opencode', 'pi'],
+        allowedPipelines: (_task, run) =>
+          run.providerFallback?.allowedPipelines ?? [],
+      },
+    );
+    f.jobs.deps.runtime.orchestrator = orchestrator;
+    const occurrence = await f.admit();
+    const task = { workId: occurrence.workId };
+    const first = await f.native.readActiveRun(task);
+    expect(first?.pipeline).toBe('claude');
+    await orchestrator.report(first!.runId, {
+      ok: false,
+      summary: 'provider-limit',
+    });
+    const second = await f.native.readActiveRun(task);
+    expect(second).toMatchObject({
+      pipeline: 'codex',
+      params: { jobOccurrence: occurrence.id },
+    });
+    await orchestrator.report(second!.runId, {
+      ok: false,
+      summary: 'agent-failed',
+    });
+    expect(await f.native.listRuns(task)).toHaveLength(2);
+  });
+
+  it('refuses a pool with no authorized member and never adds a grant after reservation', async () => {
+    const f = pooled('proprietary');
+    f.jobs.deps.granted = (_principal, _repo, pipeline) =>
+      pipeline === 'pi' || pipeline === 'opencode';
+    await expect(f.admit()).rejects.toThrow(/No authorized agent/);
+    expect(f.store.occurrences.size).toBe(0);
+    f.jobs.deps.granted = (_principal, _repo, pipeline) => pipeline !== 'agy';
+    vi.spyOn(f.native, 'readQueueAdmissionStatus').mockRejectedValueOnce(
+      new Error('unavailable'),
+    );
+    await expect(f.admit()).rejects.toThrow('unavailable');
+    const [saved] = f.store.occurrences.values();
+    expect(saved?.poolMembers).toEqual(['claude', 'codex']);
+    f.jobs.deps.granted = (_principal, _repo, pipeline) => pipeline === 'agy';
+    await expect(f.jobs.mint(saved!)).rejects.toThrow(/No authorized agent/);
+    f.jobs.deps.granted = (_principal, _repo, pipeline) =>
+      pipeline !== 'claude';
+    await f.jobs.mint(saved!);
+    const [run] = await f.native.listRuns({ workId: saved!.workId });
+    expect(run?.pipeline).toBe('codex');
+    expect(run?.providerFallback).toBeUndefined();
+    expect(f.jobs.authorizeOccurrence(saved!, 'codex').name).toBe('repository');
+    // Claude was revoked. AgY is newly granted but was never reserved.
+    for (const pipeline of ['claude', 'agy'])
+      expect(() => f.jobs.authorizeOccurrence(saved!, pipeline)).toThrow(
+        /Run provider not authorized/,
+      );
+  });
+
+  it('refuses profile-level retries for a pool before it can reserve a job', () => {
+    const f = pooled('any');
+    f.profile.fallbackProfile = 'other';
+    expect(() => f.jobs.authorize(f.definition, 'user:joe', 'audit')).toThrow(
+      /fallback profile/,
+    );
+  });
+
+  it('preserves the scheduled dream hold when a pool switches to OpenCode', async () => {
+    const f = pooled('any', 'hindsight-dream');
+    const now = '2026-10-28T08:00:00.000Z';
+    f.setTime(now);
+    f.store.jobs.get(f.id)!.refreshedAt = now;
+    f.jobs.deps.granted = (_p, _r, pipeline) =>
+      pipeline === 'claude' || pipeline === 'opencode' || pipeline === 'goose';
+    const orchestrator = new Orchestrator(
+      f.native,
+      { now: () => now },
+      {
+        pipelines: ['claude', 'opencode'],
+        allowedPipelines: (_task, run) =>
+          run.providerFallback?.allowedPipelines ?? [],
+      },
+    );
+    f.jobs.deps.runtime.orchestrator = orchestrator;
+    const occurrence = await f.jobs.admit(
+      f.id,
+      now,
+      'user:joe',
+      'schedule',
+      f.definition.digest,
+    );
+    const task = { workId: occurrence.workId };
+    const first = await f.native.readActiveRun(task);
+    expect(first?.pipeline).toBe('claude');
+    expect(isScheduledDream(first!)).toBe(false);
+    await orchestrator.report(first!.runId, {
+      ok: false,
+      summary: 'provider-limit',
+    });
+    const next = await f.native.readActiveRun(task);
+    expect(next?.pipeline).toBe('opencode');
+    expect(isScheduledDream(next!)).toBe(true);
+  });
+
+  it.each(['any', 'proprietary'])(
+    'keeps the scalar %s as a custom name',
+    async (name) => {
+      vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
+      vi.stubEnv(
+        'AGENT_LCARS_WATCHED_REPOS',
+        '[{"owner":"octo","name":"repo"}]',
+      );
+      try {
+        const f = prepare(name);
+        expect((await f.admit()).agentPin?.pipeline).toBe('claw-default');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it('runs fixed agents through native coding jobs and rejects ambiguous selections', async () => {
+    const f = prepare('claude');
+    const occurrence = await f.admit();
+    expect(
+      (await f.native.listRuns({ workId: occurrence.workId }))[0],
+    ).toMatchObject({ pipeline: 'claude', params: { mode: 'implement' } });
+    for (const extra of [
+      { harness: 'pi' },
+      { fallbackHarnesses: ['agy'] },
+      { recipe: './recipe.yaml' },
+    ])
+      expect(
+        repositoryJobSchema.safeParse({
+          ...f.manifest,
+          execution: { ...f.manifest.execution, ...extra },
+        }).success,
+      ).toBe(false);
+  });
+  it('keeps fallback order and grants only authorized coding pipelines', async () => {
+    const f = prepare('codex', ['agy', 'pi', 'claude']);
+    f.jobs.deps.granted = (_principal, _repo, pipeline) => pipeline !== 'pi';
+    const occurrence = await f.admit();
+    const task = (await f.native.readTask({ workId: occurrence.workId }))!.task;
+    expect(task.work['spec']).toMatchObject({
+      pipeline: 'codex',
+      fallbackPipelines: ['agy', 'pi', 'claude'],
+    });
+    const [run] = await f.native.listRuns({ workId: occurrence.workId });
+    expect(run?.providerFallback).toMatchObject({
+      principal: 'user:joe',
+      allowedPipelines: ['agy', 'claude'],
+    });
+  });
+
+  it.each([
+    { agent: { pool: 'any' }, fallbackAgents: [] },
+    { agent: { pool: 'proprietary' }, harness: 'claude' },
+    { agent: { pool: 'any' }, workflow: './workflow.js' },
+    { agent: { pool: 'local' } },
+    { agent: { pool: 'any', extra: 'pi' } },
+    { agent: 'planner', fallbackAgents: [] },
+    { agent: 'planner', fallbackAgents: ['claude'] },
+    { agent: 'codex', fallbackAgents: ['planner'] },
+    { agent: 'codex', fallbackAgents: ['codex'] },
+    { agent: 'codex', fallbackAgents: ['agy', 'agy'] },
+    { harness: 'codex', fallbackAgents: ['agy'] },
+  ])('rejects invalid or mixed agent fallbacks %j', (selection) => {
+    const { manifest } = prepare();
+    const { agent: _agent, ...execution } = manifest.execution;
+    expect(
+      repositoryJobSchema.safeParse({
+        ...manifest,
+        execution: { ...execution, ...selection },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('runs a scheduled agent under the enabling principal with no fallback', async () => {
+    vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
+    vi.stubEnv('AGENT_LCARS_WATCHED_REPOS', '[{"owner":"octo","name":"repo"}]');
+    try {
+      const f = prepare();
+      f.setTime('2026-10-28T08:00:00.000Z');
+      f.store.jobs.get(f.id)!.refreshedAt = '2026-10-28T08:00:00.000Z';
+      const drain = vi.spyOn(f.jobs.deps.runtime, 'drain');
+      expect(await f.jobs.tick()).toEqual([]);
+      const active = f.store.jobs.get(f.id)!.active!;
+      const saved = (await f.store.readOccurrence(active))!;
+      expect(saved).toMatchObject({
+        principal: 'user:joe',
+        trigger: 'schedule',
+      });
+      expect(drain).toHaveBeenCalledTimes(1);
+      const task = (await f.native.readTask({ workId: saved.workId }))!.task;
+      expect(task.work).toMatchObject({
+        origin: { principal: 'user:joe', channel: 'cron' },
+        spec: { agent: 'octo/repo/planner' },
+      });
+      expect(task.providerRouting).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it.each(['changed', 'removed'])(
+    'retires a %s agent reservation without dispatch or a permanent overlap lock',
+    async (change) => {
+      vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
+      vi.stubEnv(
+        'AGENT_LCARS_WATCHED_REPOS',
+        '[{"owner":"octo","name":"repo"}]',
+      );
+      try {
+        const f = prepare();
+        const mint = vi
+          .spyOn(f.jobs, 'mint')
+          .mockRejectedValueOnce(new Error('interrupted'));
+        await expect(f.admit()).rejects.toThrow('interrupted');
+        mint.mockRestore();
+        const job = f.store.jobs.get(f.id)!;
+        const saved = await f.store.readOccurrence(job.active!);
+        f.jobs.deps.agents = {
+          read: async () => ({
+            ...f.entry,
+            enabled: false,
+            error: SOURCE_FAILED,
+          }),
+        };
+        await expect(f.jobs.reconcile(job)).rejects.toThrow(
+          /no longer authorized/,
+        );
+        expect(f.store.jobs.get(f.id)?.active).toBe(saved!.id);
+        f.jobs.deps.agents = {
+          read: async () =>
+            change === 'removed'
+              ? { ...f.entry, enabled: false, error: REMOVED }
+              : {
+                  ...f.entry,
+                  definition: {
+                    ...f.entry.definition,
+                    digest: 'b'.repeat(64),
+                    manifest: {
+                      description: 'Replacement',
+                      profile: 'unauthorized',
+                    },
+                  },
+                },
+        };
+        await f.jobs.reconcile(job);
+        expect(f.store.jobs.get(f.id)?.active).toBeUndefined();
+        expect((await f.store.readOccurrence(saved!.id))?.successful).toBe(
+          false,
+        );
+        expect(await f.native.listRuns({ workId: saved!.workId })).toHaveLength(
+          0,
+        );
+        expect(
+          (await f.native.readTask({ workId: saved!.workId }))?.task.closedAt,
+        ).toBeDefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+  it('pins a custom job and replays the same reservation without giving it job credentials', async () => {
+    vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
+    vi.stubEnv('AGENT_LCARS_WATCHED_REPOS', '[{"owner":"octo","name":"repo"}]');
+    try {
+      const f = prepare();
+      f.entry.enabled = false;
+      await expect(f.admit()).rejects.toThrow(/unavailable/);
+      f.entry.enabled = true;
+      const grant = f.jobs.deps.agentGrant;
+      f.jobs.deps.agentGrant = () => undefined;
+      await expect(f.admit()).rejects.toThrow(/admission grant/);
+      f.jobs.deps.agentGrant = grant!;
+      const occurrence = await f.admit();
+      expect(jobOccurrenceSchema.parse(occurrence).agentPin).toMatchObject({
+        revision: f.entry.definition.revision,
+      });
+      expect((await f.admit()).workId).toBe(occurrence.workId);
+      const runs = await f.native.listRuns({ workId: occurrence.workId });
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({
+        pipeline: 'claw-default',
+        params: {
+          mode: 'claw',
+          jobOccurrence: occurrence.id,
+          maxAttempts: '1',
+          timeoutMinutes: '10',
+        },
+        sourceRevision: {
+          input: {
+            message: expect.stringContaining('Plan inventory'),
+            digest: f.entry.definition.digest,
+            agent: 'octo/repo/planner',
+          },
+        },
+      });
+      expect(runs[0]?.params).not.toHaveProperty('jobSecrets');
+      const { task, revision } = (await f.native.readTask({
+        workId: occurrence.workId,
+      }))!;
+      delete task.activeRunId;
+      await f.native.apply({
+        expectedRevision: revision,
+        decision: {
+          task,
+          run: {
+            ...runs[0]!,
+            state: 'finished',
+            result: {
+              ok: true,
+              summary: 'report',
+              message: 'Ready for review',
+            },
+          },
+          outbox: [],
+        },
+      });
+      await f.jobs.reconcile(f.store.jobs.get(f.id)!);
+      expect(await f.store.readOccurrence(occurrence.id)).toMatchObject({
+        successful: true,
+        artifact: { artifacts: { 'report.md': 'Ready for review' } },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

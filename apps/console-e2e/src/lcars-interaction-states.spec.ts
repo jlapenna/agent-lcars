@@ -125,7 +125,10 @@ test.describe('LCARS pill nav interaction states', () => {
         });
 
     for (const [path, labels] of [
-      ['/work?view=items', ['Work', 'Inbox', 'Sessions', 'Diagnostics']],
+      [
+        '/work?view=items',
+        ['Work', 'Inbox', 'Sessions', 'Artifacts', 'Diagnostics'],
+      ],
       ['/', ['Bridge', 'Agents', 'Shuttlebay', 'Costs', 'Developer']],
     ] as const) {
       await page.goto(path);
@@ -153,6 +156,10 @@ test.describe('LCARS pill nav interaction states', () => {
     await expect(inboxPill(page)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(sessionsPill(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(
+      nav(page).getByRole('link', { name: 'Artifacts' }),
+    ).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(
       nav(page).getByRole('link', { name: 'Diagnostics' }),
@@ -304,6 +311,14 @@ test.describe('overlays inherit the LCARS theme', () => {
     await expect(
       dialog.getByRole('heading', { name: 'New work' }),
     ).toBeVisible();
+    // Creation takes the whole viewport rather than floating over the page.
+    const viewport = page.viewportSize();
+    await expect
+      .poll(async () => {
+        const box = await dialog.boundingBox();
+        return box && { width: box.width, height: box.height };
+      })
+      .toEqual(viewport);
     // The dispatch button starts disabled until a description is typed —
     // the modal's own contract, worth pinning now that it's actually opened
     // in a browser rather than only in jsdom.

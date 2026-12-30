@@ -126,10 +126,12 @@ async function seedQueuedRun(
     /** Mirrors the explicit dispatch behavior persisted by native admission
      *  and redispatch; used by the brief resume tests below. */
     params?: Record<string, string>;
+    priority?: 'urgent' | 'normal' | 'background';
   },
 ): Promise<string> {
   const pipeline = opts.pipeline ?? 'claude';
   const outcome = await orchestrator.request({
+    ...(opts.priority === undefined ? {} : { priority: opts.priority }),
     taskId: { workId: opts.workId },
     requestId: opts.workId,
     pipeline,
@@ -601,6 +603,31 @@ describe('claim mode', () => {
   });
 });
 
+describe('claim priority', () => {
+  it.each([
+    { priority: 'background' as const, expected: 'background' },
+    { priority: undefined, expected: 'normal' },
+  ])(
+    'returns $expected so the executor can label its Pod',
+    async ({ priority, expected }) => {
+      const f = fixture();
+      await seedQueuedRun(f.store, f.orchestrator, {
+        workId: wid('claim-priority'),
+        now: NOW,
+        ...(priority === undefined ? {} : { priority }),
+      });
+      const claimed = await call(
+        { ...f, ...context, principal: executorPrincipal() },
+        'POST',
+        '/runs/claim',
+        { runner: 'executor', placementAware: true },
+      );
+      expect(claimed.status).toBe(200);
+      expect(claimed.json).toMatchObject({ priority: expected });
+    },
+  );
+});
+
 describe('placement observations', () => {
   it('negotiates durable waiting, authenticates the executor and keeps Pending past startup expiry', async () => {
     const f = fixture();
@@ -1029,6 +1056,146 @@ describe('claim', () => {
       state: 'canceled',
       queue: { state: 'queued' },
     });
+  });
+
+  it.each([
+    ['claude', 'work.operator', 'first run', 'pending'],
+    ['codex', 'work.operator', 'first run', 'canceled'],
+    ['claude', 'work.reader', 'first run', 'canceled'],
+    ['claude', 'work.operator', 'retry', 'pending'],
+    ['codex', 'work.operator', 'retry', 'canceled'],
+    // The item asks for claude; its fallback runs on codex.
+    ['codex', 'work.operator', 'fallback', 'pending'],
+    ['claude', 'work.operator', 'fallback', 'canceled'],
+  ])(
+    "rechecks a scheduled item's creator, now granted %s with %s, on its %s",
+    async (granted, scope, attempt, state) => {
+      const { store, orchestrator, now } = fixture();
+      const workId = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+      await orchestrator.request({
+        taskId: { workId },
+        requestId: workId,
+        // An automatic retry carries no start time of its own.
+        ...(attempt === 'first run'
+          ? { startAt: NOW }
+          : {
+              requestSource:
+                attempt === 'retry'
+                  ? ('auto-retry' as const)
+                  : ('provider-fallback' as const),
+            }),
+        pipeline: attempt === 'fallback' ? 'codex' : 'claude',
+        params: { mode: 'implement' },
+        work: {
+          origin: { principal: 'user:scheduler', channel: 'api' },
+          spec: {
+            title: 't',
+            description: 'd',
+            pipeline: 'claude',
+            target: { repo: 'jlapenna/agent-lcars' },
+          },
+          startAt: NOW,
+        },
+      });
+      const runId = `work:${workId}/r1`;
+      await store.enqueueRun({ runId, now: NOW });
+      vi.stubEnv(
+        'AGENT_LCARS_WORK_GRANTS',
+        JSON.stringify([
+          {
+            principal: 'user:scheduler',
+            subjects: ['github:scheduler'],
+            pipelines: [granted],
+            scopes: [scope],
+          },
+        ]),
+      );
+      try {
+        const response = await call(
+          {
+            store,
+            orchestrator,
+            now,
+            ...context,
+            principal: executorPrincipal(['claude', 'codex']),
+          },
+          'POST',
+          '/runs/claim',
+          { runner: 'runner-1' },
+        );
+        expect(response.status).toBe(200);
+        expect(response.json?.runId).toBe(
+          state === 'canceled' ? undefined : runId,
+        );
+        expect((await store.readRun(runId))?.state).toBe(state);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it("leaves a later requester's fallback to their own grant", async () => {
+    const { store, orchestrator, now } = fixture();
+    const workId = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+    const request = {
+      taskId: { workId },
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'user:scheduler', channel: 'api' },
+        spec: {
+          title: 't',
+          description: 'd',
+          pipeline: 'claude',
+          target: { repo: 'jlapenna/agent-lcars' },
+        },
+        startAt: NOW,
+      },
+    };
+    const fail = (n: number) =>
+      orchestrator.report(`work:${workId}/r${n}`, {
+        ok: false,
+        summary: 'blocked',
+      });
+    await orchestrator.request({
+      ...request,
+      requestId: 'create',
+      pipeline: 'claude',
+      startAt: NOW,
+    });
+    await fail(1);
+    await orchestrator.request({
+      ...request,
+      requestId: 'redispatch',
+      pipeline: 'claude',
+    });
+    await fail(2);
+    await orchestrator.request({
+      ...request,
+      requestId: 'fallback',
+      requestSource: 'provider-fallback',
+      pipeline: 'codex',
+    });
+    const runId = `work:${workId}/r3`;
+    await store.enqueueRun({ runId, now: NOW });
+    // The creator holds no grant at all by now.
+    vi.stubEnv('AGENT_LCARS_WORK_GRANTS', '[]');
+    try {
+      const response = await call(
+        {
+          store,
+          orchestrator,
+          now,
+          ...context,
+          principal: executorPrincipal(['codex']),
+        },
+        'POST',
+        '/runs/claim',
+        { runner: 'runner-1' },
+      );
+      expect(response.json?.runId).toBe(runId);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('settles at most one closed GitHub backlog item per claim request', async () => {
