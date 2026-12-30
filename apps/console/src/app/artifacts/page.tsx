@@ -1,4 +1,4 @@
-import { Anchor } from '@mantine/core';
+import { Button, Group } from '@mantine/core';
 
 import { ArtifactList } from '../../components/artifact-list';
 import {
@@ -102,23 +102,28 @@ async function ArtifactsBody({ filters }: { filters: Filters }) {
         className="ops-panel--inset"
       >
         <ArtifactList filter={{ kind: 'all' }} initialArtifacts={artifacts} />
-        {filters.cursor && (
-          <Anchor
-            href={href({ ...filters, cursor: undefined })}
-            size="sm"
-            className="show-all-link"
-          >
-            First page
-          </Anchor>
-        )}
-        {page?.next && (
-          <Anchor
-            href={href({ ...filters, cursor: page.next })}
-            size="sm"
-            className="show-all-link"
-          >
-            Next page
-          </Anchor>
+        {(filters.cursor || page?.next) && (
+          <Group mt="md" justify="space-between">
+            {filters.cursor && (
+              <Button
+                component="a"
+                href={href({ ...filters, cursor: undefined })}
+                variant="default"
+              >
+                First page
+              </Button>
+            )}
+            {page?.next && (
+              <Button
+                component="a"
+                href={href({ ...filters, cursor: page.next })}
+                variant="default"
+                ml="auto"
+              >
+                Next page
+              </Button>
+            )}
+          </Group>
         )}
       </OpsPanel>
     </ConsoleWorkspace>
