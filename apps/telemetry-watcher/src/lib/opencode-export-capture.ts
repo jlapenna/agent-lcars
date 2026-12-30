@@ -834,12 +834,23 @@ export function listHostOpenCodeSessions(
     timeout: 5000,
   });
   try {
+    // OpenCode 2 moves the sessions of an older one when it first runs. A
+    // version this does not know must fail, not read the old, stale table.
+    const old = !database
+      .prepare(
+        `SELECT 1 FROM sqlite_master
+         WHERE type = 'table' AND name GLOB 'session_v[0-9]*'`,
+      )
+      .get();
+    const [sessions, messages, seq] = old
+      ? ['session', 'message', 'NULL']
+      : ['session_v2', 'session_message', 'max(m.seq)'];
     return database
       .prepare(
         `SELECT s.id, s.directory, s.time_created AS startedAt,
                 max(s.time_updated, coalesce(max(m.time_updated), 0)) AS changedAt,
-                max(m.seq) AS lastSeq
-         FROM session_v2 s LEFT JOIN session_message m ON m.session_id = s.id
+                ${seq} AS lastSeq
+         FROM ${sessions} s LEFT JOIN ${messages} m ON m.session_id = s.id
          GROUP BY s.id`,
       )
       .all()

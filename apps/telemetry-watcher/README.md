@@ -356,7 +356,7 @@ The last three keep sessions in databases, so each session is first written out
 to private scratch space, which is deleted afterwards:
 
 - **OpenCode:** sessions and their directories are listed from its database,
-  read-only. Each is exported with this account's own `opencode`, up to 128 MiB
+  read-only. So are those of an OpenCode 1 that has not been upgraded yet. Each is exported with this account's own `opencode`, up to 128 MiB
   and 60 seconds. An export over 32 MiB is archived with less detail in its
   entry. The runners' restricted export is never used here.
 - **Antigravity:** `conversation.db` is a snapshot in which secrets are
