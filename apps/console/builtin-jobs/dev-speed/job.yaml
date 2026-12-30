@@ -6,8 +6,7 @@ triggers:
     cron: '0 6 * * 2'
     timezone: America/Los_Angeles
 execution:
-  agent: codex
-  fallbackAgents: [claude]
+  agent: { pool: proprietary }
   prompt: ./prompt.md
   profile: repository
   timeout: 80m

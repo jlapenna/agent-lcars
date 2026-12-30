@@ -3,7 +3,6 @@ import { stringify } from 'yaml';
 
 import { builtinJobNames } from './builtin-jobs';
 import {
-  isHarnessJobExecution,
   type JobDefinition,
   parseJobDefinition,
   renderHarnessJobPrompt,
@@ -80,7 +79,41 @@ describe('built-in jobs', () => {
     },
   );
 
-  it('replaces the built-in provider and its inherited list with a pool', () => {
+  it.each(['ci-times', 'dev-speed', 'session-review'])(
+    '%s defaults to the proprietary pool and respects legacy lists',
+    (name) => {
+      expect(use(name).job.execution).toMatchObject({
+        agent: { pool: 'proprietary' },
+      });
+      expect(
+        use(name, { execution: { timeout: '40m' } }).job.execution,
+      ).toMatchObject({
+        agent: { pool: 'proprietary' },
+        timeout: '40m',
+      });
+      expect(
+        use(name, { execution: { fallbackAgents: [] } }).job.execution,
+      ).toMatchObject({
+        harness: 'codex',
+        fallbackHarnesses: [],
+      });
+    },
+  );
+
+  it.each(['hindsight-dream', 'skill-regressions'])(
+    '%s keeps its OpenCode primary with or without a legacy list',
+    (name) => {
+      expect(use(name).job.execution).toMatchObject({ harness: 'opencode' });
+      expect(
+        use(name, { execution: { fallbackHarnesses: ['agy'] } }).job.execution,
+      ).toMatchObject({
+        harness: 'opencode',
+        fallbackHarnesses: ['agy'],
+      });
+    },
+  );
+
+  it('replaces the built-in pool with the requested pool', () => {
     const { job } = use('ci-times', { execution: { agent: { pool: 'any' } } });
     expect(job.execution).toMatchObject({ agent: { pool: 'any' } });
     expect(job.execution).not.toHaveProperty('fallbackHarnesses');
@@ -100,26 +133,27 @@ describe('built-in jobs', () => {
       execution: {
         harness: 'claude',
         profile: 'job-artifacts',
-        timeout: isHarnessJobExecution(base.job.execution)
-          ? base.job.execution.timeout
-          : '',
+        timeout: base.job.execution.timeout,
         resources: base.job.execution.resources,
       },
       result: base.job.result,
     });
     expect(changed.job.triggers.schedule).toBeUndefined();
-    // The chosen harness is no longer its own fallback.
-    expect(changed.job.execution).toHaveProperty('fallbackHarnesses', []);
+    expect(changed.job.execution).not.toHaveProperty('fallbackHarnesses');
     expect(changed.digest).not.toBe(base.digest);
     expect(prompt(changed)).toContain('Skip nightlies.');
     // `with` sets defaults, so one manual run can still differ.
     expect(prompt(changed, { workflows: 'other.yml' })).toContain('other.yml');
   });
 
+  it('pins an explicitly named agent without inheriting pool members', () => {
+    const { job } = use('ci-times', { execution: { agent: 'pi' } });
+    expect(job.execution).toMatchObject({ harness: 'pi' });
+    expect(job.execution).not.toHaveProperty('fallbackHarnesses');
+  });
+
   it.each([
-    [{ agent: 'claude' }, 'claude', []],
-    [{ agent: 'pi' }, 'pi', ['claude']],
-    [{ fallbackAgents: [] }, 'codex', []],
+    [{ agent: 'pi', fallbackAgents: ['claude'] }, 'pi', ['claude']],
     [{ fallbackAgents: ['agy', 'pi'] }, 'codex', ['agy', 'pi']],
     [{ fallbackHarnesses: ['agy'] }, 'codex', ['agy']],
   ] as const)(
