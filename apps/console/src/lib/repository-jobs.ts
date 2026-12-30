@@ -184,12 +184,28 @@ export class RepositoryJobs {
   authorize(
     definition: JobDefinition,
     principal: string,
-    profileName = definition.job.execution.profile,
+    profileName?: string,
   ): JobProfile {
+    return this.authorizeExecution(definition, principal, profileName).profile;
+  }
+
+  private authorizeExecution(
+    definition: JobDefinition,
+    principal: string,
+    profileName = definition.job.execution.profile,
+    reservation?: JobOccurrence,
+    pipeline?: string,
+  ) {
     const { execution } = definition.job;
-    if (isPoolExecution(execution)) {
-      this.poolMembers(definition, principal);
-    } else if (
+    const poolMembers = this.poolMembers(definition, principal, reservation);
+    if (
+      poolMembers &&
+      pipeline !== undefined &&
+      !poolMembers.some((member) => member === pipeline)
+    )
+      throw new Error('Run provider not authorized for job pool');
+    if (
+      !poolMembers &&
       !this.deps.granted(
         principal,
         definition.repository,
@@ -229,7 +245,7 @@ export class RepositoryJobs {
       throw new Error('Harness jobs cannot use recipe-only profile options');
     if (isPoolExecution(execution) && profile.fallbackProfile)
       throw new Error('A job pool cannot use a fallback profile');
-    return profile;
+    return { profile, poolMembers };
   }
   /** Whether `principal` may enable `definition` under its own profile. */
   authorizes(definition: JobDefinition, principal: string): boolean {
@@ -268,21 +284,12 @@ export class RepositoryJobs {
     occurrence: JobOccurrence,
     pipeline?: string,
   ): JobProfile {
-    const members = this.poolMembers(
-      occurrence.definition,
-      occurrence.principal,
-      occurrence,
-    );
-    if (
-      members &&
-      pipeline !== undefined &&
-      !members.some((member) => member === pipeline)
-    )
-      throw new Error('Run provider not authorized for job pool');
-    const profile = this.authorize(
+    const { profile } = this.authorizeExecution(
       occurrence.definition,
       occurrence.principal,
       occurrence.profile.name,
+      occurrence,
+      pipeline,
     );
     if (jobDigest(profile) !== jobDigest(occurrence.profile))
       throw new Error('Reserved execution profile changed');
@@ -358,7 +365,11 @@ export class RepositoryJobs {
           return { occurrence: existing };
         }
         if (!job?.definition) throw new Error('Job not found');
-        const profile = this.authorize(job.definition, principal, profileName);
+        const { profile, poolMembers } = this.authorizeExecution(
+          job.definition,
+          principal,
+          profileName,
+        );
         const parameters = resolveJobParameters(job.definition, values);
         if (
           recovery &&
@@ -443,7 +454,6 @@ export class RepositoryJobs {
               target.pipeline,
             ])
           : baseComparison;
-        const poolMembers = this.poolMembers(job.definition, principal);
         const occurrence: JobOccurrence = {
           ...(poolMembers ? { poolMembers } : {}),
           ...(target ? { agentPin: agentPin(target) } : {}),
