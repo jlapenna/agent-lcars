@@ -160,7 +160,7 @@ export function ArtifactList({
         </Text>
       )}
       {legacyFiles.map((file) => (
-        <Group key={file.name} gap={4} wrap="nowrap">
+        <Group key={file.name} gap={4} wrap="wrap" miw={0} maw="100%">
           <Anchor href={file.href} target="_blank" rel="noreferrer" size="xs">
             {file.name} ↗
           </Anchor>

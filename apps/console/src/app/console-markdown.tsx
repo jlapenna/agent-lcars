@@ -2,6 +2,7 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { DataTable } from './data-table';
+import { MarkdownScrollport } from './markdown-scrollport';
 
 interface MdastNode {
   type: string;
@@ -79,27 +80,19 @@ export function ConsoleMarkdown({
     <div className="lcars-markdown">
       <ReactMarkdown
         components={{
-          /* eslint-disable jsx-a11y/no-noninteractive-tabindex -- These named regions are the actual horizontal scrollports and need keyboard focus. */
           pre: ({ children: content }) => (
-            <pre
-              role="region"
-              aria-label="Code block; scroll sideways for more"
-              tabIndex={0}
-            >
+            <MarkdownScrollport as="pre" label="Code block">
               {content}
-            </pre>
+            </MarkdownScrollport>
           ),
           table: ({ children: content }) => (
-            <div
+            <MarkdownScrollport
               className="lcars-markdown__table-scroll"
-              role="region"
-              aria-label="Table; scroll sideways for more"
-              tabIndex={0}
+              label="Markdown table"
             >
               <DataTable>{content}</DataTable>
-            </div>
+            </MarkdownScrollport>
           ),
-          /* eslint-enable jsx-a11y/no-noninteractive-tabindex */
           ...(httpsOnly
             ? {
                 a: ({ href, children: label, ...props }) =>

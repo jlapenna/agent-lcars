@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ConsoleMarkdown } from './console-markdown';
 
 describe('ConsoleMarkdown', () => {
-  it('exposes code and table scrollports as named keyboard-focusable regions', () => {
+  it('names semantic code and table regions without scroll hints or focus stops when they fit', () => {
     const { getByRole } = render(
       <MantineProvider>
         <ConsoleMarkdown>
@@ -16,16 +16,16 @@ describe('ConsoleMarkdown', () => {
       </MantineProvider>,
     );
     const code = getByRole('region', {
-      name: 'Code block; scroll sideways for more',
+      name: 'Code block',
     });
-    code.focus();
-    expect(code).toHaveFocus();
+    expect(code).not.toHaveAttribute('tabindex');
+    expect(code).not.toHaveAttribute('title');
     expect(code).toHaveTextContent('very wide evidence');
     const table = getByRole('region', {
-      name: 'Table; scroll sideways for more',
+      name: 'Markdown table',
     });
-    table.focus();
-    expect(table).toHaveFocus();
+    expect(table).not.toHaveAttribute('tabindex');
+    expect(table).not.toHaveAttribute('title');
     expect(table.querySelector('table')).toBeInTheDocument();
   });
   it('hides block and inline HTML comments as GitHub does', () => {

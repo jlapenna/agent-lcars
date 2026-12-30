@@ -1,12 +1,77 @@
 import { expect, test } from '@playwright/test';
 
-import { usePopulatedFixtures } from './seed';
+import { E2E_CLI_SESSION_IDS, usePopulatedFixtures } from './seed';
 import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
 
 usePopulatedFixtures();
 useE2eAdminBeforeEach();
 
 test.describe('audit regressions @design-audit', () => {
+  test('gives overflowing Markdown evidence a keyboard scroll stop and removes it when it fits', async ({
+    page,
+  }) => {
+    const line = 'evidence-'.repeat(25);
+    const markdown = [
+      '```text',
+      line,
+      '```',
+      '',
+      '| ' +
+        Array.from({ length: 12 }, (_, i) => `Column${i}`).join(' | ') +
+        ' |',
+      '| ' + Array.from({ length: 12 }, () => '---').join(' | ') + ' |',
+      '| ' +
+        Array.from({ length: 12 }, (_, i) => `Value${i}`).join(' | ') +
+        ' |',
+    ].join('\n');
+    await page.route('**/report.md', (route) =>
+      route.fulfill({
+        body: markdown,
+        contentType: 'text/markdown',
+        headers: { 'access-control-allow-origin': '*' },
+      }),
+    );
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(`/sessions/${E2E_CLI_SESSION_IDS.live}`);
+    await page
+      .getByTestId('session-results')
+      .getByRole('button', { name: 'Preview report.md' })
+      .click();
+    const code = page.getByRole('region', { name: 'Code block', exact: true });
+    const table = page.getByRole('region', {
+      name: 'Markdown table',
+      exact: true,
+    });
+    for (const region of [code, table]) {
+      await expect(region).toHaveAttribute('tabindex', '0');
+      await expect(region).toHaveAttribute(
+        'title',
+        'Scroll sideways to read all content',
+      );
+      await region.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect
+        .poll(() => region.evaluate((node) => node.scrollLeft))
+        .toBeGreaterThan(0);
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width: 3840, height: 900 });
+    for (const region of [code, table]) {
+      await expect
+        .poll(() =>
+          region.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+        )
+        .toBe(true);
+      await expect(region).not.toHaveAttribute('tabindex', '0');
+      await expect(region).not.toHaveAttribute(
+        'title',
+        'Scroll sideways to read all content',
+      );
+    }
+  });
+
   test('keeps cost identities within their cells and lets the keyboard scroll the ledger', async ({
     page,
   }, testInfo) => {
