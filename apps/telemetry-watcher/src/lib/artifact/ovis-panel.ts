@@ -7,7 +7,7 @@ import * as path from 'node:path';
 /**
  * Shows an artifact's viewer beside the session that published it, in the
  * Ovis that shows this host's herdr-core terminals. The contract is
- * docs/artifacts.md §5.4: one loopback request that asks for the person's
+ * docs/artifacts.md §5.5: one loopback request that asks for the person's
  * own browser profile, so an Ovis that would only draw the page in its
  * agent browser refuses it and nothing opens.
  */

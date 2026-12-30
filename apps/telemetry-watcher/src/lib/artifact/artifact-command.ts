@@ -65,7 +65,7 @@ export interface ArtifactCommandDeps {
   readonly transport?: ArtifactTransport;
   readonly readSecret?: (name: string) => string | undefined;
   readonly watchKey?: (key: string) => Promise<{ ok: boolean; error?: string }>;
-  /** Shows a viewer beside this session in the host's Ovis (§5.4). */
+  /** Shows a viewer beside this session in the host's Ovis (§5.5). */
   readonly openOvisPanel?: (viewerUrl: string) => Promise<OvisPanelOutcome>;
   readonly runRclone?: GarageAdapterDeps['runRclone'];
 }

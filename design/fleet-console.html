@@ -1345,10 +1345,10 @@ const sessionTotal = SESSION_GROUPS.reduce((count, group) => count + group.rows.
 // page"): where it stands and what can be done, what it said last, what it
 // produced, how it got there, and the figures last. Two samples: a finished
 // fleet run and a local session at work.
-/* A row opens the tool; public copy stays blank until it is recorded. */
+/* A row opens the tool; the public copy links out and says if it is stale. */
 function artifactsPanel() {
-  const rows = [['Retention proposal', 'outline', 'v3', 'New', 'Listening'], ['Importer design', 'outline', 'v1', 'None', 'Pending'], ['Eval traces', 'garage', 'v2', 'Not reported', 'No']]
-    .map((r) => `<tr><td><a class="work-title" href="#artifacts"><strong>${r[0]}</strong> ↗</a></td><td><span class="tag">${r[1]}</span></td><td class="mono t-sm">${r[2]}</td><td><span class="state ${r[3] === 'New' ? 'busy' : 'neutral'}">${r[3]}</span></td><td class="t-sm">${r[4]}</td><td></td></tr>`).join('');
+  const rows = [['Retention proposal', 'outline', 'v3', 'New', 'Listening', 'Out of date (v2)'], ['Importer design', 'outline', 'v1', 'None', 'Pending', 'Current'], ['Eval traces', 'garage', 'v2', 'Not reported', 'No', '']]
+    .map((r) => `<tr><td><a class="work-title" href="#artifacts"><strong>${r[0]}</strong> ↗</a></td><td><span class="tag">${r[1]}</span></td><td class="mono t-sm">${r[2]}</td><td><span class="state ${r[3] === 'New' ? 'busy' : 'neutral'}">${r[3]}</span></td><td class="t-sm">${r[4]}</td><td class="t-sm">${r[5] ? `<a href="#artifacts">${r[5]} ↗</a>` : ''}</td></tr>`).join('');
   return `<section class="panel" data-od-id="panel-artifacts"><div><div class="panel-head"><h2>Artifacts</h2><span class="count">3</span></div>
     <table class="record-table"><thead><tr><th>Artifact</th><th>Tool</th><th>Version</th><th>Feedback</th><th>Listening</th><th>Public copy</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
