@@ -20,6 +20,7 @@ export const MAX_ARTIFACTS_PER_SESSION = 64;
 export const MAX_ARTIFACTS_PER_WORK = 64;
 export const MAX_ARTIFACTS_PER_GITHUB_ANCHOR = 64;
 export const MAX_ARTIFACT_FILES = 32;
+export const MAX_ARTIFACT_USED_BY = 64;
 export const MAX_ARTIFACT_RECORD_BYTES = 32 * 1024;
 export const MAX_ARTIFACT_URL_BYTES = 1024;
 export const MAX_ARTIFACT_LIST_LIMIT = 64;
@@ -213,6 +214,9 @@ export const artifactUpsertInputSchema = z
     totalFiles: z.number().int().nonnegative(),
     files: z.array(artifactFileEntrySchema).max(MAX_ARTIFACT_FILES),
     source: artifactSourceSchema,
+    /** `--watch` (true) or `--no-watch` (false); unset follows the default.
+     * Steers the watch move and is never stored. */
+    watch: z.boolean().optional(),
   })
   .superRefine((input, ctx) => {
     const expectedUri = `lcars://artifact/${input.provider}/${input.externalId}`;
@@ -271,7 +275,10 @@ export const artifactRecordSchema = z.strictObject({
   watchKey: z.string().min(1).max(512).optional(),
   totalFiles: z.number().int().nonnegative(),
   files: z.array(artifactFileEntrySchema).max(MAX_ARTIFACT_FILES),
+  /** The current session, Work item or issue. */
   owner: artifactOwnerSchema,
+  /** Every `ownerIdentityKey` and `job:<occurrence>` that worked on it. */
+  usedBy: z.array(z.string().min(1).max(256)).max(MAX_ARTIFACT_USED_BY),
   jobOccurrence: z.string().regex(ARTIFACT_ID_PATTERN).optional(),
   repository: z.string().regex(ARTIFACT_REPO_PATTERN).optional(),
   source: artifactSourceSchema,
@@ -283,11 +290,17 @@ export type ArtifactRecord = z.infer<typeof artifactRecordSchema>;
 export const artifactSummarySchema = artifactRecordSchema.omit({
   files: true,
   contentSha256: true,
+  usedBy: true,
 });
 export type ArtifactSummary = z.infer<typeof artifactSummarySchema>;
 
 export function toArtifactSummary(record: ArtifactRecord): ArtifactSummary {
-  const { files: _files, contentSha256: _sha, ...summary } = record;
+  const {
+    files: _files,
+    contentSha256: _sha,
+    usedBy: _usedBy,
+    ...summary
+  } = record;
   return summary;
 }
 
@@ -302,10 +315,12 @@ export function ownerIdentityKey(owner: ArtifactOwner): string {
   }
 }
 
-export function artifactRecordId(owner: ArtifactOwner, uri: string): string {
-  return createHash('sha256')
-    .update(JSON.stringify([ownerIdentityKey(owner), uri]))
-    .digest('hex');
+export function jobUsedByKey(jobOccurrence: string): string {
+  return `job:${jobOccurrence}`;
+}
+
+export function artifactRecordId(uri: string): string {
+  return createHash('sha256').update(uri).digest('hex');
 }
 
 export function artifactRecordByteLength(record: ArtifactRecord): number {

@@ -100,6 +100,7 @@ export interface SubscriptionForwarder {
   artifactGet?(
     sessionId: string,
     id: string,
+    uri?: string,
   ): Promise<ForwardResult<ArtifactRecord | null>>;
 }
 
@@ -364,11 +365,11 @@ export function workApiSubscriptionForwarder(
         },
         { sessionId },
       ),
-    artifactGet: (sessionId, id) =>
+    artifactGet: (sessionId, id, uri) =>
       call(
         async (signal) => {
           const result = await artifactsClient.eventsRead(
-            { sessionId, id },
+            { sessionId, id, ...(uri && { uri }) },
             { signal },
           );
           return 'artifact' in result ? result.artifact : null;

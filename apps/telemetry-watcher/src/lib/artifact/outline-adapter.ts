@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import {
   type ArtifactFileEntry,
   type ArtifactRecord,
+  artifactRecordId,
   type ArtifactSummary,
   MAX_ARTIFACT_FILES,
 } from '@agent-lcars/work';
@@ -896,21 +897,31 @@ interface OutlineDocInfo {
   readonly revision?: number;
 }
 
+/** The UUID a document address carries, which needs no API lookup. */
+export function outlineDocumentUuid(value: string): string | undefined {
+  return UUID_PATTERN.exec(documentSegment(value))?.[1].toLowerCase();
+}
+
+/** Only the document segment: a query such as `?commentId=<uuid>` is not it. */
+function documentSegment(value: string): string {
+  let path = value.trim();
+  try {
+    path = new URL(value).pathname;
+  } catch {
+    // Not a URL: a UUID, slug or bare path.
+  }
+  return path.replace(/\/+$/u, '').split('/').at(-1) ?? path;
+}
+
 export async function resolveOutlineDocId(
   origin: string,
   key: string,
   value: string,
   fetchImpl: typeof fetch,
 ): Promise<string> {
-  const uuidMatch = UUID_PATTERN.exec(value);
-  if (uuidMatch) return uuidMatch[1].toLowerCase();
-  let slug = value.trim();
-  try {
-    const parsed = new URL(value);
-    slug = parsed.pathname.replace(/\/+$/u, '').split('/').at(-1) ?? slug;
-  } catch {
-    slug = slug.replace(/\/+$/u, '').split('/').at(-1) ?? slug;
-  }
+  const uuid = outlineDocumentUuid(value);
+  if (uuid) return uuid;
+  const slug = documentSegment(value);
   const info = await outlineApi<OutlineDocInfo>(
     origin,
     key,
@@ -975,16 +986,13 @@ function buildFileLines(
   return { markdown: lines.join('\n'), entries };
 }
 
+/** The one record for `uri`, whoever wrote it last (§5.2). */
 async function findExistingArtifactByUri(
   transport: ArtifactTransport,
   uri: string,
 ): Promise<ArtifactRecord | undefined> {
-  const listed = await transport.list({ limit: 64 });
-  if (!listed.ok) return undefined;
-  const match = listed.artifacts.find((item) => item.uri === uri);
-  if (!match) return undefined;
-  const full = await transport.get(match.id);
-  return full.ok && full.artifact ? full.artifact : undefined;
+  const found = await transport.get(artifactRecordId(uri), uri);
+  return found.ok && found.artifact ? found.artifact : undefined;
 }
 
 export async function publishOutline(
@@ -1055,7 +1063,7 @@ export async function publishOutline(
       currentTitle = current.title;
       if (priorRecord?.remoteRevision === undefined) {
         throw new Error(
-          `Refusing --replace on ${docId}: no prior remoteRevision recorded for this owner. Run \`lcars artifact feedback ${uri}\` to inspect human edits, then retry with --force-replace.`,
+          `Refusing --replace on ${docId}: no agent revision recorded or readable. Run \`lcars artifact feedback ${uri}\` to inspect human edits, then retry with --force-replace.`,
         );
       }
       const currentSha = sha256Text(current.text ?? '');
@@ -1230,6 +1238,11 @@ export async function publishOutline(
       totalFiles,
       files: fileEntries,
       source: 'cli',
+      ...(options.noWatch
+        ? { watch: false }
+        : options.watch
+          ? { watch: true }
+          : {}),
     });
     if (upserted.ok) {
       artifact = upserted.artifact;
@@ -1244,7 +1257,8 @@ export async function publishOutline(
           watchWarning =
             'This run cannot be woken by LCARS events; artifact was published without a watch.';
         } else if (deps.watchDoc) {
-          const watched = await deps.watchDoc(watchKey);
+          // The record keeps its first key, and the Console moved that one.
+          const watched = await deps.watchDoc(artifact.watchKey ?? watchKey);
           if (!watched.ok) {
             watchWarning = `Artifact published, but watch registration failed: ${watched.error ?? 'unknown error'}`;
           }

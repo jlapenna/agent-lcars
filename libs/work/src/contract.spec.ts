@@ -1008,7 +1008,7 @@ describe('generateWorkOpenApi', () => {
       'DELETE /events/subscriptions/{id}': ['200', '404', '409'],
       'POST /events/artifacts': ['200', '400', '403', '409'],
       'GET /events/artifacts': ['200', '400', '403'],
-      'POST /runs/{runId}/artifacts': ['200', '400', '401', '409'],
+      'POST /runs/{runId}/artifacts': ['200', '400', '401', '403', '409'],
       'GET /runs/{runId}/artifacts': ['200', '400', '401'],
       'POST /interactions': ['200', '400', '403', '404', '409'],
       'GET /artifacts': ['200', '400', '401', '403'],

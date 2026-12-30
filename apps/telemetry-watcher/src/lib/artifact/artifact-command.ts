@@ -16,7 +16,13 @@ import {
   executeSessionEventsCommand,
 } from '../session-events-command';
 import { type GarageAdapterDeps, publishGarage } from './garage-adapter';
-import { fetchOutlineFeedback, publishOutline } from './outline-adapter';
+import {
+  fetchOutlineFeedback,
+  outlineDocumentUuid,
+  publishOutline,
+  resolveOutlineApiKey,
+  resolveOutlineDocId,
+} from './outline-adapter';
 import {
   openOvisPanel,
   ovisPanelNote,
@@ -195,6 +201,31 @@ async function showBesideSession(
     return;
   }
   if (note) deps.stderr(note);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** The document's UUID, so a registered Outline URL and a published document
+ * are one artifact and can be watched. */
+async function outlineDocumentId(
+  deps: ArtifactCommandDeps,
+  target: string,
+): Promise<string | undefined> {
+  const uuid = outlineDocumentUuid(target);
+  if (uuid) return uuid;
+  try {
+    return await resolveOutlineDocId(
+      (deps.env['OUTLINE_URL'] ?? 'https://outline.lan.jlapenna.net').replace(
+        /\/+$/u,
+        '',
+      ),
+      await resolveOutlineApiKey(deps.env, deps.readSecret),
+      target,
+      deps.fetchImpl ?? fetch,
+    );
+  } catch {
+    return undefined;
+  }
 }
 
 function hookLogSessionTag(env: NodeJS.ProcessEnv): string | undefined {
@@ -410,16 +441,29 @@ export async function executeArtifactCommand(
       }
       const isUri = target.startsWith('lcars://artifact/');
       const viewerUrl = isUri ? undefined : target;
-      const externalId =
-        strFlag(flags, '--external-id') ??
-        (isUri
-          ? target.slice(`lcars://artifact/${provider}/`.length)
-          : createHash('sha256').update(target).digest('hex').slice(0, 32));
-      const uri = isUri ? target : `lcars://artifact/${provider}/${externalId}`;
       const rawSource = strFlag(flags, '--source') ?? 'register';
       const source: ArtifactSource =
         rawSource === 'hook-passive' ? 'hook-passive' : 'register';
-      const watchKey = strFlag(flags, '--watch');
+      const noWatch = flags.get('--no-watch') === true;
+      let externalId =
+        strFlag(flags, '--external-id') ??
+        (isUri
+          ? target.slice(`lcars://artifact/${provider}/`.length)
+          : undefined);
+      if (externalId === undefined && provider === 'outline') {
+        externalId = await outlineDocumentId(deps, target);
+      }
+      externalId ??= createHash('sha256')
+        .update(target)
+        .digest('hex')
+        .slice(0, 32);
+      const uri = isUri ? target : `lcars://artifact/${provider}/${externalId}`;
+      const explicitWatchKey = strFlag(flags, '--watch');
+      const outlineWatchKey =
+        provider === 'outline' && UUID.test(externalId)
+          ? `outline:doc:${externalId.toLowerCase()}`
+          : undefined;
+      const watchKey = explicitWatchKey ?? outlineWatchKey;
       const viewer = strFlag(flags, '--viewer');
       const displayName = strFlag(flags, '--display-name');
 
@@ -435,6 +479,11 @@ export async function executeArtifactCommand(
         totalFiles: 0,
         files: [],
         source,
+        ...(noWatch
+          ? { watch: false }
+          : explicitWatchKey
+            ? { watch: true }
+            : {}),
       });
       if (!parsedInput.success) {
         deps.stderr(
@@ -448,13 +497,37 @@ export async function executeArtifactCommand(
         deps.stderr(upserted.error);
         return 1;
       }
-      if (watchKey && flags.get('--no-watch') !== true && deps.watchKey) {
-        const watched = await deps.watchKey(watchKey);
-        if (!watched.ok) {
+      // Passive capture changes no watch. Without --watch, a repository job
+      // run does not watch either, as with `publish outline`.
+      const shouldWatch =
+        source !== 'hook-passive' &&
+        !noWatch &&
+        (explicitWatchKey !== undefined || !upserted.artifact.jobOccurrence);
+      // The server moves the watch on the stored key, which this call may
+      // not have named.
+      const movedKey = upserted.artifact.watchKey;
+      if (movedKey && shouldWatch && deps.watchKey) {
+        if (!upserted.canWatch) {
           deps.stderr(
-            `Artifact registered, but watch registration failed: ${watched.error ?? 'unknown error'}`,
+            'This run cannot be woken by LCARS events; artifact was registered without a watch.',
           );
+        } else {
+          const watched = await deps.watchKey(movedKey);
+          if (!watched.ok) {
+            deps.stderr(
+              `Artifact registered, but watch registration failed: ${watched.error ?? 'unknown error'}`,
+            );
+          }
         }
+      } else if (
+        provider === 'outline' &&
+        !watchKey &&
+        !noWatch &&
+        source !== 'hook-passive'
+      ) {
+        deps.stderr(
+          'Artifact registered without a watch: the Outline document UUID could not be resolved (pass --external-id <uuid>).',
+        );
       }
       await showBesideSession(
         deps,

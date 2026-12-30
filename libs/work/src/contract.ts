@@ -42,6 +42,7 @@ import {
   artifactRecordSchema,
   artifactSummarySchema,
   artifactUpsertInputSchema,
+  artifactUriSchema,
   DEFAULT_ARTIFACT_LIST_LIMIT,
   MAX_ARTIFACT_LIST_LIMIT,
 } from './artifacts';
@@ -2842,6 +2843,7 @@ export const artifactsContract = {
       z.strictObject({
         sessionId: agentEventSessionIdSchema,
         id: artifactIdSchema.optional(),
+        uri: artifactUriSchema.optional(),
         limit: artifactListLimitSchema.optional(),
       }),
     )
@@ -2863,6 +2865,7 @@ export const artifactsContract = {
       }),
     )
     .errors({
+      FORBIDDEN: { message: 'This run may not update the artifact' },
       BAD_REQUEST: { message: 'Invalid artifact pointer or URL' },
       UNAUTHORIZED: { message: 'Invalid or expired run token' },
       CONFLICT: { message: 'Artifact limit reached for the run owner' },
@@ -2898,6 +2901,7 @@ export const artifactsContract = {
       z.strictObject({
         runId: runIdSchema,
         id: artifactIdSchema.optional(),
+        uri: artifactUriSchema.optional(),
         limit: artifactListLimitSchema.optional(),
       }),
     )

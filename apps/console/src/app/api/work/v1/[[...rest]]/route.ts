@@ -173,6 +173,7 @@ async function handle(request: Request): Promise<Response> {
         ...(viewerLogin === undefined ? {} : { viewerLogin }),
         ...(bearerToken === undefined ? {} : { bearerToken }),
         store: artifactStore,
+        subscriptions: agentEventSubscriptionStore,
         readRun: (runId) => runtime.store.readRun(runId),
         readTask: (anchor) => runtime.store.readTask(anchor),
         getSessionDoc: sessionForResume,

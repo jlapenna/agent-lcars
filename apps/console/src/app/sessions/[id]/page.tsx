@@ -1,6 +1,10 @@
 import { logger } from '@agent-lcars/logging';
 import type { SessionDoc } from '@agent-lcars/telemetry';
-import type { ArtifactSummary, HandoffRecord } from '@agent-lcars/work';
+import {
+  type ArtifactSummary,
+  type HandoffRecord,
+  ownerIdentityKey,
+} from '@agent-lcars/work';
 import { Code, Stack, Text } from '@mantine/core';
 import { notFound } from 'next/navigation';
 
@@ -208,7 +212,13 @@ async function readSessionArtifacts(
 ): Promise<ArtifactSummary[] | undefined> {
   if (doc.source !== 'cli' || !doc.host) return undefined;
   try {
-    return await artifactStore.listBySession(doc.host, doc.sessionId);
+    return await artifactStore.listUsedBy(
+      ownerIdentityKey({
+        kind: 'session',
+        host: doc.host.toLowerCase(),
+        sessionId: doc.sessionId,
+      }),
+    );
   } catch (error) {
     logger.error(
       'agent-lcars: artifacts unreadable for session %s: %s',

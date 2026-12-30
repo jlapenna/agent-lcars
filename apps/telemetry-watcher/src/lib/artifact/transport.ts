@@ -49,7 +49,8 @@ export interface ArtifactTransport {
   readonly mode: 'run' | 'session' | 'operator' | 'none';
   upsert(input: ArtifactUpsertInput): Promise<ArtifactUpsertResult>;
   list(query?: ArtifactListQuery): Promise<ArtifactListResult>;
-  get(id: string): Promise<ArtifactGetResult>;
+  /** `uri` lets the Console find a record it has not merged yet (§12). */
+  get(id: string, uri?: string): Promise<ArtifactGetResult>;
 }
 
 function apiOrigin(env: NodeJS.ProcessEnv): string | undefined {
@@ -120,9 +121,10 @@ export function createArtifactTransport(
           };
         }
       },
-      async get(id) {
+      async get(id, uri) {
         try {
-          const res = await fetchImpl(`${base}?id=${encodeURIComponent(id)}`, {
+          const params = new URLSearchParams({ id, ...(uri && { uri }) });
+          const res = await fetchImpl(`${base}?${params.toString()}`, {
             headers,
           });
           if (!res.ok) return { ok: false, error: await readJsonError(res) };
@@ -219,12 +221,13 @@ export function createArtifactTransport(
         }
         return { ok: false, error: 'Unexpected socket response' };
       },
-      async get(id) {
+      async get(id, uri) {
         const res = await callSocket(socketPath, {
           version: 1,
           op: 'artifact-get',
           sessionId,
           id,
+          ...(uri && { uri }),
         });
         if (!res.ok)
           return { ok: false, error: `events socket error: ${res.reason}` };

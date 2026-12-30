@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { logger } from '@agent-lcars/logging';
 import {
   isLive,
   isWorkAnchor,
@@ -11,20 +12,29 @@ import {
   type ArtifactOwner,
   type ArtifactRecord,
   artifactsContract,
+  DEFAULT_ARTIFACT_LIST_LIMIT,
+  jobUsedByKey,
+  MAX_ARTIFACT_LIST_LIMIT,
+  ownerIdentityKey,
+  parseSubscriptionAddress,
   toArtifactSummary,
 } from '@agent-lcars/work';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement, ORPCError } from '@orpc/server';
 
+import type { AgentEventSubscriptionStore } from './agent-event-store';
 import {
   deliveryHost,
   resumableWorkId,
   sessionLiveOnHost,
 } from './agent-event-subscriptions-router';
 import {
+  ArtifactForbiddenError,
   ArtifactLimitError,
   type ArtifactStore,
   ArtifactTooLargeError,
+  runMayUpdate,
+  type UpsertArtifactResult,
 } from './artifacts-store';
 import { runTokenMatches } from './run-token';
 import type { WorkPrincipal } from './work-auth';
@@ -36,6 +46,7 @@ export interface ArtifactsContext {
   viewerLogin?: string;
   bearerToken?: string;
   store: ArtifactStore;
+  subscriptions: Pick<AgentEventSubscriptionStore, 'listForKey' | 'delete'>;
   readRun: (runId: string) => Promise<Run | undefined>;
   readTask?: (anchor: Run['task']) => Promise<{ task?: unknown } | undefined>;
   getSessionDoc: (sessionId: string) => Promise<SessionDoc | undefined>;
@@ -214,17 +225,78 @@ async function requireLiveSession(
   return { host, now, doc };
 }
 
+/** Different spellings of one subscription address share this key. */
+function canonicalWatchKey(watchKey: string): string | undefined {
+  const address = parseSubscriptionAddress({ key: watchKey });
+  return address.ok ? address.value.key : undefined;
+}
+
+/** The watch follows the current owner (docs/artifacts.md §4.3): every other
+ * session or Work item that used the artifact stops watching it. */
+async function endOtherWatches(
+  context: Pick<ArtifactsContext, 'store' | 'subscriptions' | 'now'>,
+  record: ArtifactRecord,
+  watchKey: string | undefined,
+): Promise<void> {
+  if (watchKey === undefined) return;
+  const watched = canonicalWatchKey(watchKey);
+  if (watched === undefined) return;
+  const current = ownerIdentityKey(record.owner);
+  for (const subscription of await context.subscriptions.listForKey(watched)) {
+    const { target } = subscription;
+    const holder =
+      target.type === 'session'
+        ? `session:${target.host}:${target.sessionId}`
+        : `work:${target.workId}`;
+    if (holder === current || !record.usedBy.includes(holder)) continue;
+    // A key such as `hook:<name>` also serves the holder's other artifacts.
+    const held = await context.store.listOwnedBy(
+      target.type === 'session'
+        ? { kind: 'session', sessionId: target.sessionId }
+        : { kind: 'work', workId: target.workId },
+    );
+    if (
+      held.some(
+        (other) =>
+          other.id !== record.id &&
+          other.watchKey !== undefined &&
+          canonicalWatchKey(other.watchKey) === watched &&
+          ownerIdentityKey(other.owner) === holder,
+      )
+    )
+      continue;
+    await context.subscriptions.delete(
+      subscription.id,
+      subscription.createdAt,
+      context.now().getTime(),
+    );
+  }
+}
+
 async function upsertArtifact(
-  store: ArtifactsContext['store'],
+  context: Pick<ArtifactsContext, 'store' | 'subscriptions' | 'now'>,
   params: Parameters<ArtifactsContext['store']['upsert']>[0],
+  canWatch: boolean,
   errors: {
     CONFLICT: (opts: { message: string }) => unknown;
     BAD_REQUEST: (opts: { message: string }) => unknown;
+    FORBIDDEN: (opts: { message: string }) => unknown;
   },
 ) {
+  const { input } = params;
+  const writer = `${ownerIdentityKey(params.owner)} on ${input.uri}`;
+  let written: UpsertArtifactResult;
   try {
-    return await store.upsert(params);
+    written = await context.store.upsert(params);
   } catch (error) {
+    logger.warn(
+      'agent-lcars: artifact write failed for %s: %s',
+      writer,
+      String(error),
+    );
+    if (error instanceof ArtifactForbiddenError) {
+      throw errors.FORBIDDEN({ message: error.message });
+    }
     if (error instanceof ArtifactLimitError) {
       throw errors.CONFLICT({ message: error.message });
     }
@@ -233,6 +305,25 @@ async function upsertArtifact(
     }
     throw error;
   }
+  const { record, priorWatchKey } = written;
+  const watches =
+    input.source !== 'hook-passive' &&
+    canWatch &&
+    (input.watch ?? record.jobOccurrence === undefined);
+  if (watches) {
+    // The record is written, so a failure here is reported, not returned: the
+    // next explicit registration ends the same watches again.
+    try {
+      await endOtherWatches(context, record, priorWatchKey);
+    } catch (error) {
+      logger.error(
+        'agent-lcars: artifact watch move failed for %s: %s',
+        writer,
+        String(error),
+      );
+    }
+  }
+  return record;
 }
 
 export const artifactsRouter = os.router({
@@ -244,13 +335,14 @@ export const artifactsRouter = os.router({
         errors,
       );
       const record = await upsertArtifact(
-        context.store,
+        context,
         {
           input: input.artifact,
           owner: { kind: 'session', host, sessionId: input.sessionId },
           repository: sessionRepository(doc),
           now,
         },
+        true,
         errors,
       );
       return { artifact: toArtifactSummary(record) };
@@ -264,21 +356,19 @@ export const artifactsRouter = os.router({
         input.sessionId,
         errors,
       );
+      // By id: any record, so a session taking one over can read the last
+      // agent revision.
       if (input.id !== undefined) {
-        const found = await context.store.get(input.id);
-        if (
-          found === undefined ||
-          found.owner.kind !== 'session' ||
-          found.owner.host !== host ||
-          found.owner.sessionId !== input.sessionId
-        ) {
-          return { artifact: null };
-        }
-        return { artifact: found };
+        return {
+          artifact: (await context.store.get(input.id, input.uri)) ?? null,
+        };
       }
-      const artifacts = await context.store.listBySession(
-        host,
-        input.sessionId,
+      const artifacts = await context.store.listUsedBy(
+        ownerIdentityKey({
+          kind: 'session',
+          host,
+          sessionId: input.sessionId,
+        }),
         input.limit,
       );
       return { artifacts };
@@ -287,18 +377,18 @@ export const artifactsRouter = os.router({
 
   runsUpsert: runAuth.runsUpsert.handler(async ({ input, context, errors }) => {
     const run = await requireClaimedRun(context, input.runId);
-    const task = context.readTask
-      ? await context.readTask(run.task)
-      : undefined;
+    const task = await context.readTask?.(run.task);
     const { owner, repository, canWatch } = ownerFromRun(run, task);
     const record = await upsertArtifact(
-      context.store,
+      context,
       {
         input: input.artifact,
         owner,
         repository,
+        dispatchedRun: true,
         now: context.now(),
       },
+      canWatch,
       errors,
     );
     return { artifact: toArtifactSummary(record), canWatch };
@@ -306,27 +396,21 @@ export const artifactsRouter = os.router({
 
   runsRead: runAuth.runsRead.handler(async ({ input, context }) => {
     const run = await requireClaimedRun(context, input.runId);
-    const { owner } = ownerFromRun(run);
+    const task = await context.readTask?.(run.task);
+    const { owner, repository } = ownerFromRun(run, task);
+    const ownerKey = ownerIdentityKey(owner);
     if (input.id !== undefined) {
-      const found = await context.store.get(input.id);
-      if (found === undefined) return { artifact: null };
-      const matches =
-        owner.kind === 'work'
-          ? found.owner.kind === 'work' && found.owner.workId === owner.workId
-          : found.owner.kind === 'github' &&
-            found.owner.repo === owner.repo &&
-            found.owner.issue === owner.issue;
-      return { artifact: matches ? found : null };
+      const found = await context.store.get(input.id, input.uri);
+      return {
+        artifact:
+          found !== undefined && runMayUpdate(found, ownerKey, repository)
+            ? found
+            : null,
+      };
     }
-    const artifacts =
-      owner.kind === 'work'
-        ? await context.store.listByWork(owner.workId, input.limit)
-        : await context.store.listByGithubAnchor(
-            owner.repo,
-            owner.issue,
-            input.limit,
-          );
-    return { artifacts };
+    return {
+      artifacts: await context.store.listUsedBy(ownerKey, input.limit),
+    };
   }),
 
   list: readAuth.list.handler(async ({ input, context, errors }) => {
@@ -367,27 +451,20 @@ export const artifactsRouter = os.router({
       });
     }
 
-    let artifacts =
+    const usedByKey =
       input.workId !== undefined
-        ? await context.store.listByWork(input.workId, input.limit)
+        ? `work:${input.workId}`
         : input.jobOccurrence !== undefined
-          ? await context.store.listByJobOccurrence(
-              input.jobOccurrence,
-              input.limit,
-            )
+          ? jobUsedByKey(input.jobOccurrence)
           : input.repo !== undefined && input.issue !== undefined
-            ? await context.store.listByGithubAnchor(
-                input.repo,
-                input.issue,
-                input.limit,
-              )
-            : input.host !== undefined && input.sessionId !== undefined
-              ? await context.store.listBySession(
-                  input.host,
-                  input.sessionId,
-                  input.limit,
-                )
-              : [];
+            ? `github:${input.repo.toLowerCase()}#${input.issue}`
+            : `session:${input.host?.toLowerCase()}:${input.sessionId}`;
+    // One owner's list can span repositories, so the limit applies after the
+    // visibility filter.
+    let artifacts = await context.store.listUsedBy(
+      usedByKey,
+      sourceRepository === undefined ? input.limit : MAX_ARTIFACT_LIST_LIMIT,
+    );
 
     if (sourceRepository !== undefined) {
       if (
@@ -416,7 +493,9 @@ export const artifactsRouter = os.router({
         }
       }
     }
-    return { artifacts };
+    return {
+      artifacts: artifacts.slice(0, input.limit ?? DEFAULT_ARTIFACT_LIST_LIMIT),
+    };
   }),
 
   get: readAuth.get.handler(async ({ input, context, errors }) => {

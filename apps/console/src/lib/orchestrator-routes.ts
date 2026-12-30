@@ -82,6 +82,8 @@ export interface OrchestratorRouteDeps {
   registerFactoryMerge?: (payload: unknown) => Promise<void>;
   executeFactory?: (deadline: number) => Promise<void>;
   reconcileWorkflows?: (deadline: number) => Promise<void>;
+  /** One-time artifact record merge (docs/artifacts.md §12). Never rejects. */
+  mergeArtifactRecords?: (deadline: number) => Promise<void>;
   store: OrchestratorStore;
   sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
   executeModelWork?: (deadline: number) => Promise<void>;
@@ -1093,6 +1095,7 @@ export async function handleReconcile(
       }),
       deps.observeJobCredentials?.(),
       deps.executeFactory?.(modelDeadline),
+      deps.mergeArtifactRecords?.(Math.min(modelDeadline, Date.now() + 10_000)),
     ]);
     for (const result of maintenance)
       if (result.status === 'rejected') throw result.reason;

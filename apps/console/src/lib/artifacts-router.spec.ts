@@ -9,11 +9,13 @@ import {
 } from '@agent-lcars/work';
 import { describe, expect, it } from 'vitest';
 
+import { MemoryAgentEventSubscriptionStore } from './agent-event-store';
+import { fakeFirestore } from './artifacts-firestore.test-fake';
 import {
   type ArtifactsContext,
   createArtifactsHandler,
 } from './artifacts-router';
-import { MemoryArtifactStore } from './artifacts-store';
+import { FirestoreArtifactStore, MemoryArtifactStore } from './artifacts-store';
 import type { WorkPrincipal } from './work-auth';
 import { workRequestForbiddenReason } from './work-authorization';
 
@@ -108,6 +110,7 @@ function makeRun(overrides: Partial<Run> = {}): Run {
 
 describe('artifacts router & store', () => {
   const handler = createArtifactsHandler();
+  const subscriptions = new MemoryAgentEventSubscriptionStore();
 
   async function call(
     method: string,
@@ -148,6 +151,7 @@ describe('artifacts router & store', () => {
     const ctx: ArtifactsContext = {
       principal: hostPrincipal('pike'),
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async (id) => sessions.get(id),
       now: () => NOW,
@@ -199,6 +203,7 @@ describe('artifacts router & store', () => {
     const ctx: ArtifactsContext = {
       principal: hostPrincipal('pike'),
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async (id) => (id === 's1' ? doc : undefined),
       now: () => NOW,
@@ -234,6 +239,7 @@ describe('artifacts router & store', () => {
     const runCtx: ArtifactsContext = {
       bearerToken: RUN_TOKEN,
       store,
+      subscriptions,
       readRun: async (id) =>
         id === 'run-1' ? workRun : id === 'run-goose' ? gooseRun : undefined,
       getSessionDoc: async () => undefined,
@@ -275,6 +281,7 @@ describe('artifacts router & store', () => {
     const okGet = await call('GET', `/artifacts/${json1.artifact.id}`, {
       principal: oidcAllowed,
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async () => undefined,
       now: () => NOW,
@@ -285,6 +292,7 @@ describe('artifacts router & store', () => {
     const deniedGet = await call('GET', `/artifacts/${json1.artifact.id}`, {
       principal: oidcForeign,
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async () => undefined,
       now: () => NOW,
@@ -301,13 +309,11 @@ describe('artifacts router & store', () => {
       owner: { kind: 'session', host: 'pike', sessionId: 's-norepo' },
       now: NOW,
     });
-    const noRepoId = artifactRecordId(
-      { kind: 'session', host: 'pike', sessionId: 's-norepo' },
-      'lcars://artifact/outline/doc-norepo',
-    );
+    const noRepoId = artifactRecordId('lcars://artifact/outline/doc-norepo');
     const oidcNoRepo = await call('GET', `/artifacts/${noRepoId}`, {
       principal: oidcAllowed,
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async () => sessionDoc,
       now: () => NOW,
@@ -317,10 +323,347 @@ describe('artifacts router & store', () => {
     const viewerOk = await call('GET', `/artifacts/${noRepoId}`, {
       viewerLogin: 'jlapenna',
       store,
+      subscriptions,
       readRun: async () => undefined,
       getSessionDoc: async () => sessionDoc,
       now: () => NOW,
     });
     expect(viewerOk.status).toBe(200);
+  });
+
+  const URI = sampleInput().uri;
+  const DOC_KEY = sampleInput().watchKey!;
+  const JOB = 'c'.repeat(64);
+
+  async function watch(
+    store: MemoryAgentEventSubscriptionStore,
+    id: string,
+    target:
+      | { type: 'session'; sessionId: string; host: string }
+      | { type: 'work'; workId: string },
+    key = DOC_KEY,
+  ) {
+    await store.create({
+      id,
+      key,
+      source: 'outline:doc',
+      target,
+      createdAt: NOW.toISOString(),
+    });
+  }
+
+  function sessionContext(
+    store: MemoryArtifactStore,
+    watches: MemoryAgentEventSubscriptionStore,
+  ): ArtifactsContext {
+    return {
+      principal: hostPrincipal('pike'),
+      store,
+      subscriptions: watches,
+      readRun: async () => undefined,
+      getSessionDoc: async (id) => liveSessionDoc(id, 'pike'),
+      now: () => NOW,
+    };
+  }
+
+  async function register(
+    context: ArtifactsContext,
+    sessionId: string,
+    overrides: Partial<ArtifactUpsertInput> = {},
+  ) {
+    const res = await call('POST', '/events/artifacts', context, {
+      sessionId,
+      artifact: sampleInput(overrides),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  it('keeps one record for two sessions and moves the watch to the latest', async () => {
+    const store = new MemoryArtifactStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    const ctx = sessionContext(store, watches);
+    await register(ctx, 'a');
+    await watch(watches, 'watch-a', {
+      type: 'session',
+      host: 'pike',
+      sessionId: 'a',
+    });
+    await watch(watches, 'watch-bystander', {
+      type: 'work',
+      workId: 'never-used-it',
+    });
+
+    await register(ctx, 'b', { watch: false });
+    await register(ctx, 'b', { source: 'hook-passive' });
+    expect(watches.documents.has('watch-a')).toBe(true);
+
+    await register(ctx, 'b');
+    expect([...watches.documents.keys()]).toEqual(['watch-bystander']);
+    expect(store.documents.size).toBe(1);
+    for (const sessionId of ['a', 'b']) {
+      const res = await call(
+        'GET',
+        `/events/artifacts?sessionId=${sessionId}`,
+        ctx,
+      );
+      const { artifacts } = (await res.json()) as {
+        artifacts: { owner: { sessionId: string } }[];
+      };
+      expect(artifacts.map((a) => a.owner.sessionId)).toEqual(['b']);
+    }
+  });
+
+  it('keeps a shared hook watch the previous owner still needs', async () => {
+    const store = new MemoryArtifactStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    const ctx = sessionContext(store, watches);
+    const hook = { watchKey: 'hook:x1c' };
+    await register(ctx, 'a', hook);
+    await register(ctx, 'a', { ...hook, externalId: 'other-part' });
+    await watch(
+      watches,
+      'watch-a',
+      { type: 'session', host: 'pike', sessionId: 'a' },
+      'hook:x1c',
+    );
+    // Another spelling of the same subscription address.
+    await register(ctx, 'b', { watchKey: 'lcars://hook/x1c' });
+    expect(watches.documents.has('watch-a')).toBe(true);
+  });
+
+  it('adds a passive capture to usedBy without changing the record', async () => {
+    const store = new MemoryArtifactStore();
+    const ctx = sessionContext(store, new MemoryAgentEventSubscriptionStore());
+    await register(ctx, 'a');
+    await register({ ...ctx, now: () => new Date(NOW.getTime() + 1000) }, 'b', {
+      source: 'hook-passive',
+      title: 'Passive',
+    });
+    expect(await store.get(artifactRecordId(URI))).toMatchObject({
+      title: 'Design Spec',
+      updatedAt: NOW.toISOString(),
+      owner: { sessionId: 'a' },
+      usedBy: ['session:pike:a', 'session:pike:b'],
+    });
+  });
+
+  it('keeps the last agent revision when a register supplies none', async () => {
+    const store = new MemoryArtifactStore();
+    const ctx = sessionContext(store, new MemoryAgentEventSubscriptionStore());
+    await register(ctx, 'a');
+    await register(ctx, 'b', {
+      source: 'register',
+      contentSha256: undefined,
+      remoteRevision: undefined,
+    });
+    expect(await store.get(artifactRecordId(URI))).toMatchObject({
+      contentSha256: SHA_1,
+      remoteRevision: 1,
+      owner: { sessionId: 'b' },
+    });
+  });
+
+  it('never adds a repository to a record created without one', async () => {
+    const store = new MemoryArtifactStore();
+    const owner = { kind: 'session', host: 'pike', sessionId: 's1' } as const;
+    await store.upsert({ input: sampleInput(), owner, now: NOW });
+    const taken = await store.upsert({
+      input: sampleInput(),
+      owner: { ...owner, sessionId: 's2' },
+      repository: 'jlapenna/agent-lcars',
+      now: NOW,
+    });
+    expect(taken.repository).toBeUndefined();
+  });
+
+  it('refuses a run of another repository until its Work has used the artifact', async () => {
+    const store = new MemoryArtifactStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    await store.upsert({
+      input: sampleInput(),
+      owner: { kind: 'session', host: 'pike', sessionId: 's1' },
+      repository: 'jlapenna/agent-lcars',
+      now: NOW,
+    });
+    const foreign = makeRun({
+      params: {
+        mode: 'implement',
+        repository: 'jlapenna/homelab',
+        jobOccurrence: JOB,
+      },
+    });
+    const ctx: ArtifactsContext = {
+      bearerToken: RUN_TOKEN,
+      store,
+      subscriptions: watches,
+      readRun: async () => foreign,
+      getSessionDoc: async () => undefined,
+      now: () => NOW,
+    };
+    const write = () =>
+      call('POST', '/runs/run-1/artifacts', ctx, {
+        artifact: sampleInput({ title: 'Taken over', watch: true }),
+      });
+    const id = artifactRecordId(URI);
+
+    expect((await write()).status).toBe(403);
+    expect((await store.get(id))?.title).toBe('Design Spec');
+    const read = await call('GET', `/runs/run-1/artifacts?id=${id}`, ctx);
+    expect(await read.json()).toEqual({ artifact: null });
+
+    await store.upsert({
+      input: sampleInput({ source: 'hook-passive' }),
+      owner: { kind: 'work', workId: '01J00000000000000000000001' },
+      now: NOW,
+    });
+    expect((await write()).status).toBe(200);
+    const taken = await store.get(id);
+    expect(taken?.repository).toBe('jlapenna/agent-lcars');
+    expect(taken?.usedBy).toEqual([
+      'session:pike:s1',
+      'work:01J00000000000000000000001',
+      `job:${JOB}`,
+    ]);
+  });
+
+  /** A record written before the merge: no `usedBy`, stored under another ID. */
+  function legacyStore(extra: Record<string, unknown> = {}) {
+    const db = fakeFirestore();
+    db.artifacts.set('legacy', {
+      ...sampleInput(),
+      id: 'legacy',
+      revision: 1,
+      owner: { kind: 'session', host: 'pike', sessionId: 'a' },
+      repository: 'jlapenna/agent-lcars',
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+      ...extra,
+    });
+    return {
+      db,
+      store: new FirestoreArtifactStore(() => db.firestore),
+    };
+  }
+
+  it('refuses a foreign run that reaches a legacy record before the sweep', async () => {
+    const { db, store } = legacyStore();
+    const foreign = makeRun({
+      params: { mode: 'implement', repository: 'jlapenna/homelab' },
+    });
+    const res = await call(
+      'POST',
+      '/runs/run-1/artifacts',
+      {
+        bearerToken: RUN_TOKEN,
+        store,
+        subscriptions,
+        readRun: async () => foreign,
+        getSessionDoc: async () => undefined,
+        now: () => NOW,
+      },
+      { artifact: sampleInput({ title: 'Taken over' }) },
+    );
+    expect(res.status).toBe(403);
+    expect([...db.artifacts.keys()]).toEqual([artifactRecordId(URI)]);
+    expect(db.artifacts.get(artifactRecordId(URI))).toMatchObject({
+      title: 'Design Spec',
+      usedBy: ['session:pike:a'],
+    });
+  });
+
+  it('ends a legacy holder watch on a handoff before the sweep', async () => {
+    const { store } = legacyStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    await watch(watches, 'watch-a', {
+      type: 'session',
+      host: 'pike',
+      sessionId: 'a',
+    });
+    await register(
+      { ...sessionContext(new MemoryArtifactStore(), watches), store },
+      'b',
+    );
+    expect(watches.documents.size).toBe(0);
+  });
+
+  it('returns a legacy manifest to a by-id read that names the uri', async () => {
+    const files = [{ name: 'a.png' }];
+    const { store } = legacyStore({ files, totalFiles: 1 });
+    const ctx = {
+      ...sessionContext(new MemoryArtifactStore(), subscriptions),
+      store,
+    };
+    const res = await call(
+      'GET',
+      `/events/artifacts?sessionId=b&id=${artifactRecordId(URI)}&uri=${encodeURIComponent(URI)}`,
+      ctx,
+    );
+    expect(await res.json()).toMatchObject({
+      artifact: { files, totalFiles: 1 },
+    });
+  });
+
+  it('refuses a write while the older records are too large to merge', async () => {
+    const files = Array.from({ length: 32 }, (_, i) => ({
+      name: `${i}-${'f'.repeat(250)}`,
+      viewerUrl: `https://example.test/${'u'.repeat(720)}`,
+    }));
+    const { db, store } = legacyStore({ files, totalFiles: 32 });
+    await expect(
+      store.upsert({
+        input: sampleInput(),
+        owner: { kind: 'session', host: 'pike', sessionId: 'b' },
+        now: NOW,
+      }),
+    ).rejects.toThrow('too large to merge');
+    expect([...db.artifacts.keys()]).toEqual(['legacy']);
+  });
+
+  it('keeps a shared hook watch needed by a record the sweep has not reached', async () => {
+    const hook = { watchKey: 'hook:x1c' };
+    const { db, store } = legacyStore(hook);
+    db.artifacts.set('sibling', {
+      ...db.artifacts.get('legacy'),
+      ...sampleInput({ ...hook, externalId: 'other-part' }),
+      id: 'sibling',
+    });
+    const watches = new MemoryAgentEventSubscriptionStore();
+    await watch(
+      watches,
+      'watch-a',
+      { type: 'session', host: 'pike', sessionId: 'a' },
+      'hook:x1c',
+    );
+    const ctx = {
+      ...sessionContext(new MemoryArtifactStore(), watches),
+      store,
+    };
+    await register(ctx, 'b', hook);
+    expect(watches.documents.has('watch-a')).toBe(true);
+    await register(ctx, 'b', { ...hook, externalId: 'other-part' });
+    expect(watches.documents.size).toBe(0);
+  });
+
+  it('ends only the watch key the record already had', async () => {
+    const store = new MemoryArtifactStore();
+    const watches = new MemoryAgentEventSubscriptionStore();
+    const ctx = sessionContext(store, watches);
+    const PR = 'github:pr:jlapenna/agent-lcars#1';
+    await register(ctx, 'a');
+    for (const [id, key] of [
+      ['watch-doc', DOC_KEY],
+      ['watch-pr', PR],
+    ]) {
+      await watch(
+        watches,
+        id,
+        { type: 'session', host: 'pike', sessionId: 'a' },
+        key,
+      );
+    }
+    await register(ctx, 'b', { watchKey: PR, watch: false });
+    await register(ctx, 'b', { watchKey: PR });
+    expect([...watches.documents.keys()]).toEqual(['watch-pr']);
+    expect((await store.get(artifactRecordId(URI)))?.watchKey).toBe(DOC_KEY);
   });
 });

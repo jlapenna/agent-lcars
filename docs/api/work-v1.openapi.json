@@ -30244,6 +30244,9 @@
                       "source": {
                         "type": "string",
                         "enum": ["cli", "hook-passive", "register"]
+                      },
+                      "watch": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -30550,6 +30553,17 @@
           },
           {
             "in": "query",
+            "name": "uri",
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^lcars:\\/\\/artifact\\/([a-z][a-z0-9-]{0,31})\\/([A-Za-z0-9][A-Za-z0-9._/@:-]{0,383})$"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
             "name": "limit",
             "schema": {
               "default": 20,
@@ -30968,6 +30982,15 @@
                                     }
                                   ]
                                 },
+                                "usedBy": {
+                                  "maxItems": 64,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
                                 "jobOccurrence": {
                                   "type": "string",
                                   "pattern": "^[0-9a-f]{64}$"
@@ -31001,6 +31024,7 @@
                                 "totalFiles",
                                 "files",
                                 "owner",
+                                "usedBy",
                                 "source",
                                 "createdAt",
                                 "updatedAt"
@@ -31204,6 +31228,9 @@
                       "source": {
                         "type": "string",
                         "enum": ["cli", "hook-passive", "register"]
+                      },
+                      "watch": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -31461,6 +31488,23 @@
               }
             }
           },
+          "403": {
+            "description": "This run may not update the artifact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "409": {
             "description": "Artifact limit reached for the run owner",
             "content": {
@@ -31506,6 +31550,17 @@
             "schema": {
               "type": "string",
               "pattern": "^[0-9a-f]{64}$"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
+            "name": "uri",
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^lcars:\\/\\/artifact\\/([a-z][a-z0-9-]{0,31})\\/([A-Za-z0-9][A-Za-z0-9._/@:-]{0,383})$"
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -31930,6 +31985,15 @@
                                     }
                                   ]
                                 },
+                                "usedBy": {
+                                  "maxItems": 64,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
                                 "jobOccurrence": {
                                   "type": "string",
                                   "pattern": "^[0-9a-f]{64}$"
@@ -31963,6 +32027,7 @@
                                 "totalFiles",
                                 "files",
                                 "owner",
+                                "usedBy",
                                 "source",
                                 "createdAt",
                                 "updatedAt"
@@ -32591,6 +32656,15 @@
                             }
                           ]
                         },
+                        "usedBy": {
+                          "maxItems": 64,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          }
+                        },
                         "jobOccurrence": {
                           "type": "string",
                           "pattern": "^[0-9a-f]{64}$"
@@ -32624,6 +32698,7 @@
                         "totalFiles",
                         "files",
                         "owner",
+                        "usedBy",
                         "source",
                         "createdAt",
                         "updatedAt"
