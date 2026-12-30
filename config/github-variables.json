@@ -129,7 +129,8 @@
         "jlapenna/x1c",
         "jlapenna/bambu-service",
         "jlapenna/calibre-inbox",
-        "jlapenna/service-template"
+        "jlapenna/service-template",
+        "jlapenna/daily-brief"
       ],
       "variables": {
         "AGENT_FLEET_LOGIN": {
