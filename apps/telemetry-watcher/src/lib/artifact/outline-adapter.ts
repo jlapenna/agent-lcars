@@ -1070,7 +1070,6 @@ export async function publishOutline(
       if (
         current.revision !== undefined &&
         String(current.revision) !== String(priorRecord.remoteRevision) &&
-        priorRecord.contentSha256 !== undefined &&
         currentSha !== priorRecord.contentSha256
       ) {
         throw new Error(

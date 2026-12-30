@@ -47,7 +47,7 @@ export const ARTIFACT_CLI_USAGE = [
   '  lcars artifact publish public (--title "<text>" | --name <name>) [--from <id-or-uri>] [--replace] [--rclone-config <path>] [--json] <FILE_OR_DIR...>',
   '  lcars artifact unpublish <name-or-url> [--rclone-config <path>]',
   '  lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]',
-  '  lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open] [--json]',
+  '  lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--revision <value>] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open] [--json]',
   '  lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--limit <n>] [--json]',
   '  lcars artifact list --all [--feedback new] [--provider <name>] [--public-only] [--limit <n>] [--cursor <cursor>] [--json]',
   '  lcars artifact list --public [--rclone-config <path>] [--json]',
@@ -117,6 +117,7 @@ function parseFlags(
     '--provider',
     '--display-name',
     '--external-id',
+    '--revision',
     '--source',
     '--session',
     '--host',
@@ -480,6 +481,7 @@ export async function executeArtifactCommand(
       const watchKey = explicitWatchKey ?? outlineWatchKey;
       const viewer = strFlag(flags, '--viewer');
       const displayName = strFlag(flags, '--display-name');
+      const revision = strFlag(flags, '--revision');
 
       const parsedInput = artifactUpsertInputSchema.safeParse({
         uri,
@@ -488,6 +490,7 @@ export async function executeArtifactCommand(
         ...(displayName ? { displayName } : {}),
         externalId,
         title,
+        ...(revision !== undefined ? { remoteRevision: revision } : {}),
         ...(viewerUrl ? { viewerUrl } : {}),
         ...(watchKey ? { watchKey } : {}),
         totalFiles: 0,

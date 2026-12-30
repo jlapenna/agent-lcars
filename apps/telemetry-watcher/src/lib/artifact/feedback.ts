@@ -254,7 +254,6 @@ export function reconstructOutlineFeedback(params: {
     params.remoteRevision !== undefined &&
     params.remoteRevision !== null &&
     String(params.remoteRevision) !== String(params.localRemoteRevision) &&
-    params.localContentSha256 !== undefined &&
     params.remoteContentSha256 !== undefined &&
     params.localContentSha256 !== params.remoteContentSha256;
 
