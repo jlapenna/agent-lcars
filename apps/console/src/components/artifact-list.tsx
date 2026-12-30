@@ -5,7 +5,6 @@ import { Anchor, Badge, Group, Loader, Stack, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
 
 import { ArtifactPreviewToggle } from '../app/artifact-viewer';
-import { DataTable } from '../app/data-table';
 
 export type ArtifactListFilter =
   | {
@@ -15,9 +14,7 @@ export type ArtifactListFilter =
     }
   | { readonly kind: 'work'; readonly workId: string }
   | { readonly kind: 'job'; readonly jobOccurrence: string }
-  | { readonly kind: 'github'; readonly repo: string; readonly issue: number }
-  /** Every artifact, drawn as the Artifacts page's table. */
-  | { readonly kind: 'all' };
+  | { readonly kind: 'github'; readonly repo: string; readonly issue: number };
 
 export interface ArtifactListProps {
   readonly filter: ArtifactListFilter;
@@ -29,7 +26,7 @@ export interface ArtifactListProps {
     readonly name: string;
     readonly href: string;
   }[];
-  /** Optional preloaded artifacts (SSR, or the page's own read). */
+  /** Optional preloaded artifacts (SSR). */
   readonly initialArtifacts?: readonly ArtifactListing[];
 }
 
@@ -42,8 +39,6 @@ type LoadState =
 function filterQuery(filter: ArtifactListFilter): string {
   const params = new URLSearchParams();
   switch (filter.kind) {
-    case 'all':
-      break;
     case 'session':
       params.set('host', filter.host);
       params.set('sessionId', filter.sessionId);
@@ -74,13 +69,6 @@ const LISTENING_LABEL: Record<ArtifactListing['listening'], string> = {
   none: 'No',
 };
 
-/** The phone's second line has no column heads to name the value. */
-const PHONE_LISTENING_LABEL: Record<ArtifactListing['listening'], string> = {
-  watching: 'Listening',
-  pending: 'Pending watch',
-  none: 'Not listening',
-};
-
 function FeedbackValue({
   feedback,
 }: {
@@ -98,94 +86,18 @@ function FeedbackValue({
 }
 
 /** A row opens the artifact in its own tool. */
-function ArtifactTitle({
-  artifact,
-  className,
-}: {
-  artifact: ArtifactListing;
-  className?: string;
-}) {
+function ArtifactTitle({ artifact }: { artifact: ArtifactListing }) {
   return artifact.viewerUrl ? (
     <Anchor
       href={artifact.viewerUrl}
       target="_blank"
       rel="noreferrer"
       size="sm"
-      className={className}
     >
       {artifact.title} ↗
     </Anchor>
   ) : (
     <Text size="sm">{artifact.title}</Text>
-  );
-}
-
-/** Nothing updates a copy, so it says when the original has moved on. */
-function PublicCopyValue({ artifact }: { artifact: ArtifactListing }) {
-  const copy = artifact.publicCopy;
-  if (!copy) return null;
-  return (
-    <Anchor
-      href={copy.url}
-      target="_blank"
-      rel="noreferrer"
-      size="xs"
-      className="artifact-table__public"
-    >
-      {copy.revision === artifact.revision
-        ? 'Current'
-        : `Out of date (v${copy.revision})`}{' '}
-      ↗
-    </Anchor>
-  );
-}
-
-function ArtifactTable({
-  artifacts,
-}: {
-  artifacts: readonly ArtifactListing[];
-}) {
-  return (
-    <DataTable className="artifact-table" data-testid="artifact-table">
-      <thead>
-        <tr>
-          <th>Artifact</th>
-          <th>Tool</th>
-          <th>Version</th>
-          <th>Feedback</th>
-          <th>Listening</th>
-          <th>Public copy</th>
-        </tr>
-      </thead>
-      <tbody>
-        {artifacts.map((artifact) => (
-          <tr key={artifact.id} data-testid="artifact-list-item">
-            <td>
-              <ArtifactTitle
-                artifact={artifact}
-                className="artifact-table__link"
-              />
-            </td>
-            <td>{artifact.provider}</td>
-            <td>v{artifact.revision}</td>
-            <td
-              data-label={artifact.feedback === 'new' ? undefined : 'Feedback'}
-            >
-              <FeedbackValue feedback={artifact.feedback} />
-            </td>
-            <td data-phone={PHONE_LISTENING_LABEL[artifact.listening]}>
-              <span>{LISTENING_LABEL[artifact.listening]}</span>
-            </td>
-            <td
-              data-public-copy
-              data-label={artifact.publicCopy ? 'Public copy' : undefined}
-            >
-              <PublicCopyValue artifact={artifact} />
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </DataTable>
   );
 }
 
@@ -293,10 +205,6 @@ export function ArtifactList({
   }
 
   const { artifacts } = state;
-
-  if (filter.kind === 'all') {
-    return <ArtifactTable artifacts={artifacts} />;
-  }
 
   if (compact) {
     return (

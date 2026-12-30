@@ -834,12 +834,13 @@ feedback come first, then the most recently updated. `next` is the cursor for
 the following page and is absent on the last one; `providers` lists the tools
 among the records the caller may see. A repository-bound caller sees only its
 repository's records. The Console reads and orders the whole collection for each
-page: one small pointer per artifact, with no composite index.
+page: one small pointer per artifact, with no composite index. The Artifacts
+page makes the same read, so its totals cost nothing more, and looks up
+listening only for rows with new feedback.
 
 `public=true` keeps artifacts that are on the internet: those with a public
-copy, and public items' own records that are not unpublished (§5.3). The page's
-**Public copy** column links to the copy and says `Current`, or `Out of date`
-with the version it was made from. It is blank without one.
+copy, and public items' own records that are not unpublished (§5.3). The page links
+to the copy and says when it was made from an older version.
 
 `lcars artifact list --all [--feedback new] [--provider <name>] [--public-only]
 [--limit <n>] [--cursor <cursor>]` reads the same list with the operator

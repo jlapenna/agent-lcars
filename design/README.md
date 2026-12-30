@@ -261,14 +261,15 @@ The [console design rules](DESIGN.md) apply to both prototypes and the console.
 [`theme.ts`](../apps/console/src/app/theme.ts) defines the palette and type.
 [`global.css`](../apps/console/src/app/global.css) assigns the semantic roles for each color scheme.
 
-| Artifact                                             | Purpose                                                     |
-| ---------------------------------------------------- | ----------------------------------------------------------- |
-| [`DESIGN.md`](DESIGN.md)                             | Canonical console design system rules and contrast guidance |
-| [`lcars-core.css`](lcars-core.css)                   | Shared font faces and dark/light tokens for the prototypes  |
-| [`fleet-console.html`](fleet-console.html)           | Full console dashboard / overview mockup                    |
-| [`agent-lcars-ui-kit.html`](agent-lcars-ui-kit.html) | Component and pattern reference sheet                       |
-| [`brand-spec.md`](brand-spec.md)                     | Design brief: voice, palette direction, constraints         |
-| `assets/fonts/`                                      | Subset webfonts used by the artifacts (see licenses)        |
+| Artifact                                             | Purpose                                                             |
+| ---------------------------------------------------- | ------------------------------------------------------------------- |
+| [`DESIGN.md`](DESIGN.md)                             | Canonical console design system rules and contrast guidance         |
+| [`lcars-core.css`](lcars-core.css)                   | Shared font faces and dark/light tokens for the prototypes          |
+| [`fleet-console.html`](fleet-console.html)           | Full console dashboard / overview mockup                            |
+| [`artifacts.html`](artifacts.html)                   | Artifacts page and its states; its frame illustrates the shared one |
+| [`agent-lcars-ui-kit.html`](agent-lcars-ui-kit.html) | Component and pattern reference sheet                               |
+| [`brand-spec.md`](brand-spec.md)                     | Design brief: voice, palette direction, constraints                 |
+| `assets/fonts/`                                      | Subset webfonts used by the artifacts (see licenses)                |
 
 `*.html.artifact.json` sidecars are OpenDesign metadata and can be ignored by
 readers.

@@ -1909,8 +1909,8 @@ a.lcars-readout .lcars-readout__detail {
      stays out: it is one compact row and would otherwise be a hidden
      filter. */
   .console-toolbar
-    > .console-toolbar__filters:not(
-      :has(> .console-toolbar__toggle > .console-toolbar__fold:checked)
+    > .console-toolbar__filters:has(
+      > .console-toolbar__toggle > .console-toolbar__fold:not(:checked)
     )
     > :is(.console-toolbar__select, .console-toolbar__more) {
     display: none;
@@ -6442,77 +6442,222 @@ a.lcars-readout .lcars-readout__detail {
   overflow-wrap: anywhere;
 }
 
-/* ---- Artifacts: the whole row opens the tool; two lines on a phone ---- */
+/* ---- Artifacts (design/artifacts.html): new feedback is lit, all else quiet ---- */
+
+.artifact-panel {
+  margin: 20px;
+}
+
+.artifact-panel + .artifact-panel {
+  margin-top: 32px;
+}
+
+.artifact-panel:not(.artifact-panel--fresh, .artifact-panel--failed)::before {
+  background: color-mix(in srgb, var(--lcars-accent) 52%, var(--lcars-surface));
+}
+
+.artifact-panel--failed::before {
+  background: var(--mantine-color-red-5);
+}
+
+.artifact-panel:not(.artifact-panel--fresh) .ops-panel__head {
+  border-bottom: 0;
+}
+
+.artifact-panel--none .ops-panel__title {
+  color: var(--lcars-ink-dim);
+}
+
+.artifact-panel--fresh .ops-panel__title {
+  font-size: 1.5rem;
+}
+
+.artifact-table {
+  table-layout: fixed;
+}
 
 .artifact-table tbody tr {
   position: relative;
 }
 
-.artifact-table .artifact-table__link::after {
+.artifact-table tbody td {
+  color: var(--lcars-ink-dim);
+  font-size: var(--lcars-text-md);
+  overflow-wrap: anywhere;
+}
+
+.artifact-table tbody td:first-child {
+  color: var(--lcars-ink);
+  font-size: var(--lcars-text-base);
+}
+
+.artifact-table--fresh tbody td:first-child {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.artifact-table .artifact-table__time {
+  padding-right: 0;
+  text-align: right;
+}
+
+.artifact-table__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The whole row opens the artifact. */
+.artifact-table__link::after {
   content: '';
   position: absolute;
   inset: 0;
 }
 
+.artifact-table tr:hover .artifact-table__link {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.artifact-table__status > * {
+  display: inline-block;
+  margin-right: var(--lcars-space-2);
+}
+
+.artifact-table__status > [data-unheard] {
+  padding: 1px var(--lcars-space-2);
+  color: var(--lcars-ink-on-muted);
+  background: color-mix(
+    in srgb,
+    var(--mantine-color-red-6) 52%,
+    var(--lcars-surface)
+  );
+  font-weight: 600;
+}
+
 /* Above the row's link, so the copy opens the copy. */
-.artifact-table .artifact-table__public {
+.artifact-table__copy {
   position: relative;
   z-index: 1;
+  color: var(--lcars-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.artifact-table__copy[data-out-of-date] {
+  color: var(--lcars-warning);
+  font-weight: 500;
+}
+
+/* A session is sometimes titled with its whole first prompt. */
+.artifact-table__made-by > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.artifact-table .artifact-table__day th {
+  padding-top: var(--lcars-space-5);
+  border-bottom-color: var(--lcars-hairline);
+  font-size: var(--lcars-text-md);
+  font-weight: 600;
+  text-align: left;
+}
+
+.artifact-table tbody .artifact-table__day:hover {
+  background: none !important;
+}
+
+/* Kept for assistive technology: the panel's title is the visible head. */
+.artifact-table--fresh thead tr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @media (max-width: 47.99em) {
+  .artifact-panel {
+    margin: var(--lcars-space-4) var(--lcars-space-3);
+    column-gap: var(--lcars-space-3);
+  }
+
+  .artifact-panel__older > a {
+    flex: 1 0 100%;
+  }
+
   .artifact-table thead {
     display: none;
   }
 
   .artifact-table,
-  .artifact-table tbody {
+  .artifact-table tbody,
+  .artifact-table__day,
+  .artifact-table__day th {
     display: block;
   }
 
-  .artifact-table tbody tr {
+  .artifact-table tbody tr:not(.artifact-table__day) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    column-gap: 8px;
-    min-height: 44px;
+    column-gap: var(--lcars-space-3);
+    padding: 10px 0;
+    border-bottom: 1px solid var(--lcars-hairline-subtle);
   }
 
   .artifact-table tbody td {
     display: block;
     border: 0;
-    padding: 2px 0;
-    white-space: nowrap;
+    padding: 0;
   }
 
-  .artifact-table tbody td:not(:first-child) {
-    font-size: var(--mantine-font-size-xs);
-  }
-
-  .artifact-table tbody td[data-phone] > span {
-    display: none;
-  }
-
-  .artifact-table tbody td[data-phone]::after {
-    content: attr(data-phone);
+  .artifact-table tbody td:is(:first-child, .artifact-table__made-by) {
+    flex-basis: 100%;
   }
 
   .artifact-table tbody td:first-child {
-    flex-basis: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: 1rem;
   }
 
-  .artifact-table tbody td:first-child * {
-    white-space: nowrap;
-  }
-
-  .artifact-table tbody td[data-label]::before {
-    content: attr(data-label) ': ';
-    color: var(--mantine-color-dimmed);
-  }
-
-  .artifact-table tbody td[data-public-copy]:empty {
+  .artifact-table tbody td:empty,
+  .artifact-table__made-by:has(> span:empty) {
     display: none;
   }
+
+  .artifact-table__copy {
+    padding-block: 12px;
+  }
+}
+
+/* An on/off filter in a toolbar band (ToolbarToggle). */
+.console-toolbar__check {
+  cursor: pointer;
+}
+
+.console-toolbar__check > input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.console-toolbar__check > span {
+  font-family: var(--font-mono), monospace;
+  font-weight: 500;
+}
+
+.console-toolbar__check:hover {
+  background: var(--lcars-surface-tint);
+}
+
+.console-toolbar__check:has(> input:checked) {
+  color: var(--lcars-ink-on-muted);
+  background: color-mix(in srgb, var(--lcars-accent) 52%, var(--lcars-surface));
+}
+
+.console-toolbar__check:has(> input:focus-visible) {
+  outline: var(--lcars-focus-width) solid var(--lcars-focus);
+  outline-offset: var(--lcars-focus-offset);
 }

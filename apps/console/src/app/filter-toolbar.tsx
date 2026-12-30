@@ -59,6 +59,8 @@ export interface FilterToolbarProps {
   filters?: ToolbarGroup;
   /** The page's filters the band does not draw, behind "More filters". */
   more?: ToolbarGroup;
+  /** False when a phone shows every control instead of folding them. */
+  foldable?: boolean;
   /** After the controls: data age, Clear repository. */
   trailing?: ReactNode;
   /** The page's one primary action, docked to the trailing edge. */
@@ -80,6 +82,7 @@ export function FilterToolbar({
   find,
   filters,
   more,
+  foldable,
   trailing,
   primary,
 }: FilterToolbarProps) {
@@ -92,6 +95,7 @@ export function FilterToolbar({
       action={action}
       preserve={preserve}
       folded={folded}
+      foldable={foldable}
       primary={primary}
     >
       {repo && (
