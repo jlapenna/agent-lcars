@@ -308,9 +308,12 @@ test.describe('shared mobile header on every console page and view @mobile-layou
       await expect(
         dialog.getByRole('textbox', { name: 'Description' }),
       ).toBeFocused();
+      // One watched repository makes the hermetic fixture's scope read-only.
       await expect(
-        dialog.getByRole('combobox', { name: 'Repo', exact: true }),
-      ).toHaveValue('supersprinklesracing/sprinkles');
+        dialog.getByText('Repo · supersprinklesracing/sprinkles', {
+          exact: true,
+        }),
+      ).toBeVisible();
       await dialog.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
