@@ -143,7 +143,8 @@ agent: { pool: proprietary }
 Only these two pools exist. Pi and repository agents require explicit names.
 Scalar `any` and `proprietary` remain ordinary repository agent names.
 A pool is for prompt jobs only. It cannot be combined with a fallback list,
-workflow script, recipe or harness selector.
+workflow script, recipe, harness selector or a profile with a
+`fallbackProfile`. A pooled job recovers within its pool and profile.
 
 The scheduler requires the usual Jobs and profile permissions and at least
 one authorized member. The reservation records the authorized members.
@@ -156,6 +157,12 @@ claim, then one outside cooldown with a full lane. Within a tier prefer the
 fewest live claims plus waiting runs, breaking ties in table order. OpenCode
 shares capacity with Pi. If all members are cooling down, queue on the one
 whose hold expires first. No eligible grant means no dispatch.
+
+The actual provider of each run must remain in both the reservation and the
+current grants for checkout, job secrets, Codex restore, administrative API
+access and scheduled follow-up. The Jobs grant stays mandatory on a switch.
+A scheduled `hindsight-dream` that switches to OpenCode observes the same
+Spark readiness hold as one that starts on OpenCode.
 
 The snapshot reflects known quota and capacity holds. It cannot guarantee
 remaining quota. Claims still enforce live limits. Work records the chosen
