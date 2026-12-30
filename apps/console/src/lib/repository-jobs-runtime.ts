@@ -5,6 +5,7 @@ import { required } from '@agent-lcars/util-server';
 import { Firestore } from '@google-cloud/firestore';
 import { z } from 'zod';
 
+import { readAgentDispatchSetting } from './agent-dispatch';
 import { controlPlaneRepositories } from './deployment';
 import { createDispatchTokenProvider } from './github-app-tokens';
 import { jobSecrets } from './job-secrets-runtime';
@@ -53,6 +54,7 @@ export function repositoryJobs(runtime: OrchestratorRouteDeps): RepositoryJobs {
         )
         .parse(JSON.parse(process.env['AGENT_LCARS_JOB_PROFILES'] ?? '[]')),
     automationPrincipal: jobAutomationPrincipal,
+    agentDispatch: readAgentDispatchSetting,
     granted: (principal, repo, pipeline = 'goose') => {
       const grant = grantForPrincipal(principal);
       return (

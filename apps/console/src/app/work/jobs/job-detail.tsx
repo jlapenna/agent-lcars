@@ -407,9 +407,9 @@ export function JobDetail({
                 <summary>
                   {definition.workflow
                     ? 'Workflow script'
-                    : 'harness' in definition.job.execution
-                      ? 'Prompt'
-                      : 'Recipe'}
+                    : 'recipe' in definition.job.execution
+                      ? 'Recipe'
+                      : 'Prompt'}
                 </summary>
                 <pre>{definition.recipeText}</pre>
               </details>

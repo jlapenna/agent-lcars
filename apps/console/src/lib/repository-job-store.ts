@@ -5,7 +5,11 @@ import {
   type WorkflowDocument,
   workflowDocumentSchema,
 } from '@agent-lcars/orchestrator';
-import { jobSecretSnapshotSchema, workIdSchema } from '@agent-lcars/work';
+import {
+  jobSecretSnapshotSchema,
+  PIPELINES,
+  workIdSchema,
+} from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 import { z } from 'zod';
 
@@ -64,6 +68,8 @@ export const jobOccurrenceSchema = z.strictObject({
    * set on every fallback. */
   fallbackProfiles: z.array(z.string().min(1).max(128)).max(4).optional(),
   skipped: z.boolean(),
+  /** Upper bound on pool members, rechecked before creating Work. */
+  poolMembers: z.array(z.enum(PIPELINES)).min(1).optional(),
   agentPin: z
     .strictObject({
       revision: z.string().regex(/^[a-f0-9]{40}$/u),

@@ -56,7 +56,7 @@ an explicit disable still records a sticky veto until re-enabled.
 Goose jobs (`execution.recipe: ./recipe.yaml`) accept a timeout up to `45m`,
 leaving the runner time to report inside the executor's 50-minute Goose Pod
 deadline.
-Native coding jobs (a [fixed agent](#named-agents) with `prompt.md` or a
+Native coding jobs (a [fixed agent or pool](#named-agents) with `prompt.md` or a
 [Claude Code workflow](#claude-code-workflow-jobs)) allow up to `80m`. Prompt jobs
 support `report-v1` or `deliverable-v1`. These jobs mint standard Work items on the requested
 pipeline with `jobOccurrence` fencing and stage `report.md` from the settled
@@ -126,21 +126,57 @@ execution:
     limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
 ```
 
-The five fixed names (`codex`, `claude`, `opencode`, `agy`, `pi`) select their
-coding harnesses. A prompt job with a fixed agent can list other fixed agents
-in fallback order. For example, use these fields in the execution block above
-to try Codex first, then AgY, then Claude.
+Use a name when a job requires a particular agent. The five fixed names
+(`codex`, `claude`, `opencode`, `agy`, `pi`) select their coding harnesses.
+When the providers are interchangeable, replace the name in the execution
+block with a pool.
 
 ```yaml
-agent: codex
-fallbackAgents: [agy, claude]
+agent: { pool: proprietary }
 ```
 
-Each fallback must be unique and different from the primary. Only providers
-granted to the job principal for this repository are eligible. The existing
-`harness` and `fallbackHarnesses` spelling remains valid with the same behavior.
-Use one spelling per execution block. Scripts and recipes keep their existing
-syntax and cannot use `agent` or `fallbackAgents`.
+| Pool          | Members in tie-breaking order        |
+| ------------- | ------------------------------------ |
+| `proprietary` | Claude, Codex, Antigravity           |
+| `any`         | Claude, Codex, Antigravity, OpenCode |
+
+Only these two pools exist. Pi and repository agents require explicit names.
+Scalar `any` and `proprietary` remain ordinary repository agent names.
+A pool is for prompt jobs only. It cannot be combined with a fallback list,
+workflow script, recipe, harness selector or a profile with a
+`fallbackProfile`. A pooled job recovers within its pool and profile.
+
+The scheduler requires the usual Jobs and profile permissions and at least
+one authorized member. The reservation records the authorized members.
+Before creating Work, intersect them with current grants and use the
+orchestrator's queue snapshot. Prefer agents that operators have enabled.
+If all are off, the selected agent waits for the operator as usual. The claim
+gate still applies if settings are unavailable. Among enabled providers,
+prefer a provider outside cooldown with a free
+claim, then one outside cooldown with a full lane. Within a tier prefer the
+fewest live claims plus waiting runs, breaking ties in table order. OpenCode
+shares capacity with Pi. If all members are cooling down, queue on the one
+whose hold expires first. No eligible grant means no dispatch.
+
+The actual provider of each run must remain in both the reservation and the
+current grants for checkout, job secrets, Codex restore, administrative API
+access and scheduled follow-up. The Jobs grant stays mandatory on a switch.
+A scheduled `hindsight-dream` that switches to OpenCode observes the same
+Spark readiness hold as one that starts on OpenCode.
+
+The snapshot reflects known quota and capacity holds. It cannot guarantee
+remaining quota. Claims still enforce live limits. Work records the chosen
+provider and the other authorized members for [provider recovery](lifecycle/provider-fallback.md).
+A cooldown or a provider limit or capacity failure may move the same work to
+another untried member after rechecking authority. Ordinary job failures do
+not trigger a switch. Baselines are scoped to the pool, so changing providers
+inside a pool keeps the comparison window. Changing the named target to a
+pool or switching pools starts a new comparison window.
+
+Existing `agent` with `fallbackAgents` and `harness` with `fallbackHarnesses`
+remain readable for compatibility. Each alternative must be a distinct fixed
+coding agent different from the primary. Use one spelling per execution block.
+New jobs should use a single name or a pool.
 
 A custom name selects the repository's own [agent](repository-agents.md#named-execution-targets).
 It cannot specify a fallback list or appear in one.
@@ -184,11 +220,13 @@ with:
 | `with`        | String values for the parameters the built-in declares. Every required one must be set and an unknown one is an error.                                                                         |
 | `description` | Replaces the built-in's description.                                                                                                                                                           |
 | `triggers`    | Replaces the built-in's triggers whole; `triggers: { manual: true }` drops its schedule.                                                                                                       |
-| `execution`   | Replaces any of `agent`, `fallbackAgents`, `profile`, `timeout` and `maxAttempts`. The legacy `harness` and `fallbackHarnesses` keys also work.                                                |
+| `execution`   | Replaces any of `agent`, `profile`, `timeout` and `maxAttempts`. Legacy provider overrides are still accepted.                                                                                 |
 
-Built-ins accept only fixed coding agents. Changing the primary removes it
-from the inherited fallbacks. An explicit list replaces the inherited list,
-and `fallbackAgents: []` clears it.
+Built-ins accept fixed coding agents and pools. Selecting a pool replaces
+the whole built-in provider selection. Setting a fixed agent on a pooled
+built-in pins that agent. A legacy explicit fallback list replaces inherited
+alternatives and an empty list clears them. On a legacy fixed-provider
+built-in, changing just the primary removes it from the inherited list.
 
 No other field is accepted beside `uses`. The built-in keeps its resources,
 concurrency, state and result contract.
@@ -318,7 +356,7 @@ receipt or records a skipped overlap. Changed parameters under an existing manua
 request ID conflict. Reservations contain deterministic Work identity; an
 interrupted mint is retried by the existing maintenance tick without duplicating
 Work. Goose jobs use the internal `goose` pipeline and native harness jobs run on
-their declared coding pipeline (`claude`, `codex`, `opencode`, `agy`, `pi`) with a
+their named or pool-selected coding pipeline (`claude`, `codex`, `opencode`, `agy`, `pi`) with a
 server-minted `jobOccurrence` binding; public coding intake cannot forge a job
 snapshot.
 
@@ -542,7 +580,7 @@ the same trusted shell boundary as other runtimes, not a command sandbox.
 A job on the `lcars-admin` profile may call the Work and Console APIs as an
 operator, for fleet reviews, audits and other development or administrative work
 that otherwise needs an interactive session. It must be a prompt job with a
-fixed coding agent. A recipe's tools never receive the run token. Its run sends
+fixed coding agent or coding pool. A recipe's tools never receive the run token. Its run sends
 that token with its run ID:
 
 ```sh
@@ -814,7 +852,9 @@ without an operator. repo-tools reports Claude and Antigravity quota stops as
 ### Scheduled audit templates
 
 The approved `jlapenna/agent-lcars` job `spec-drift` carries an `audit-v1`
-template in `job.yaml` under `followUp`. The target comes from the job.
+template in `job.yaml` under `followUp`. Its scheduled `report-v1` inventory
+requires `job-artifacts` and either Codex or the `proprietary` pool. Both
+forms require the Codex grant. The target comes from the job.
 Only a scheduled successful native report with the pinned revision as its
 inspected HEAD can start the workflow. Use the same atomic handoff, authority
 checks and occurrence link as frontend scans. No model output can choose a

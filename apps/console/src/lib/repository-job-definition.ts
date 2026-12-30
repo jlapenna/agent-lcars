@@ -24,6 +24,7 @@ import {
   FIRESTORE_DOCUMENT_MAX_BYTES,
   firestoreDocumentBytes,
 } from './firestore-document-size';
+import { jobPoolTarget } from './job-agent-pool';
 import { jobWorkflowSchema, parseWorkflowScript } from './job-workflow-script';
 import { agentNameSchema } from './repository-agent-name';
 import { fileParameterRecipe } from './repository-job-recipe';
@@ -134,6 +135,7 @@ const promptExecution = z.strictObject({
 });
 // Validate fixed names through the same schema as legacy and stored jobs.
 const agentJobExecutionSchema = z.union([
+  promptExecution.extend({ agent: jobPoolTarget }),
   promptExecution
     .extend({
       agent: z.enum(PIPELINES),
@@ -158,6 +160,19 @@ export type JobExecution =
   | z.infer<typeof agentJobExecutionSchema>
   | z.infer<typeof gooseJobExecutionSchema>
   | z.infer<typeof harnessJobExecutionSchema>;
+export function isCustomAgentExecution(
+  execution: JobExecution,
+): execution is Extract<JobExecution, { agent: string }> {
+  return 'agent' in execution && typeof execution.agent === 'string';
+}
+export function isPoolExecution(
+  execution: JobExecution,
+): execution is Extract<
+  JobExecution,
+  { agent: z.infer<typeof jobPoolTarget> }
+> {
+  return 'agent' in execution && typeof execution.agent === 'object';
+}
 export function isHarnessJobExecution(
   execution: JobExecution,
 ): execution is z.infer<typeof harnessJobExecutionSchema> {
@@ -237,7 +252,7 @@ export const repositoryJobSchema = z
     ]),
   })
   .superRefine((job, ctx) => {
-    if ('agent' in job.execution) {
+    if (isCustomAgentExecution(job.execution)) {
       if (
         job.execution.profile !== 'repository' ||
         job.execution.priority === 'normal' ||
@@ -249,8 +264,12 @@ export const repositoryJobSchema = z
           message:
             'Custom agents require a background report-v1 job on the repository profile without follow-up',
         });
-    } else if (isHarnessJobExecution(job.execution)) {
-      if (job.execution.workflow && job.result.contract === 'deliverable-v1') {
+    } else if (!('recipe' in job.execution)) {
+      if (
+        'workflow' in job.execution &&
+        job.execution.workflow &&
+        job.result.contract === 'deliverable-v1'
+      ) {
         ctx.addIssue({
           code: 'custom',
           path: ['result', 'contract'],
@@ -258,7 +277,11 @@ export const repositoryJobSchema = z
           message: 'Workflow jobs require the report-v1 result contract',
         });
       }
-      if (job.execution.workflow && job.state.previousSuccessfulResult) {
+      if (
+        'workflow' in job.execution &&
+        job.execution.workflow &&
+        job.state.previousSuccessfulResult
+      ) {
         ctx.addIssue({
           code: 'custom',
           path: ['state', 'previousSuccessfulResult'],
@@ -432,8 +455,10 @@ export function canScheduleAudit(
     repo === 'jlapenna/agent-lcars' &&
     jobName === 'spec-drift' &&
     job.result.contract === 'report-v1' &&
-    isHarnessJobExecution(job.execution) &&
-    job.execution.harness === 'codex' &&
+    ((isHarnessJobExecution(job.execution) &&
+      job.execution.harness === 'codex') ||
+      (isPoolExecution(job.execution) &&
+        job.execution.agent.pool === 'proprietary')) &&
     job.execution.profile === 'job-artifacts' &&
     !!job.triggers.schedule
   );
