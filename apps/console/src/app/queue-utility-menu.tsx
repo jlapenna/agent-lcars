@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon, Anchor, Menu } from '@mantine/core';
+import { ActionIcon, Anchor, Menu, useMatches } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconDotsVertical } from '@tabler/icons-react';
 import Link from 'next/link';
@@ -60,6 +60,7 @@ export function QueueUtilityMenu({
   >;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const phone = useMatches({ base: true, sm: false });
   const itemActions = useItemOverflowMenu(item);
   const allowedKeys = useConsoleNavigationKeys();
   const groups = consoleAreas(current ?? 'work', allowedKeys);
@@ -104,7 +105,7 @@ export function QueueUtilityMenu({
         </ActionIcon>
       </Menu.Target>
       <Menu.Dropdown className="console-utility-menu">
-        {newWorkTrigger && (
+        {newWorkTrigger && phone && (
           <>
             <Menu.Item
               {...newWorkTrigger}

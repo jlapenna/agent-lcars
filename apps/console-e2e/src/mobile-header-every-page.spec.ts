@@ -244,8 +244,12 @@ test.describe('shared mobile header on every console page and view @mobile-layou
         .getByRole('button', { name: 'More console options' })
         .click();
       await expect(
-        page.getByRole('menuitem', { name: 'New work', exact: true }),
-      ).toBeHidden();
+        page.getByRole('menuitem', {
+          name: 'New work',
+          exact: true,
+          includeHidden: true,
+        }),
+      ).toHaveCount(0);
     });
   }
   for (const viewport of PHONE_VIEWPORTS) {
