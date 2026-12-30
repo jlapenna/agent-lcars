@@ -3608,6 +3608,7 @@ a.lcars-readout .lcars-readout__detail {
   }
 
   .console-header[data-current] .lcars-nav-pill {
+    min-height: var(--lcars-target-min);
     padding-inline: 10px;
   }
 
