@@ -4,6 +4,7 @@ import * as readline from 'node:readline';
 import { resolveGitRepo } from '../git-repo';
 import { archiveHost } from './archive-host';
 import { ArchiveRequests } from './archive-requests';
+import { ARCHIVE_START } from './archive-start';
 import { ARCHIVE_STATUS_MSG } from './archive-status';
 import {
   ARCHIVE_PASS_MS,
@@ -20,7 +21,6 @@ import {
 import { archiveBucketFiles } from './files';
 import { loadHostSecrets } from './host-secrets';
 import { ArchiveLedger, archiveLedgerPath } from './ledger';
-import { ARCHIVE_START, uploadingAgents } from './rollout';
 import { sessionSources } from './sources';
 
 /** `lcars-hook-flush.cjs archive-sessions`: run by the events agent. Prints one
@@ -41,7 +41,6 @@ export async function runSessionArchiver(
   const archiver = new SessionArchiver({
     host: host.name,
     bucket: host.bucket,
-    agents: uploadingAgents(host.name),
     sources: sessionSources(env, home),
     startedAfter: ARCHIVE_START,
     stagingDirectory: archiveStagingDirectory(home),

@@ -107,7 +107,7 @@ void (async () => {
     return;
   }
   if (argv[0] === 'session' && argv[1] === 'coverage') {
-    process.exitCode = await executeCoverageCommand(argv.slice(2), {
+    process.exitCode = executeCoverageCommand(argv.slice(2), {
       env: process.env,
       home: os.homedir(),
       now: Date.now,

@@ -4,7 +4,6 @@ import * as path from 'node:path';
 import {
   type AvailableTranscriptArchive,
   parseClaudeSubagentPath,
-  type SessionAgent,
   type SessionRepository,
   transcriptArchiveExpiry,
   transcriptArchiveTime,
@@ -40,7 +39,6 @@ export type ArchiveLog = (
 export interface ArchiverDeps {
   readonly host: string;
   readonly bucket: string;
-  readonly agents: readonly SessionAgent[];
   readonly sources: readonly SessionSource[];
   readonly startedAfter: Date;
   readonly stagingDirectory: string;
@@ -133,7 +131,6 @@ export class SessionArchiver {
   ): { session: SourceSession; since: number }[] {
     const { deps } = this;
     return deps.sources
-      .filter(({ agent }) => deps.agents.includes(agent))
       .flatMap((source) => this.list(source))
       .filter(
         ({ sessionId, changedAt }) =>
@@ -166,7 +163,6 @@ export class SessionArchiver {
     };
     for (const source of deps.sources) {
       const { agent } = source;
-      if (!deps.agents.includes(agent)) continue;
       status.waitingSince[agent] = 0;
       status.gaps[agent] = {};
       let sessions: SourceSession[];

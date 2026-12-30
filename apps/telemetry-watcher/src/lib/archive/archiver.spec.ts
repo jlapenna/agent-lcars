@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
-import type { SessionAgent, TranscriptArchive } from '@agent-lcars/telemetry';
+import type { TranscriptArchive } from '@agent-lcars/telemetry';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { SessionArchiver } from './archiver';
@@ -60,11 +60,20 @@ const line = (at: number, extra: Record<string, unknown> = {}) =>
 const deletedAmong = (ids: readonly string[]) =>
   ids.filter((id) => entries.get(id)?.status === 'deleted');
 
+const AGENTS = [
+  'antigravity',
+  'claude-code',
+  'codex',
+  'openclaw',
+  'opencode',
+  'pi',
+];
+const NO_GAPS = Object.fromEntries(AGENTS.map((agent) => [agent, {}]));
+
 const claudeMain = `.claude/projects/p/${ID}.jsonl`;
 
 function archiver(
   options: {
-    agents?: SessionAgent[];
     readExclusions?: () => ArchiveExclusions;
     sources?: SessionSource[];
   } = {},
@@ -72,7 +81,6 @@ function archiver(
   return new SessionArchiver({
     host: 'laforge',
     bucket: 'b',
-    agents: options.agents ?? ['claude-code', 'codex', 'pi'],
     sources: [...sessionSources({}, home), ...(options.sources ?? [])],
     startedAfter: new Date(START),
     stagingDirectory: path.join(home, 'staging'),
@@ -183,8 +191,8 @@ describe('SessionArchiver', () => {
     ]);
     expect(status).toEqual({
       state: 'running',
-      waitingSince: { 'claude-code': 0, codex: 0, pi: 0 },
-      gaps: { 'claude-code': {}, codex: {}, pi: {} },
+      waitingSince: Object.fromEntries(AGENTS.map((agent) => [agent, 0])),
+      gaps: NO_GAPS,
       lastSuccessAt: now,
     });
     expect(fs.existsSync(path.join(home, 'staging'))).toBe(false);
@@ -288,7 +296,7 @@ describe('SessionArchiver', () => {
     );
     const status = await archiver().pass();
     expect(uploads.size).toBe(0);
-    expect(status.gaps).toEqual({ 'claude-code': {}, codex: {}, pi: {} });
+    expect(status.gaps).toEqual(NO_GAPS);
   });
 
   it('reads a compressed Codex session and ignores a later compression', async () => {
@@ -480,7 +488,6 @@ describe('SessionArchiver', () => {
     const pass = () => {
       const changedAt = now - 8 * HOUR;
       return archiver({
-        agents: ['openclaw'],
         sources: [
           {
             agent: 'openclaw',
@@ -515,18 +522,9 @@ describe('SessionArchiver', () => {
   it('uploads the other agents when one list cannot be read, and says so', async () => {
     write(claudeMain, line(now - 8 * HOUR), now - 8 * HOUR);
     write('.openclaw/agents/main/agent/openclaw-agent.sqlite', 'damaged');
-    const status = await archiver({
-      agents: ['openclaw', 'claude-code'],
-    }).pass();
+    const status = await archiver().pass();
     expect(status.state).toBe('failed');
     expect(uploads.size).toBe(1);
     expect(logs[0]).toMatchObject({ agent: 'openclaw', level: 'error' });
-  });
-
-  it('looks only at agents that may upload', async () => {
-    write(claudeMain, line(now - 8 * HOUR), now - 8 * HOUR);
-    const status = await archiver({ agents: ['codex'] }).pass();
-    expect(uploads.size).toBe(0);
-    expect(status.waitingSince).toEqual({ codex: 0 });
   });
 });

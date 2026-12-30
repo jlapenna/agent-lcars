@@ -7,7 +7,7 @@ import * as readline from 'node:readline';
 import { HARNESS_TRANSCRIPT } from '@agent-lcars/telemetry';
 import { Duration, PubSub } from '@google-cloud/pubsub';
 
-import { archiveMode } from '../archive/archive-host';
+import { canArchive } from '../archive/archive-host';
 import {
   callHerdrCore,
   herdrCoreSocketPath,
@@ -607,7 +607,7 @@ export async function executeEventsAgentCommand(
   }
 
   const archiving = new SessionArchiveSupervisor({
-    mode: () => archiveMode(proc.env, proc.home),
+    wanted: () => canArchive(proc.env, proc.home),
     start: proc.startArchiver ?? spawnSessionArchiver,
     metrics,
     log,

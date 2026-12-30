@@ -4,7 +4,7 @@ import { Counter, Gauge, type Registry } from 'prom-client';
 import type { ArchiveStatus } from '../archive/archive-status';
 import { GAP_REASONS } from '../archive/ledger';
 
-const ARCHIVE_STATES = ['off', 'dry_run', 'running', 'failed'] as const;
+const ARCHIVE_STATES = ['off', 'running', 'failed'] as const;
 
 /** The archiver's metrics, kept by the events agent. */
 export class ArchiveMetrics {
@@ -17,7 +17,7 @@ export class ArchiveMetrics {
     const current = () => this;
     new Gauge({
       name: `${prefix}_archive_state`,
-      help: 'Session archiver, 1 for the current state: off (a key is missing); dry_run (no agent may upload yet); running; failed (settings unreadable, no upload worked, or it exited).',
+      help: 'Session archiver, 1 for the current state: off (a key is missing); running; failed (settings unreadable, no upload worked, or it exited).',
       labelNames: ['state'] as const,
       registers,
       collect() {

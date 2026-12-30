@@ -8,14 +8,14 @@ import { SHARE_RETRY_INITIAL_MS } from '../transcript-sharer';
 import { DeliveryMetrics } from './metrics';
 import { SessionArchiveSupervisor } from './session-archive-supervisor';
 
-function harness(mode: 'off' | 'dry_run' | 'upload') {
+function harness(wanted: boolean) {
   let now = Date.now();
   let started = 0;
   let line: (line: string) => void = () => undefined;
   let exit: () => void = () => undefined;
   const metrics = new DeliveryMetrics();
   const supervisor = new SessionArchiveSupervisor({
-    mode: () => mode,
+    wanted: () => wanted,
     start: () => {
       started += 1;
       return {
@@ -45,20 +45,17 @@ function harness(mode: 'off' | 'dry_run' | 'upload') {
 }
 
 describe('SessionArchiveSupervisor', () => {
-  it.each(['off', 'dry_run'] as const)(
-    'starts nothing and reports %s',
-    async (mode) => {
-      const t = harness(mode);
-      t.supervisor.tick();
-      expect(t.started()).toBe(0);
-      expect(await t.metrics.render()).toContain(
-        `lcars_events_agent_archive_state{state="${mode}"} 1`,
-      );
-    },
-  );
+  it('starts nothing and reports off without the keys', async () => {
+    const t = harness(false);
+    t.supervisor.tick();
+    expect(t.started()).toBe(0);
+    expect(await t.metrics.render()).toContain(
+      'lcars_events_agent_archive_state{state="off"} 1',
+    );
+  });
 
   it('publishes what the archiver reports', async () => {
-    const t = harness('upload');
+    const t = harness(true);
     t.supervisor.tick();
     t.print({
       msg: ARCHIVE_SESSION_MSG,
@@ -89,7 +86,7 @@ describe('SessionArchiveSupervisor', () => {
   });
 
   it('stays failed through a restart until a pass works', () => {
-    const t = harness('upload');
+    const t = harness(true);
     t.supervisor.tick();
     t.exit();
     expect(t.metrics.archive.state).toBe('failed');

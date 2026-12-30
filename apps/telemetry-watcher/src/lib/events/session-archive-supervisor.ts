@@ -13,8 +13,8 @@ import type { DeliveryLog } from './delivery-agent';
 import type { DeliveryMetrics } from './metrics';
 
 export interface SessionArchiveSupervisorDeps {
-  /** `off` without both keys, `dry_run` while no agent here may upload. */
-  readonly mode: () => 'off' | 'dry_run' | 'upload';
+  /** False while a key is missing. */
+  readonly wanted: () => boolean;
   readonly start: () => ChildAgent;
   readonly metrics: DeliveryMetrics;
   readonly log: DeliveryLog;
@@ -24,7 +24,7 @@ export interface SessionArchiveSupervisorDeps {
 /** Runs the session archiver on a host that may upload. */
 export class SessionArchiveSupervisor extends ChildSupervisor {
   constructor({
-    mode,
+    wanted,
     start,
     metrics,
     log,
@@ -32,7 +32,7 @@ export class SessionArchiveSupervisor extends ChildSupervisor {
   }: SessionArchiveSupervisorDeps) {
     const { archive } = metrics;
     super({
-      wanted: () => mode() === 'upload',
+      wanted,
       start,
       now,
       log,
@@ -40,7 +40,7 @@ export class SessionArchiveSupervisor extends ChildSupervisor {
       onState: (state) => {
         // A restart has not worked until a pass has: its status says so.
         if (state === 'running' && archive.state === 'failed') return;
-        archive.state = state === 'off' ? idle(mode()) : state;
+        archive.state = state;
         if (state === 'off') archive.clear();
       },
       onRecord: (record, msg) => {
@@ -58,6 +58,3 @@ export class SessionArchiveSupervisor extends ChildSupervisor {
     return this.send(JSON.stringify(request));
   }
 }
-
-const idle = (mode: ReturnType<SessionArchiveSupervisorDeps['mode']>) =>
-  mode === 'dry_run' ? 'dry_run' : 'off';

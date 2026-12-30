@@ -12,7 +12,6 @@ import {
   loadHookClientConfig,
 } from '../hook/hook-config';
 import { EVENTS_KEY } from './host-secrets';
-import { uploadingAgents } from './rollout';
 
 export interface ArchiveHost {
   /** The host's folder in the archive. */
@@ -45,17 +44,14 @@ export function archiveHost(env: NodeJS.ProcessEnv, home: string): ArchiveHost {
   };
 }
 
-export function archiveMode(
-  env: NodeJS.ProcessEnv,
-  home: string,
-): 'off' | 'dry_run' | 'upload' {
+/** Whether this host has both keys the archiver needs. */
+export function canArchive(env: NodeJS.ProcessEnv, home: string): boolean {
   let host: ArchiveHost;
   try {
     host = archiveHost(env, home);
   } catch {
     // The archiver's own process reports it, and event delivery goes on.
-    return 'upload';
+    return true;
   }
-  if (!host.writer || !fs.existsSync(host.uploadKeyFile)) return 'off';
-  return uploadingAgents(host.name).length > 0 ? 'upload' : 'dry_run';
+  return host.writer !== undefined && fs.existsSync(host.uploadKeyFile);
 }

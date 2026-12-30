@@ -52,7 +52,7 @@ printed only for `--help`.
   consent to share this host's session transcripts
   ([Standing consent](#standing-consent)).
 - `lcars session exclude [<owner>/<name> | <directory>]` / `include` and
-  `lcars session coverage [--since <date>]`: keep a repository or directory out
+  `lcars session coverage`: keep a repository or directory out
   of the session archive, and see what this host has and has not archived
   ([Session archive](#session-archive)).
 - `lcars session messages on|off|status`: whether this host types messages
@@ -336,11 +336,10 @@ session archive bucket for 90 days after its last activity
 part of installing LCARS: nothing has to be turned on, and
 [exclusions](#exclusions) keep sessions out.
 
-While it is being rolled out, `src/lib/archive/rollout.ts` lists which hosts and
-agents may upload, and the date sessions must have started after. A host that
-is not listed uploads nothing and reports the state `dry_run`.
+Sessions that started before the date in `src/lib/archive/archive-start.ts` are
+never uploaded.
 
-Every hour the archiver looks at each enabled agent's own storage. It
+Every hour the archiver looks at each agent's own storage. It
 does not depend on hooks.
 
 | Agent       | Read from                                                            | Uploaded                                                     |
@@ -441,11 +440,9 @@ nothing is uploaded. Copies already archived stay until they expire.
 ### Coverage
 
 `lcars session coverage` lists this host's sessions that are waiting or are
-gaps. For an agent that is not enabled it reads the sessions and lists what
-would be uploaded, so it can take a minute. `--since <date>` replaces the start
-date there. The events agent publishes, all prefixed `lcars_events_agent_archive_`:
+gaps. The events agent publishes, all prefixed `lcars_events_agent_archive_`:
 
-- `state{state}`: 1 for the current state: `off` (a key is missing), `dry_run`,
+- `state{state}`: 1 for the current state: `off` (a key is missing),
   `running`, or `failed` (the exclusions, a sign-in file or an agent's session
   list cannot be read, no upload worked in the last pass, or the archiver
   exited). An agent whose list cannot be read does not hold up the others.
