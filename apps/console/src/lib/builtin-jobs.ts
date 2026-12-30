@@ -24,8 +24,7 @@ export function builtinJobNames(): string[] {
   return readdirSync(directory()).sort();
 }
 
-// Normalize legacy overrides before merging. Built-ins always run on coding
-// pipelines, even when a caller clears the inherited fallbacks.
+// Normalize legacy overrides before merging them into a built-in.
 const pipeline = z.enum(DISPATCH_PIPELINES);
 const overrides = z
   .strictObject({
@@ -65,7 +64,7 @@ const useSchema = z.strictObject({
 
 /** The parts of a built-in's own manifest that expansion reads. */
 interface BuiltinManifest {
-  execution: { agent: string; fallbackAgents?: string[] };
+  execution: { agent: string | z.infer<typeof jobPoolTarget> };
   parameters?: { key: string; requirement: string; default?: string }[];
 }
 
@@ -105,11 +104,13 @@ export function expandBuiltinJob(
       );
     return parameter;
   });
-  const { fallbackAgents: inherited, ...execution } = base.execution;
-  const fallbackAgents =
-    typeof use.execution?.agent === 'object'
-      ? undefined
-      : inherited?.filter((agent) => agent !== use.execution?.agent);
+  // These jobs used Codex before pools. A list-only override (even [])
+  // still targets that primary with exactly the supplied alternatives.
+  const legacyCodex =
+    use.execution &&
+    'fallbackAgents' in use.execution &&
+    use.execution.agent === undefined &&
+    ['ci-times', 'dev-speed', 'session-review'].includes(use.uses);
   return {
     name: use.uses,
     manifest: text,
@@ -121,8 +122,8 @@ export function expandBuiltinJob(
         : { description: use.description }),
       ...(use.triggers === undefined ? {} : { triggers: use.triggers }),
       execution: {
-        ...execution,
-        ...(fallbackAgents ? { fallbackAgents } : {}),
+        ...base.execution,
+        ...(legacyCodex ? { agent: 'codex' } : {}),
         ...use.execution,
       },
       parameters,
