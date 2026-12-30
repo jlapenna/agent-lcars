@@ -1168,6 +1168,9 @@ describe('QueueWorkspace local sessions that need their operator', () => {
     vi.mocked(readDecisionSnoozes).mockResolvedValueOnce(snoozed);
     const view = renderCards([first]);
     await screen.findByText('Snoozed (1)');
+    expect(
+      screen.getByText('Dec 31, 2098, 4:00 PM PST', { selector: 'time' }),
+    ).toHaveAttribute('datetime', snoozed.entries['session:s1'].expiresAt);
     expect(screen.queryByTestId('queue-row-session-s1')).toBeNull();
     view.unmount();
 
