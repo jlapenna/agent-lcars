@@ -45,7 +45,7 @@ export async function jobRunSubject(
   const occurrence = await jobs.deps.store.readOccurrence(id);
   if (occurrence?.workId !== run.task.workId) return undefined;
   try {
-    return `job-profile:${jobs.authorizeOccurrence(occurrence).name}`;
+    return `job-profile:${jobs.authorizeOccurrence(occurrence, run.pipeline).name}`;
   } catch {
     return undefined;
   }

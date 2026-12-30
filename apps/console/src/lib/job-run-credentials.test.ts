@@ -137,6 +137,23 @@ it.each([
     failure === 'expired-credential' ? 1 : 0,
   );
 });
+it.each(['checkout-token', 'job-secrets', 'codex-auth'])(
+  'checks the running provider on %s before credential delivery',
+  async (path) => {
+    run.pipeline = 'codex';
+    authorize.mockImplementation(() => {
+      throw new Error('revoked');
+    });
+    expect((await request(path)).status).toBe(403);
+    expect(authorize).toHaveBeenCalledExactlyOnceWith(
+      await readOccurrence(),
+      'codex',
+    );
+    expect(credential).not.toHaveBeenCalled();
+    expect(context.jobCredentials?.deliver).not.toHaveBeenCalled();
+  },
+);
+
 it('keeps ordinary Goose profiles on installation credentials', async () => {
   authorize.mockReturnValue({ name: 'repository' });
   appToken.mockResolvedValue({

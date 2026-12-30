@@ -766,9 +766,10 @@ function authenticateRunToken(context: RunsContext, run: Run | undefined): Run {
 function authorizedRecipeProfile(
   jobs: RepositoryJobs,
   occurrence: JobOccurrence,
+  pipeline: string,
 ): JobProfile {
   try {
-    return jobs.authorizeOccurrence(occurrence);
+    return jobs.authorizeOccurrence(occurrence, pipeline);
   } catch {
     throw new ORPCError('FORBIDDEN', {
       message: 'Reserved execution profile changed or grant revoked',
@@ -816,11 +817,18 @@ async function requireCodexRun(
       occurrence.definition.repository !== repository ||
       (purpose !== 'restore'
         ? occurrence.profile.providerAuth
-        : authorizedRecipeProfile(jobs, occurrence).providerAuth) !== 'codex'
+        : authorizedRecipeProfile(jobs, occurrence, run.pipeline)
+            .providerAuth) !== 'codex'
     )
       throw new ORPCError('FORBIDDEN', {
         message: 'Codex provider not authorized for this recipe occurrence',
       });
+  } else if (purpose === 'restore' && run.params?.['jobOccurrence']) {
+    // Renewal and saving must remain possible to retire an existing lease.
+    const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
+      expectedRepo: repository,
+    });
+    authorizedRecipeProfile(jobs, occurrence, run.pipeline);
   }
   return { run, repository };
 }
@@ -1076,7 +1084,7 @@ async function mintCheckoutToken(
     const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
       expectedRepo: target.repo,
     });
-    profile = authorizedRecipeProfile(jobs, occurrence);
+    profile = authorizedRecipeProfile(jobs, occurrence, run.pipeline);
     if (profile.credentialSet) {
       if (run.params?.['mode'] === 'review')
         throw new ORPCError('FORBIDDEN', {
@@ -1265,7 +1273,7 @@ export const runsRouter = os.router({
     const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
       expectedRepo: anchorTarget(run, task?.task).repo,
     });
-    const profile = authorizedRecipeProfile(jobs, occurrence);
+    const profile = authorizedRecipeProfile(jobs, occurrence, run.pipeline);
     if (!profile.credentialSet) return { environment: {}, files: {} };
     const service = context.jobCredentials ?? jobSecrets();
     if (!service || !occurrence.secretSnapshot)
@@ -1523,7 +1531,7 @@ export const runsRouter = os.router({
     const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
       requireGoose: true,
     });
-    const profile = authorizedRecipeProfile(jobs, occurrence);
+    const profile = authorizedRecipeProfile(jobs, occurrence, run.pipeline);
     const previous =
       occurrence.baselineOccurrence === undefined
         ? undefined

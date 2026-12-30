@@ -161,12 +161,24 @@ export class RepositoryJobs {
     return (this.deps.agentGrant ?? grantForPrincipal)(principal);
   }
 
-  private poolMembers(definition: JobDefinition, principal: string) {
+  private poolMembers(
+    definition: JobDefinition,
+    principal: string,
+    reservation?: JobOccurrence,
+  ) {
     const { execution } = definition.job;
     if (!isPoolExecution(execution)) return undefined;
-    return jobAgentPools[execution.agent.pool].filter((pipeline) =>
-      this.deps.granted(principal, definition.repository, pipeline),
+    const members = jobAgentPools[execution.agent.pool].filter(
+      (pipeline) =>
+        (!reservation || reservation.poolMembers?.includes(pipeline)) &&
+        this.deps.granted(principal, definition.repository, pipeline),
     );
+    if (
+      !members.length ||
+      (definition.job.followUp && !members.includes('codex'))
+    )
+      throw new Error('No authorized agent in job pool');
+    return members;
   }
 
   authorize(
@@ -175,13 +187,8 @@ export class RepositoryJobs {
     profileName = definition.job.execution.profile,
   ): JobProfile {
     const { execution } = definition.job;
-    const members = this.poolMembers(definition, principal);
-    if (members) {
-      if (
-        !members.length ||
-        (definition.job.followUp && !members.includes('codex'))
-      )
-        throw new Error('Job pool not authorized');
+    if (isPoolExecution(execution)) {
+      this.poolMembers(definition, principal);
     } else if (
       !this.deps.granted(
         principal,
@@ -220,6 +227,8 @@ export class RepositoryJobs {
       (profile.providerAuth !== undefined || profile.resultFile !== undefined)
     )
       throw new Error('Harness jobs cannot use recipe-only profile options');
+    if (isPoolExecution(execution) && profile.fallbackProfile)
+      throw new Error('A job pool cannot use a fallback profile');
     return profile;
   }
   /** Whether `principal` may enable `definition` under its own profile. */
@@ -255,7 +264,21 @@ export class RepositoryJobs {
       return undefined;
     }
   }
-  authorizeOccurrence(occurrence: JobOccurrence): JobProfile {
+  authorizeOccurrence(
+    occurrence: JobOccurrence,
+    pipeline?: string,
+  ): JobProfile {
+    const members = this.poolMembers(
+      occurrence.definition,
+      occurrence.principal,
+      occurrence,
+    );
+    if (
+      members &&
+      pipeline !== undefined &&
+      !members.some((member) => member === pipeline)
+    )
+      throw new Error('Run provider not authorized for job pool');
     const profile = this.authorize(
       occurrence.definition,
       occurrence.principal,
@@ -626,10 +649,11 @@ export class RepositoryJobs {
       const { harness, fallbackHarnesses } = isPoolExecution(execution)
         ? await selectJobProviders(
             this.deps.runtime.store,
-            (
-              this.poolMembers(occurrence.definition, occurrence.principal) ??
-              []
-            ).filter((pipeline) => occurrence.poolMembers?.includes(pipeline)),
+            this.poolMembers(
+              occurrence.definition,
+              occurrence.principal,
+              occurrence,
+            ) ?? [],
             this.deps.now().toISOString(),
             (await this.deps.agentDispatch?.())?.off,
           )
@@ -660,8 +684,7 @@ export class RepositoryJobs {
           mode: 'implement',
           jobOccurrence: occurrence.id,
           ...(occurrence.trigger === 'schedule' &&
-          occurrence.definition.name === 'hindsight-dream' &&
-          harness === 'opencode'
+          occurrence.definition.name === 'hindsight-dream'
             ? { scheduledDream: 'true' }
             : {}),
           maxAttempts: String(execution.maxAttempts),
@@ -881,6 +904,7 @@ export class RepositoryJobs {
             artifact ? { ...saved, artifact } : saved,
             this,
             previous,
+            run.pipeline,
           )
         : {};
       return {

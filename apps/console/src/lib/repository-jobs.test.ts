@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import {
   externalizeRunMessage,
+  isScheduledDream,
   MemoryStore,
   Orchestrator,
 } from '@agent-lcars/orchestrator';
@@ -2162,12 +2163,12 @@ describe('named agent jobs', () => {
       f.jobs.admit(f.id, 'once', 'user:joe', 'manual', definition.digest);
     return { ...f, manifest, admit, entry };
   }
-  function pooled(pool: 'proprietary' | 'any') {
+  function pooled(pool: 'proprietary' | 'any', name = 'audit') {
     const f = prepare();
     const definition = parseJobDefinition(
       'octo/repo',
       'a'.repeat(40),
-      'audit',
+      name,
       stringify({
         ...f.manifest,
         execution: { ...f.manifest.execution, agent: { pool } },
@@ -2242,7 +2243,7 @@ describe('named agent jobs', () => {
     const f = pooled('proprietary');
     f.jobs.deps.granted = (_principal, _repo, pipeline) =>
       pipeline === 'pi' || pipeline === 'opencode';
-    await expect(f.admit()).rejects.toThrow(/not authorized/);
+    await expect(f.admit()).rejects.toThrow(/No authorized agent/);
     expect(f.store.occurrences.size).toBe(0);
     f.jobs.deps.granted = (_principal, _repo, pipeline) => pipeline !== 'agy';
     vi.spyOn(f.native, 'readQueueAdmissionStatus').mockRejectedValueOnce(
@@ -2259,6 +2260,57 @@ describe('named agent jobs', () => {
     const [run] = await f.native.listRuns({ workId: saved!.workId });
     expect(run?.pipeline).toBe('codex');
     expect(run?.providerFallback).toBeUndefined();
+    expect(f.jobs.authorizeOccurrence(saved!, 'codex').name).toBe('repository');
+    // Claude was revoked. AgY is newly granted but was never reserved.
+    for (const pipeline of ['claude', 'agy'])
+      expect(() => f.jobs.authorizeOccurrence(saved!, pipeline)).toThrow(
+        /Run provider not authorized/,
+      );
+  });
+
+  it('refuses profile-level retries for a pool before it can reserve a job', () => {
+    const f = pooled('any');
+    f.profile.fallbackProfile = 'other';
+    expect(() => f.jobs.authorize(f.definition, 'user:joe', 'audit')).toThrow(
+      /fallback profile/,
+    );
+  });
+
+  it('preserves the scheduled dream hold when a pool switches to OpenCode', async () => {
+    const f = pooled('any', 'hindsight-dream');
+    const now = '2026-10-28T08:00:00.000Z';
+    f.setTime(now);
+    f.store.jobs.get(f.id)!.refreshedAt = now;
+    f.jobs.deps.granted = (_p, _r, pipeline) =>
+      pipeline === 'claude' || pipeline === 'opencode' || pipeline === 'goose';
+    const orchestrator = new Orchestrator(
+      f.native,
+      { now: () => now },
+      {
+        pipelines: ['claude', 'opencode'],
+        allowedPipelines: (_task, run) =>
+          run.providerFallback?.allowedPipelines ?? [],
+      },
+    );
+    f.jobs.deps.runtime.orchestrator = orchestrator;
+    const occurrence = await f.jobs.admit(
+      f.id,
+      now,
+      'user:joe',
+      'schedule',
+      f.definition.digest,
+    );
+    const task = { workId: occurrence.workId };
+    const first = await f.native.readActiveRun(task);
+    expect(first?.pipeline).toBe('claude');
+    expect(isScheduledDream(first!)).toBe(false);
+    await orchestrator.report(first!.runId, {
+      ok: false,
+      summary: 'provider-limit',
+    });
+    const next = await f.native.readActiveRun(task);
+    expect(next?.pipeline).toBe('opencode');
+    expect(isScheduledDream(next!)).toBe(true);
   });
 
   it.each(['any', 'proprietary'])(

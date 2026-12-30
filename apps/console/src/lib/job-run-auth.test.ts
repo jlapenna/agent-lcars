@@ -37,7 +37,8 @@ function subject(
             ({ workId: over.occurrenceWork ?? workId }) as JobOccurrence,
         },
       },
-      authorizeOccurrence: () => {
+      authorizeOccurrence: (_occurrence: JobOccurrence, pipeline: string) => {
+        if (pipeline !== run.pipeline) throw new Error('Wrong provider');
         if (over.revoked) throw new Error('Reserved execution profile changed');
         return { name: 'lcars-admin' };
       },
