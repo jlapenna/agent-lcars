@@ -243,6 +243,25 @@ resource "google_storage_bucket" "session_archive" {
   depends_on = [google_project_service.services]
 }
 
+# OpenClaw on worf runs under an account of its own, whose files the host's
+# agent cannot read, so that account uploads for itself. It runs outside GitHub
+# Actions and uses a user-managed key like the hosts' (agent_events.tf).
+resource "google_service_account" "archive_worf_openclaw" {
+  account_id   = "archive-worf-openclaw"
+  display_name = "Session archive for OpenClaw on worf"
+}
+
+resource "google_storage_bucket_iam_member" "archive_worf_openclaw" {
+  bucket = google_storage_bucket.session_archive.name
+  role   = google_project_iam_custom_role.session_archive_host_upload.name
+  member = "serviceAccount:${google_service_account.archive_worf_openclaw.email}"
+  condition {
+    title       = "host-transcripts"
+    description = "Confines OpenClaw on worf to its own folder of the archive."
+    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.session_archive.name}/objects/hosts/worf-openclaw/\")"
+  }
+}
+
 resource "google_storage_bucket" "quick_task_evidence" {
   name                        = "${var.project_id}-quick-task-evidence"
   location                    = "US"

@@ -50,6 +50,13 @@ run "a_host_can_neither_read_nor_reach_another_hosts_transcripts" {
     ])
     error_message = "Each host may write only its own folder. The trailing slash keeps one host's name from matching another's."
   }
+  assert {
+    condition = (
+      google_storage_bucket_iam_member.archive_worf_openclaw.bucket == "agent-lcars-session-archive" &&
+      google_storage_bucket_iam_member.archive_worf_openclaw.condition[0].expression == "resource.name.startsWith(\"projects/_/buckets/agent-lcars-session-archive/objects/hosts/worf-openclaw/\")"
+    )
+    error_message = "OpenClaw on worf may write only its own folder, not worf's."
+  }
 }
 
 run "hosts_and_runners_hold_separate_transcript_access" {
