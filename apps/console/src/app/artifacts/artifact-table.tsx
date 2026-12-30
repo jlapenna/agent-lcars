@@ -3,18 +3,20 @@ import type { ArtifactListing, ArtifactSummary } from '@agent-lcars/work';
 import type { OwnedArtifact } from '../../lib/artifacts-page';
 import { DataTable } from '../data-table';
 
-const TOOL_NAMES: Readonly<Record<string, string>> = {
-  garage: 'Stored file',
-  labels: 'Labels',
-  outline: 'Outline',
-  public: 'Web page',
-  'share-viewer': 'Share viewer',
-  x1c: 'Replicator',
-  'x1c-workshop': 'Workshop',
-};
+// A Map, because a tool may register under a name every object has, such as
+// `constructor`.
+const TOOL_NAMES: ReadonlyMap<string, string> = new Map([
+  ['garage', 'Stored file'],
+  ['labels', 'Labels'],
+  ['outline', 'Outline'],
+  ['public', 'Web page'],
+  ['share-viewer', 'Share viewer'],
+  ['x1c', 'Replicator'],
+  ['x1c-workshop', 'Workshop'],
+]);
 
 export function toolName(provider: string): string {
-  return TOOL_NAMES[provider] ?? provider;
+  return TOOL_NAMES.get(provider) ?? provider;
 }
 
 // The zone is fixed so that the days on the server and in the page agree.
