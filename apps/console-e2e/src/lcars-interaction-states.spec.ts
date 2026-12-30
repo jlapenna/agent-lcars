@@ -158,6 +158,10 @@ test.describe('LCARS pill nav interaction states', () => {
     await expect(sessionsPill(page)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(
+      nav(page).getByRole('link', { name: 'Artifacts' }),
+    ).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(
       nav(page).getByRole('link', { name: 'Diagnostics' }),
     ).toBeFocused();
     await page.keyboard.press('Enter');
