@@ -80,6 +80,9 @@ jobs:
           - full_name: jlapenna/service-template
             owner: jlapenna
             repository: service-template
+          - full_name: jlapenna/daily-brief
+            owner: jlapenna
+            repository: daily-brief
 
     steps:
       - uses: actions/checkout@v7
