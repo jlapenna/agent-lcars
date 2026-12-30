@@ -62,6 +62,40 @@ describe('planArtifactMerge', () => {
     expect(plan?.deleteIds).toEqual(['by-session', 'by-work', 'by-issue']);
   });
 
+  it('keeps the published fields a newer capture or register lacks', () => {
+    const published = stored(
+      'published',
+      { kind: 'session', host: 'pike', sessionId: 's1' },
+      '2026-12-01T00:00:00.000Z',
+    );
+    const capture = stored(
+      'capture',
+      { kind: 'session', host: 'pike', sessionId: 's2' },
+      '2026-12-02T00:00:00.000Z',
+    );
+    const plan = planArtifactMerge([
+      {
+        id: published.id,
+        data: {
+          ...published.data,
+          repository: 'o/r',
+          remoteRevision: 4,
+          totalFiles: 1,
+          files: [{ name: 'a.png' }],
+        },
+      },
+      { id: capture.id, data: { ...capture.data, source: 'hook-passive' } },
+    ]);
+    expect(plan?.write).toMatchObject({
+      title: 'published',
+      owner: { sessionId: 's1' },
+      repository: 'o/r',
+      remoteRevision: 4,
+      totalFiles: 1,
+    });
+    expect(plan?.write.usedBy).toEqual(['session:pike:s2', 'session:pike:s1']);
+  });
+
   it('changes nothing on a second run', () => {
     const merged = planArtifactMerge(records)!.write;
     expect(

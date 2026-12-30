@@ -1022,7 +1022,9 @@ domain repository adds a lightweight registration call in its own PR:
 
 Records written before the ID depended only on `uri` have no `usedBy` and are
 not listed. `tools/merge-artifact-records.mts` rewrites them: for each `uri`,
-the most recently updated record wins, every record's owner and job occurrence
+the most recently updated record wins (a passive
+capture only when there is no other) and takes what it lacks from the older
+ones, every record's owner and job occurrence
 go into `usedBy`, and the other records are deleted. It only reports what it
 would change unless `--apply` is passed, and a second run changes nothing. An
 operator runs it once after the Console deploy.

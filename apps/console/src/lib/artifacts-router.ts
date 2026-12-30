@@ -12,6 +12,7 @@ import {
   type ArtifactOwner,
   type ArtifactRecord,
   artifactsContract,
+  DEFAULT_ARTIFACT_LIST_LIMIT,
   jobUsedByKey,
   MAX_ARTIFACT_LIST_LIMIT,
   ownerIdentityKey,
@@ -447,7 +448,12 @@ export const artifactsRouter = os.router({
           : input.repo !== undefined && input.issue !== undefined
             ? `github:${input.repo.toLowerCase()}#${input.issue}`
             : `session:${input.host?.toLowerCase()}:${input.sessionId}`;
-    let artifacts = await context.store.listUsedBy(usedByKey, input.limit);
+    // One owner's list can span repositories, so the limit applies after the
+    // visibility filter.
+    let artifacts = await context.store.listUsedBy(
+      usedByKey,
+      sourceRepository === undefined ? input.limit : MAX_ARTIFACT_LIST_LIMIT,
+    );
 
     if (sourceRepository !== undefined) {
       if (
@@ -476,7 +482,9 @@ export const artifactsRouter = os.router({
         }
       }
     }
-    return { artifacts };
+    return {
+      artifacts: artifacts.slice(0, input.limit ?? DEFAULT_ARTIFACT_LIST_LIMIT),
+    };
   }),
 
   get: readAuth.get.handler(async ({ input, context, errors }) => {

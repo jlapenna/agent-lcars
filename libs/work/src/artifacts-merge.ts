@@ -25,11 +25,16 @@ export interface ArtifactMergePlan {
 export function planArtifactMerge(
   records: readonly StoredArtifact[],
 ): ArtifactMergePlan | undefined {
-  const [winner] = [...records].sort(
+  // A passive capture never takes over, so it wins only when alone.
+  const passive = ({ data }: StoredArtifact) =>
+    Number(data.source === 'hook-passive');
+  const ranked = [...records].sort(
     (a, b) =>
+      passive(a) - passive(b) ||
       b.data.updatedAt.localeCompare(a.data.updatedAt) ||
       a.id.localeCompare(b.id),
   );
+  const [winner] = ranked;
   if (winner === undefined) return undefined;
   const id = artifactRecordId(winner.data.uri);
   if (
@@ -54,8 +59,25 @@ export function planArtifactMerge(
     .filter((key) => key !== currentKey)
     .slice(0, MAX_ARTIFACT_USED_BY - 1)
     .reverse();
+  // Older records fill only what the winner lacks.
+  const data = ranked.reduceRight(
+    (merged, record) => ({ ...merged, ...record.data }),
+    winner.data,
+  );
+  const published = ranked.find((record) => record.data.files.length > 0)?.data;
+  if (winner.data.jobOccurrence === undefined) delete data.jobOccurrence;
   return {
-    write: { ...winner.data, id, usedBy: [...usedBy, currentKey] },
+    write: {
+      ...data,
+      ...(published && {
+        files: published.files,
+        totalFiles: published.totalFiles,
+      }),
+      owner: winner.data.owner,
+      createdAt: records.map((record) => record.data.createdAt).sort()[0],
+      id,
+      usedBy: [...usedBy, currentKey],
+    },
     deleteIds: records.map((record) => record.id).filter((old) => old !== id),
   };
 }

@@ -500,13 +500,16 @@ export async function executeArtifactCommand(
         source !== 'hook-passive' &&
         !noWatch &&
         (explicitWatchKey !== undefined || !upserted.artifact.jobOccurrence);
-      if (watchKey && shouldWatch && deps.watchKey) {
+      // The server moves the watch on the stored key, which this call may
+      // not have named.
+      const movedKey = upserted.artifact.watchKey;
+      if (movedKey && shouldWatch && deps.watchKey) {
         if (!upserted.canWatch) {
           deps.stderr(
             'This run cannot be woken by LCARS events; artifact was registered without a watch.',
           );
         } else {
-          const watched = await deps.watchKey(watchKey);
+          const watched = await deps.watchKey(movedKey);
           if (!watched.ok) {
             deps.stderr(
               `Artifact registered, but watch registration failed: ${watched.error ?? 'unknown error'}`,
