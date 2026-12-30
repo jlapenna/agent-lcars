@@ -36,7 +36,8 @@ and [`tools/deploy-console-prebuilt.mjs`](../../tools/deploy-console-prebuilt.mj
 
 ## CI verification
 
-The required `Verify` job initializes this root with `-backend=false`, checks
+The required `Verify` job aggregates results from several jobs.
+`verify-full` initializes this root with `-backend=false`, checks
 formatting and configuration validity, and runs its mock-provider tests. That
 path reads neither GCS state nor live Google resources and requires
 no cloud credentials. Real plans and applies remain operator-only operations

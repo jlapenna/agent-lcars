@@ -129,9 +129,9 @@ Decisions the prototype already carries:
 - Work includes an Issue sources sub-page for GitHub and Linear, with source links, current status, target repository, existing Work links, bounded refresh and explicit Run controls. Source refresh never dispatches work.
 - Jobs is a Work sub-page, not a destination
   ([`docs/console-information-architecture.md`](../docs/console-information-architecture.md)).
-  Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
+  Home, Items, Workflows, Schedules, Jobs, Issue sources and Performance share the Work sub-navigation.
   The prototype starts at `#work`. Use `#work/items`, `#work/workflows` (dependency graph, step plans, proofs and sample outcomes), `#work/schedules`,
-  `#work/jobs` or `#work/issues` for the other pages.
+  `#work/jobs`, `#work/issues` or `#work/performance` for the other pages.
 - Work Home shares the console header. The cross-repository queue and
   repository overview open one task conversation through review and delivery.
   Creation and steering forms open in dialogs. Items owns search and filters.

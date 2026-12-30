@@ -157,7 +157,8 @@ never changes scheduling, dependencies, acceptance or the delivery verdict.
   (default). `merged` additionally requires a complete protected delivery with
   merge commit bound to each exact run. A report or an open PR never qualifies.
   `settled` waits for all results including failures, skips and cancellations.
-  `failure` waits for all and requires at least one failure or cancellation.
+  `failure` waits for all and requires at least one failed, canceled
+  or blocked prerequisite.
   Ineligible steps are skipped. A parked child waits for input and stays visible.
   A failed branch fails the parent even when its diagnostic follow-up succeeds.
   A missing required merge blocks that branch and fails the parent.

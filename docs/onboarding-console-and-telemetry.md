@@ -148,7 +148,7 @@ not another Codex login, GCS object, or direct credential grant.
 Tell this console the new repo exists via `AGENT_LCARS_WATCHED_REPOS`
 (read by `apps/console/src/lib/github-client.ts`'s `getWatchedRepos()`,
 set in this repo's `apphosting.yaml`): a JSON array of
-`{owner, name, alias?, agents?}` objects.
+`{owner, name, alias?, agents?, issueProfiles?}` objects.
 
 ```json
 [
@@ -170,11 +170,13 @@ set in this repo's `apphosting.yaml`): a JSON array of
   `repoKey()` produces. It never affects GitHub API calls, URLs, or the
   identity keys used to join items/runs/sessions to a repo — those always
   use the real `owner`/`name`.
-- Omit `agents` for the canonical Claude, Codex, OpenCode, and Antigravity
+- Omit `agents` for the canonical Claude, Codex, OpenCode, Antigravity and Pi
   integrations.
   Set `agents: false` only for a watched repository with no agent dispatch.
   QueueExecutor does not invoke a target-repository workflow file; repository
   configuration cannot override agent labels or reply commands.
+- With agents enabled, `issueProfiles` can map additional, non-reserved
+  `agent:<slug>` labels to local agent names. Omit it with `agents: false`.
 - `getGithubClient()` (see `github-client.ts`) mints a short-lived GitHub App
   installation token per request, scoped to the target repo, rather than
   using one long-lived ambient credential (#1284 retired the classic PAT

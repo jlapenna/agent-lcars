@@ -455,7 +455,7 @@ The central activation contract is:
 1. The Console App Hosting identity has generation-CAS access to the one
    central auth object and the one lease object.
 2. The central `svc:telemetry-writer` `work.executor` grant covers `claude`,
-   `codex`, `opencode`, `agy`, and `goose`.
+   `codex`, `opencode`, `agy`, `pi`, and `goose`.
    Direct QueueExecutor heartbeats renew the same record to the broker run expiry.
    This source configuration does not grant IAM access or deploy the production
    change. Onboarding another target repository requires its normal LCARS

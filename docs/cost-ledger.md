@@ -40,7 +40,7 @@ store.
 ## Accounting
 
 Pipeline is the persisted adapter (`claude-code` → `claude`,
-`antigravity` → `agy`, `codex`, or `opencode`); any other adapter is grouped
+`antigravity` → `agy`, `codex`, `opencode`, or `pi`); any other adapter is grouped
 as `other: <agent>` (or `unknown` in lifecycle metrics). Requested and resolved model
 are separate dimensions. Missing resolved model is `unknown`, never inferred
 from the request. Each session contributes once to each breakdown, so every
@@ -183,6 +183,10 @@ the view. The JSON response is private/no-store and includes selection,
 observation time, configured limit/warning, the shared machine assessment,
 reported/estimated known subtotal and coverage. It reuses the Costs archive and
 `estimateCostUsd`; the consumer must not independently reprice sessions.
+
+For grouped cumulative Codex session counters, use
+`GET /api/work/v1/costs/budget?days=1h&view=codex-usage`. This view replaces
+the budget assessment and rejects other windows or additional filters.
 
 The readout itself sends nothing. A subtotal collector must be explicitly
 configured before it can evaluate this selection; the existing Homelab

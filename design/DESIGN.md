@@ -320,8 +320,8 @@ The rail names the active workspace and numbers its modules from 01. A
 separate, outlined link at the trailing edge switches workspaces. Developer
 shows Work, Inbox, Sessions and Artifacts. Diagnostics shows Bridge, Agents, Shuttlebay
 and Costs. Only Diagnostics shows runner and token blocks, including in the
-compact strip. Settings opens from the console menu. A destination with sub-pages (Work: Items, Workflows, Schedules,
-Jobs, Issue sources) opens each with one sub-navigation row above its
+compact strip. Settings opens from the console menu. A destination with sub-pages (Work: Home, Items, Workflows,
+Schedules, Jobs, Issue sources, Performance) opens each with one sub-navigation row above its
 workspace: square segment modules at the 52% accent, the current one at full
 accent, while the rail keeps the destination current. The row wraps rather
 than scrolls, and below 1024px each module is a 44px target.

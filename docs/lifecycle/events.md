@@ -157,16 +157,18 @@ The router does not publish a Work target. It hands the rendered notice to
 - A delivery id the Work already accepted is a duplicate and changes
   nothing; the Work remembers the last 32.
 - With no live run, the write adds an `event-resume/<taskKey>/e<seq>` outbox
-  entry. While a run holds the Work the event only waits, and that run's
-  settlement adds `event-resume/<runId>`. Both are task writes, so an event
+  entry. A steerable run can accept a pending event through run control.
+  Acknowledgment moves it from the pending queue to the run's
+  `acceptedSteers`. Settlement adds `event-resume/<runId>` for events
+  still waiting. Both are task writes, so an event
   that arrives while the subscribing run is still finishing is neither lost
   nor resumed twice.
-- The drain (`admitWorkEventResume`) admits one run for every waiting event
+- The drain (`admitWorkEventResume`) admits one run for the entire pending batch
   with `requestSource: 'event'`, request id `event:e<seq>` of the oldest,
   `mode: 'event'` and the notices as `eventNotice`, resuming the newest
   session of the Work's runs when its pipeline can restore one. A run that
   took the Work first makes admission refuse `task-busy`; its own settlement
-  hands the events on. The request history makes a repeated admission return
+  hands any remaining events on. The request history makes a repeated admission return
   the first run.
 - `MAX_EVENT_RESUMES` (10) resume runs in a row without a human reply
   refuse further events as `event-resume-limit`; a human reply restarts the

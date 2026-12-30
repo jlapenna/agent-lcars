@@ -65,7 +65,8 @@ fails, so dropping a group cannot leave `Verify` green. A failure in one does
 not skip the other. The default Console test target still runs both groups.
 Compare the wall time of the job's `Test Console` step, which covers both.
 Independent Firestore cases may overlap only with separate data and per-test
-invariant checks. The emulator and selected browser suites always execute.
+invariant checks. Nx can reuse a cached `@agent-lcars/console:test-firestore`
+result without starting the emulator. Selected browser suites always execute.
 Nx can reuse successful Go vet and isolated runner fixture checks when their
 source, test inputs and toolchain match. Measure cold execution separately
 from cache hits.

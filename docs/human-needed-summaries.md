@@ -137,8 +137,10 @@ without inventing a decision. Rows and detail panes show this description;
 the original issue, comment or handoff stays available below it.
 
 This uses the same three server settings and bounded JSON transport above.
-Long source fields retain both their beginning and end within individual caps: title, original request,
-latest comment or handoff, current queue reasons, CI/review state and diagnosis.
+Native Work and GitHub titles keep the first 500 characters. Excerpts of
+the original request, latest comment, handoff and diagnosis retain both ends
+within their individual limits. GitHub context also includes queue reasons
+and CI and review state.
 No tools or actions are offered to the model. The result is plain text, capped
 at 600 characters, and is advisory rather than authorization.
 

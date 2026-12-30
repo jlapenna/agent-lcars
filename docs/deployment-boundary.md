@@ -16,7 +16,7 @@ file is the map.
 | ------------------------------ | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/console/apphosting.yaml` | the App Hosting backend's root dir | `firebase.json` sets `apphosting[0].rootDir: apps/console`, and App Hosting reads `apphosting.yaml` from that root. Moving it means the backend stops finding its own config. |
 | `.github/workflows/*.yml`      | `.github/workflows/`               | GitHub only reads workflows from that exact path. There is no configuration that relocates it.                                                                                |
-| `firebase.json`                | repo root (by convention)          | Movable with `--config`, but every caller (`deploy-console.yml`, the local SUT, and the e2e emulator command) would need the flag. Cost without benefit.                      |
+| `firebase.json`                | repo root (by convention)          | Moving it requires `--config` for the local SUT and E2E emulator. The prebuilt deploy passes `--root-dir apps/console` and `--backend` explicitly.                            |
 | `infra/terraform/`             | anywhere                           | Already separate — this one _is_ co-located, and always was.                                                                                                                  |
 
 ## Where instance identity actually lives
@@ -48,13 +48,15 @@ what production runs with is visible in config rather than only in source.
 Six of the values above are `required()`: maintainer login, artifact share
 base URL, this console's own URL, control-plane repository, control-plane
 repositories, and the Codex central auth object (#1751).
-There is no fallback to this fleet's own values in source any more -- a
-fork that leaves one unset fails the process boot with a clear
+A fork that leaves a required value unset fails at startup
+with a clear
 `process.env.<NAME> not defined` message
 (`validateStartupConfiguration()` in `startup-configuration.ts`, called from
 `instrumentation.ts`'s `register()`; it runs `validateDeploymentIdentity()`
-and parses `AGENT_LCARS_CONTROL_PLANE_REPOSITORIES`), rather than silently inheriting `jlapenna`'s identity. The
-console description is the one exception, and deliberately so: it's read
+and parses `AGENT_LCARS_CONTROL_PLANE_REPOSITORIES`).
+The fleet login is optional. `agentFleetLogin()` defaults to `agent-lcars-bot`
+when `AGENT_LCARS_FLEET_GITHUB_LOGIN` is unset.
+The console description is also optional. Next.js reads it
 from `layout.tsx`'s static `export const metadata`, which Next.js evaluates
 during `next build` itself, before any runtime env is available -- a
 `required()` read there fails the production build, not a request. It falls
@@ -235,8 +237,10 @@ named for the source commit, in the CI run that triggered the deployment, whose
 manifest names that commit and whose archive matches its recorded checksum.
 Anything else, including a manual or recovered deployment, builds from source.
 An early image grants nothing: it holds no deployment credential, `Verify`
-ignores the job's result, and nothing is imported until admission has seen
-`Verify` succeed. The CI run does not end until this job does, so a deployment
+ignores the job's result, and automatic deployment checks for a successful
+`Verify` before import. On `workflow_dispatch`, the gate sets
+`verify_passed=true` without querying CI. The separate source-order check
+still applies to `recovered-ci`. The CI run does not end until this job does, so a deployment
 and the next main run wait for it; it stops after 8 minutes.
 
 Construction
@@ -461,4 +465,6 @@ internals.
    repository allowlist; there is no default.
 3. `infra/terraform/variables.tf` — project id, owner, repo.
 4. The repo variables in §4 (`gh variable set …`) — no workflow edits needed.
-5. `apps/console/apphosting.yaml` — backend id and the env block.
+5. `firebase.json` — set `apphosting[0].backendId` to match the deployment
+   variable `APPHOSTING_BACKEND_ID`. Update the environment block in
+   `apps/console/apphosting.yaml`.

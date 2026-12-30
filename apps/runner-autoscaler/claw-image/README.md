@@ -149,10 +149,10 @@ In both, the zone Secret items are there for the agent's tools by design;
 scope each runtime's items to what that agent may use. A launcher SIGTERM
 (cancellation or pod deadline) has the host stop the harness's process group
 and OpenClaw's Gateway, and still settles the run: it reaches a host that is
-still finishing a turn. A pod told to stop is killed 30 seconds later, and
-the completion request may take 10 of them, so a harness that cannot be seen
-to stop is given 12 seconds and its host 3 more before the run is settled
-without them.
+still finishing a turn. QueueExecutor sets a 240-second pod termination
+grace period. The launcher gives the harness 12 seconds to stop and its
+host 3 more before settling without them. The completion request can take
+up to 10 seconds.
 
 ### OpenClaw harness memory
 

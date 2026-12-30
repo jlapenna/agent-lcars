@@ -1,27 +1,25 @@
 # Qualifying the native review procedure
 
 The runner packages Anthropic's immutable `code-review` command and the LCARS
-adapter for Claude Code, Codex, OpenCode and Antigravity. The
+adapter for Claude Code, Codex, OpenCode, Pi and Antigravity. The
 `packages/anthropic-code-review` pnpm dependency is its lock. The adapter lives at
 `agents/shared/skills/agent-protocol/reference/anthropic-code-review/README.md`.
 The packager renders it twice: `README.md` for the hosted providers, which run
 two independent passes and one fresh validator per candidate, and
-`opencode.md` for OpenCode, which runs one combined pass and validates its own
-candidates.
+`opencode.md` for OpenCode and Pi, which each run one combined pass and
+validate their own candidates.
 
 ## Provider variants
 
 `package-review.sh` renders the adapter twice. `README.md` is the hosted
-providers' copy (Claude, Codex, Antigravity) and `opencode.md` is OpenCode's;
+providers' copy (Claude, Codex, Antigravity) and `opencode.md` serves OpenCode and Pi.
 `prepare-dispatch.sh` hands each run its own copy as `$AGENT_REVIEW_PATH`.
 Text between `<!-- provider:hosted -->` and `<!-- provider:end -->` appears
 only in the hosted copy; text between `<!-- provider:opencode -->` and
-`<!-- provider:end -->` only in OpenCode's. Everything else is shared.
+`<!-- provider:end -->` only in the OpenCode and Pi copy. Everything else is shared.
 
-OpenCode runs a single combined review pass and validates its own findings
-instead of the hosted two independent passes and one validator per finding.
-That is a deliberate, OpenCode-only exception to the two-pass rule (#3727),
-authorized by the maintainer on 2026-12-05. OpenCode reviews on the local
+The maintainer authorized the single-pass exception for OpenCode (#3727)
+on 2026-12-05. OpenCode reviews on the local
 serial model with delegation disabled, so its passes and validators ran one
 after another: a full review took 45–55 model turns at 40–75 s each, 12 of
 23 consecutive runs reached the 40-minute review budget, and two runs
@@ -270,7 +268,8 @@ eligible independently of the current allowance.
 
 Production review runs stop early enough for a stalled review to be handed to
 another provider while its Pod is alive: 20 minutes for the hosted providers
-and 40 for OpenCode (`direct-runner.sh`). OpenCode reviews in one session on
+and 40 for OpenCode and Pi (`direct-runner.sh`). A shorter dispatch timeout
+takes precedence. OpenCode reviews in one session on
 the local model, with no child sessions, and its native OpenAI-compatible
 request carries `reasoning_effort: "medium"`; a CLI variant without a declared
 model variant is not sufficient. Other worker modes send no effort, so the

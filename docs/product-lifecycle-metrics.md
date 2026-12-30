@@ -346,7 +346,8 @@ physical attempt counts once. The `outcome` label distinguishes a reported
 review from other terminal attempts, including retries and no-deliverable.
 The join uses a bounded session read and publishes
 `lcars_product_codex_review_usage_read_complete` to distinguish an incomplete
-read from an empty cohort.
+read from an empty cohort. If more than 300 attempts qualify, the exporter
+skips the entire session join and sets this gauge to zero.
 
 `lcars_product_codex_review_attempts_window` counts attempts.
 `lcars_product_codex_review_usage_samples_window`,

@@ -65,8 +65,9 @@ appended by the server after the human-readable preview.
 The screenshot picker is shipped for native Work creation
 (`createItemWithEvidence` in `apps/console/src/app/work/actions.ts`) using
 the gateway contract in [Quick Task evidence](quick-task-evidence.md). An
-optional image receives a separate UUID v4 evidence ID, while the existing
-request ID remains the idempotency key for the Quick Task itself. The browser
+optional image receives a separate UUID v4 evidence ID. The request UUID
+helps bind the image. Native Work creation uses `workId` for idempotency
+and rejects retries with a different spec or start time. The browser
 sends the raw file and intent only; it never constructs a gateway URL or
 Markdown image link. The server derives both from trusted deployment
 configuration (historically before entering the retired GitHub claim and

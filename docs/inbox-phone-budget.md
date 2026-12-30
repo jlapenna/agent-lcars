@@ -19,7 +19,8 @@ server's loopback interface and cannot work.
 Opt in with `E2E_NETWORK_MODE=loopback`. The normal helper checks the current
 namespace before taking its host lock, allocating its temporary HOME, building,
 or touching ports. It refuses unless `/proc/self/net/dev` contains only `lo`
-(including unconfigured interfaces) and that interface has a loopback address.
+(including unconfigured interfaces) and that interface has `127.0.0.1`
+and no non-internal addresses.
 The external supervisor creates the namespace; this option never
 changes networking, invokes sudo, or silently falls back to the host. Default
 host/CI execution is unchanged.
