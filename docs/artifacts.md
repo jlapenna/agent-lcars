@@ -118,29 +118,29 @@ Stored in LCARS's named Firestore dispatch database (the database configured
 for Work, runs, and sessions). **No prose summary, comment text, anchor
 payload, or duplicated watch-subscription state is stored in `ArtifactRecord`:**
 
-| Field            | Set by | Meaning                                                                                                                                                    |
-| ---------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`             | Server | SHA-256 of `uri` alone, so one artifact has one record whoever touches it                                                                                  |
-| `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                      |
-| `provider`       | Caller | Open storage/service provider slug                                                                                                                         |
-| `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                    |
-| `displayName`    | Caller | Optional human badge label (Console falls back to `viewer ?? provider`)                                                                                    |
-| `externalId`     | Caller | Provider-scoped stable identifier                                                                                                                          |
-| `title`          | Caller | Single-line human-readable title                                                                                                                           |
-| `revision`       | Server | Monotonic positive integer incremented transactionally when `contentSha256` changes                                                                        |
-| `contentSha256`  | Caller | Optional aggregate digest of published inputs; identical digest makes re-upsert a no-op                                                                    |
-| `remoteRevision` | Caller | Optional provider revision counter (e.g. Outline `doc.revision`) from the agent's last write, enabling human-edit conflict checks across ephemeral runners |
-| `viewerUrl`      | Caller | Optional sanitized `https://` browser review/editor URL (omitted for raw Garage prefixes)                                                                  |
-| `watchKey`       | Caller | Optional canonical `lcars://...` subscription address when watchable (live watch state lives in `agent-event-subscriptions`)                               |
-| `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                        |
-| `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                               |
-| `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                           |
-| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                      |
-| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed at creation, even when absent                           |
-| `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                    |
-| `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                            |
-| `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                  |
-| `updatedAt`      | Server | Latest changed upsert timestamp; a passive capture of an existing record leaves it                                                                         |
+| Field            | Set by | Meaning                                                                                                                                                                                      |
+| ---------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | Server | SHA-256 of `uri` alone, so one artifact has one record whoever touches it                                                                                                                    |
+| `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                                                        |
+| `provider`       | Caller | Open storage/service provider slug                                                                                                                                                           |
+| `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                                                      |
+| `displayName`    | Caller | Optional human badge label (Console falls back to `viewer ?? provider`)                                                                                                                      |
+| `externalId`     | Caller | Provider-scoped stable identifier                                                                                                                                                            |
+| `title`          | Caller | Single-line human-readable title                                                                                                                                                             |
+| `revision`       | Server | Monotonic positive integer incremented transactionally when `contentSha256` changes                                                                                                          |
+| `contentSha256`  | Caller | Optional aggregate digest of published inputs; identical digest makes re-upsert a no-op                                                                                                      |
+| `remoteRevision` | Caller | Optional provider revision counter (e.g. Outline `doc.revision`) from the agent's last write, enabling human-edit conflict checks across ephemeral runners                                   |
+| `viewerUrl`      | Caller | Optional sanitized `https://` browser review/editor URL (omitted for raw Garage prefixes)                                                                                                    |
+| `watchKey`       | Caller | Optional canonical `lcars://...` subscription address when watchable, set by the first registration that supplies one and then fixed (live watch state lives in `agent-event-subscriptions`) |
+| `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                                                          |
+| `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                                                                 |
+| `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                                                             |
+| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                                                        |
+| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed at creation, even when absent                                                             |
+| `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                                                      |
+| `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                                                              |
+| `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                                                    |
+| `updatedAt`      | Server | Latest changed upsert timestamp; a passive capture of an existing record leaves it                                                                                                           |
 
 `ArtifactUpsertInput` (sent on upsert requests in §4.1–§4.2) consists strictly
 of the **Caller**-set fields above; all **Server**-set fields are derived
@@ -149,8 +149,8 @@ Compact list view `ArtifactSummary` omits `files`, `contentSha256` and
 `usedBy`. An upsert may also carry `watch` (`true` for `--watch`, `false` for
 `--no-watch`); it steers §4.3 and is never stored. `lcars artifact register`
 (any `--source` other than a `publish`) keeps the stored `viewer`,
-`displayName`, `viewerUrl`, `watchKey`, `contentSha256`, `remoteRevision` and
-`files` it does not supply.
+`displayName`, `viewerUrl`, `contentSha256`, `remoteRevision` and `files` it
+does not supply. No registration changes or removes a stored `watchKey`.
 
 **Quotas and size bounds:**
 
@@ -279,7 +279,10 @@ All responses set `Cache-Control: no-store`. A refused or failed write (`400`,
 **The watch follows the current owner.** On an explicit registration by a
 caller that will watch (`canWatch`, and `watch` is `true`, or is unset outside
 a repository job occurrence), the Console ends the subscriptions on the
-record's `watchKey` held by every **other** session or Work item in `usedBy`.
+`watchKey` the record **already had** held by every **other** session or Work
+item in `usedBy`; the registration that first sets a key ends nothing. The key is
+fixed, so a caller cannot point a handoff at another subscription, and a
+`--no-watch` registration keeps the association.
 `--no-watch` and automatic capture end nothing. A key that covers more than one
 artifact (`hook:<name>`) stays with a holder that is still the current owner of
 another artifact with that key.
@@ -1026,6 +1029,11 @@ schedule) runs `mergeLegacyArtifacts`, which reads the collection in ID order in
 batches of 50 and stops starting batches after ten seconds. No operator runs a
 command.
 
+A write, and a by-id read that names the `uri` (the optional `uri` query on the
+host and run read routes, sent by `publish outline --doc`), first runs the same
+transaction for that `uri`, so authorization, the watch handoff and append see
+the earlier history before the sweep reaches it.
+
 For each `uri` with a legacy record, one transaction:
 
 - keeps the most recently updated record (a passive capture only when there is
@@ -1036,8 +1044,8 @@ For each `uri` with a legacy record, one transaction:
 - puts every record's owner and job occurrence into `usedBy`; and
 - writes the record under the `uri` ID and deletes the others.
 
-A merged record over the 32 KiB bound is not written: its old records are kept
-and the `uri` is logged.
+A merged record over the 32 KiB bound is not written: its old records are kept,
+the `uri` is logged and a write to it is refused (`400`).
 
 The position is stored in `artifact-merge/one-record`, so an interrupted merge
 resumes, and repeating any step changes nothing. A pass that merged something or
