@@ -255,7 +255,7 @@ Auth.js browser sessions for Console users.
 | `GET /api/work/v1/events/artifacts`        | `bearerAuth` (`events.deliver`)                   | `svc:agent-events-<host>` only. Lists bounded `ArtifactSummary` rows or fetches one `id` for a `sessionId` belonging to `deliveryHost()`.                                                                                                                                                                                                     |
 | `POST /api/work/v1/runs/{runId}/artifacts` | `runToken`                                        | Active claimed worker for `runId`. Derives `owner`, `jobOccurrence`, and `repository` strictly from the authoritative Run and Task records; returns `{ artifact: ArtifactSummary, canWatch: boolean }`. An existing record is updated only if it belongs to the run's repository or the run's owner is already in `usedBy` (`403` otherwise). |
 | `GET /api/work/v1/runs/{runId}/artifacts`  | `runToken`                                        | Active claimed worker for `runId`. Lists artifacts this run's Work (or `github` anchor) is in `usedBy` of; fetches by `id` any record the run may update.                                                                                                                                                                                     |
-| `GET /api/work/v1/artifacts`               | Auth.js session or `bearerAuth` (`work.operator`) | List endpoint; requires one owner filter (`workId`, `jobOccurrence`, `repo`+`issue`, or `host`+`sessionId`), matched against `usedBy`, and enforces the caller policy below.                                                                                                                                                                  |
+| `GET /api/work/v1/artifacts`               | Auth.js session or `bearerAuth` (`work.operator`) | List endpoint. With one owner filter (`workId`, `jobOccurrence`, `repo`+`issue`, or `host`+`sessionId`) it matches `usedBy`; with none it lists every artifact the caller may see, one page at a time (§8.1). Enforces the caller policy below.                                                                                               |
 | `GET /api/work/v1/artifacts/{id}`          | Auth.js session or `bearerAuth` (`work.operator`) | Point lookup by `id` (no owner query filter required); loads the record and authorizes against `record.owner` and `record.repository` using the caller policy below, returning `403`/`404` without leaking existence.                                                                                                                         |
 
 Caller authorization policy for `GET /api/work/v1/artifacts` and
@@ -347,7 +347,7 @@ lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]
 # and is recorded under its document UUID.
 lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open]
 
-# Inspect registered artifacts
+# Inspect registered artifacts (`list --all` pages every one you may see, §8.1)
 lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--json]
 lcars artifact list --public [--json]
 lcars artifact get <id> [--json]
@@ -756,8 +756,7 @@ nudges reuse each harness's existing synchronous channel after a tool call:
 - **Viewer-agnostic `ArtifactList`:** renders `ArtifactSummary` /
   `ArtifactRecord` items with loading, empty, `403` forbidden, and
   LAN-unreachable states, showing `displayName ?? viewer ?? provider`,
-  `v<revision>` when `revision > 1`, and live watch state derived from active
-  `agent-event-subscriptions` matching `watchKey`. Never iframes arbitrary LAN
+  `v<revision>`, and the feedback and listening of §8.1. Never iframes arbitrary LAN
   URLs inside Console.
 - **Console views:** session list row (`apps/console/src/app/session-row.tsx`),
   session detail header (`apps/console/src/app/sessions/[id]/session-header.tsx`),
@@ -778,6 +777,62 @@ nudges reuse each harness's existing synchronous channel after a tool call:
     and watch-retry code, narrowing to routing guidance on `lcars artifact`.
   - `~/.claude/settings.json` `.md` `jq` `PostToolUse` hook (`jlapenna/homegit`)
     → removed once four-harness `lcars hook` artifact nudges roll out.
+
+### 8.1 The Artifacts page, new feedback and listening
+
+The Console's **Artifacts** page (`/artifacts`, Developer workspace) lists every
+record. A row opens the artifact in its own tool (`viewerUrl`); LCARS has no
+viewer of its own for it, and a record with no `viewerUrl` does not open.
+
+**API.** `GET /api/work/v1/artifacts` rows are `ArtifactSummary` plus:
+
+| Field       | Values                        | Meaning                                                                           |
+| ----------- | ----------------------------- | --------------------------------------------------------------------------------- |
+| `feedback`  | `new`, `none`, `not-reported` | New human feedback, none since the last agent activity, or a tool that sends none |
+| `listening` | `watching`, `pending`, `none` | Read at request time from the stored event subscriptions on `watchKey`            |
+
+With no owner filter it takes `feedback=new`, `provider=<slug>` (the tool),
+`public=true`, `limit` (default 20, at most 64) and `cursor`. Rows with new
+feedback come first, then the most recently updated. `next` is the cursor for
+the following page and is absent on the last one; `providers` lists the tools
+among the records the caller may see. A repository-bound caller sees only its
+repository's records. The Console reads and orders the whole collection for each
+page: one small pointer per artifact, with no composite index.
+
+`public=true` keeps artifacts that are on the internet: today those of provider
+`public`. The **public copy** of another artifact is recorded from step 3, and
+the column is blank until then.
+
+`lcars artifact list --all [--feedback new] [--provider <name>] [--public-only]
+[--limit <n>] [--cursor <cursor>]` reads the same list with the operator
+credentials.
+
+**Listening** is `watching` when a subscription on the record's `watchKey` is
+active, `pending` when the only ones are still awaiting activation, and `none`
+otherwise, including a record with no `watchKey`. It is never copied onto the
+record.
+
+**New feedback.** A tool sends feedback when its `watchKey` is
+`outline:doc:<uuid>` for a document an agent created, or an object-level hook
+key (`hook:<name>:<object>`). Every other record, including an Outline
+document LCARS has seen to be someone else's, is `not-reported`. The record
+keeps two times, neither returned by the API: the latest human feedback and the
+latest agent activity. Feedback is `new` while the first is later than the
+second. Each only moves forward, by event time (never later than the Console's
+clock), so a late or repeated event never brings back an older state. No
+comment is counted and no content is stored.
+
+- **Sets it:** an Outline source report with outcome `accepted`, or a hook event
+  on the exact object-level key, whether or not anything is subscribed.
+- **Clears it:** an Outline `own-change` report (the agent's reply or edit), or
+  a publish (`source: cli`) that creates the artifact or changes its content
+  hash or remote revision. LCARS's own "session has ended" comment does not:
+  the Console remembers the ID of each such comment it queues and ignores its
+  reports.
+
+A mark that cannot be written is logged with the `agent-lcars: artifact`
+prefix and does not hold up delivery of the event. A comment that arrives before
+the artifact is registered marks nothing. Marking never changes `updatedAt`.
 
 ## 9. Alternatives Considered
 

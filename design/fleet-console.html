@@ -929,6 +929,7 @@ const DEST = [
   { key: 'agents', label: 'Agents', accent: 'teal', w: 124, title: 'Agents', sub: 'Each coding agent’s state now' },
   { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Start a task or follow up on existing work' },
   { key: 'sessions', label: 'Sessions', accent: 'teal', w: 140, title: 'Session Archive', sub: 'Finished runs and durable session records · last 14 days' },
+  { key: 'artifacts', label: 'Artifacts', accent: 'gold', w: 140, title: 'Artifacts', sub: 'Documents and files agents made · new feedback first' },
   { key: 'costs', label: 'Costs', accent: 'gold', w: 112, title: 'Costs', sub: 'Cost ledger · last 14 days · session attribution' },
 ];
 /* Work's sub-pages, one sub-navigation row on each. Jobs' credentials view is
@@ -1344,6 +1345,13 @@ const sessionTotal = SESSION_GROUPS.reduce((count, group) => count + group.rows.
 // page"): where it stands and what can be done, what it said last, what it
 // produced, how it got there, and the figures last. Two samples: a finished
 // fleet run and a local session at work.
+/* A row opens the tool; public copy stays blank until it is recorded. */
+function artifactsPanel() {
+  const rows = [['Retention proposal', 'outline', 'v3', 'New', 'Listening'], ['Importer design', 'outline', 'v1', 'None', 'Pending'], ['Eval traces', 'garage', 'v2', 'Not reported', 'No']]
+    .map((r) => `<tr><td><a class="work-title" href="#artifacts"><strong>${r[0]}</strong> ↗</a></td><td><span class="tag">${r[1]}</span></td><td class="mono t-sm">${r[2]}</td><td><span class="state ${r[3] === 'New' ? 'busy' : 'neutral'}">${r[3]}</span></td><td class="t-sm">${r[4]}</td><td></td></tr>`).join('');
+  return `<section class="panel" data-od-id="panel-artifacts"><div><div class="panel-head"><h2>Artifacts</h2><span class="count">3</span></div>
+    <table class="record-table"><thead><tr><th>Artifact</th><th>Tool</th><th>Version</th><th>Feedback</th><th>Listening</th><th>Public copy</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
 const SESSION_PAGES = { 'jlapenna/homelab#2249/r1': 'failed' };
 const SESSION_DETAIL = {
   run: {
@@ -1752,6 +1760,7 @@ const VIEWS = {
     <p>skill-evals · Provider · Canary passed · 2 of 3 recovered</p>
   </div></section>` },
   issues: { folded: [], tools: ['<select class="field" aria-label="Tracker"><option>GitHub</option><option>Linear</option></select>', `<select class="field" aria-label="Repository"><option>All repositories</option>${REPOS.map((r) => `<option>${r}</option>`).join('')}</select>`], primary: '<button class="btn btn-secondary push" type="button" data-od-id="primary-action">Refresh issues</button>', body: () => issueSourcesPanel() },
+  artifacts: { folded: ['<select class="field" aria-label="Feedback"><option>All feedback</option><option>New feedback</option></select>', '<select class="field" aria-label="Tool"><option>All tools</option><option>outline</option><option>garage</option><option>public</option></select>', '<select class="field" aria-label="Visibility"><option>All visibility</option><option>Public</option></select>'], tools: [], body: () => artifactsPanel() },
   sessions: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [more(SOURCE)], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], body: (sub) => sub ? sessionPage(sub) : sessionsPanel() + donePanel() },
   costs: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [SOURCE], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">Export ledger</button>', body: () => `${ledgerPanels()}` },
 };
@@ -1859,7 +1868,7 @@ document.addEventListener('click',e=>{ const selection=e.target.closest('[data-j
 
 function areas(d) {
   const group = (name, keys) => ({ name, pages: keys.map(key => DEST.find(x => x.key === key)) });
-  const developer = group('Developer', ['work', 'inbox', 'sessions']);
+  const developer = group('Developer', ['work', 'inbox', 'sessions', 'artifacts']);
   const diagnostics = group('Diagnostics', ['deck', 'agents', 'shuttlebay', 'costs']);
   return developer.pages.includes(d) ? [developer, diagnostics] : [diagnostics, developer];
 }

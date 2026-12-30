@@ -311,7 +311,7 @@ metadata must not squeeze each other out of the frame.
 
 The rail names the active workspace and numbers its modules from 01. A
 separate, outlined link at the trailing edge switches workspaces. Developer
-shows Work, Inbox and Sessions. Diagnostics shows Bridge, Agents, Shuttlebay
+shows Work, Inbox, Sessions and Artifacts. Diagnostics shows Bridge, Agents, Shuttlebay
 and Costs. Only Diagnostics shows runner and token blocks, including in the
 compact strip. Settings opens from the console menu. A destination with sub-pages (Work: Items, Workflows, Schedules,
 Jobs, Issue sources) opens each with one sub-navigation row above its

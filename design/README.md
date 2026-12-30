@@ -105,7 +105,7 @@ prototype updates it there too. A maintainer's decision about the console
 outranks an older drawing — record it here rather than let the two disagree.
 Decisions the prototype already carries:
 
-- Developer groups Work, Inbox and Sessions. Diagnostics groups Bridge,
+- Developer groups Work, Inbox, Sessions and Artifacts. Diagnostics groups Bridge,
   Agents, Shuttlebay and Costs and adds runners and tokens to the frame.
   The rail links to the other workspace and the menu lists its destinations.
   Compact menus show both groups. Settings opens from
