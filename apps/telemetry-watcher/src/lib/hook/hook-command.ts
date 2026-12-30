@@ -668,7 +668,7 @@ async function handleRuntimeHook(
         `session=${payload.sessionId.slice(0, 8)}`,
       );
   }
-  const kind: SessionEventKind | undefined =
+  const observedKind: SessionEventKind | undefined =
     payload.hookEventName === children?.event
       ? 'stop'
       : HARNESS_ATTENTION[runtime].failedStop === 'stop-reason' &&
@@ -676,7 +676,7 @@ async function handleRuntimeHook(
           payload.reason === 'ERROR'
         ? 'stop-failed'
         : HOOK_EVENT_KINDS[payload.hookEventName];
-  if (!kind) {
+  if (!observedKind) {
     log('ignored', `event=${payload.hookEventName}`);
     return { action: 'ignored', detail: payload.hookEventName };
   }
@@ -684,6 +684,7 @@ async function handleRuntimeHook(
     log('ignored', 'missing child identity');
     return { action: 'ignored', detail: 'missing child identity' };
   }
+  let kind: SessionEventKind = observedKind;
   let codexParentId: string | undefined;
   let claudeSubagent:
     { parentId: string; agentId: string; childSessionId: string } | undefined;
@@ -770,6 +771,9 @@ async function handleRuntimeHook(
   const sessionTag = payload.sessionId.slice(0, 8);
 
   let repo: { owner: string; name: string } | undefined;
+  // The session itself now works outside the allowlist: report that it is
+  // alive, and nothing about where or on what.
+  let outside = false;
   if (config.runner) {
     repo = config.runner.repo;
   } else if (parentLiveness) {
@@ -789,11 +793,27 @@ async function handleRuntimeHook(
           by: SESSION_ITSELF,
           interrupted: payload.hookEventName === 'Interrupt',
         });
-      log(
-        'skipped-unlisted',
-        `session=${sessionTag} event=${payload.hookEventName}`,
-      );
-      return { action: 'skipped-unlisted' };
+      // Only a session that already reports has a stored doc to keep alive.
+      // What it asks, and that it waits, stays on this host.
+      if (
+        payload.isSubagent ||
+        attention ||
+        !readHookSessionState(stateDirectory, payload.sessionId)
+      ) {
+        log(
+          'skipped-unlisted',
+          `session=${sessionTag} event=${payload.hookEventName}`,
+        );
+        return { action: 'skipped-unlisted' };
+      }
+      outside = true;
+      if (kind === 'stop-failed') kind = 'stop';
+      payload = {
+        ...payload,
+        blockAsk: undefined,
+        asksOpenQuestion: undefined,
+        stopFailureReason: undefined,
+      };
     }
   }
 
@@ -801,6 +821,7 @@ async function handleRuntimeHook(
   // every model request. Runs outside the telemetry throttle.
   if (
     HARNESS_CONTEXT[runtime].afterTool === 'pre-invocation' &&
+    !outside &&
     !payload.isSubagent &&
     !config.runner
   ) {
@@ -836,7 +857,7 @@ async function handleRuntimeHook(
   // Platform-level delivered-artifact auto-publishing on Stop: when an
   // admitted workstation session's final message links local/sandbox files
   // (e.g. sandbox:/mnt/data/...), publish them detached to Outline + LCARS.
-  if (kind === 'stop' && !payload.isSubagent && !config.runner) {
+  if (kind === 'stop' && !outside && !payload.isSubagent && !config.runner) {
     const delivered = scheduleDeliveredArtifactPublish(rawStdin, {
       env: deps.env,
       homeDir: deps.homeDirectory,
@@ -880,7 +901,7 @@ async function handleRuntimeHook(
     }
     const state = readHookSessionState(stateDirectory, payload.sessionId);
     // A session that shipped under a repository and then moved to a
-    // workspace root still reports that it is alive, or Console ages it out
+    // workspace root or an unlisted checkout still reports that it is alive, or Console ages it out
     // and refuses its event subscriptions while it works (#3805). The event
     // carries no summary, so the flusher applies it on top of the stored doc
     // and the repository evidence that doc holds stays as it was.
@@ -926,6 +947,10 @@ async function handleRuntimeHook(
       log('superseded', `session=${sessionTag} event=${payload.hookEventName}`);
       return { action: 'ignored', detail: 'superseded' };
     }
+    if (outside && !state) {
+      log('skipped-unlisted', `session=${sessionTag} no state`);
+      return { action: 'skipped-unlisted' };
+    }
     if (parentLiveness && !state) {
       // Nothing stored for the parent to apply liveness on top of; never
       // start a summary-less parent from a child's tool call.
@@ -941,6 +966,7 @@ async function handleRuntimeHook(
     const livenessOnly =
       parentLiveness ||
       attention ||
+      outside ||
       (!config.runner && !repo && state?.repoScoped === true);
     if (livenessOnly && payload.isSubagent && !parentLiveness) {
       log(

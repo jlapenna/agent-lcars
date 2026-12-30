@@ -32,12 +32,12 @@ describe('displayLiveness', () => {
     );
   });
 
-  it('decays a stored live/idle to ended after an hour without activity (frozen watcher)', () => {
+  it('shows a stored live/idle as unknown after an hour without activity, never as ended', () => {
     expect(displayLiveness('live', '2026-07-10T08:00:00.000Z', NOW)).toBe(
-      'ended',
+      'stale',
     );
     expect(displayLiveness('idle', '2026-07-10T08:00:00.000Z', NOW)).toBe(
-      'ended',
+      'stale',
     );
   });
 
@@ -60,7 +60,7 @@ describe('displayLiveness', () => {
         NOW,
         '2026-07-10T09:59:00.000Z',
       ),
-    ).toBe('ended');
+    ).toBe('stale');
   });
 });
 

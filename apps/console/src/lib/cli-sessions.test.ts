@@ -339,7 +339,7 @@ describe('getCliSessions', () => {
       sessions.map((session) => [session.sessionId, session.liveness]),
     );
     expect(byId.get('mislabeled')).toBe('live');
-    expect(byId.get('frozen')).toBe('ended');
+    expect(byId.get('frozen')).toBe('stale');
   });
 
   it('keeps every CLI session in the window and discloses a full store page', async () => {

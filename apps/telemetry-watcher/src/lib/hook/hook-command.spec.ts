@@ -318,7 +318,8 @@ describe('lcars hook claude', () => {
       const home = tempHome();
       await run(home, 'SessionStart', START);
       const unlisted = await run(home, 'PostToolUse', {}, UNLISTED);
-      expect(unlisted.action).toBe('skipped-unlisted');
+      // Its liveness may ship; its transcript is out of scope from here on.
+      expect(unlisted.action).toBe('throttled');
       await run(home, 'PostToolUse');
       expect(scope(home)?.leftScope).toBe(true);
     });
@@ -2444,8 +2445,7 @@ describe('blocked sessions and failed stops', () => {
     for (const [second, event] of [
       ['01', 'PermissionRequest'],
       ['02', 'Elicitation'],
-      ['03', 'ElicitationResult'],
-      ['04', 'StopFailure'],
+      ['04', 'ElicitationResult'],
     ] as const)
       expect(
         (await run(home, `12:00:${second}`, event, {}, 'claude', 'someone'))
@@ -2468,6 +2468,48 @@ describe('blocked sessions and failed stops', () => {
     await run(home, '12:00:08', 'PermissionRequest');
     expect(kinds(home).at(-1)).toBe('blocked');
     expect(state()?.outsideAt).toBeUndefined();
+  });
+
+  it('keeps a session alive from an unlisted checkout, and says nothing about it', async () => {
+    const home = tempHome();
+    const state = () =>
+      readHookSessionState(path.join(home, STATE_DIR), SESSION_ID);
+    await run(home, '12:00:00', 'UserPromptSubmit');
+    const secret = { cwd: '/home/someone/private-checkout', prompt: 'secret' };
+    for (const [at, event, extra] of [
+      ['12:01:00', 'PostToolUse', secret],
+      ['12:02:00', 'UserPromptSubmit', secret],
+      ['12:03:00', 'StopFailure', { ...secret, error: 'rate_limit' }],
+      ['12:04:00', 'Stop', secret],
+      ['12:05:00', 'SessionEnd', secret],
+    ] as const)
+      expect(
+        (await run(home, at, event, extra, 'claude', 'someone')).action,
+      ).toBe('spooled');
+    expect(kinds(home)).toEqual([
+      'prompt',
+      'tool',
+      'prompt',
+      'stop',
+      'stop',
+      'end',
+    ]);
+    for (const event of spooledEvents(home).slice(1)) {
+      expect(event.summary).toBeUndefined();
+      expect(event.blocked).toBeUndefined();
+      expect(event.stopFailure).toBeUndefined();
+      expect(JSON.stringify(event)).not.toMatch(/private|someone|secret/u);
+    }
+    expect(state()?.outsideAt).toBe('2026-10-10T12:05:00.000Z');
+  });
+
+  it('never starts a session from an unlisted checkout', async () => {
+    const home = tempHome();
+    for (const event of ['SessionStart', 'UserPromptSubmit', 'Stop'] as const)
+      expect(
+        (await run(home, '12:00:00', event, {}, 'claude', 'someone')).action,
+      ).toBe('skipped-unlisted');
+    expect(spooledEvents(home)).toEqual([]);
   });
 
   it('drops a failure recorded after the next prompt', async () => {

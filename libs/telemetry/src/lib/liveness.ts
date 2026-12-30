@@ -16,8 +16,9 @@ export const DISPLAY_BLOCKED_THRESHOLD_MS = 12 * 60 * 60 * 1000;
  * A stored block stands, then reads as unknown (`stale`), never as idle or
  * ended. Otherwise recent transcript activity wins outright; beyond that, a recent live/idle
  * hook observation stands within `DISPLAY_OBSERVATION_THRESHOLD_MS`, a terminal
- * stored state stands, and an older non-terminal one decays with age instead of
- * trusting a frozen `live`.
+ * stored state stands, and an older non-terminal one decays with age to `idle`
+ * and then to unknown (`stale`) instead of trusting a frozen `live`. Time alone
+ * never makes a session `ended`: only a recorded end does.
  */
 export function displayLiveness(
   stored: SessionLiveness,
@@ -42,7 +43,7 @@ export function displayLiveness(
     return stored;
   }
   if (stored === 'ended' || stored === 'stale') return stored;
-  return ageMs <= DISPLAY_IDLE_THRESHOLD_MS ? 'idle' : 'ended';
+  return ageMs <= DISPLAY_IDLE_THRESHOLD_MS ? 'idle' : 'stale';
 }
 
 /** Whether a displayed liveness means the session can still be reached: it
