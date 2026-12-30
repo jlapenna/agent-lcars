@@ -25,7 +25,7 @@ export interface EnvVars {
   // either is unset.
   AGENT_LCARS_APP_CLIENT_ID?: string; // Secret
   AGENT_LCARS_APP_PRIVATE_KEY?: string; // Secret
-  /** Base URL the share-media skill's files are served from. Required, no
+  /** Base URL the retired share-media skill's files are served from. Required, no
    *  fallback (#1731) -- see `deployment.ts`'s `artifactShareBaseUrl`. */
   AGENT_LCARS_ARTIFACT_SHARE_BASE_URL?: string;
   /** JSON object from a session's host name to that host's Ovis base URL.

@@ -236,7 +236,7 @@ export interface SessionSummary {
    * alongside `status`; the two are always joined and cleared together. */
   statusUpdatedAt?: string;
   deliverables: SessionDeliverables;
-  /** Filenames the share-media hook has written under this session's share
+  /** Filenames the retired share-media hook wrote under this session's share
    * dir on its host (see `discoverSessionArtifacts` in the watcher). */
   artifacts?: string[];
   /** Running total accumulated from each turn's `costUSD` field (present on
