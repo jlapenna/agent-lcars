@@ -100,7 +100,7 @@ export function defaultWorkCommandDeps(
     },
     git: async (args) =>
       (await execFileAsync('git', args, { timeout: 30_000 })).stdout.trim(),
-    token: async () => {
+    token: async (signal) => {
       if (env['LCARS_TOKEN']) return env['LCARS_TOKEN'];
       const sa = env['LCARS_SERVICE_ACCOUNT'];
       if (!sa) {
@@ -111,13 +111,17 @@ export function defaultWorkCommandDeps(
           'set LCARS_TOKEN, or LCARS_SERVICE_ACCOUNT for gcloud impersonation',
         );
       }
-      const { stdout } = await execFileAsync('gcloud', [
-        'auth',
-        'print-identity-token',
-        `--impersonate-service-account=${sa}`,
-        `--audiences=${env['LCARS_AUDIENCE'] ?? 'agent-lcars-work'}`,
-        '--include-email',
-      ]);
+      const { stdout } = await execFileAsync(
+        'gcloud',
+        [
+          'auth',
+          'print-identity-token',
+          `--impersonate-service-account=${sa}`,
+          `--audiences=${env['LCARS_AUDIENCE'] ?? 'agent-lcars-work'}`,
+          '--include-email',
+        ],
+        { signal },
+      );
       return stdout.trim();
     },
   };

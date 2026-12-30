@@ -6,7 +6,10 @@ vi.mock('@agent-lcars/util-server', async (original) => ({
   getProjectId: () => 'p',
 }));
 
-import { resolveSessionTranscriptTarget } from './session-transcript';
+import {
+  resolveSessionTranscriptTarget,
+  showsSharedCopy,
+} from './session-transcript';
 
 const NOW = Date.parse('2027-01-01T00:00:00.000Z');
 const HOST = 'gs://p-session-archive/hosts/laforge/claude-code/s1/';
@@ -68,6 +71,13 @@ describe('an archived transcript', () => {
     expect(target(shared('2026-12-31T00:00:00.000Z'))).toMatchObject({
       transcriptGcsUri: `${HOST}s1.jsonl`,
     });
+    const shows = (expiresAt: string) =>
+      showsSharedCopy(
+        { source: 'cli', ...shared(expiresAt) } as unknown as SessionDoc,
+        NOW,
+      );
+    expect(shows('2027-01-05T00:00:00.000Z')).toBe(true);
+    expect(shows('2026-12-31T00:00:00.000Z')).toBe(false);
   });
 
   it('says when it expired or was deleted, for runners too', () => {

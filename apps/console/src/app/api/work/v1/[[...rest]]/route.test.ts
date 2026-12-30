@@ -405,6 +405,29 @@ describe('shared Work HTTP origin policy', () => {
     },
   );
 
+  it('covers a signed-in admin without a Work grant', async () => {
+    authenticateWorkRequest.mockImplementationOnce(
+      async (_request: Request, deps: { session(): Promise<unknown> }) => {
+        await deps.session();
+        return undefined;
+      },
+    );
+    auth.mockResolvedValueOnce({ user: { login: 'admin', isAdmin: true } });
+    const response = await GET(
+      new Request(
+        'https://lcars.test/api/work/v1/views/sessions/s1/transcript',
+        {
+          method: 'POST',
+          headers: { origin: 'https://foreign.example' },
+        },
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: 'Same-origin request required',
+    });
+  });
+
   it.each(['http://127.0.0.1:4200', 'http://runner.internal:8080'])(
     'accepts the configured public origin through internal request URL %s',
     async (internalOrigin) => {

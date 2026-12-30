@@ -140,7 +140,11 @@ async function handle(request: Request): Promise<Response> {
     grants: workGrants,
   });
 
-  const forbidden = workRequestForbiddenReason(request, principal);
+  const forbidden = workRequestForbiddenReason(
+    request,
+    principal,
+    Boolean(session?.user),
+  );
   if (forbidden !== undefined)
     return withNoStore(Response.json({ error: forbidden }, { status: 403 }));
 

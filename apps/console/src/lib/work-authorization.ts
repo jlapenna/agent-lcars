@@ -95,10 +95,13 @@ const repositoryBoundOperations: ReadonlyArray<readonly [string, RegExp]> = [
 export function workRequestForbiddenReason(
   request: Request,
   principal: WorkPrincipal | undefined,
+  /** Signed in by cookie. A Console admin may hold no Work grant, and so have
+   * no principal. */
+  signedIn = false,
 ): string | undefined {
   if (
     !['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
-    principal?.via === 'session' &&
+    (principal ? principal.via === 'session' : signedIn) &&
     request.headers.get('origin') !== new URL(required('AUTH_URL')).origin
   )
     return 'Same-origin request required';

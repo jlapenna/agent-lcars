@@ -1,3 +1,5 @@
+import type { ArchiveRequest } from '@agent-lcars/work';
+
 import {
   ARCHIVE_SESSION_MSG,
   ARCHIVE_STATUS_MSG,
@@ -49,6 +51,11 @@ export class SessionArchiveSupervisor extends ChildSupervisor {
         }
       },
     });
+  }
+
+  /** Asks for one session now. False when no archiver runs. */
+  request(request: ArchiveRequest): boolean {
+    return this.send(JSON.stringify(request));
   }
 }
 

@@ -20,6 +20,7 @@ import {
 import {
   resolveSessionTranscriptTarget,
   type SessionTranscriptResult,
+  showsSharedCopy,
 } from '../../../lib/session-transcript';
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
@@ -38,6 +39,7 @@ import {
 } from './session-header';
 import { SessionPlanPanel } from './session-plan-panel';
 import { sessionSubtitle } from './session-standing';
+import { TranscriptRequest } from './transcript-request';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -284,6 +286,18 @@ function SessionDetailViewContent({
                 window={detail.live}
                 sessionId={detail.doc.sessionId}
                 agent={detail.doc.agent}
+              />
+            )}
+            {detail.doc.source === 'cli' && (
+              <TranscriptRequest
+                key={detail.doc.sessionId}
+                sessionId={detail.doc.sessionId}
+                wanted={!detail.live && !showsSharedCopy(detail.doc)}
+                uploadedAt={
+                  detail.doc.transcriptArchive?.status === 'available'
+                    ? detail.doc.transcriptArchive.uploadedAt
+                    : undefined
+                }
               />
             )}
             <ArchivedSessionTranscript

@@ -283,6 +283,13 @@ When the archive's copy expired or was deleted, the panel says which. Session
 details shows the date it is kept until. There is no delete control here:
 `lcars session delete` does that.
 
+Opening a local session's page asks its host for the latest transcript when the
+session has activity newer than the archived copy. Only opening asks: an
+automatic refresh does not. The panel shows the copy it has under "Asked
+\<host\> for the latest transcript.", which goes when the new copy arrives.
+After a minute without one it reads "\<host\> has not sent a newer transcript.
+This copy may be out of date." With no copy to be out of date, it says nothing.
+
 On `/sessions/<id>`, a structured [session plan](../session-plans.md)
 (EGM, OpenSpec, Claude, Codex, Antigravity, OpenCode, Superpowers, or Markdown
 checklist) draws a `Plan` panel between `Results` and the

@@ -168,6 +168,16 @@ export function resolveSessionTranscriptTarget(
   return target.status === 'eligible' ? target : (archived ?? target);
 }
 
+/** Whether a local session's shared copy is the one shown. */
+export function showsSharedCopy(
+  doc: SessionDoc,
+  nowMs: number = Date.now(),
+): boolean {
+  return (
+    doc.source === 'cli' && reportedTarget(doc, nowMs).status === 'eligible'
+  );
+}
+
 /** The transcript the session's own fields name: a shared copy, or a runner's. */
 function reportedTarget(
   doc: SessionDoc,

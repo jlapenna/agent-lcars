@@ -367,9 +367,20 @@ to private scratch space, which is deleted afterwards:
 
 A session is uploaded when it changed since its last upload and has been quiet
 for ten minutes. One already uploaded waits two minutes for each MB of its last
-upload, if that is longer. No change waits more than four hours. All its files are
-uploaded again together, so they expire together. One session is handled at a
-time:
+upload, if that is longer. No change waits more than four hours. The archiver
+looks every hour, or ten minutes after a failed pass, so add up to an hour. All
+its files are uploaded again together, so they expire together.
+
+Opening a session on the Console, or `lcars session show`, asks for it at once.
+The Console publishes `{ sessionId, host, expiresAt }` to the agent events topic
+with source `archive-request`, and the events agent passes it to the archiver.
+Only the wait is skipped: the start date, the enabled agents, exclusions, secret
+removal, deletion and size checks still apply. A session whose files
+move while they are read is tried again until the request expires, five minutes
+after it was made. A copy's `uploadedAt` is when reading it began, so activity
+written during the reading can still be asked for. A runner cannot be asked.
+
+One session is handled at a time:
 
 1. Its files are copied to `~/.local/state/agent-lcars/archive-staging/` with
    known secrets removed. The copy is deleted afterwards.
@@ -453,7 +464,8 @@ or `runner`, repository, transcript status and title. `--days <1-90>` (default
 page size, up to 500, and `--cursor` continues from the value printed at the end.
 `--json` prints the Console's answer instead.
 
-`lcars session show <id>` prints the archived transcript.
+`lcars session show <id>` prints the archived transcript. If the session has newer
+activity, it asks the session's host for it and waits up to a minute.
 `--output <directory>` saves all of the session's files in that new directory
 instead, once every one is complete. Treat them as private.
 
