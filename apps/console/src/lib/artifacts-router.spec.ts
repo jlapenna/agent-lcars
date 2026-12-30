@@ -864,4 +864,92 @@ describe('artifacts router & store', () => {
     await publish({ contentSha256: SHA_2, remoteRevision: 2 }, 4);
     expect(await fresh()).toBe(false);
   });
+
+  it('counts no new version for a publish of an existing record that sends none', async () => {
+    const store = new MemoryArtifactStore();
+    const publish = (source: 'cli' | 'register') =>
+      store.upsert({
+        input: sampleInput({ source, contentSha256: undefined }),
+        owner: { kind: 'session', host: 'pike', sessionId: 'a' },
+        now: NOW,
+      });
+    await publish('register');
+    await store.markActivity(
+      DOC_KEY,
+      'feedbackAt',
+      new Date(NOW.getTime() - 60_000).toISOString(),
+    );
+    await publish('cli');
+    expect(hasNewFeedback((await store.get(artifactRecordId(URI))) ?? {})).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['memory', () => new MemoryArtifactStore()],
+    [
+      'Firestore',
+      () => {
+        const db = fakeFirestore();
+        return new FirestoreArtifactStore(() => db.firestore);
+      },
+    ],
+  ])(
+    'keeps a watch address as registered and looks it up by its object key (%s)',
+    async (_name, make) => {
+      const store = make();
+      const watches = new MemoryAgentEventSubscriptionStore();
+      const address = 'lcars://hook/bambu/job-7?exclude-self=true';
+      const { record } = await store.upsert({
+        input: sampleInput({ watchKey: address }),
+        owner: { kind: 'session', host: 'pike', sessionId: 'a' },
+        now: NOW,
+      });
+      expect(record.watchKey).toBe(address);
+      await watch(
+        watches,
+        'w',
+        { type: 'session', host: 'pike', sessionId: 'a' },
+        'hook:bambu:job-7',
+      );
+      await store.markActivity(
+        'hook:bambu:job-7',
+        'feedbackAt',
+        new Date(NOW.getTime() + 60_000).toISOString(),
+      );
+      const response = await call('GET', '/artifacts', {
+        principal: operatorPrincipal(),
+        store,
+        subscriptions: watches,
+        readRun: async () => undefined,
+        getSessionDoc: async () => undefined,
+        outlineDocument: async () => undefined,
+        now: () => NOW,
+      });
+      expect(await response.json()).toMatchObject({
+        artifacts: [{ feedback: 'new', listening: 'watching' }],
+      });
+    },
+  );
+
+  it('lets a session without a grant read only as a current admin', async () => {
+    const context: ArtifactsContext = {
+      store: new MemoryArtifactStore(),
+      subscriptions,
+      readRun: async () => undefined,
+      getSessionDoc: async () => undefined,
+      outlineDocument: async () => undefined,
+      now: () => NOW,
+    };
+    for (const path of ['/artifacts', '/artifacts?workId=w']) {
+      expect(
+        (await call('GET', path, { ...context, viewerLogin: 'revoked' }))
+          .status,
+      ).toBe(403);
+    }
+    expect(
+      (await call('GET', '/artifacts', { ...context, viewerLogin: 'jlapenna' }))
+        .status,
+    ).toBe(200);
+  });
 });

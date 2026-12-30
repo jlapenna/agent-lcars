@@ -11,6 +11,7 @@ import {
   artifactRecordId,
   type ArtifactSummary,
   type ArtifactUpsertInput,
+  canonicalWatchKey,
   DEFAULT_ARTIFACT_LIST_LIMIT,
   jobUsedByKey,
   MAX_ARTIFACT_LIST_LIMIT,
@@ -20,7 +21,6 @@ import {
   MAX_ARTIFACTS_PER_SESSION,
   MAX_ARTIFACTS_PER_WORK,
   ownerIdentityKey,
-  parseSubscriptionAddress,
   planArtifactMerge,
   type StoredArtifact,
   type StoredArtifactRecord,
@@ -68,7 +68,8 @@ export interface ArtifactStore {
   recordsUsedBy(key: string, limit?: number): Promise<StoredArtifactRecord[]>;
   /** Every record, for the Artifacts list (§8.1). */
   listAll(): Promise<StoredArtifactRecord[]>;
-  /** Moves `mark` forward to `at` on every record watched by `watchKey`. */
+  /** Moves `mark` forward to `at` on every record watching the object key
+   * `watchKey`, however its address is spelled. */
   markActivity(
     watchKey: string,
     mark: keyof ArtifactMarks,
@@ -178,6 +179,25 @@ function addUsedBy(
   return next;
 }
 
+/** An address with options is kept as sent, because the publisher subscribes
+ * with the stored value. */
+function storedWatchKey(watchKey: string | undefined): string | undefined {
+  if (watchKey === undefined || watchKey.includes('?')) return watchKey;
+  return canonicalWatchKey(watchKey) ?? watchKey;
+}
+
+/** The schemes of the addresses that differ from their object key. */
+const WATCH_ADDRESS_PREFIXES = ['lcars://', 'https://'];
+
+function watches(
+  record: Pick<ArtifactRecord, 'watchKey'>,
+  key: string,
+): boolean {
+  return (
+    record.watchKey !== undefined && canonicalWatchKey(record.watchKey) === key
+  );
+}
+
 /** What an explicit registration that uploads nothing leaves as stored. */
 function registeredFields(
   input: ArtifactUpsertInput,
@@ -237,12 +257,7 @@ function buildRecord(
       ...fields,
       id: artifactRecordId(fields.uri),
       // Fixed once set, so a caller cannot point a handoff at another watch.
-      // Stored canonically, so a feedback event finds it by equality.
-      watchKey:
-        existing?.watchKey ??
-        (fields.watchKey === undefined
-          ? undefined
-          : (canonicalWatchKey(fields.watchKey) ?? fields.watchKey)),
+      watchKey: existing?.watchKey ?? storedWatchKey(fields.watchKey),
       feedbackAt: existing?.feedbackAt,
       repliedAt: publishedNewVersion(params.input, existing)
         ? later(existing?.repliedAt, nowIso)
@@ -288,8 +303,8 @@ function newestFirst(
     .slice(0, clampLimit(limit));
 }
 
-/** A publish that creates the artifact or changes its content. Without a
- * hash or revision to compare, every publish counts. */
+/** A publish that creates the artifact or changes its content. A publish of
+ * an existing record that sends no hash or revision shows no new version. */
 function publishedNewVersion(
   input: ArtifactUpsertInput,
   existing: ArtifactRecord | undefined,
@@ -297,7 +312,6 @@ function publishedNewVersion(
   if (input.source !== 'cli') return false;
   const { contentSha256, remoteRevision } = input;
   if (existing === undefined) return true;
-  if (contentSha256 === undefined && remoteRevision === undefined) return true;
   return (
     (contentSha256 !== undefined && contentSha256 !== existing.contentSha256) ||
     (remoteRevision !== undefined && remoteRevision !== existing.remoteRevision)
@@ -306,12 +320,6 @@ function publishedNewVersion(
 
 function later(current: string | undefined, at: string): string {
   return current !== undefined && current > at ? current : at;
-}
-
-/** Different spellings of one subscription address share this key. */
-export function canonicalWatchKey(watchKey: string): string | undefined {
-  const address = parseSubscriptionAddress({ key: watchKey });
-  return address.ok ? address.value.key : undefined;
 }
 
 export type MergeOutcome = 'merged' | 'unchanged' | 'too-large';
@@ -426,12 +434,23 @@ export class FirestoreArtifactStore implements ArtifactStore {
     at: string,
   ): Promise<void> {
     await this.firestore().runTransaction(async (tx) => {
-      const found = await tx.get(
+      // The key itself, then every longer spelling an address can take.
+      const queries = [
         this.collection().where('watchKey', '==', watchKey),
-      );
-      for (const doc of found.docs) {
-        const current = (doc.data() as StoredArtifactRecord)[mark];
-        if (current === undefined || current < at) {
+        ...WATCH_ADDRESS_PREFIXES.map((prefix) =>
+          this.collection()
+            .where('watchKey', '>=', prefix)
+            .where('watchKey', '<', `${prefix}\uf8ff`),
+        ),
+      ];
+      const found = await Promise.all(queries.map((query) => tx.get(query)));
+      for (const doc of found.flatMap((snapshot) => snapshot.docs)) {
+        const data = doc.data() as StoredArtifactRecord;
+        const current = data[mark];
+        if (
+          watches(data, watchKey) &&
+          (current === undefined || current < at)
+        ) {
           tx.update(doc.ref, { [mark]: at });
         }
       }
@@ -503,7 +522,7 @@ export class MemoryArtifactStore implements ArtifactStore {
   ): Promise<void> {
     for (const [id, record] of this.documents) {
       const current = record[mark];
-      if (record.watchKey !== watchKey) continue;
+      if (!watches(record, watchKey)) continue;
       if (current === undefined || current < at) {
         this.documents.set(id, { ...record, [mark]: at });
       }

@@ -5,6 +5,8 @@ import { z } from 'zod';
 import {
   agentEventSessionIdSchema,
   agentEventWorkIdSchema,
+  parseAgentEventKey,
+  parseSubscriptionAddress,
 } from './agent-events';
 
 /**
@@ -312,14 +314,23 @@ export function hasNewFeedback({ feedbackAt, repliedAt }: ArtifactMarks) {
   );
 }
 
-/** The watch key a tool reports human feedback on; undefined when it sends
- * none. */
+/** The object key of a watch address. A record keeps the address as
+ * registered, options and all; every lookup compares this key. */
+export function canonicalWatchKey(watchKey: string): string | undefined {
+  const address = parseSubscriptionAddress({ key: watchKey });
+  if (!address.ok) return undefined;
+  const parsed = parseAgentEventKey(address.value.key);
+  return parsed.ok ? parsed.value.key : address.value.key;
+}
+
+/** The key a tool reports human feedback on; undefined when it sends none. */
 export function artifactFeedbackKey(
   watchKey: string | undefined,
 ): string | undefined {
-  return watchKey !== undefined &&
-    /^(?:outline:doc:[0-9a-f-]{36}|hook:[a-z][a-z0-9-]*:.+)$/u.test(watchKey)
-    ? watchKey
+  const key = watchKey === undefined ? undefined : canonicalWatchKey(watchKey);
+  return key !== undefined &&
+    /^(?:outline:doc:[0-9a-f-]{36}|hook:[a-z][a-z0-9-]*:.+)$/u.test(key)
+    ? key
     : undefined;
 }
 

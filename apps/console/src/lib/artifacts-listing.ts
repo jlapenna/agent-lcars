@@ -3,6 +3,7 @@ import 'server-only';
 import {
   artifactFeedbackKey,
   type ArtifactListing,
+  canonicalWatchKey,
   DEFAULT_ARTIFACT_LIST_LIMIT,
   hasNewFeedback,
   isPendingSubscription,
@@ -28,8 +29,9 @@ async function listeningState(
   watchKey: string | undefined,
   deps: ArtifactListingDeps,
 ): Promise<ArtifactListing['listening']> {
-  if (watchKey === undefined) return 'none';
-  const subscriptions = await deps.subscriptions.listForKey(watchKey);
+  const key = watchKey === undefined ? undefined : canonicalWatchKey(watchKey);
+  if (key === undefined) return 'none';
+  const subscriptions = await deps.subscriptions.listForKey(key);
   if (subscriptions.some((s) => !isPendingSubscription(s))) return 'watching';
   const now = deps.now().getTime();
   return subscriptions.some((s) => !isPendingSubscriptionExpired(s, now))

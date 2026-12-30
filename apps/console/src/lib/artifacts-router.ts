@@ -12,6 +12,7 @@ import {
   type ArtifactOwner,
   type ArtifactRecord,
   artifactsContract,
+  canonicalWatchKey,
   DEFAULT_ARTIFACT_LIST_LIMIT,
   jobUsedByKey,
   MAX_ARTIFACT_LIST_LIMIT,
@@ -38,10 +39,10 @@ import {
   ArtifactLimitError,
   type ArtifactStore,
   ArtifactTooLargeError,
-  canonicalWatchKey,
   runMayUpdate,
   type UpsertArtifactResult,
 } from './artifacts-store';
+import { isAdminGithubLogin } from './deployment';
 import { runTokenMatches } from './run-token';
 import type { WorkPrincipal } from './work-auth';
 
@@ -180,30 +181,28 @@ function ownerFromRun(
   };
 }
 
+/** A current `work.operator` grant, or a signed-in login on the admin list as
+ * it is now. A session alone outlives a revoked grant. */
 function authorizeReadCaller(context: ArtifactsContext): {
   sourceRepository?: string;
 } {
   const { principal, viewerLogin } = context;
-  if (principal !== undefined) {
-    if (principal.scopes.has('work.operator')) {
-      return {
-        ...(principal.sourceRepository === undefined
-          ? {}
-          : { sourceRepository: principal.sourceRepository }),
-      };
-    }
-    if (principal.via === 'session') {
-      return {};
-    }
-    throw new ORPCError('FORBIDDEN', {
-      message: 'Principal may not read artifacts',
+  if (principal?.scopes.has('work.operator')) {
+    return {
+      ...(principal.sourceRepository === undefined
+        ? {}
+        : { sourceRepository: principal.sourceRepository }),
+    };
+  }
+  if (principal === undefined && viewerLogin === undefined) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'Authentication required to read artifacts',
     });
   }
-  if (viewerLogin !== undefined) {
-    return {};
-  }
-  throw new ORPCError('UNAUTHORIZED', {
-    message: 'Authentication required to read artifacts',
+  // `viewerLogin` is set only for a session, never for a bearer token.
+  if (viewerLogin !== undefined && isAdminGithubLogin(viewerLogin)) return {};
+  throw new ORPCError('FORBIDDEN', {
+    message: 'Principal may not read artifacts',
   });
 }
 

@@ -46,40 +46,56 @@ export function fakeFirestore() {
       }),
       orderBy: () => query('', Infinity),
       get: async () => snapshot([...docs]),
-      where: (field: string, op: string, value: string) => {
-        const matching = () =>
-          [...docs].filter(([, data]) =>
-            op === 'array-contains'
-              ? (data[field] as string[] | undefined)?.includes(value)
-              : field
-                  .split('.')
-                  .reduce<unknown>(
-                    (node, part) => (node as Data | undefined)?.[part],
-                    data,
-                  ) === value,
-          );
-        return {
-          get: async () => {
-            if (failing.has(value)) throw new Error('unavailable');
-            return {
-              docs: matching().map(([id, data]) => ({
-                id,
-                data: () => data,
-                ref: {
-                  merge: (next: Data) =>
-                    void docs.set(id, { ...data, ...next }),
-                },
-              })),
-            };
-          },
-          count: () => ({
-            get: async () => ({
-              data: () => ({ count: matching().length }),
-            }),
-          }),
-        };
-      },
+      where: (field: string, op: string, value: string) =>
+        filtered([[field, op, value]]),
     };
+    function filtered(filters: [string, string, string][]): {
+      where: (field: string, op: string, value: string) => unknown;
+      get: () => Promise<unknown>;
+      count: () => unknown;
+    } {
+      const matches = (data: Data, [field, op, value]: string[]) => {
+        if (op === 'array-contains') {
+          return (data[field] as string[] | undefined)?.includes(value);
+        }
+        const found = field
+          .split('.')
+          .reduce<unknown>(
+            (node, part) => (node as Data | undefined)?.[part],
+            data,
+          );
+        if (op === '>=') return typeof found === 'string' && found >= value;
+        if (op === '<') return typeof found === 'string' && found < value;
+        return found === value;
+      };
+      const matching = () =>
+        [...docs].filter(([, data]) =>
+          filters.every((filter) => matches(data, filter)),
+        );
+      return {
+        where: (field: string, op: string, value: string) =>
+          filtered([...filters, [field, op, value]]),
+        get: async () => {
+          if (filters.some(([, , value]) => failing.has(value))) {
+            throw new Error('unavailable');
+          }
+          return {
+            docs: matching().map(([id, data]) => ({
+              id,
+              data: () => data,
+              ref: {
+                merge: (next: Data) => void docs.set(id, { ...data, ...next }),
+              },
+            })),
+          };
+        },
+        count: () => ({
+          get: async () => ({
+            data: () => ({ count: matching().length }),
+          }),
+        }),
+      };
+    }
   };
   type Ref = { write: (data: Data) => void; remove: () => void };
   const firestore = {

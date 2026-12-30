@@ -284,13 +284,19 @@ const hookEventSchema = z.strictObject({
  * token, so the abandoned attempt can no longer change it.
  */
 export type HookClaim =
-  | { readonly state: 'claimed'; readonly token: string }
+  | {
+      readonly state: 'claimed';
+      readonly token: string;
+      /** When the id was first claimed; kept across retries. */
+      readonly receivedAt: number;
+    }
   | { readonly state: 'active' | 'done' };
 export interface HookDeliveryStore {
   claim(source: string, id: string, now: number): Promise<HookClaim>;
   /** Records that the event was routed, if `token` still owns the claim. */
   complete(source: string, id: string, token: string): Promise<void>;
-  /** Gives the id back after a failed attempt, if `token` still owns it. */
+  /** Gives the id back after a failed attempt, if `token` still owns it,
+   * keeping when it was first received. */
   release(source: string, id: string, token: string): Promise<void>;
 }
 
@@ -301,6 +307,7 @@ const DELIVERY_RETENTION_MS = 14 * 24 * 60 * 60_000;
 interface HookClaimDoc {
   done?: boolean;
   claimedAt?: number;
+  receivedAt?: number;
   token?: string;
 }
 
@@ -320,14 +327,16 @@ export class FirestoreHookDeliveryStore implements HookDeliveryStore {
       if (existing && now - (existing.claimedAt ?? 0) < HOOK_CLAIM_MS)
         return { state: 'active' };
       const token = randomBytes(16).toString('hex');
+      const receivedAt = existing?.receivedAt ?? now;
       transaction.set(ref, {
         source,
         done: false,
         claimedAt: now,
+        receivedAt,
         token,
         expiresAt: new Date(now + DELIVERY_RETENTION_MS),
       });
-      return { state: 'claimed', token };
+      return { state: 'claimed', token, receivedAt };
     });
   }
   /** Applies `change` only while `token` owns an unfinished claim. */
@@ -355,7 +364,8 @@ export class FirestoreHookDeliveryStore implements HookDeliveryStore {
   }
   async release(source: string, id: string, token: string) {
     await this.ifOwned(source, id, token, (transaction, ref) =>
-      transaction.delete(ref),
+      // Claimable at once. The receipt time stays for the retry.
+      transaction.update(ref, { claimedAt: 0, token: '' }),
     );
   }
 }
@@ -579,13 +589,17 @@ export async function receiveHookEvent(
       );
     }
     token = claim.token;
+    // Without `occurredAt`, the event is as old as its first receipt, so a
+    // retry never looks newer than an agent's answer to the first attempt.
+    const effectiveAt =
+      hook.occurredAt ?? new Date(claim.receivedAt).toISOString();
     // Feedback on an artifact, whether or not anything is subscribed. A
     // failure is logged and never holds up delivery.
     if (hook.object !== undefined) {
       await deps
         .markFeedback?.(
           `hook:${name}:${hook.object}`,
-          new Date(Math.min(Date.parse(occurredAt), deps.now())).toISOString(),
+          new Date(Math.min(Date.parse(effectiveAt), deps.now())).toISOString(),
         )
         .catch((error: unknown) => {
           logger.structured(
@@ -604,7 +618,8 @@ export async function receiveHookEvent(
     const failures: unknown[] = [];
     // Every key is attempted: a source-wide watch that cannot take the event
     // must not keep it from the watch on its object.
-    for (const candidate of events) {
+    for (const unstamped of events) {
+      const candidate = { ...unstamped, occurredAt: effectiveAt };
       try {
         // The audience is checked again at delivery, so a watch made before
         // it was narrowed receives nothing. Removing such a watch is left to
