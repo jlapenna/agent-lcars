@@ -78,6 +78,30 @@ function opencode(script: string): SourceSession | undefined {
   return list('opencode')[0];
 }
 
+it('lists the sessions of an OpenCode that has not run since version 1', () => {
+  database(
+    '.local/share/opencode/opencode.db',
+    `CREATE TABLE session (id TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);
+     CREATE TABLE message (session_id TEXT, time_updated INTEGER);
+     CREATE TABLE session_message (session_id TEXT, seq INTEGER, time_updated INTEGER);
+     INSERT INTO session VALUES ('ses_1', '/work/repo', ${AT}, ${AT + 1000});
+     INSERT INTO message VALUES ('ses_1', ${AT + 5000});`,
+  ).close();
+  expect(list('opencode')).toMatchObject([
+    { sessionId: 'ses_1', changedAt: AT + 5000, cwds: ['/work/repo'] },
+  ]);
+});
+
+it('fails on an OpenCode layout it does not know', () => {
+  database(
+    '.local/share/opencode/opencode.db',
+    `CREATE TABLE session (id TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);
+     CREATE TABLE message (session_id TEXT, time_updated INTEGER);
+     CREATE TABLE session_v3 (id TEXT);`,
+  ).close();
+  expect(() => list('opencode')).toThrow();
+});
+
 it('exports an OpenCode session with the installed OpenCode', async () => {
   const contents = JSON.stringify(
     {
