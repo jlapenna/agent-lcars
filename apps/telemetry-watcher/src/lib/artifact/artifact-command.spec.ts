@@ -622,6 +622,7 @@ describe('lcars artifact CLI commands', () => {
     }
 
     const { transport, records } = memoryTransport();
+    const upsert = vi.spyOn(transport, 'upsert');
     const runRclone = vi.fn(async () => ({
       status: 0,
       stdout: '',
@@ -678,6 +679,10 @@ describe('lcars artifact CLI commands', () => {
     const stored = [...records.values()][0]!;
     expect(stored.totalFiles).toBe(35);
     expect(stored.files).toHaveLength(32);
+    // Garage subscribes nobody, so it must not move a watch.
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ watch: false }),
+    );
   });
 
   it('keeps positional files after boolean --watch on publish, warns on failed upsert, and rejects invalid --limit', async () => {
@@ -1365,6 +1370,63 @@ describe('one record per artifact', () => {
     );
     expect(input?.watchKey).toBe(`outline:doc:${docId}`);
     expect(watchKey).not.toHaveBeenCalled();
+  });
+
+  it('subscribes a publisher to the key the record already holds', async () => {
+    const { transport } = memoryTransport();
+    const watchKey = vi.fn(async () => ({ ok: true }));
+    const code = await executeArtifactCommand(
+      ['publish', 'outline', '--doc', docId, '--title', 'Spec', '--no-open'],
+      {
+        env: { OUTLINE_AGENT_API_KEY: 'ol_test' },
+        stdout: vi.fn(),
+        stderr: vi.fn(),
+        watchKey,
+        fetchImpl: async () =>
+          Response.json({
+            data: { id: docId, title: 'Spec', text: '', revision: 1 },
+          }),
+        transport: {
+          ...transport,
+          async upsert(input) {
+            const result = await transport.upsert(input);
+            return result.ok
+              ? {
+                  ...result,
+                  artifact: { ...result.artifact, watchKey: 'hook:reviews' },
+                }
+              : result;
+          },
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(watchKey).toHaveBeenCalledWith('hook:reviews');
+  });
+
+  it('registers a UUID link under its document without an Outline key', async () => {
+    const { transport, records } = memoryTransport();
+    const watchKey = vi.fn(async () => ({ ok: true }));
+    const code = await executeArtifactCommand(
+      [
+        'register',
+        `https://outline.lan.jlapenna.net/doc/${docId}?commentId=99999999-4444-5555-6666-777777777777`,
+        ...['--provider', 'outline', '--title', 'Spec', '--no-open'],
+      ],
+      {
+        // A run with no key, and no operator secret store to read one from.
+        env: { LCARS_RUN_ID: 'run-1' },
+        stdout: vi.fn(),
+        stderr: vi.fn(),
+        watchKey,
+        transport,
+      },
+    );
+    expect(code).toBe(0);
+    expect([...records.values()].map((record) => record.externalId)).toEqual([
+      docId,
+    ]);
+    expect(watchKey).toHaveBeenCalledWith(`outline:doc:${docId}`);
   });
 
   it('replaces after a handoff unless a human edited since the last agent write', async () => {

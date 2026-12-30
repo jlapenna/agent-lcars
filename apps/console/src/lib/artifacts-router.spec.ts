@@ -619,6 +619,31 @@ describe('artifacts router & store', () => {
     expect([...db.artifacts.keys()]).toEqual(['legacy']);
   });
 
+  it('keeps a shared hook watch needed by a record the sweep has not reached', async () => {
+    const hook = { watchKey: 'hook:x1c' };
+    const { db, store } = legacyStore(hook);
+    db.artifacts.set('sibling', {
+      ...db.artifacts.get('legacy'),
+      ...sampleInput({ ...hook, externalId: 'other-part' }),
+      id: 'sibling',
+    });
+    const watches = new MemoryAgentEventSubscriptionStore();
+    await watch(
+      watches,
+      'watch-a',
+      { type: 'session', host: 'pike', sessionId: 'a' },
+      'hook:x1c',
+    );
+    const ctx = {
+      ...sessionContext(new MemoryArtifactStore(), watches),
+      store,
+    };
+    await register(ctx, 'b', hook);
+    expect(watches.documents.has('watch-a')).toBe(true);
+    await register(ctx, 'b', { ...hook, externalId: 'other-part' });
+    expect(watches.documents.size).toBe(0);
+  });
+
   it('ends only the watch key the record already had', async () => {
     const store = new MemoryArtifactStore();
     const watches = new MemoryAgentEventSubscriptionStore();

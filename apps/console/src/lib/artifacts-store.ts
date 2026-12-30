@@ -61,7 +61,15 @@ export interface ArtifactStore {
   get(id: string, uri?: string): Promise<ArtifactRecord | undefined>;
   /** Artifacts `key` (see `usedBy`) worked on, newest first. */
   listUsedBy(key: string, limit?: number): Promise<ArtifactSummary[]>;
+  /** Records `holder` owns, including ones the §12 merge has not reached. */
+  listOwnedBy(holder: WatchHolder): Promise<OwnedArtifact[]>;
 }
+
+export type WatchHolder =
+  | { readonly kind: 'session'; readonly sessionId: string }
+  | { readonly kind: 'work'; readonly workId: string };
+
+export type OwnedArtifact = Pick<ArtifactRecord, 'id' | 'owner' | 'watchKey'>;
 
 /** A run may update (and read by id) a record of its own repository, or one
  * its owner already used. */
@@ -345,6 +353,16 @@ export class FirestoreArtifactStore implements ArtifactStore {
       limit,
     );
   }
+
+  async listOwnedBy(holder: WatchHolder): Promise<OwnedArtifact[]> {
+    // Legacy records have an owner but no `usedBy`.
+    const snap = await (
+      holder.kind === 'session'
+        ? this.collection().where('owner.sessionId', '==', holder.sessionId)
+        : this.collection().where('owner.workId', '==', holder.workId)
+    ).get();
+    return snap.docs.map((doc) => doc.data() as ArtifactRecord);
+  }
 }
 
 export class MemoryArtifactStore implements ArtifactStore {
@@ -381,6 +399,16 @@ export class MemoryArtifactStore implements ArtifactStore {
 
   async listUsedBy(key: string, limit?: number): Promise<ArtifactSummary[]> {
     return newestFirst(structuredClone(this.usedByRecords(key)), limit);
+  }
+
+  async listOwnedBy(holder: WatchHolder): Promise<OwnedArtifact[]> {
+    return structuredClone(
+      [...this.documents.values()].filter(({ owner }) =>
+        holder.kind === 'session'
+          ? owner.kind === 'session' && owner.sessionId === holder.sessionId
+          : owner.kind === 'work' && owner.workId === holder.workId,
+      ),
+    );
   }
 }
 

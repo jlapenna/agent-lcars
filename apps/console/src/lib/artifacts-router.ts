@@ -250,9 +250,10 @@ async function endOtherWatches(
         : `work:${target.workId}`;
     if (holder === current || !record.usedBy.includes(holder)) continue;
     // A key such as `hook:<name>` also serves the holder's other artifacts.
-    const held = await context.store.listUsedBy(
-      holder,
-      MAX_ARTIFACT_LIST_LIMIT,
+    const held = await context.store.listOwnedBy(
+      target.type === 'session'
+        ? { kind: 'session', sessionId: target.sessionId }
+        : { kind: 'work', workId: target.workId },
     );
     if (
       held.some(

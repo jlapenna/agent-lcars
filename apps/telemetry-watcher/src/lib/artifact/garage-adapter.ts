@@ -170,6 +170,8 @@ export async function publishGarage(
       totalFiles: allFiles.length,
       files: entries,
       source: 'cli',
+      // This publisher subscribes nobody, so it must not end another watch.
+      watch: false,
     });
     if (upserted.ok) {
       artifact = upserted.artifact;

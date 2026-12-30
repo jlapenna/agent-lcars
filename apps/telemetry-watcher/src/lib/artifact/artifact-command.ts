@@ -18,6 +18,7 @@ import {
 import { type GarageAdapterDeps, publishGarage } from './garage-adapter';
 import {
   fetchOutlineFeedback,
+  outlineDocumentUuid,
   publishOutline,
   resolveOutlineApiKey,
   resolveOutlineDocId,
@@ -210,6 +211,8 @@ async function outlineDocumentId(
   deps: ArtifactCommandDeps,
   target: string,
 ): Promise<string | undefined> {
+  const uuid = outlineDocumentUuid(target);
+  if (uuid) return uuid;
   try {
     return await resolveOutlineDocId(
       (deps.env['OUTLINE_URL'] ?? 'https://outline.lan.jlapenna.net').replace(

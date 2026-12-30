@@ -50,7 +50,12 @@ export function fakeFirestore() {
           [...docs].filter(([, data]) =>
             op === 'array-contains'
               ? (data[field] as string[] | undefined)?.includes(value)
-              : data[field] === value,
+              : field
+                  .split('.')
+                  .reduce<unknown>(
+                    (node, part) => (node as Data | undefined)?.[part],
+                    data,
+                  ) === value,
           );
         return {
           get: async () => {
