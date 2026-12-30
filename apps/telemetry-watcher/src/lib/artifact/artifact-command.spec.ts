@@ -349,6 +349,56 @@ describe('lcars artifact CLI commands', () => {
     expect(record?.remoteRevision).toBeUndefined();
   });
 
+  it('refuses --replace on a human edit made after a registration with --revision', async () => {
+    const id = '11111111-2222-4333-8444-555555555555';
+    const { transport } = memoryTransport();
+    const fetchMock = vi.fn(async (_url: string | URL) =>
+      Response.json({
+        data: { id, title: 'Spec', text: 'Human edited text', revision: 8 },
+      }),
+    );
+    const errors: string[] = [];
+    const out: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: { OUTLINE_AGENT_API_KEY: 'test-key' },
+      stdout: (line) => out.push(line),
+      stderr: (line) => errors.push(line),
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      transport,
+    };
+
+    expect(
+      await executeArtifactCommand(
+        [
+          'register',
+          `lcars://artifact/outline/${id}`,
+          ...['--title', 'Spec', '--provider', 'outline'],
+          ...['--revision', '7', '--no-watch', '--no-open'],
+        ],
+        deps,
+      ),
+    ).toBe(0);
+    expect(
+      await executeArtifactCommand(
+        ['publish', 'outline', '--doc', id, '--replace', '--summary', 'New'],
+        deps,
+      ),
+    ).toBe(1);
+    expect(errors.join('\n')).toMatch(/human edit conflict/i);
+    out.length = 0;
+    expect(await executeArtifactCommand(['feedback', id, '--json'], deps)).toBe(
+      0,
+    );
+    expect(JSON.parse(out.join('\n'))).toMatchObject({
+      conflictWithLocal: true,
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).endsWith('/documents.update'),
+      ),
+    ).toEqual([]);
+  });
+
   it('routes .pdf attachments through share-viewer with a download fallback link', async () => {
     const dir = makeTempDir();
     const pdfPath = path.join(dir, 'report.pdf');
@@ -1357,6 +1407,17 @@ describe('one record per artifact', () => {
     );
     expect(info).toEqual([{ id: 'spec-abc123' }]);
     expect(watchKey).toHaveBeenCalledWith(`outline:doc:${docId}`);
+  });
+
+  it('sends --revision as remoteRevision', async () => {
+    const { input } = await register([
+      '--provider',
+      'x1c',
+      '--revision',
+      '7',
+      '--no-watch',
+    ]);
+    expect(input?.remoteRevision).toBe('7');
   });
 
   it.each([

@@ -428,18 +428,27 @@ function newestFirst(
     .slice(0, clampLimit(limit));
 }
 
-/** A publish that creates the artifact or changes its content. A publish of
- * an existing record that sends no hash or revision shows no new version. */
+/** A publish that creates the artifact or changes its content, or a register
+ * that changes a stored revision. A write that sends no hash or revision shows
+ * no new version, and neither does a passive capture. */
 function publishedNewVersion(
   input: ArtifactUpsertInput,
   existing: ArtifactRecord | undefined,
 ): boolean {
-  if (input.source !== 'cli') return false;
-  const { contentSha256, remoteRevision } = input;
-  if (existing === undefined) return true;
+  const { source, contentSha256, remoteRevision } = input;
+  if (source === 'hook-passive') return false;
+  if (existing === undefined) return source === 'cli';
+  // The CLI's `--revision` is a string; an adapter's revision may be a number.
+  const revisionDiffers =
+    remoteRevision !== undefined &&
+    String(remoteRevision) !== String(existing.remoteRevision);
+  // A register's first revision is only recorded.
+  if (source === 'register') {
+    return existing.remoteRevision !== undefined && revisionDiffers;
+  }
   return (
     (contentSha256 !== undefined && contentSha256 !== existing.contentSha256) ||
-    (remoteRevision !== undefined && remoteRevision !== existing.remoteRevision)
+    revisionDiffers
   );
 }
 

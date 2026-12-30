@@ -925,6 +925,36 @@ describe('artifacts router & store', () => {
     expect(await fresh()).toBe(false);
   });
 
+  it.each([
+    ['a changed revision', 'register', '1', '2', false],
+    ['the same revision', 'register', '1', '1', true],
+    ["an adapter's number sent again as text", 'register', 1, '1', true],
+    ['no revision', 'register', '1', undefined, true],
+    ['the first revision', 'register', undefined, '1', true],
+    ['a passive capture', 'hook-passive', '1', '2', true],
+  ] as const)(
+    'leaves feedback new or not after a registration with %s',
+    async (_name, source, stored, sent, stillNew) => {
+      const store = new MemoryArtifactStore();
+      const write = (overrides: Partial<ArtifactUpsertInput>, minute: number) =>
+        store.upsert({
+          input: sampleInput({ contentSha256: undefined, ...overrides }),
+          owner: { kind: 'session', host: 'pike', sessionId: 'a' },
+          now: new Date(NOW.getTime() + minute * 60_000),
+        });
+      await write({ source: 'register', remoteRevision: stored }, 0);
+      await store.markActivity(
+        DOC_KEY,
+        'feedbackAt',
+        new Date(NOW.getTime() + 60_000).toISOString(),
+      );
+      await write({ source, remoteRevision: sent }, 2);
+      expect(
+        hasNewFeedback((await store.get(artifactRecordId(URI))) ?? {}),
+      ).toBe(stillNew);
+    },
+  );
+
   it('counts no new version for a publish of an existing record that sends none', async () => {
     const store = new MemoryArtifactStore();
     const publish = (source: 'cli' | 'register') =>
