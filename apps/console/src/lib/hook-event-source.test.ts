@@ -720,6 +720,30 @@ describe('artifact feedback marks', () => {
     );
   });
 
+  it('caps a fast publisher clock at the first receipt on a retry', async () => {
+    const f = fixture();
+    let now = NOW;
+    const markFeedback = vi.fn(async () => undefined);
+    const deps = { ...f.deps, markFeedback, now: () => now };
+    vi.mocked(f.deps.route).mockRejectedValueOnce(new Error('down'));
+    const body = {
+      ...event,
+      occurredAt: new Date(NOW + 120_000).toISOString(),
+    };
+    expect((await receiveHookEvent(post(body), 'bambu', deps)).status).toBe(
+      503,
+    );
+    now += 60_000;
+    expect(
+      (await receiveHookEvent(post(body, { at: now }), 'bambu', deps)).status,
+    ).toBe(200);
+    const first = new Date(NOW).toISOString();
+    expect(markFeedback.mock.calls).toEqual([
+      ['hook:bambu:job-7', first],
+      ['hook:bambu:job-7', first],
+    ]);
+  });
+
   it('keeps the receipt time in the claim across release and expiry', async () => {
     const docs = new Map<string, Record<string, unknown>>();
     const firestore = {

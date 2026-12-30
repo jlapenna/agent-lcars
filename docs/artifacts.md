@@ -824,8 +824,9 @@ key (`hook:<name>:<object>`). Every other record, including an Outline
 document LCARS has seen to be someone else's, is `not-reported`. The record
 keeps two times, neither returned by the API: the latest human feedback and the
 latest agent activity. Feedback is `new` while the first is later than the
-second. Each only moves forward, by event time (never later than the Console's
-clock), so a late or repeated event never brings back an older state. No
+second. Each only moves forward, by event time (never later than when the
+Console first received the event, even for a publisher whose clock is ahead), so
+a late or repeated event never brings back an older state. No
 comment is counted and no content is stored.
 
 - **Sets it:** an Outline source report with outcome `accepted`, or a hook event

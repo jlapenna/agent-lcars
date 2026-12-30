@@ -56,6 +56,7 @@ export async function queueOutlineEvent(
   publish: (job: OutlineSourceJob) => Promise<void> = publishOutlineSourceJob,
 ): Promise<void> {
   await store.saveNotice(notice);
+  await store.receivedAt(notice.deliveryId);
   await publish({ type: 'outline-event', notice });
 }
 
@@ -100,7 +101,10 @@ async function markArtifacts(
       `outline:doc:${notice.documentId}`,
       outcome === 'accepted' ? 'feedbackAt' : 'repliedAt',
       new Date(
-        Math.min(Date.parse(notice.occurredAt), Date.now()),
+        Math.min(
+          Date.parse(notice.occurredAt),
+          await deps.store.receivedAt(notice.deliveryId),
+        ),
       ).toISOString(),
     );
   } catch (error) {

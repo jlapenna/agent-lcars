@@ -599,7 +599,10 @@ export async function receiveHookEvent(
       await deps
         .markFeedback?.(
           `hook:${name}:${hook.object}`,
-          new Date(Math.min(Date.parse(effectiveAt), deps.now())).toISOString(),
+          // Capped at the first receipt, not at this attempt's clock.
+          new Date(
+            Math.min(Date.parse(effectiveAt), claim.receivedAt),
+          ).toISOString(),
         )
         .catch((error: unknown) => {
           logger.structured(

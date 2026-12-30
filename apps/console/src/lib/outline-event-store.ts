@@ -23,6 +23,9 @@ export interface OutlineDeliveryReceipt {
 export interface OutlineEventStore {
   saveNotice(notice: OutlineEventNotice): Promise<void>;
   notice(id: string): Promise<OutlineEventNotice | undefined>;
+  /** When the notice was first received: records now on the first call and
+   * returns that time on every later one. */
+  receivedAt(noticeId: string): Promise<number>;
   wasRouted(noticeId: string): Promise<boolean>;
   markRouted(noticeId: string): Promise<void>;
   observe(documentId: string, agentCreated: boolean): Promise<void>;
@@ -54,9 +57,22 @@ export class FirestoreOutlineEventStore implements OutlineEventStore {
     const {
       expiresAt: _expiry,
       routed: _routed,
+      receivedAt: _receivedAt,
       ...notice
     } = result.data() ?? {};
     return notice as OutlineEventNotice;
+  }
+  async receivedAt(noticeId: string) {
+    const ref = this.firestore()
+      .collection('outlineAgentNotices')
+      .doc(noticeId);
+    return this.firestore().runTransaction(async (transaction) => {
+      const existing = (await transaction.get(ref)).data()?.receivedAt;
+      if (typeof existing === 'number') return existing;
+      const now = Date.now();
+      transaction.set(ref, { receivedAt: now }, { merge: true });
+      return now;
+    });
   }
   async wasRouted(noticeId: string) {
     const result = await this.firestore()
