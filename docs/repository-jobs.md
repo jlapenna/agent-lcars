@@ -148,7 +148,10 @@ workflow script, recipe or harness selector.
 The scheduler requires the usual Jobs and profile permissions and at least
 one authorized member. The reservation records the authorized members.
 Before creating Work, intersect them with current grants and use the
-orchestrator's queue snapshot. Prefer a provider outside cooldown with a free
+orchestrator's queue snapshot. Prefer agents that operators have enabled.
+If all are off, the selected agent waits for the operator as usual. The claim
+gate still applies if settings are unavailable. Among enabled providers,
+prefer a provider outside cooldown with a free
 claim, then one outside cooldown with a full lane. Within a tier prefer the
 fewest live claims plus waiting runs, breaking ties in table order. OpenCode
 shares capacity with Pi. If all members are cooling down, queue on the one
