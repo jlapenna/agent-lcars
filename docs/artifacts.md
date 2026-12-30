@@ -78,7 +78,7 @@ owning session or Work item to iterate in place.
 | **4. Private object storage**              | Garage S3 (`s3.lan.jlapenna.net`, `lcars-job-artifacts` / `eval-history`)                                                           | Non-interactive machine archives, raw evaluation traces, or datasets not meant for direct human annotation                                                                          | Immutable storage (`repo-eval-history`, the eval-archive CLI, for `eval-history`; `rclone copy --immutable` for `lcars-job-artifacts`); human takeaways publish separately to Outline linking the Garage URI |
 | **5. Public files**                        | `https://pub.jlapenna.net/<name>/`, Garage bucket `public-artifacts`                                                                | Only when the operator asks for that item to be public. Anyone on the internet can read it without a login                                                                          | None; discuss a draft in Outline first                                                                                                                                                                       |
 
-`share-viewer` (and the `share-media` agent skill in `jlapenna/homegit`) is
+`share-viewer` (and the `lcars-artifacts` agent skill in `jlapenna/homegit`) is
 **not** a competing destination beside Outline — `share-viewer` is the
 attachment viewing and spatial-commenting layer on Outline's origin when
 neither Outline's prose editor nor a dedicated domain editor handles the format

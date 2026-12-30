@@ -214,7 +214,7 @@ export function codexCentralAuthObject(): string {
 }
 
 /**
- * Base URL the share-media skill's files are served from. Files land at
+ * Base URL the retired share-media skill's files are served from. Files land at
  * `~/share/<conversation-id>/<filename>` on the originating host and are
  * served under `<base>/<host>/...` (LAN/Tailscale-only, behind Authelia).
  *
