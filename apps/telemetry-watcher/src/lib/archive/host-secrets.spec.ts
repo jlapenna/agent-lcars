@@ -110,8 +110,11 @@ it("removes the secrets OpenClaw's services load", () => {
     '.openclaw/gateway.systemd.env',
     'LITELLM_API_KEY=gateway-key\nOPENCLAW_LOG_LEVEL=information\n',
   );
-  write('.openclaw/node.systemd.env', 'NODE_TOKEN=node-token\n');
-  expect(load().sort()).toEqual(['gateway-key', 'node-token']);
+  write('.openclaw/node.systemd.env', 'NODE_TOKEN=node-token#rest\n');
+  expect(load()).toEqual(
+    expect.arrayContaining(['gateway-key', 'node-token#rest']),
+  );
+  expect(load()).not.toContain('information');
 });
 
 it('judges a setting by its name and the names above it', () => {

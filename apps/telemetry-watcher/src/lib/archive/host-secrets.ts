@@ -145,6 +145,14 @@ const dotenvSecrets = (contents: string) =>
     value ? namedSecret(name, value) : [],
   );
 
+/** systemd keeps a `#` and what follows it, which `.env` files drop. */
+const unitEnvironmentSecrets = (contents: string) => [
+  ...dotenvSecrets(contents),
+  ...[...contents.matchAll(/^\s*(\w+)=(.*\S)/gmu)].flatMap(
+    ([, name = '', value = '']) => namedSecret(name, value),
+  ),
+];
+
 /** Secrets written into an agent's settings, rather than named there and kept
  * elsewhere. `resolve` replaces a setting before it is judged. */
 const configuredSecrets = (
@@ -263,13 +271,9 @@ export function loadHostSecrets(
       openCodeSecrets(path.dirname(file), home),
     ]),
     [path.join(home, '.config/gh/hosts.yml'), ghTokens],
-    // The last two are what its systemd units load.
-    ...['.env', 'gateway.systemd.env', 'node.systemd.env'].map(
-      (name): [string, typeof dotenvSecrets] => [
-        path.join(openclaw, name),
-        dotenvSecrets,
-      ],
-    ),
+    [path.join(openclaw, '.env'), dotenvSecrets],
+    [path.join(openclaw, 'gateway.systemd.env'), unitEnvironmentSecrets],
+    [path.join(openclaw, 'node.systemd.env'), unitEnvironmentSecrets],
     [path.join(openclaw, 'openclaw.json'), configuredSecrets],
     [path.join(openclaw, 'credentials/browser-extension-relay.secret'), signIn],
   ];
