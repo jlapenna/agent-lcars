@@ -80,6 +80,12 @@ describe('built-in jobs', () => {
     },
   );
 
+  it('replaces the built-in provider and its inherited list with a pool', () => {
+    const { job } = use('ci-times', { execution: { agent: { pool: 'any' } } });
+    expect(job.execution).toMatchObject({ agent: { pool: 'any' } });
+    expect(job.execution).not.toHaveProperty('fallbackHarnesses');
+  });
+
   it('applies parameters and overrides and keeps the rest', () => {
     const base = use('ci-times');
     const changed = use('ci-times', {
@@ -127,6 +133,7 @@ describe('built-in jobs', () => {
   );
 
   it.each([
+    { agent: { pool: 'any' }, fallbackAgents: [] },
     { agent: 'planner', fallbackAgents: [] },
     { harness: 'planner' },
     { agent: 'claude', fallbackAgents: ['claude'] },

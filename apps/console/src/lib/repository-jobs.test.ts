@@ -2162,6 +2162,122 @@ describe('named agent jobs', () => {
       f.jobs.admit(f.id, 'once', 'user:joe', 'manual', definition.digest);
     return { ...f, manifest, admit, entry };
   }
+  function pooled(pool: 'proprietary' | 'any') {
+    const f = prepare();
+    const definition = parseJobDefinition(
+      'octo/repo',
+      'a'.repeat(40),
+      'audit',
+      stringify({
+        ...f.manifest,
+        execution: { ...f.manifest.execution, agent: { pool } },
+      }),
+      'Plan {{ scope }}',
+    );
+    f.store.jobs.get(f.id)!.definition = definition;
+    const admit = () =>
+      f.jobs.admit(f.id, 'once', 'user:joe', 'manual', definition.digest);
+    return { ...f, definition, admit };
+  }
+
+  it.each([
+    ['proprietary', ['claude', 'codex', 'agy']],
+    ['any', ['claude', 'codex', 'agy', 'opencode']],
+  ] as const)(
+    'selects and pins exactly the %s coding agents',
+    async (pool, members) => {
+      const f = pooled(pool);
+      f.jobs.deps.agentDispatch = async () => ({ off: ['claude'] });
+      const occurrence = await f.admit();
+      expect(jobOccurrenceSchema.parse(occurrence).poolMembers).toEqual(
+        members,
+      );
+      expect(occurrence.agentPin).toBeUndefined();
+      const [run] = await f.native.listRuns({ workId: occurrence.workId });
+      expect(run?.pipeline).toBe('codex');
+      expect(run?.providerFallback?.allowedPipelines).toEqual([
+        ...members.slice(2),
+        'claude',
+      ]);
+      expect((await f.admit()).workId).toBe(occurrence.workId);
+      expect(
+        await f.native.listRuns({ workId: occurrence.workId }),
+      ).toHaveLength(1);
+    },
+  );
+
+  it('keeps a provider-limit retry inside the pool and the same Work', async () => {
+    const f = pooled('proprietary');
+    const orchestrator = new Orchestrator(
+      f.native,
+      { now: () => f.jobs.deps.now().toISOString() },
+      {
+        pipelines: ['claude', 'codex', 'agy', 'opencode', 'pi'],
+        allowedPipelines: (_task, run) =>
+          run.providerFallback?.allowedPipelines ?? [],
+      },
+    );
+    f.jobs.deps.runtime.orchestrator = orchestrator;
+    const occurrence = await f.admit();
+    const task = { workId: occurrence.workId };
+    const first = await f.native.readActiveRun(task);
+    expect(first?.pipeline).toBe('claude');
+    await orchestrator.report(first!.runId, {
+      ok: false,
+      summary: 'provider-limit',
+    });
+    const second = await f.native.readActiveRun(task);
+    expect(second).toMatchObject({
+      pipeline: 'codex',
+      params: { jobOccurrence: occurrence.id },
+    });
+    await orchestrator.report(second!.runId, {
+      ok: false,
+      summary: 'agent-failed',
+    });
+    expect(await f.native.listRuns(task)).toHaveLength(2);
+  });
+
+  it('refuses a pool with no authorized member and never adds a grant after reservation', async () => {
+    const f = pooled('proprietary');
+    f.jobs.deps.granted = (_principal, _repo, pipeline) =>
+      pipeline === 'pi' || pipeline === 'opencode';
+    await expect(f.admit()).rejects.toThrow(/not authorized/);
+    expect(f.store.occurrences.size).toBe(0);
+    f.jobs.deps.granted = (_principal, _repo, pipeline) => pipeline !== 'agy';
+    vi.spyOn(f.native, 'readQueueAdmissionStatus').mockRejectedValueOnce(
+      new Error('unavailable'),
+    );
+    await expect(f.admit()).rejects.toThrow('unavailable');
+    const [saved] = f.store.occurrences.values();
+    expect(saved?.poolMembers).toEqual(['claude', 'codex']);
+    f.jobs.deps.granted = (_principal, _repo, pipeline) => pipeline === 'agy';
+    await expect(f.jobs.mint(saved!)).rejects.toThrow(/No authorized agent/);
+    f.jobs.deps.granted = (_principal, _repo, pipeline) =>
+      pipeline !== 'claude';
+    await f.jobs.mint(saved!);
+    const [run] = await f.native.listRuns({ workId: saved!.workId });
+    expect(run?.pipeline).toBe('codex');
+    expect(run?.providerFallback).toBeUndefined();
+  });
+
+  it.each(['any', 'proprietary'])(
+    'keeps the scalar %s as a custom name',
+    async (name) => {
+      vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
+      vi.stubEnv(
+        'AGENT_LCARS_WATCHED_REPOS',
+        '[{"owner":"octo","name":"repo"}]',
+      );
+      try {
+        const f = prepare(name);
+        expect((await f.admit()).agentPin?.pipeline).toBe('claw-default');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it('runs fixed agents through native coding jobs and rejects ambiguous selections', async () => {
     const f = prepare('claude');
     const occurrence = await f.admit();
@@ -2197,6 +2313,11 @@ describe('named agent jobs', () => {
   });
 
   it.each([
+    { agent: { pool: 'any' }, fallbackAgents: [] },
+    { agent: { pool: 'proprietary' }, harness: 'claude' },
+    { agent: { pool: 'any' }, workflow: './workflow.js' },
+    { agent: { pool: 'local' } },
+    { agent: { pool: 'any', extra: 'pi' } },
     { agent: 'planner', fallbackAgents: [] },
     { agent: 'planner', fallbackAgents: ['claude'] },
     { agent: 'codex', fallbackAgents: ['planner'] },

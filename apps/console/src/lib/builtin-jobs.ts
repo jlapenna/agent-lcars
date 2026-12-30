@@ -5,6 +5,8 @@ import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
+import { jobPoolTarget } from './job-agent-pool';
+
 /** The jobs LCARS ships (docs/repository-jobs.md#built-in-jobs). The Console
  * runs from its own directory; tests may run from the workspace root. */
 function directory(): string {
@@ -39,6 +41,7 @@ const useSchema = z.strictObject({
   triggers: z.unknown().optional(),
   execution: z
     .union([
+      overrides.extend({ agent: jobPoolTarget }),
       overrides.extend({
         agent: pipeline.optional(),
         fallbackAgents: z.array(pipeline).optional(),
@@ -102,9 +105,11 @@ export function expandBuiltinJob(
       );
     return parameter;
   });
-  const fallbackAgents = base.execution.fallbackAgents?.filter(
-    (agent) => agent !== use.execution?.agent,
-  );
+  const { fallbackAgents: inherited, ...execution } = base.execution;
+  const fallbackAgents =
+    typeof use.execution?.agent === 'object'
+      ? undefined
+      : inherited?.filter((agent) => agent !== use.execution?.agent);
   return {
     name: use.uses,
     manifest: text,
@@ -116,7 +121,7 @@ export function expandBuiltinJob(
         : { description: use.description }),
       ...(use.triggers === undefined ? {} : { triggers: use.triggers }),
       execution: {
-        ...base.execution,
+        ...execution,
         ...(fallbackAgents ? { fallbackAgents } : {}),
         ...use.execution,
       },

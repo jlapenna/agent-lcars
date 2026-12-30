@@ -22,6 +22,7 @@ import {
   pinnedTarget,
   resolveAgentTarget,
 } from './agent-target';
+import { jobAgentPools, selectJobProviders } from './job-agent-pool';
 import type { JobSecrets } from './job-secrets';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import { agentKey, REMOVED } from './repository-agent-definition';
@@ -29,7 +30,9 @@ import type { AgentStore } from './repository-agent-store';
 import { repositoryAgentStore } from './repository-agents-runtime';
 import {
   authorizeJob,
+  isCustomAgentExecution,
   isHarnessJobExecution,
+  isPoolExecution,
   type JobDefinition,
   jobDigest,
   jobDueAt,
@@ -68,6 +71,7 @@ export interface RepositoryJobsDeps {
   /** The principal automatic activation is attributed to; undefined
    * disables automatic activation. Schedule admission re-checks its grant. */
   automationPrincipal?: () => string | undefined;
+  agentDispatch?: () => Promise<{ off: readonly string[] } | undefined>;
   now: () => Date;
   secrets?: Pick<JobSecrets, 'pin' | 'authorize' | 'refused'> &
     Partial<Pick<JobSecrets, 'readSet'>>;
@@ -88,7 +92,9 @@ function occurrenceComparison(
     parameters,
     ...(isHarnessJobExecution(definition.job.execution)
       ? [definition.job.execution.harness]
-      : []),
+      : isPoolExecution(definition.job.execution)
+        ? [definition.job.execution.agent]
+        : []),
     ...(profile.providerAuth ? [profile.providerAuth] : []),
     ...(profile.providerModel ? [profile.providerModel] : []),
     ...(profile.credentialSet || profile.gitIdentity
@@ -155,18 +161,37 @@ export class RepositoryJobs {
     return (this.deps.agentGrant ?? grantForPrincipal)(principal);
   }
 
+  private poolMembers(definition: JobDefinition, principal: string) {
+    const { execution } = definition.job;
+    if (!isPoolExecution(execution)) return undefined;
+    return jobAgentPools[execution.agent.pool].filter((pipeline) =>
+      this.deps.granted(principal, definition.repository, pipeline),
+    );
+  }
+
   authorize(
     definition: JobDefinition,
     principal: string,
     profileName = definition.job.execution.profile,
   ): JobProfile {
-    const pipeline = isHarnessJobExecution(definition.job.execution)
-      ? definition.job.execution.harness
-      : 'goose';
-    if (!this.deps.granted(principal, definition.repository, pipeline))
+    const { execution } = definition.job;
+    const members = this.poolMembers(definition, principal);
+    if (members) {
+      if (
+        !members.length ||
+        (definition.job.followUp && !members.includes('codex'))
+      )
+        throw new Error('Job pool not authorized');
+    } else if (
+      !this.deps.granted(
+        principal,
+        definition.repository,
+        isHarnessJobExecution(execution) ? execution.harness : 'goose',
+      )
+    )
       throw new Error('Goose operator grant required');
     if (
-      'agent' in definition.job.execution &&
+      isCustomAgentExecution(execution) &&
       (profileName !== 'repository' ||
         !this.agentGrant(principal)?.scopes.includes('work.claw.admit'))
     )
@@ -191,7 +216,7 @@ export class RepositoryJobs {
       profileName,
     );
     if (
-      isHarnessJobExecution(definition.job.execution) &&
+      (isHarnessJobExecution(execution) || isPoolExecution(execution)) &&
       (profile.providerAuth !== undefined || profile.resultFile !== undefined)
     )
       throw new Error('Harness jobs cannot use recipe-only profile options');
@@ -368,17 +393,16 @@ export class RepositoryJobs {
         )
           throw new Error('Schedule occurrence not eligible');
         const execution = job.definition.job.execution;
-        const target =
-          'agent' in execution
-            ? await resolveAgentTarget(
-                job.repository,
-                execution.agent,
-                this.agentGrant(principal),
-                this.deps.agents,
-              )
-            : undefined;
+        const target = isCustomAgentExecution(execution)
+          ? await resolveAgentTarget(
+              job.repository,
+              execution.agent,
+              this.agentGrant(principal),
+              this.deps.agents,
+            )
+          : undefined;
         if (
-          'agent' in execution &&
+          isCustomAgentExecution(execution) &&
           (!target ||
             !this.deps.granted(principal, job.repository, target.pipeline))
         )
@@ -396,7 +420,9 @@ export class RepositoryJobs {
               target.pipeline,
             ])
           : baseComparison;
+        const poolMembers = this.poolMembers(job.definition, principal);
         const occurrence: JobOccurrence = {
+          ...(poolMembers ? { poolMembers } : {}),
           ...(target ? { agentPin: agentPin(target) } : {}),
           id: occurrenceId,
           jobId: id,
@@ -522,16 +548,15 @@ export class RepositoryJobs {
       throw new Error('Credential snapshot missing');
     const execution = occurrence.definition.job.execution;
     const repository = occurrence.definition.repository;
-    const entry =
-      'agent' in execution
-        ? await (this.deps.agents ?? repositoryAgentStore()).read(
-            agentKey(repository, execution.agent),
-          )
-        : undefined;
+    const entry = isCustomAgentExecution(execution)
+      ? await (this.deps.agents ?? repositoryAgentStore()).read(
+          agentKey(repository, execution.agent),
+        )
+      : undefined;
     // An authoritative removal or replacement invalidates the reservation
     // even if the new definition is no longer visible to the old principal.
     if (
-      'agent' in execution &&
+      isCustomAgentExecution(execution) &&
       (entry?.error === REMOVED ||
         (entry?.definition &&
           entry.definition.digest !== occurrence.agentPin?.digest))
@@ -559,7 +584,7 @@ export class RepositoryJobs {
         previous?.artifact?.baseline ?? null,
         artifactInstructions,
       );
-      if ('agent' in execution) {
+      if (isCustomAgentExecution(execution)) {
         const available = authorizedAgentTarget(
           repository,
           execution.agent,
@@ -598,9 +623,20 @@ export class RepositoryJobs {
         await this.deps.runtime.drain();
         return;
       }
-      const allowedPipelines = execution.fallbackHarnesses?.filter(
+      const { harness, fallbackHarnesses } = isPoolExecution(execution)
+        ? await selectJobProviders(
+            this.deps.runtime.store,
+            (
+              this.poolMembers(occurrence.definition, occurrence.principal) ??
+              []
+            ).filter((pipeline) => occurrence.poolMembers?.includes(pipeline)),
+            this.deps.now().toISOString(),
+            (await this.deps.agentDispatch?.())?.off,
+          )
+        : execution;
+      const allowedPipelines = fallbackHarnesses?.filter(
         (candidate) =>
-          candidate !== execution.harness &&
+          candidate !== harness &&
           this.deps.granted(
             occurrence.principal,
             occurrence.definition.repository,
@@ -610,7 +646,7 @@ export class RepositoryJobs {
       const result = await this.deps.runtime.orchestrator.request({
         taskId: { workId: occurrence.workId },
         requestId: occurrence.id,
-        pipeline: execution.harness,
+        pipeline: harness,
         priority,
         ...(allowedPipelines && allowedPipelines.length > 0
           ? {
@@ -625,14 +661,16 @@ export class RepositoryJobs {
           jobOccurrence: occurrence.id,
           ...(occurrence.trigger === 'schedule' &&
           occurrence.definition.name === 'hindsight-dream' &&
-          execution.harness === 'opencode'
+          harness === 'opencode'
             ? { scheduledDream: 'true' }
             : {}),
           maxAttempts: String(execution.maxAttempts),
           timeoutMinutes: String(parseInt(execution.timeout, 10)),
           ...(profile.crossRepo === true ? { crossRepo: 'true' } : {}),
           ...(profile.credentialSet ? { jobSecrets: 'true' } : {}),
-          ...(execution.workflow ? { jobWorkflow: 'true' } : {}),
+          ...('workflow' in execution && execution.workflow
+            ? { jobWorkflow: 'true' }
+            : {}),
         },
         work: {
           origin: {
@@ -642,10 +680,10 @@ export class RepositoryJobs {
           spec: {
             title: `${occurrence.definition.name} · ${occurrence.definition.repository}`,
             description,
-            pipeline: execution.harness,
+            pipeline: harness,
             priority,
-            ...(execution.fallbackHarnesses?.length
-              ? { fallbackPipelines: execution.fallbackHarnesses }
+            ...(fallbackHarnesses?.length
+              ? { fallbackPipelines: fallbackHarnesses }
               : {}),
             ...(occurrence.definition.job.result.contract === 'report-v1'
               ? { deliverable: 'report' }

@@ -5,6 +5,7 @@ import { FirestoreStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { workflowViewSchema } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 import { afterEach, expect, it, vi } from 'vitest';
+import { parse, stringify } from 'yaml';
 
 import { jobKey, parseJobDefinition } from './repository-job-definition';
 import { validateJobResult } from './repository-job-result';
@@ -300,6 +301,31 @@ it('pins all four domains in the weekly spec drift job', () => {
   });
   expect(job.result.contract).toBe('report-v1');
 });
+it('allows only the proprietary pool for the scheduled documentation audit', () => {
+  function select(pool: string) {
+    const manifest = parse(auditManifest);
+    const {
+      agent: _agent,
+      harness: _harness,
+      fallbackAgents: _fallbackAgents,
+      fallbackHarnesses: _fallbackHarnesses,
+      ...execution
+    } = manifest.execution;
+    manifest.execution = { ...execution, agent: { pool } };
+    return parseJobDefinition(
+      repository,
+      'b'.repeat(40),
+      'spec-drift',
+      stringify(manifest),
+      inventory,
+    );
+  }
+  expect(select('proprietary').job.execution).toMatchObject({
+    agent: { pool: 'proprietary' },
+  });
+  expect(() => select('any')).toThrow(/not authorized/u);
+});
+
 it('refuses a scheduled audit outside the approved binding', () => {
   for (const [repo, job] of [
     ['other/repo', 'spec-drift'],
