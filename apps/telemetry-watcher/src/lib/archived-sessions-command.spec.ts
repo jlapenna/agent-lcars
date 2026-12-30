@@ -29,7 +29,7 @@ const file = (text: string, bytes = text.length) =>
 const run = (
   verb: 'show' | 'delete',
   args: string[],
-  token = async () => 'token',
+  token: (signal?: AbortSignal) => Promise<string> = async () => 'token',
 ) =>
   executeArchivedSessionsCommand(verb, args, {
     origin: 'https://lcars.test',
@@ -122,6 +122,25 @@ describe('lcars session show, asking for the latest', () => {
     expect(polls).toBe(2);
     expect(printed).toBe('main');
     expect(errors.at(-1)).toContain('may be out of date');
+  });
+
+  it('gives up on a stalled sign-in after the same minute', async () => {
+    const minute = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValueOnce(minute.signal);
+    answers[FILES] = listed('old');
+    let calls = 0;
+    const token = async (signal?: AbortSignal) => {
+      if ((calls += 1) > 1) return 'token';
+      minute.abort();
+      signal?.throwIfAborted();
+      return new Promise<string>(() => undefined);
+    };
+    expect(await run('show', ['s1'], token)).toBe(0);
+    timeout.mockRestore();
+    expect(printed).toBe('main');
+    expect(requests).not.toContain(`POST ${TRANSCRIPT}`);
   });
 
   it('shows the old copy when the host does not answer', async () => {

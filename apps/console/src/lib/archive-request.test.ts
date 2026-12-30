@@ -51,6 +51,15 @@ describe('requestTranscript', () => {
     expect(await ask({})).toEqual({ host: 'laforge' });
   });
 
+  it('does not say it asked when the last request was answered', async () => {
+    await ask({}, 'answered');
+    const uploadedAt = '2027-01-01T09:59:00.000Z';
+    expect(
+      await ask({ transcriptArchive: available(uploadedAt) }, 'answered'),
+    ).toEqual({ uploadedAt });
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
   it.each([
     [
       'is archived already',

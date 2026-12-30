@@ -12,8 +12,8 @@ import { defaultAgentEventPublisher } from './agent-event-routing';
 import { readSessionDoc } from './work-sessions';
 
 const REPEAT_MS = 60_000;
-/** When each session was last asked for by this instance. */
-const askedAt = new Map<string, number>();
+/** When this instance last asked for each session, and the copy it had then. */
+const lastAsked = new Map<string, { at: number; uploadedAt?: string }>();
 
 export interface TranscriptRequest {
   /** The host asked, absent when there is nothing newer to ask for. */
@@ -48,16 +48,20 @@ export async function requestTranscript(
       Date.parse(session.lastActivityAt) <= Date.parse(archive.uploadedAt))
   )
     return { ...present };
-  for (const [id, at] of askedAt) if (now - at >= REPEAT_MS) askedAt.delete(id);
-  if (!askedAt.has(sessionId)) {
-    askedAt.set(sessionId, now);
+  for (const [id, { at }] of lastAsked)
+    if (now - at >= REPEAT_MS) lastAsked.delete(id);
+  const last = lastAsked.get(sessionId);
+  // Answered already, so nothing is on its way.
+  if (last && last.uploadedAt !== archive?.uploadedAt) return { ...present };
+  if (!last) {
+    lastAsked.set(sessionId, { at: now, uploadedAt: archive?.uploadedAt });
     try {
       await defaultAgentEventPublisher.publish(
         Buffer.from(JSON.stringify(request)),
         { host: request.host, source: ARCHIVE_REQUEST_SOURCE },
       );
     } catch (error) {
-      askedAt.delete(sessionId);
+      lastAsked.delete(sessionId);
       logger.error(
         'agent-lcars: failed to ask a host for a transcript: %s',
         String(error),

@@ -82,7 +82,7 @@ async function request(
     `${deps.origin}/api/work/v1/views/sessions${route}`,
     {
       method,
-      headers: { ...headers, ...(await operatorHeaders(deps)) },
+      headers: { ...headers, ...(await operatorHeaders(deps, signal)) },
       redirect: 'error',
       signal,
     },
@@ -272,6 +272,7 @@ async function awaitLatest(
   deps.err(`Asked ${host} for the latest transcript…`);
   while (left() > 0) {
     await deps.sleep(Math.min(ANSWER_CHECK_MS, left()));
+    if (left() === 0) break;
     try {
       const latest = (await archivedFiles(deps, sessionId, signal)).uploadedAt;
       if (latest && latest !== uploadedAt) return;

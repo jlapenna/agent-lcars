@@ -2,7 +2,7 @@ export interface WorkCommandDeps {
   runId?: string;
   runToken?: string;
   fetchImpl: typeof fetch;
-  token: () => Promise<string>;
+  token: (signal?: AbortSignal) => Promise<string>;
   origin: string;
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
@@ -22,8 +22,9 @@ export interface WorkCommandDeps {
  * together with the run it belongs to (docs/repository-jobs.md). */
 export async function operatorHeaders(
   deps: Pick<WorkCommandDeps, 'token' | 'runId' | 'runToken'>,
+  signal?: AbortSignal,
 ): Promise<Record<string, string>> {
-  const token = await deps.token();
+  const token = await deps.token(signal);
   return {
     authorization: `Bearer ${token}`,
     ...(deps.runId && token === deps.runToken
