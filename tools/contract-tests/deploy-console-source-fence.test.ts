@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 
 interface Step {
@@ -36,7 +36,10 @@ const BASE = '0'.repeat(40);
 const OLD = 'a'.repeat(40),
   NEW = 'b'.repeat(40);
 const guard = workflow.jobs.deploy.steps.find((step) => step.id === 'source');
-const SOURCE_DECISION_TIMEOUT = 5000;
+// Each decision takes under a second alone. These only stop a hang, so they
+// leave room for a runner that is busy with other jobs.
+const SOURCE_DECISION_TIMEOUT = 20_000;
+vi.setConfig({ testTimeout: 60_000 });
 
 interface Rollout {
   source?: string;
@@ -394,7 +397,6 @@ describe('serialized automatic deployment source fence', () => {
     (_name, source, output) => {
       expect(sourceDecision(source, NEW)).toMatchObject({ status: 0, output });
     },
-    SOURCE_DECISION_TIMEOUT + 1000,
   );
 
   it('allows a tip source and preserves explicit manual old-source semantics', () => {
@@ -678,23 +680,18 @@ describe('serialized automatic deployment source fence', () => {
     ).not.toBe(0);
   });
 
-  it(
-    'parses timestamps by instant and refuses a run timestamp older than its effect',
-    () => {
-      expect(
-        sourceDecision(OLD, NEW, 'workflow_run', false, '', [
-          { source: OLD, updated: '2026-10-13T03:00:00+02:00' },
-        ]),
-      ).toMatchObject({ status: 0, output: 'true' });
-      expect(
-        sourceDecision(OLD, NEW, 'workflow_run', false, '', [
-          { source: OLD, updated: '2026-10-13T00:59:59Z' },
-        ]).status,
-      ).not.toBe(0);
-      // Two independently bounded subprocess decisions plus fixture teardown.
-    },
-    2 * SOURCE_DECISION_TIMEOUT + 1000,
-  );
+  it('parses timestamps by instant and refuses a run timestamp older than its effect', () => {
+    expect(
+      sourceDecision(OLD, NEW, 'workflow_run', false, '', [
+        { source: OLD, updated: '2026-10-13T03:00:00+02:00' },
+      ]),
+    ).toMatchObject({ status: 0, output: 'true' });
+    expect(
+      sourceDecision(OLD, NEW, 'workflow_run', false, '', [
+        { source: OLD, updated: '2026-10-13T00:59:59Z' },
+      ]).status,
+    ).not.toBe(0);
+  });
 
   it.each(['', 'not-a-sha', 'c'.repeat(39)])(
     'fails closed for unreadable main %j',
