@@ -878,6 +878,26 @@ describe('a dispatched run subscribing its Work (#3570)', () => {
     expect(ctx.store.documents.size).toBe(1);
   });
 
+  it('refuses a watch on the session of a run, which reports no events', async () => {
+    const ctx = runContext();
+    ctx.getSessionDoc = async (id) =>
+      ({
+        ...cliSession(id),
+        source: id === 'run-session' ? 'issue-agent' : 'cli',
+      }) as SessionDoc;
+    const refused = await subscribe(ctx, {
+      runId: RUN_ID,
+      key: 'lcars:session:run-session',
+    });
+    expect(refused.status).toBe(403);
+    expect(refused.json['message']).toContain('watch its pull request');
+    expect(ctx.store.documents.size).toBe(0);
+    expect(
+      (await subscribe(ctx, { runId: RUN_ID, key: 'lcars:session:cli' }))
+        .status,
+    ).toBe(201);
+  });
+
   it('refuses terminal delivery in a Work subscription URI', async () => {
     const result = await subscribe(runContext(), {
       runId: RUN_ID,

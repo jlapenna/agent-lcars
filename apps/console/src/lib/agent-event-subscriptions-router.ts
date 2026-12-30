@@ -344,6 +344,18 @@ async function requireAvailableSource(
   target: { type: 'session'; host: string } | { type: 'work' },
   githubStream = false,
 ): Promise<'active' | 'pending'> {
+  if (value.source === 'lcars:session') {
+    const doc = await context.getSessionDoc(
+      value.key.slice('lcars:session:'.length),
+    );
+    // Only a host's events agent reports session events, and only for CLI
+    // sessions, so a watch on a run's session would never fire.
+    if (doc !== undefined && doc.source !== 'cli')
+      throw new ORPCError('FORBIDDEN', {
+        message:
+          'LCARS reports no events for the session of a run; watch its pull request, issue or Actions run instead',
+      });
+  }
   if (value.source === 'outline:doc') {
     if (!context.outline)
       throw new ORPCError('FORBIDDEN', {
