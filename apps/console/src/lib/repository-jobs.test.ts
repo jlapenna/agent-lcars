@@ -2113,14 +2113,18 @@ it('reserves a final-profile recovery once and rejects a stale, vetoed or supers
 });
 
 describe('named agent jobs', () => {
-  function prepare(agent = 'planner', fallbackAgents?: string[]) {
+  function prepare(
+    selection:
+      | { agent: string; fallbackAgents?: string[] }
+      | { agent: { pool: 'proprietary' | 'any' } },
+    name = 'audit',
+  ) {
     const f = fixture([], 'repository');
     const { resources } = f.definition.job.execution;
     const manifest = {
       ...f.definition.job,
       execution: {
-        agent,
-        ...(fallbackAgents ? { fallbackAgents } : {}),
+        ...selection,
         prompt: './prompt.md',
         timeout: '10m',
         maxAttempts: 1,
@@ -2132,11 +2136,18 @@ describe('named agent jobs', () => {
     const definition = parseJobDefinition(
       'octo/repo',
       'a'.repeat(40),
-      'audit',
+      name,
       stringify(manifest),
       'Plan {{ scope }}',
     );
     f.store.jobs.get(f.id)!.definition = definition;
+    const admit = () =>
+      f.jobs.admit(f.id, 'once', 'user:joe', 'manual', definition.digest);
+    return { ...f, definition, manifest, admit };
+  }
+
+  function customJob(agent = 'planner') {
+    const f = prepare({ agent });
     const entry = {
       id: 'e'.repeat(64),
       name: agent,
@@ -2159,26 +2170,7 @@ describe('named agent jobs', () => {
       subjects: ['github:joe'],
       scopes: ['work.operator', 'work.claw.admit'],
     });
-    const admit = () =>
-      f.jobs.admit(f.id, 'once', 'user:joe', 'manual', definition.digest);
-    return { ...f, manifest, admit, entry };
-  }
-  function pooled(pool: 'proprietary' | 'any', name = 'audit') {
-    const f = prepare();
-    const definition = parseJobDefinition(
-      'octo/repo',
-      'a'.repeat(40),
-      name,
-      stringify({
-        ...f.manifest,
-        execution: { ...f.manifest.execution, agent: { pool } },
-      }),
-      'Plan {{ scope }}',
-    );
-    f.store.jobs.get(f.id)!.definition = definition;
-    const admit = () =>
-      f.jobs.admit(f.id, 'once', 'user:joe', 'manual', definition.digest);
-    return { ...f, definition, admit };
+    return { ...f, entry };
   }
 
   it.each([
@@ -2187,7 +2179,7 @@ describe('named agent jobs', () => {
   ] as const)(
     'selects and pins exactly the %s coding agents',
     async (pool, members) => {
-      const f = pooled(pool);
+      const f = prepare({ agent: { pool } });
       f.jobs.deps.agentDispatch = async () => ({ off: ['claude'] });
       const occurrence = await f.admit();
       expect(jobOccurrenceSchema.parse(occurrence).poolMembers).toEqual(
@@ -2208,7 +2200,7 @@ describe('named agent jobs', () => {
   );
 
   it('keeps a provider-limit retry inside the pool and the same Work', async () => {
-    const f = pooled('proprietary');
+    const f = prepare({ agent: { pool: 'proprietary' } });
     const orchestrator = new Orchestrator(
       f.native,
       { now: () => f.jobs.deps.now().toISOString() },
@@ -2240,7 +2232,7 @@ describe('named agent jobs', () => {
   });
 
   it('refuses a pool with no authorized member and never adds a grant after reservation', async () => {
-    const f = pooled('proprietary');
+    const f = prepare({ agent: { pool: 'proprietary' } });
     f.jobs.deps.granted = (_principal, _repo, pipeline) =>
       pipeline === 'pi' || pipeline === 'opencode';
     await expect(f.admit()).rejects.toThrow(/No authorized agent/);
@@ -2269,7 +2261,7 @@ describe('named agent jobs', () => {
   });
 
   it('refuses profile-level retries for a pool before it can reserve a job', () => {
-    const f = pooled('any');
+    const f = prepare({ agent: { pool: 'any' } });
     f.profile.fallbackProfile = 'other';
     expect(() => f.jobs.authorize(f.definition, 'user:joe', 'audit')).toThrow(
       /fallback profile/,
@@ -2277,7 +2269,7 @@ describe('named agent jobs', () => {
   });
 
   it('preserves the scheduled dream hold when a pool switches to OpenCode', async () => {
-    const f = pooled('any', 'hindsight-dream');
+    const f = prepare({ agent: { pool: 'any' } }, 'hindsight-dream');
     const now = '2026-10-28T08:00:00.000Z';
     f.setTime(now);
     f.store.jobs.get(f.id)!.refreshedAt = now;
@@ -2322,7 +2314,7 @@ describe('named agent jobs', () => {
         '[{"owner":"octo","name":"repo"}]',
       );
       try {
-        const f = prepare(name);
+        const f = customJob(name);
         expect((await f.admit()).agentPin?.pipeline).toBe('claw-default');
       } finally {
         vi.unstubAllEnvs();
@@ -2331,7 +2323,7 @@ describe('named agent jobs', () => {
   );
 
   it('runs fixed agents through native coding jobs and rejects ambiguous selections', async () => {
-    const f = prepare('claude');
+    const f = prepare({ agent: 'claude' });
     const occurrence = await f.admit();
     expect(
       (await f.native.listRuns({ workId: occurrence.workId }))[0],
@@ -2349,7 +2341,10 @@ describe('named agent jobs', () => {
       ).toBe(false);
   });
   it('keeps fallback order and grants only authorized coding pipelines', async () => {
-    const f = prepare('codex', ['agy', 'pi', 'claude']);
+    const f = prepare({
+      agent: 'codex',
+      fallbackAgents: ['agy', 'pi', 'claude'],
+    });
     f.jobs.deps.granted = (_principal, _repo, pipeline) => pipeline !== 'pi';
     const occurrence = await f.admit();
     const task = (await f.native.readTask({ workId: occurrence.workId }))!.task;
@@ -2377,7 +2372,7 @@ describe('named agent jobs', () => {
     { agent: 'codex', fallbackAgents: ['agy', 'agy'] },
     { harness: 'codex', fallbackAgents: ['agy'] },
   ])('rejects invalid or mixed agent fallbacks %j', (selection) => {
-    const { manifest } = prepare();
+    const { manifest } = prepare({ agent: 'planner' });
     const { agent: _agent, ...execution } = manifest.execution;
     expect(
       repositoryJobSchema.safeParse({
@@ -2391,7 +2386,7 @@ describe('named agent jobs', () => {
     vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
     vi.stubEnv('AGENT_LCARS_WATCHED_REPOS', '[{"owner":"octo","name":"repo"}]');
     try {
-      const f = prepare();
+      const f = customJob();
       f.setTime('2026-10-28T08:00:00.000Z');
       f.store.jobs.get(f.id)!.refreshedAt = '2026-10-28T08:00:00.000Z';
       const drain = vi.spyOn(f.jobs.deps.runtime, 'drain');
@@ -2422,7 +2417,7 @@ describe('named agent jobs', () => {
         '[{"owner":"octo","name":"repo"}]',
       );
       try {
-        const f = prepare();
+        const f = customJob();
         const mint = vi
           .spyOn(f.jobs, 'mint')
           .mockRejectedValueOnce(new Error('interrupted'));
@@ -2477,7 +2472,7 @@ describe('named agent jobs', () => {
     vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'octo/repo');
     vi.stubEnv('AGENT_LCARS_WATCHED_REPOS', '[{"owner":"octo","name":"repo"}]');
     try {
-      const f = prepare();
+      const f = customJob();
       f.entry.enabled = false;
       await expect(f.admit()).rejects.toThrow(/unavailable/);
       f.entry.enabled = true;

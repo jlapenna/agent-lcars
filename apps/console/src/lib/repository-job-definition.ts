@@ -265,11 +265,9 @@ export const repositoryJobSchema = z
             'Custom agents require a background report-v1 job on the repository profile without follow-up',
         });
     } else if (!('recipe' in job.execution)) {
-      if (
-        'workflow' in job.execution &&
-        job.execution.workflow &&
-        job.result.contract === 'deliverable-v1'
-      ) {
+      const workflow =
+        isHarnessJobExecution(job.execution) && job.execution.workflow;
+      if (workflow && job.result.contract === 'deliverable-v1') {
         ctx.addIssue({
           code: 'custom',
           path: ['result', 'contract'],
@@ -277,11 +275,7 @@ export const repositoryJobSchema = z
           message: 'Workflow jobs require the report-v1 result contract',
         });
       }
-      if (
-        'workflow' in job.execution &&
-        job.execution.workflow &&
-        job.state.previousSuccessfulResult
-      ) {
+      if (workflow && job.state.previousSuccessfulResult) {
         ctx.addIssue({
           code: 'custom',
           path: ['state', 'previousSuccessfulResult'],
