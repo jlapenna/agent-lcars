@@ -51,6 +51,7 @@ export function ConsoleCommandUtilities({
           sourceIdentities={sourceIdentities}
           size="compact-xs"
           openInWorkspace={quickTaskOpensInWorkspace}
+          className="console-header-new-work"
         />
       )}
       <RefreshButton
@@ -63,6 +64,16 @@ export function ConsoleCommandUtilities({
         current={current}
         navigationHrefs={navigationHrefs}
         signOutControl={<SignOutButton />}
+        newWork={
+          includeNavigation && includeQuickTask
+            ? {
+                watchedRepos,
+                initialRepoKey,
+                sourceIdentities,
+                openInWorkspace: quickTaskOpensInWorkspace,
+              }
+            : undefined
+        }
       />
     </Group>
   );

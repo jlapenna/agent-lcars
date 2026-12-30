@@ -2839,6 +2839,10 @@ a.lcars-readout .lcars-readout__detail {
   display: none;
 }
 
+.console-utility-menu__new-work {
+  display: none;
+}
+
 .lcars-command-utilities .mantine-Button-root,
 .lcars-command-utilities .mantine-ActionIcon-root {
   min-height: 36px;
@@ -3866,6 +3870,14 @@ a.lcars-readout .lcars-readout__detail {
      of relying on page-scoped button rules that can never reach them. */
   .mantine-Menu-item {
     min-height: 44px;
+  }
+
+  .console-header-new-work {
+    display: none;
+  }
+
+  .console-utility-menu__new-work {
+    display: block;
   }
 
   /* These native summaries are controls just as much as a Mantine button.

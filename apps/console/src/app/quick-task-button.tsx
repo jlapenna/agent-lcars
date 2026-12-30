@@ -2,7 +2,12 @@
 
 import { Button } from '@mantine/core';
 import dynamic from 'next/dynamic';
-import { useLayoutEffect, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useState,
+} from 'react';
 
 import type { QuickTaskSourceIdentity } from '../lib/quick-task-evidence';
 import type { WatchedRepo } from '../lib/watched-repo';
@@ -20,6 +25,13 @@ const QuickTaskDialog = dynamic(
   },
 );
 
+export interface QuickTaskTriggerProps {
+  disabled: boolean;
+  'aria-haspopup': 'dialog';
+  'aria-busy': boolean;
+  onClick: () => void;
+}
+
 /** Keep secondary creation/evidence dependencies off the Inbox decision's
  * initial download path. Once opened, retain the dialog and its draft. */
 export function QuickTaskButton({
@@ -33,6 +45,9 @@ export function QuickTaskButton({
   openInWorkspace = false,
   followUp,
   retired = false,
+  className,
+  renderTrigger,
+  returnFocusTarget,
 }: {
   watchedRepos: WatchedRepo[];
   initialRepoKey?: string;
@@ -49,6 +64,10 @@ export function QuickTaskButton({
   /** Another control replaced this one. It leaves the page unless someone has
    * opened it: their draft stays. */
   retired?: boolean;
+  className?: string;
+  /** Keep the dialog and its draft outside a trigger's transient menu. */
+  renderTrigger?: (props: QuickTaskTriggerProps) => ReactNode;
+  returnFocusTarget?: RefObject<HTMLElement | null>;
 }) {
   const [hydrated, setHydrated] = useState(false);
   const [activation, setActivation] = useState<QuickTaskActivation | null>(
@@ -57,28 +76,36 @@ export function QuickTaskButton({
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => setHydrated(true), []);
   if (retired && !activation) return null;
+  const triggerProps = {
+    disabled: !hydrated,
+    'aria-haspopup': 'dialog' as const,
+    'aria-busy': !!activation && !ready,
+    onClick: () => {
+      if (activation && !ready) return;
+      // Capture context before a menu closes or the lazy dialog arrives.
+      setActivation({
+        pathname: window.location.pathname,
+        search: window.location.search,
+        identities: sourceIdentities ?? [],
+        capturedAt: new Date().toISOString(),
+      });
+    },
+  };
   return (
     <>
-      <Button
-        className={primary ? undefined : 'lcars-action-button'}
-        size={size}
-        disabled={!hydrated}
-        aria-haspopup="dialog"
-        aria-busy={!!activation && !ready}
-        onClick={() => {
-          if (activation && !ready) return;
-          // Snapshot at the click, not after the lazy chunk arrives: a route
-          // change during loading must not reattribute the originating work.
-          setActivation({
-            pathname: window.location.pathname,
-            search: window.location.search,
-            identities: sourceIdentities ?? [],
-            capturedAt: new Date().toISOString(),
-          });
-        }}
-      >
-        {label}
-      </Button>
+      {renderTrigger ? (
+        renderTrigger(triggerProps)
+      ) : (
+        <Button
+          {...triggerProps}
+          className={[primary ? undefined : 'lcars-action-button', className]
+            .filter(Boolean)
+            .join(' ')}
+          size={size}
+        >
+          {label}
+        </Button>
+      )}
       {activation && (
         <QuickTaskDialog
           watchedRepos={watchedRepos}
@@ -88,6 +115,7 @@ export function QuickTaskButton({
           followUp={followUp}
           activation={activation}
           onReady={() => setReady(true)}
+          returnFocusTarget={returnFocusTarget}
         />
       )}
     </>

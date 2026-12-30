@@ -191,6 +191,12 @@ body[data-area="Developer"] [data-diagnostic] { display: none; }
 .menu hr { border: 0; border-top: 1px solid var(--hairline); margin: var(--space-2) 0; }
 .menu .ident { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3) var(--space-2); font-size: var(--text-md); }
 .menu .ident > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+/* New work moves into the existing menu only on phones. Keep #create for desktop. */
+.menu button.new-work-menu { display: none; }
+@media (width < 48em) {
+  #create { display: none; }
+  .menu button.new-work-menu { display: flex; min-height: var(--target-min); }
+}
 /* Destinations join the menu only below 64em, where the pills are folded. */
 @media (min-width: 64em) { .menu .nav-group.current { display: none; } }
 
@@ -945,6 +951,16 @@ const WORK_PAGES = [
 ];
 const workHref = (page) => page === 'home' ? '#work' : `#work/${page}`;
 const REPOS = ['jlapenna/agent-lcars', 'jlapenna/homelab', 'supersprinklesracing/sprinkles', 'jlapenna/messages-control'];
+// Settings shares the Developer header without becoming a rail destination.
+const SETTINGS = { key: 'settings', title: 'Settings', sub: 'Browser preferences and account', accent: 'amber' };
+const principal = { login: 'jlapenna', scopes: ['work.operator'] }; // existing signed-in prototype viewer
+function currentDestination(route = document.body.dataset.destination || location.hash.slice(1) || 'work') {
+  const key = route.split('/')[0];
+  return key === 'settings' ? SETTINGS : DEST.find(d => d.key === key) || DEST[0];
+}
+function canCreateWork(d = currentDestination()) {
+  return Boolean(principal.login) && principal.scopes.includes('work.operator') && areas(d)[0].name === 'Developer';
+}
 
 const RUNS = [
   { agent: 'claude', repo: 'agent-lcars', ref: '#2479', title: 'routing: switch executor when an authorized maintainer changes agent labels', phase: 2, p: 62, note: 'build · 41 files', el: '23m 41s', used: 2.14, cap: 8, tok: '1.42M', runner: 'zh2lg-runner-bnwc8' },
@@ -1589,11 +1605,19 @@ function placeWorkControls() {
   if (deskWork.matches) $('#subnav').append(tools); else $('#content').prepend(tools);
 }
 for (const query of [phoneWork, deskWork]) query.addEventListener('change', placeWorkControls);
-function openNewWork() {
+let newWorkReturnFocus;
+function openNewWork(trigger = $('#create')) {
+  if (!canCreateWork()) return;
+  newWorkReturnFocus = trigger.id === 'menu-new-work' ? $('#menu-btn') : trigger;
+  closeMenu();
   if (document.body.dataset.workPage === 'home' && queueRepo) $('#brief select').value = queueRepo;
   $('#brief').showModal();
 }
-$('#create').addEventListener('click', openNewWork);
+$('#create').addEventListener('click', () => openNewWork());
+$('#brief').addEventListener('close', () => {
+  const trigger = newWorkReturnFocus === $('#create') && (wideForm.matches && !$('#create').hidden) ? $('#create') : $('#menu-btn');
+  trigger.focus({ preventScroll: true });
+});
 function resetQueue() {
   if (location.hash==='#work') render('work'); else location.hash='work';
 }
@@ -1606,6 +1630,11 @@ function unfoldNewWork() {
   });
 }
 wideForm.addEventListener('change', unfoldNewWork);
+wideForm.addEventListener('change', () => {
+  const restoreFocus = document.activeElement?.id === 'menu-new-work';
+  renderMenu();
+  if (restoreFocus) $('#menu-btn').focus({ preventScroll: true });
+});
 unfoldNewWork();
 document.addEventListener('change',e=>{
  if(e.target.name==='goal') {
@@ -1685,6 +1714,7 @@ document.addEventListener('click', e => {
 });
 const VIEWS = {
   home: { folded: [], tools: [], body: developerHome },
+  settings: { folded: [], tools: [], body: () => `<section class="panel" data-od-id="panel-settings"><div><div class="panel-head"><h2>Account</h2></div><p>jlapenna</p><p class="dim">admin · work.operator</p></div></section>` },
   /* No repository select on the Bridge: its panels summarise the whole fleet. */
   deck: { warn: true, folded: [agentSelect(PIPES)], tools: [find('issue, PR, session id'), asof], primary: '<a class="btn btn-primary push" href="#inbox" data-od-id="primary-action">Review 4 decisions</a>',
     /* What is in flight: runs, then the deploy waits and blocked items beneath
@@ -1870,12 +1900,13 @@ function areas(d) {
   const group = (name, keys) => ({ name, pages: keys.map(key => DEST.find(x => x.key === key)) });
   const developer = group('Developer', ['work', 'inbox', 'sessions', 'artifacts']);
   const diagnostics = group('Diagnostics', ['deck', 'agents', 'shuttlebay', 'costs']);
-  return developer.pages.includes(d) ? [developer, diagnostics] : [diagnostics, developer];
+  return d.key === 'settings' || developer.pages.includes(d) ? [developer, diagnostics] : [diagnostics, developer];
 }
-function renderMenu(d) {
-  $('#menu').innerHTML = areas(d).map(({name, pages}, i) => `<div class="nav-group ${i ? '' : 'current'}"><span class="eyebrow">${name}</span>${pages.map((x) => `<a role="menuitem" href="#${x.key}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''}>${x.label}</a>`).join('')}<hr></div>`).join('') + `
+function renderMenu(d = currentDestination()) {
+  const newWork = !wideForm.matches && canCreateWork(d) ? '<button class="item new-work-menu" role="menuitem" type="button" id="menu-new-work" data-od-id="menu-new-work">New work</button><hr>' : '';
+  $('#menu').innerHTML = newWork + areas(d).map(({name, pages}, i) => `<div class="nav-group ${i ? '' : 'current'}"><span class="eyebrow">${name}</span>${pages.map((x) => `<a role="menuitem" href="#${x.key}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''}>${x.label}</a>`).join('')}<hr></div>`).join('') + `
     <span class="eyebrow">Preferences</span><button class="item" role="menuitem" type="button" id="scheme-toggle" data-od-id="scheme-toggle">Switch to ${document.documentElement.dataset.mantineColorScheme === 'light' ? 'dark' : 'light'} mode</button><button class="item lcars-density-control" role="menuitemcheckbox" type="button" id="density-toggle" data-od-id="compact-tables" aria-checked="${document.documentElement.dataset.density === 'compact'}">Compact tables <span aria-hidden="true">${document.documentElement.dataset.density === 'compact' ? 'On' : 'Off'}</span></button><button class="item" role="menuitem" type="button">Enable decision notifications</button>
-    <hr><span class="eyebrow">Console</span><a role="menuitem" href="#" data-od-id="menu-settings">Settings</a><div class="ident"><span class="av">JL</span><span>jlapenna <span class="dim">admin · work.operator</span></span></div>`;
+    <hr><span class="eyebrow">Console</span><a role="menuitem" href="#settings" data-key="settings" ${d.key === 'settings' ? 'aria-current="page"' : ''} data-od-id="menu-settings">Settings</a><div class="ident"><span class="av">JL</span><span>jlapenna <span class="dim">admin · work.operator</span></span></div>`;
 }
 
 function labelTableFigures() {
@@ -1889,8 +1920,8 @@ function labelTableFigures() {
 }
 function render(route) {
   // `#work/<page>` opens a Work sub-page; the rail marks Work on each of them.
-  const [key, sub] = route.split('/');
-  const d = DEST.find((x) => x.key === key) || DEST[0];
+  const [, sub] = route.split('/');
+  const d = currentDestination(route);
   const page = d.key === 'work' ? WORK_PAGES.find((p) => p.key === (['running','parked','failed','done'].includes(sub) ? 'items' : sub)) || WORK_PAGES[0] : undefined;
   const v = page && page.key !== 'items' ? VIEWS[page.key] : VIEWS[d.key];
   const title = page ? page.title : d.title;
@@ -1907,7 +1938,7 @@ function render(route) {
   subnav.hidden = !page;
   subnav.innerHTML = page ? disclosure('work-pages', 'Work pages', page.label) + `<div class="fold" id="work-pages">` + WORK_PAGES.map((p) => `<a href="${workHref(p.key)}" ${p.key === page.key ? 'aria-current="page"' : ''} data-od-id="work-subnav-${p.key}">${p.label}</a>`).join('') + '</div>' : '';
   $('#refresh').disabled = false;
-  $('#toolbar').hidden = false;
+  $('#toolbar').hidden = d.key === 'settings';
   $('#job-feedback').textContent = '';
   document.body.dataset.accent = d.accent;
   document.title = `Agent LCARS — ${title}`;
@@ -1919,7 +1950,7 @@ function render(route) {
   const create = $('#create');
   const [area, other] = areas(d);
   document.body.dataset.area = area.name;
-  create.hidden = area.name === 'Diagnostics';
+  create.hidden = !canCreateWork(d);
   create.classList.toggle('btn-primary', !v.primary);
   create.classList.toggle('btn-secondary', Boolean(v.primary));
   $('#nav').innerHTML = `<span class="eyebrow">${area.name}</span>` + area.pages.map((x, i) => `<a href="#${x.key}" data-accent="${x.accent}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''} data-od-id="nav-${x.key}"><small>0${i + 1}${x.count ? ' · ' + x.count : ''}</small>${x.label}</a>`).join('') + `<a class="switch" href="#${other.pages[0].key}" data-key="${other.pages[0].key}">${other.name} →</a>`;
@@ -2010,12 +2041,15 @@ document.addEventListener('click', (e) => {
     density.lastElementChild.textContent = compact ? 'On' : 'Off';
     return;
   }
-  if(e.target.closest('#scheme-toggle')) { const light = document.documentElement.dataset.mantineColorScheme !== 'light'; document.documentElement.dataset.mantineColorScheme = light ? 'light' : 'dark'; try { localStorage.setItem('lcars.scheme', light ? 'light' : 'dark'); } catch {} renderMenu(DEST.find(d=>d.key===document.body.dataset.destination)); $('#scheme-toggle').focus(); return; }
+  if(e.target.closest('#scheme-toggle')) { const light = document.documentElement.dataset.mantineColorScheme !== 'light'; document.documentElement.dataset.mantineColorScheme = light ? 'light' : 'dark'; try { localStorage.setItem('lcars.scheme', light ? 'light' : 'dark'); } catch {} renderMenu(); $('#scheme-toggle').focus(); return; }
   if(e.target.closest('#refresh') && document.body.dataset.workPage === 'jobs') { jobStartLoading(); jobBusy(()=>{ clearTimeout(jobLongTimer); clearTimeout(jobTimeout); jobUI.demo='populated'; drawJobs('#job-search'); jobMessage('Example registry refreshed; repository definitions unchanged'); },'Refreshing registry'); return; }
   if (e.target.closest('#menu-btn')) {
     const open = !$('#menu').hasAttribute('data-open');
+    if (open) renderMenu();
     $('#menu').toggleAttribute('data-open', open); $('#menu-btn').setAttribute('aria-expanded', String(open)); return;
   }
+  const newWork = e.target.closest('#menu-new-work');
+  if (newWork) { openNewWork(newWork); return; }
   // Sample links lead nowhere; they must not reset the route.
   if (e.target.closest('a[href="#"]')) { e.preventDefault(); return; }
   const nav = e.target.closest('.nav a, .menu a[data-key]');

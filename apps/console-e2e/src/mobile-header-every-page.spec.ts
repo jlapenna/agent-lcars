@@ -229,6 +229,25 @@ const WORK_SUBPAGES = [
 usePopulatedFixtures();
 
 test.describe('shared mobile header on every console page and view @mobile-layout', () => {
+  for (const width of [768, 1024, 1280]) {
+    test(`keeps New work in the header from ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await setE2eAdminUser(page);
+      await page.goto('/work');
+      const header = page.locator(
+        '.console-header:not([data-streaming-fallback])',
+      );
+      await expect(
+        header.getByRole('button', { name: 'New work', exact: true }),
+      ).toBeVisible();
+      await header
+        .getByRole('button', { name: 'More console options' })
+        .click();
+      await expect(
+        page.getByRole('menuitem', { name: 'New work', exact: true }),
+      ).toBeHidden();
+    });
+  }
   for (const viewport of PHONE_VIEWPORTS) {
     test(`renders the inherited header everywhere at ${viewport.width}px`, async ({
       page,
@@ -246,8 +265,51 @@ test.describe('shared mobile header on every console page and view @mobile-layou
             view.current,
             view.overflowMenu,
           );
+          await expect(
+            page.locator('.lcars-command-utilities').getByRole('button', {
+              name: 'New work',
+              exact: true,
+            }),
+          ).toBeHidden();
         });
       }
+    });
+
+    test(`opens New work from the phone menu at ${viewport.width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await setE2eAdminUser(page);
+      await page.goto('/work?repo=supersprinklesracing%2Fsprinkles');
+      const utilities = page.locator('.console-utilities--mobile');
+      const trigger = utilities.getByRole('button', {
+        name: 'More console options',
+      });
+      await expect(
+        utilities.getByRole('button', { name: 'New work', exact: true }),
+      ).toBeHidden();
+      await trigger.click();
+      const newWork = page.getByRole('menuitem', {
+        name: 'New work',
+        exact: true,
+      });
+      await expect(page.getByRole('menuitem').first()).toHaveText('New work');
+      await newWork.click();
+      const dialog = page.getByRole('dialog', {
+        name: 'New work',
+        exact: true,
+      });
+      await expect(dialog).toBeVisible();
+      await expect(page.getByRole('menu')).toBeHidden();
+      await expect(
+        dialog.getByRole('textbox', { name: 'Description' }),
+      ).toBeFocused();
+      await expect(
+        dialog.getByRole('combobox', { name: 'Repo', exact: true }),
+      ).toHaveValue('supersprinklesracing/sprinkles');
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
     });
 
     test(`fits the Work sub-navigation at ${viewport.width}px`, async ({

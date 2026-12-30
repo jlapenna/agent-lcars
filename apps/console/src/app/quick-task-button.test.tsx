@@ -1,4 +1,4 @@
-import { MantineProvider } from '@mantine/core';
+import { Button, MantineProvider, Menu } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
   act,
@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { useRef } from 'react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { QuickTaskButton } from './quick-task-button';
@@ -29,6 +30,52 @@ vi.mock('@mantine/notifications', () => ({
 }));
 
 const REPO = { owner: 'supersprinklesracing', name: 'sprinkles' };
+
+function MenuLaunch() {
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <MantineProvider>
+      <QuickTaskButton
+        watchedRepos={[REPO]}
+        initialRepoKey="supersprinklesracing/sprinkles"
+        returnFocusTarget={trigger}
+        renderTrigger={(props) => (
+          <Menu>
+            <Menu.Target>
+              <Button ref={trigger}>More console options</Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item {...props}>New work</Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        )}
+      />
+    </MantineProvider>
+  );
+}
+
+describe('New work from the console menu', () => {
+  it('closes the menu, retains the dialog draft, and returns focus to the menu trigger', async () => {
+    render(<MenuLaunch />);
+    const trigger = screen.getByRole('button', {
+      name: 'More console options',
+    });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New work' }));
+    const description = await screen.findByRole(
+      'textbox',
+      { name: 'Description' },
+      { timeout: 5_000 },
+    );
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.change(description, { target: { value: 'Keep this draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New work' }));
+    expect(await screen.findByDisplayValue('Keep this draft')).toBeVisible();
+  });
+});
 
 describe('a replaced control', () => {
   const button = (retired: boolean) => (
