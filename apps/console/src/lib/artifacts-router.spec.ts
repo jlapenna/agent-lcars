@@ -425,7 +425,8 @@ describe('artifacts router & store', () => {
       { type: 'session', host: 'pike', sessionId: 'a' },
       'hook:x1c',
     );
-    await register(ctx, 'b', hook);
+    // Another spelling of the same subscription address.
+    await register(ctx, 'b', { watchKey: 'lcars://hook/x1c' });
     expect(watches.documents.has('watch-a')).toBe(true);
   });
 
@@ -433,9 +434,13 @@ describe('artifacts router & store', () => {
     const store = new MemoryArtifactStore();
     const ctx = sessionContext(store, new MemoryAgentEventSubscriptionStore());
     await register(ctx, 'a');
-    await register(ctx, 'b', { source: 'hook-passive', title: 'Passive' });
+    await register({ ...ctx, now: () => new Date(NOW.getTime() + 1000) }, 'b', {
+      source: 'hook-passive',
+      title: 'Passive',
+    });
     expect(await store.get(artifactRecordId(URI))).toMatchObject({
       title: 'Design Spec',
+      updatedAt: NOW.toISOString(),
       owner: { sessionId: 'a' },
       usedBy: ['session:pike:a', 'session:pike:b'],
     });
@@ -455,6 +460,19 @@ describe('artifacts router & store', () => {
       remoteRevision: 1,
       owner: { sessionId: 'b' },
     });
+  });
+
+  it('never adds a repository to a record created without one', async () => {
+    const store = new MemoryArtifactStore();
+    const owner = { kind: 'session', host: 'pike', sessionId: 's1' } as const;
+    await store.upsert({ input: sampleInput(), owner, now: NOW });
+    const taken = await store.upsert({
+      input: sampleInput(),
+      owner: { ...owner, sessionId: 's2' },
+      repository: 'jlapenna/agent-lcars',
+      now: NOW,
+    });
+    expect(taken.repository).toBeUndefined();
   });
 
   it('refuses a run of another repository until its Work has used the artifact', async () => {

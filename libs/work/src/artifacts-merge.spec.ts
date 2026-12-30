@@ -96,6 +96,29 @@ describe('planArtifactMerge', () => {
     expect(plan?.write.usedBy).toEqual(['session:pike:s2', 'session:pike:s1']);
   });
 
+  it('takes the manifest of the latest publish, even an empty one', () => {
+    const owner = { kind: 'session', host: 'pike', sessionId: 's1' } as const;
+    const withFile = stored('png', owner, '2026-12-01T00:00:00.000Z');
+    const plan = planArtifactMerge([
+      {
+        id: withFile.id,
+        data: { ...withFile.data, totalFiles: 1, files: [{ name: 'a.png' }] },
+      },
+      stored('markdown', owner, '2026-12-02T00:00:00.000Z'),
+    ]);
+    expect(plan?.write).toMatchObject({ totalFiles: 0, files: [] });
+  });
+
+  it('keeps the oldest record\u2019s repository scope, even when absent', () => {
+    const owner = { kind: 'session', host: 'pike', sessionId: 's1' } as const;
+    const newer = stored('scoped', owner, '2026-12-02T00:00:00.000Z');
+    const plan = planArtifactMerge([
+      stored('unscoped', owner, '2026-12-01T00:00:00.000Z'),
+      { id: newer.id, data: { ...newer.data, repository: 'o/r' } },
+    ]);
+    expect(plan?.write.repository).toBeUndefined();
+  });
+
   it('changes nothing on a second run', () => {
     const merged = planArtifactMerge(records)!.write;
     expect(

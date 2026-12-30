@@ -1,5 +1,6 @@
 /** One-time merge to one record per artifact (docs/artifacts.md §12). Remove
- * with `tools/merge-artifact-records.mts` once an operator has run it. */
+ * with the Console's `artifacts-merge-runner.ts` once it has finished in
+ * production. */
 import {
   type ArtifactRecord,
   artifactRecordId,
@@ -64,11 +65,27 @@ export function planArtifactMerge(
     (merged, record) => ({ ...merged, ...record.data }),
     winner.data,
   );
-  const published = ranked.find((record) => record.data.files.length > 0)?.data;
+  // The latest publish owns the manifest, even an empty one (a Markdown-only
+  // replace). A record already in the new shape carries an inherited manifest.
+  const published = (
+    ranked.find(
+      ({ data }) =>
+        data.source === 'cli' ||
+        (data.usedBy !== undefined && data.files.length > 0),
+    ) ?? ranked.find(({ data }) => data.files.length > 0)
+  )?.data;
   if (winner.data.jobOccurrence === undefined) delete data.jobOccurrence;
+  // The scope is fixed at creation: the oldest record's, even when absent.
+  const [oldest] = [...records].sort((a, b) =>
+    a.data.createdAt.localeCompare(b.data.createdAt),
+  );
+  if (oldest?.data.repository === undefined) delete data.repository;
   return {
     write: {
       ...data,
+      ...(oldest?.data.repository !== undefined && {
+        repository: oldest.data.repository,
+      }),
       ...(published && {
         files: published.files,
         totalFiles: published.totalFiles,

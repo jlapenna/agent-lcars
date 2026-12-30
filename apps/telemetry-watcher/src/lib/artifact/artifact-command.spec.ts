@@ -1328,6 +1328,32 @@ describe('one record per artifact', () => {
     expect(watchKey).toHaveBeenCalledWith(`outline:doc:${docId}`);
   });
 
+  it('ignores a comment UUID in the query of a copied Outline link', async () => {
+    const info: unknown[] = [];
+    const { transport } = memoryTransport();
+    const watchKey = vi.fn(async () => ({ ok: true }));
+    await executeArtifactCommand(
+      [
+        'register',
+        `${docUrl}?commentId=99999999-4444-5555-6666-777777777777`,
+        ...['--provider', 'outline', '--title', 'Spec', '--no-open'],
+      ],
+      {
+        env: { OUTLINE_AGENT_API_KEY: 'ol_test' },
+        stdout: vi.fn(),
+        stderr: vi.fn(),
+        watchKey,
+        transport,
+        fetchImpl: async (_url, init) => {
+          info.push(JSON.parse(String(init?.body)));
+          return Response.json({ data: { id: docId } });
+        },
+      },
+    );
+    expect(info).toEqual([{ id: 'spec-abc123' }]);
+    expect(watchKey).toHaveBeenCalledWith(`outline:doc:${docId}`);
+  });
+
   it.each([
     ['--no-watch', ['--no-watch'], undefined],
     ['passive capture', ['--source', 'hook-passive'], undefined],

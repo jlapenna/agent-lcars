@@ -212,7 +212,10 @@ function buildRecord(
       owner: caller,
       usedBy: addUsedBy(existing?.usedBy ?? [], caller, callerKey),
       jobOccurrence: caller.kind === 'work' ? caller.jobOccurrence : undefined,
-      repository: existing?.repository ?? params.repository,
+      // Fixed at creation, even when absent: a later caller never widens who
+      // can read the retained files.
+      repository:
+        existing === undefined ? params.repository : existing.repository,
       createdAt: existing?.createdAt ?? nowIso,
       updatedAt: existing?.updatedAt ?? nowIso,
     });
@@ -220,7 +223,10 @@ function buildRecord(
   if (existing !== undefined && isDeepStrictEqual(record, existing)) {
     return { record: existing, unchanged: true };
   }
-  record = { ...record, updatedAt: nowIso };
+  // A passive capture changes only `usedBy`, so it never reorders lists.
+  if (existing === undefined || params.input.source !== 'hook-passive') {
+    record = { ...record, updatedAt: nowIso };
+  }
 
   if (artifactRecordByteLength(record) > MAX_ARTIFACT_RECORD_BYTES) {
     throw new ArtifactTooLargeError(
@@ -327,10 +333,12 @@ export class MemoryArtifactStore implements ArtifactStore {
 }
 
 let firestore: Firestore | undefined;
+export function artifactsFirestore(): Firestore {
+  return (firestore ??= new Firestore({
+    projectId: required('PROJECT_ID'),
+    databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
+  }));
+}
 export const artifactStore: ArtifactStore = new FirestoreArtifactStore(
-  () =>
-    (firestore ??= new Firestore({
-      projectId: required('PROJECT_ID'),
-      databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
-    })),
+  artifactsFirestore,
 );

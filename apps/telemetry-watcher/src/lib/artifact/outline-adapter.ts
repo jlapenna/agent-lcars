@@ -903,15 +903,16 @@ export async function resolveOutlineDocId(
   value: string,
   fetchImpl: typeof fetch,
 ): Promise<string> {
-  const uuidMatch = UUID_PATTERN.exec(value);
-  if (uuidMatch) return uuidMatch[1].toLowerCase();
-  let slug = value.trim();
+  let path = value.trim();
   try {
-    const parsed = new URL(value);
-    slug = parsed.pathname.replace(/\/+$/u, '').split('/').at(-1) ?? slug;
+    path = new URL(value).pathname;
   } catch {
-    slug = slug.replace(/\/+$/u, '').split('/').at(-1) ?? slug;
+    // Not a URL: a UUID, slug or bare path.
   }
+  // Only the document segment: a query such as `?commentId=<uuid>` is not it.
+  const slug = path.replace(/\/+$/u, '').split('/').at(-1) ?? path;
+  const uuidMatch = UUID_PATTERN.exec(slug);
+  if (uuidMatch) return uuidMatch[1].toLowerCase();
   const info = await outlineApi<OutlineDocInfo>(
     origin,
     key,

@@ -224,6 +224,12 @@ async function requireLiveSession(
   return { host, now, doc };
 }
 
+/** Different spellings of one subscription address share this key. */
+function canonicalWatchKey(watchKey: string): string | undefined {
+  const address = parseSubscriptionAddress({ key: watchKey });
+  return address.ok ? address.value.key : undefined;
+}
+
 /** The watch follows the current owner (docs/artifacts.md §4.3): every other
  * session or Work item that used the artifact stops watching it. */
 async function endOtherWatches(
@@ -231,12 +237,10 @@ async function endOtherWatches(
   record: ArtifactRecord,
 ): Promise<void> {
   if (record.watchKey === undefined) return;
-  const address = parseSubscriptionAddress({ key: record.watchKey });
-  if (!address.ok) return;
+  const watched = canonicalWatchKey(record.watchKey);
+  if (watched === undefined) return;
   const current = ownerIdentityKey(record.owner);
-  for (const subscription of await context.subscriptions.listForKey(
-    address.value.key,
-  )) {
+  for (const subscription of await context.subscriptions.listForKey(watched)) {
     const { target } = subscription;
     const holder =
       target.type === 'session'
@@ -252,7 +256,8 @@ async function endOtherWatches(
       held.some(
         (other) =>
           other.id !== record.id &&
-          other.watchKey === record.watchKey &&
+          other.watchKey !== undefined &&
+          canonicalWatchKey(other.watchKey) === watched &&
           ownerIdentityKey(other.owner) === holder,
       )
     )
