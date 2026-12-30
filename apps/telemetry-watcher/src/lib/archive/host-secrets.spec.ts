@@ -125,6 +125,56 @@ it('judges a setting by its name and the names above it', () => {
   expect(() => load()).toThrow('sign-in file cannot be read: auth.json');
 });
 
+it('covers what OpenCode, Antigravity and Pi keep in their settings', () => {
+  write('.config/opencode/service.json', '{"password":"service-password"}');
+  write('.config/opencode/key', 'key-from-a-file\n');
+  write('.config/opencode/prompt.txt', 'You are a careful reviewer.');
+  write(
+    '.config/opencode/opencode.jsonc',
+    `{
+      // comment
+      "provider": { "a": { "options": {
+        "apiKey": "{file:~/.config/opencode/key}",
+        "baseURL": "https://llm.example/v1"
+      } } },
+      "agent": { "r": { "prompt": "{file:./prompt.txt}" } },
+      "mcp": { "m": { "headers": {
+        "Authorization": "Bearer {env:SOME_KEY}",
+        "X-Api-Key": "written-out-key"
+      } } }
+    }`,
+  );
+  write(
+    '.gemini/config/mcp_config.json',
+    '{"mcpServers":{"o":{"headers":{"Authorization":"Bearer outline-key"}}}}',
+  );
+  write(
+    '.pi/agent/models.json',
+    JSON.stringify({
+      providers: {
+        a: {
+          apiKey: '!secrets get SOME_KEY',
+          compat: { maxTokensField: 'max_tokens' },
+        },
+        b: { apiKey: 'SOME_API_KEY' },
+        c: { apiKey: 'pi-literal-key' },
+      },
+    }),
+  );
+  write('extra/opencode.json', '{"provider":{"apiKey":"extra-settings-key"}}');
+  expect(
+    load({ OPENCODE_CONFIG_DIR: path.join(home, 'extra') }).sort(),
+  ).toEqual([
+    'Bearer outline-key',
+    'extra-settings-key',
+    'key-from-a-file',
+    'outline-key',
+    'pi-literal-key',
+    'service-password',
+    'written-out-key',
+  ]);
+});
+
 it('stops on a file it cannot understand, without quoting it', () => {
   write('events.json', '{"private_key": "PEM-PRIVATE');
   expect(() => load()).toThrow(/^sign-in file cannot be read: events\.json$/u);

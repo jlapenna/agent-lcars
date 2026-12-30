@@ -24,7 +24,7 @@ export const EVENTS_KEY = 'events-key.json';
  * a variable or a path on this host, and also the parts of an address or a
  * header that can appear alone. */
 function secretParts(value: string): string[] {
-  if (/^(?:[a-z]+\s+)?\$\{[^}]*\}$/iu.test(value)) return [];
+  if (/^(?:[a-z]+\s+)?\$?\{[^}]*\}$/iu.test(value)) return [];
   if (path.isAbsolute(value) && fs.existsSync(value)) return [];
   const [, scheme, credential] = /^([a-z]+)\s+(\S+)$/iu.exec(value) ?? [];
   if (scheme && credential) {
@@ -83,7 +83,7 @@ function privateKeys(contents: string): string[] {
 
 const SECRET_NAME =
   /(?:token|secret|pass|password|passwd|passphrase|key|authorization|credential|cookie|signature|pat)s?_?\d*$/iu;
-const NOT_A_SECRET_NAME = /session_?key$/iu;
+const NOT_A_SECRET_NAME = /(?:session_?key|compat)$/iu;
 /** What a record under a telling name holds beside its secrets. */
 const PUBLIC_NAME =
   /(?:type|provider|email|mode|method|name|scopes?|url|expiry|expires\w*)$/iu;
@@ -145,10 +145,32 @@ const dotenvSecrets = (contents: string) =>
     value ? namedSecret(name, value) : [],
   );
 
-/** Secrets written into OpenClaw's settings, rather than named there and kept
- * in `.env`. */
+/** Secrets written into an agent's settings, rather than named there and kept
+ * elsewhere. */
 const configuredSecrets = (contents: string) =>
   documentSecrets(JSON5.parse(contents), /^(?:headers|env)$/u);
+
+/** Pi's settings may instead give a command to run or a variable's name. */
+const piSecrets = (contents: string) =>
+  configuredSecrets(contents).filter(
+    (value) => !/^(?:!.*|[A-Z][A-Z\d_]*)$/su.test(value),
+  );
+
+/** OpenCode's settings can also name a file to insert, which may be a prompt:
+ * only one word is a secret. */
+const openCodeSecrets =
+  (directory: string, home: string) =>
+  (contents: string): string[] => [
+    ...configuredSecrets(contents),
+    ...[...contents.matchAll(/\{file:([^}]+)\}/gu)].flatMap((match) => {
+      const file = (match[1] ?? '').trim().replace(/^~(?=\/)/u, home);
+      const values = readSecrets(path.resolve(directory, file), (text) =>
+        /^\S+$/u.test(text.trim()) ? [text.trim(), ...signIn(text)] : [],
+      );
+      if (!values) throw new Error('a file it names cannot be read');
+      return values;
+    }),
+  ];
 
 const ghTokens = (contents: string) =>
   [...contents.matchAll(/^\s*oauth_token:\s*["']?([^\s"']+)/gmu)].flatMap(
@@ -177,6 +199,18 @@ export function loadHostSecrets(
 ): string[] {
   const openclaw = openclawStateDirectory(env, home);
   const opencode = hostOpenCodeDatabase(env, home);
+  const openCodeSettings = [
+    path.join(home, '.config/opencode'),
+    path.join(env['XDG_CONFIG_HOME'] || path.join(home, '.config'), 'opencode'),
+    env['OPENCODE_CONFIG_DIR'],
+  ].flatMap((directory) =>
+    directory
+      ? ['config.json', 'opencode.json', 'opencode.jsonc'].map((name) =>
+          path.join(directory, name),
+        )
+      : [],
+  );
+  if (env['OPENCODE_CONFIG']) openCodeSettings.push(env['OPENCODE_CONFIG']);
   const files: [string, (contents: string) => string[]][] = [
     ...[
       path.join(home, HOOK_CONFIG_DIRECTORY, HOOK_WRITER_KEY_FILE),
@@ -205,7 +239,14 @@ export function loadHostSecrets(
       signIn,
     ],
     [path.join(home, '.gemini/oauth_creds.json'), signIn],
+    [path.join(home, '.gemini/config/mcp_config.json'), configuredSecrets],
     [path.join(home, '.pi/agent/auth.json'), signIn],
+    [path.join(home, '.pi/agent/models.json'), piSecrets],
+    [path.join(home, '.config/opencode/service.json'), signIn],
+    ...openCodeSettings.map((file): [string, typeof signIn] => [
+      file,
+      openCodeSecrets(path.dirname(file), home),
+    ]),
     [path.join(home, '.config/gh/hosts.yml'), ghTokens],
     [path.join(openclaw, '.env'), dotenvSecrets],
     [path.join(openclaw, 'openclaw.json'), configuredSecrets],
