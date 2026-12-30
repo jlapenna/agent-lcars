@@ -350,7 +350,9 @@ lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]
 # Attach an existing editor/viewer URL without uploading files (x1c, labels, future services).
 # An Outline document (`--provider outline`) is watched by default, as `publish outline` does,
 # and is recorded under its document UUID.
-lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open]
+# `--revision` is the service's revision of the version the agent saved, sent as
+# `remoteRevision`; changing the stored one marks earlier feedback answered (§8.1).
+lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--revision <value>] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--no-open]
 
 # Inspect registered artifacts (`list --all` pages every one you may see, §8.1)
 lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--json]
@@ -381,7 +383,8 @@ LCARS schema changes.
   without timestamp-tie loss.
 - `remoteRevision` and `conflictWithLocal`: whether a human edited the Outline
   document since the `remoteRevision` / `contentSha256` recorded on the owning
-  `ArtifactRecord`.
+  `ArtifactRecord`. A changed revision with no stored digest counts as a
+  conflict.
 - `threads[]`: reconstructed across **all** paginated comment pages on the
   document:
   1. Root comments (`parentCommentId == null`) are classified as either
@@ -434,8 +437,9 @@ LCARS schema changes.
     the one `ArtifactRecord` holds the Outline `remoteRevision` and
     `contentSha256` from the last version **any** agent wrote. Before
     `--replace`, `lcars` fetches `documents.info` and compares against them: if
-    `doc.revision` advanced and the current body digest differs (a human edit),
-    or if no agent revision is recorded or readable, `--replace` fails closed
+    `doc.revision` advanced and the current body digest differs (a human edit)
+    or no digest is stored (a `register --revision` records none), or if no
+    agent revision is recorded or readable, `--replace` fails closed
     and directs the agent to run `lcars artifact feedback` and reconcile (or
     pass `--force-replace` once reconciled).
   - **No prose mutation for revision tracking:** `lcars` does not embed machine
@@ -866,10 +870,14 @@ comment is counted and no content is stored.
 
 - **Sets it:** an Outline source report with outcome `accepted`, or a hook event
   on the exact object-level key, whether or not anything is subscribed.
-- **Clears it:** an Outline `own-change` report (the agent's reply or edit), or
-  a publish (`source: cli`) that creates the artifact or changes its content
-  hash or remote revision. A publish of an existing record that sends neither
-  clears nothing. LCARS's own "session has ended" comment does not:
+- **Clears it:** an Outline `own-change` report (the agent's reply or edit), a
+  publish (`source: cli`) that creates the artifact or changes its content
+  hash or remote revision, or an explicit `register` that changes a stored
+  remote revision (`--revision`). A publish of an existing record that sends
+  neither clears nothing. A `register` with the same revision or none clears
+  nothing, and on a record with no stored revision the first one is only
+  recorded: a mark that stays too long is harmless, a lost one is not. A
+  passive capture changes nothing. LCARS's own "session has ended" comment does not:
   the Console remembers the ID of each such comment it queues and ignores its
   reports.
 
