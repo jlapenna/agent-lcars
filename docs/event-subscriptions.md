@@ -41,6 +41,10 @@ The host retries that cleanup with the original registration timestamp while
 the agent is running. It never retries without the guard or resends a successful
 session-end report to clean up listeners.
 
+## Refused session watches
+
+Only a host's events agent reports that a session is idle or has ended, and it reports only that host's own CLI sessions. A session that LCARS started as a run never produces those events, so the Console refuses a watch on one with HTTP 403. Watch the run's pull request, issue or Actions run instead. A session with no telemetry yet is accepted.
+
 ## Refused pull request watches
 
 A pull request outside the App's repositories is watched by the host's events agent through its GitHub CLI. The agent confirms a watch only after the event stream is attached and the pull request's current state is read and accepted. It decides within 90 seconds, before the command gives up, so a watch that failed is never confirmed later. Otherwise `lcars watch` fails, removes the new registration and names the cause: `watch not confirmed (<reason>): <what it means>`. The agent's log carries the same `reason`.
