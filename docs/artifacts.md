@@ -288,7 +288,7 @@ fixed, so a caller cannot point a handoff at another subscription, and a
 `--no-watch` registration keeps the association.
 `--no-watch` and automatic capture end nothing. A key that covers more than one
 artifact (`hook:<name>`) stays with a holder that is still the current owner of
-another artifact with that key, including one the §12 merge has not reached.
+another artifact with that key.
 The publisher subscribes the caller to the record's stored `watchKey`, not the
 key it sent. A publisher that subscribes nobody (`publish garage`) sends
 `watch: false`, so it ends nothing.
@@ -501,6 +501,8 @@ its own.
   `usedBy` and sets `updatedAt`. It changes no other field: the current owner,
   version, files and watch stay as they were. A dispatched run may do this only
   to a record it may update (§4.2).
+- A record holds one copy. Naming it as the original of a second folder
+  replaces the link; the first folder stays public until it is unpublished.
 - A folder name belongs to one record. A publish or `unpublish` of a name
   removes that name's `publicCopy` from every other record, and `--from` also
   deletes the name's own `public/<name>` record, if there is one.
@@ -1119,38 +1121,3 @@ domain repository adds a lightweight registration call in its own PR:
   a workstation, a publish from an Ovis pane against an Ovis that does not
   list the origin opens nothing and exits `0`; once Ovis and Homelab allow the
   origin, the same publish shows the Outline document beside the pane.
-
-## 12. One-time merge to one record per artifact
-
-Records written before the ID depended only on `uri` have no `usedBy` and are
-not listed. The Console merges them by itself: each maintenance tick (no new
-schedule) runs `mergeLegacyArtifacts`, which reads the collection in ID order in
-batches of 50 and stops starting batches after ten seconds. No operator runs a
-command.
-
-A write, and a by-id read that names the `uri` (the optional `uri` query on the
-host and run read routes, sent by `publish outline --doc`), first runs the same
-transaction for that `uri`, so authorization, the watch handoff and append see
-the earlier history before the sweep reaches it.
-
-For each `uri` with a legacy record, one transaction:
-
-- keeps the most recently updated record (a passive capture only when there is
-  no other), filling what it lacks from the older ones;
-- takes `files` and `totalFiles` from the latest publish, even when that
-  publish had none;
-- takes `repository` from the oldest record, absent if that one had none;
-- puts every record's owner and job occurrence into `usedBy`; and
-- writes the record under the `uri` ID and deletes the others.
-
-A merged record over the 32 KiB bound is not written: its old records are kept,
-the `uri` is logged and a write to it is refused (`400`).
-
-The position is stored in `artifact-merge/one-record`, so an interrupted merge
-resumes, and repeating any step changes nothing. A pass that merged something or
-had a failure is followed by another; the first pass with neither marks the
-merge done, and later ticks only read that document. The Console logs
-`agent-lcars: artifact merge` start, progress, completion (with the count of
-records left unmerged) and failure. A failure never fails the maintenance tick.
-Step 3 of #4597 removes this code once the completion log is seen in
-production.

@@ -32,8 +32,6 @@ import {
 } from '@/lib/work-provider-fallback';
 import { sessionDocsForRuns } from '@/lib/work-sessions';
 
-import { mergeLegacyArtifacts } from './artifacts-merge-runner';
-import { artifactsFirestore } from './artifacts-store';
 import { maintainFactory } from './factory-runtime';
 import { registerMerge } from './factory-store';
 import { reconcileFleetTriage } from './fleet-triage-work';
@@ -302,8 +300,6 @@ export function createOrchestratorRuntime(): OrchestratorRuntime {
       ? {}
       : {
           registerFactoryMerge: registerMerge,
-          mergeArtifactRecords: (deadline) =>
-            mergeLegacyArtifacts(artifactsFirestore(), deadline),
           executeFactory: (deadline) =>
             maintainFactory(createOrchestratorRuntime(), deadline),
           recoverStaleLcarsApproval: async (input) => {

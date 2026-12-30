@@ -368,7 +368,7 @@ export const artifactsRouter = os.router({
       if (input.id !== undefined) {
         return {
           artifact: await context.store
-            .get(input.id, input.uri)
+            .get(input.id)
             .then((found) => (found ? toArtifactRecord(found) : null)),
         };
       }
@@ -409,7 +409,7 @@ export const artifactsRouter = os.router({
     const { owner, repository } = ownerFromRun(run, task);
     const ownerKey = ownerIdentityKey(owner);
     if (input.id !== undefined) {
-      const found = await context.store.get(input.id, input.uri);
+      const found = await context.store.get(input.id);
       return {
         artifact:
           found !== undefined && runMayUpdate(found, ownerKey, repository)
