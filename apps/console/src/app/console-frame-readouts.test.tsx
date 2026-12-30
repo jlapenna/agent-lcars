@@ -151,6 +151,11 @@ describe('console frame readouts', () => {
       const loaded = status.textContent;
       expect(loaded).toContain('Snapshot');
       expect(loaded).toContain('loaded');
+      expect(status.querySelector('time')).toHaveAttribute(
+        'datetime',
+        '2026-10-13T10:00:00.000Z',
+      );
+      expect(status.querySelector('time')).toHaveTextContent('3:00:00 AM PDT');
       await act(async () => {
         vi.advanceTimersByTime(5 * 60_000);
       });
@@ -447,7 +452,7 @@ describe('the frame at first paint', () => {
   it('holds the load time slot until the page has loaded', () => {
     const html = renderToStaticMarkup(<ConsoleLiveStatus />);
     expect(html).toContain('console-live-status__reserve');
-    expect(html).toContain(' · loaded 00:00:00');
+    expect(html).toContain(' · loaded 12:00:00 PM PST');
   });
 
   it('lets the readouts replace the served identity', async () => {

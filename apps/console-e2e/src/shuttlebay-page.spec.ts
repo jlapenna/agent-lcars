@@ -291,9 +291,13 @@ test.describe('Shuttlebay live stream', () => {
           ),
         scheme,
       );
-      expect(
-        await contrastFailures(page, '[data-testid="data-warnings"]'),
-      ).toEqual([]);
+      // A theme flip transitions ink and ground independently. Require the
+      // rendered warning to settle at AA; a persistent contrast error still fails.
+      await expect
+        .poll(() => contrastFailures(page, '[data-testid="data-warnings"]'), {
+          message: 'Expanded warning text never settles at WCAG AA',
+        })
+        .toEqual([]);
     }
     await expect(executor).toHaveCount(0);
 

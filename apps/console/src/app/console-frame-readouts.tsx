@@ -287,13 +287,14 @@ export function ConsoleLiveStatus({
       ) : at !== undefined ? (
         <span>
           {' · '}
-          {mode === undefined ? 'loaded' : 'synced'} {clockTime(at)}
+          {mode === undefined ? 'loaded' : 'synced'}{' '}
+          <time dateTime={new Date(at).toISOString()}>{clockTime(at)}</time>
         </span>
       ) : mode === undefined ? (
         // The load time is read after mount; its slot is held so the
         // header's commands do not slide when it fills.
         <span className="console-live-status__reserve" aria-hidden="true">
-          {' · loaded 00:00:00'}
+          {' · loaded 12:00:00 PM PST'}
         </span>
       ) : null}
       {compact ? null : (

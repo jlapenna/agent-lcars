@@ -131,6 +131,50 @@ describe('credential registry read states', () => {
     }
   });
 
+  it('shows expiry and last use in Pacific while retaining exact instants and missing-value fallbacks', async () => {
+    const secret: JobSecretRecord = {
+      name: 'dated-fixture',
+      kind: 'opaque',
+      enabled: true,
+      updatedAt: '2026-12-30T16:00:00Z',
+      updatedBy: 'fixture',
+      expiresAt: '2026-12-30T16:00:00Z',
+      lastUsedAt: '2026-07-01T16:00:00Z',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async (input: string) =>
+          new Response(
+            JSON.stringify(
+              input.endsWith('/secrets')
+                ? [
+                    secret,
+                    {
+                      ...secret,
+                      name: 'undated-fixture',
+                      expiresAt: undefined,
+                      lastUsedAt: undefined,
+                    },
+                  ]
+                : [],
+            ),
+          ),
+      ),
+    );
+    renderPanel();
+    const expiry = await screen.findByText('Dec 30, 2026, 8:00 AM PST');
+    expect(expiry).toHaveAttribute('datetime', secret.expiresAt);
+    const lastUse = screen.getByText('Jul 1, 2026, 9:00 AM PDT');
+    expect(lastUse).toHaveAttribute('datetime', secret.lastUsedAt);
+    expect(
+      screen.getByRole('cell', { name: 'Not declared', exact: true }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('cell', { name: 'Never', exact: true }),
+    ).toBeVisible();
+  });
+
   it('keeps a failed read distinct from empty data and permits a read-only retry', async () => {
     const request = vi.fn().mockRejectedValue(new Error('read unavailable'));
     vi.stubGlobal('fetch', request);

@@ -1,12 +1,20 @@
+'use client';
+
 import { Table, TableScrollContainer } from '@mantine/core';
-import type { CSSProperties, ReactNode } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 /**
  * The one table (docs/console-information-architecture.md "One scaffold"):
  * every list the console draws as a table is a `DataTable`, and nothing else
  * renders a `<table>`. One treatment, `.data-table`, in global.css; a list
- * picks its columns, not a table of its own. Server-safe (no hooks), so
- * server pages and client islands share it.
+ * picks its columns, not a table of its own. Server pages pass rendered
+ * children across this client boundary; it measures only the native scrollport.
  */
 export function DataTable({
   children,
@@ -34,6 +42,23 @@ export function DataTable({
   'data-testid'?: string;
   'aria-label'?: string;
 }) {
+  const scrollport = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const element = scrollport.current;
+    if (!element) return;
+    const measure = () =>
+      setOverflows(
+        element.clientWidth > 0 &&
+          element.scrollWidth > element.clientWidth + 1,
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    const table = element.querySelector('table');
+    if (table) observer.observe(table);
+    return () => observer.disconnect();
+  }, [minWidth]);
   const table = (
     <Table
       highlightOnHover
@@ -51,14 +76,15 @@ export function DataTable({
   if (minWidth === undefined) return table;
   return (
     <TableScrollContainer
+      ref={scrollport}
       type="native"
       minWidth={minWidth}
       visibleFrom={visibleFrom}
       className="data-table-scroll"
       role="region"
       aria-label={scrollLabel ?? rest['aria-label'] ?? 'Scrollable table'}
-      tabIndex={0}
-      title="Scroll sideways to read all columns"
+      tabIndex={overflows ? 0 : undefined}
+      title={overflows ? 'Scroll sideways to read all columns' : undefined}
     >
       {table}
     </TableScrollContainer>

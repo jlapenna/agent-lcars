@@ -36,6 +36,11 @@ test.describe('audit regressions @design-audit', () => {
     expect(
       await ledger.evaluate((node) => node.scrollWidth > node.clientWidth),
     ).toBe(true);
+    await expect(ledger).toHaveAttribute('tabindex', '0');
+    await expect(ledger).toHaveAttribute(
+      'title',
+      'Scroll sideways to read all columns',
+    );
     await ledger.focus();
     await page.keyboard.press('ArrowRight');
     await expect
@@ -45,6 +50,17 @@ test.describe('audit regressions @design-audit', () => {
       body: await page.screenshot(),
       contentType: 'image/png',
     });
+    await page.setViewportSize({ width: 2560, height: 900 });
+    await expect
+      .poll(() =>
+        ledger.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+      )
+      .toBe(true);
+    await expect(ledger).not.toHaveAttribute('tabindex', '0');
+    await expect(ledger).not.toHaveAttribute(
+      'title',
+      'Scroll sideways to read all columns',
+    );
   });
 
   test('keeps phone Settings fields touchable and notification labels within the page', async ({

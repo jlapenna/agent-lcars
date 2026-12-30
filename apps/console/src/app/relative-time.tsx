@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 
 import {
-  formatAbsoluteLocal,
   formatCompactRelativeTime,
+  formatPacificTime,
   formatRelativeTime,
 } from './format';
 import { subscribeToTick } from './shared-tick';
@@ -51,7 +51,7 @@ export function RelativeTime({
         return next === previous ? previous : next;
       });
     update();
-    setTitle(formatAbsoluteLocal(iso));
+    setTitle(formatPacificTime(iso));
     return subscribeToTick(TICK_MS, update);
   }, [iso, variant]);
 

@@ -13,15 +13,13 @@ describe('RelativeTime', () => {
     vi.useRealTimers();
   });
 
-  it('renders a semantic <time> with the compact label and a local title', () => {
+  it('renders a semantic <time> with the compact label and a Pacific title', () => {
     render(<RelativeTime iso="2026-08-03T11:58:00Z" variant="compact" />);
 
     const time = screen.getByText('2m ago');
     expect(time.tagName).toBe('TIME');
     expect(time).toHaveAttribute('datetime', '2026-08-03T11:58:00Z');
-    expect(time.getAttribute('title')).toMatch(
-      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
-    );
+    expect(time).toHaveAttribute('title', 'Aug 3, 2026, 4:58 AM PDT');
   });
 
   it('ticks the label forward while the tab stays open', () => {

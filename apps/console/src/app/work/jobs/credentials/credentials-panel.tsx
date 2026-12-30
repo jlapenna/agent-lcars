@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ConsoleWorkspace } from '../../../console-workspace';
 import { DataTable } from '../../../data-table';
 import { OpsPanel } from '../../../ops-primitives';
+import { PacificTime } from '../../../pacific-time';
 
 class CredentialRequestError extends Error {
   constructor(readonly status: number) {
@@ -195,8 +196,20 @@ export function JobCredentialsPanel() {
                     : (secret.promotedVersion ?? 'Not promoted')}
                 </Table.Td>
                 <Table.Td>{secret.enabled ? 'Enabled' : 'Disabled'}</Table.Td>
-                <Table.Td>{secret.expiresAt ?? 'Not declared'}</Table.Td>
-                <Table.Td>{secret.lastUsedAt ?? 'Never'}</Table.Td>
+                <Table.Td>
+                  {secret.expiresAt ? (
+                    <PacificTime value={secret.expiresAt} />
+                  ) : (
+                    'Not declared'
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  {secret.lastUsedAt ? (
+                    <PacificTime value={secret.lastUsedAt} />
+                  ) : (
+                    'Never'
+                  )}
+                </Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
