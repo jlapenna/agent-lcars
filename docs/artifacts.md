@@ -285,7 +285,10 @@ fixed, so a caller cannot point a handoff at another subscription, and a
 `--no-watch` registration keeps the association.
 `--no-watch` and automatic capture end nothing. A key that covers more than one
 artifact (`hook:<name>`) stays with a holder that is still the current owner of
-another artifact with that key.
+another artifact with that key, including one the §12 merge has not reached.
+The publisher subscribes the caller to the record's stored `watchKey`, not the
+key it sent. A publisher that subscribes nobody (`publish garage`) sends
+`watch: false`, so it ends nothing.
 
 Watch state has a **single source of truth**: `agent-event-subscriptions`
 ([event-subscriptions.md](event-subscriptions.md)). `ArtifactRecord` stores only
