@@ -143,6 +143,31 @@ describe('lcars session show, asking for the latest', () => {
     expect(requests).not.toContain(`POST ${TRANSCRIPT}`);
   });
 
+  it('starts no further poll sign-in when the last sleep exhausts the minute', async () => {
+    answers[TRANSCRIPT] = () => {
+      clock += 56_000;
+      return Response.json({ host: 'pike', uploadedAt: 'old' });
+    };
+    answers[FILES] = listed('old');
+    const signals: (AbortSignal | undefined)[] = [];
+    const token = async (signal?: AbortSignal) => {
+      signals.push(signal);
+      return 'token';
+    };
+
+    expect(await run('show', ['s1'], token)).toBe(0);
+    expect(clock).toBe(60_000);
+    // One poll fits before the deadline. Only the fallback listing and
+    // download should sign in after the final sleep.
+    expect(signals).toHaveLength(4);
+    const [post, poll, listing, download] = signals;
+    expect(post).toBeDefined();
+    expect(poll).toBe(post);
+    expect(listing).not.toBe(post);
+    expect(download).not.toBe(post);
+    expect(printed).toBe('main');
+  });
+
   it('shows the old copy when the host does not answer', async () => {
     answers[TRANSCRIPT] = () =>
       Response.json({ host: 'pike', uploadedAt: 'old' });
