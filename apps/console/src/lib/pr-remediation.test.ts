@@ -4130,4 +4130,71 @@ describe('review recovery gaps', () => {
       await readPullRequestReviewState(f.remediationDeps, anchor),
     ).toMatchObject({ lcarsVerdict: 'none' });
   });
+
+  it('recovers the current head after a superseded loss despite an older change request, once', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4640 };
+    f.setPr(REPO, anchor.issue, {
+      headRefOid: HEAD_2,
+      reviewDecision: 'CHANGES_REQUESTED',
+      reviews: [
+        {
+          databaseId: 4640,
+          state: 'CHANGES_REQUESTED',
+          author: { __typename: 'Bot', login: 'agent-lcars-reviewer' },
+          commit: { oid: HEAD_1 },
+        },
+      ],
+    });
+    const request = await f.orchestrator.request({
+      taskId: anchor,
+      requestId: 'old-review',
+      pipeline: 'claude',
+      work: {
+        origin: { principal: 'github:jlapenna', channel: 'github' },
+        spec: {
+          title: 'Review',
+          description: 'Review the PR',
+          pipeline: 'claude',
+          target: { repo: REPO },
+        },
+      },
+      params: {
+        mode: 'review',
+        reviewHead: HEAD_1,
+        reviewIntent: 'automatic-current-head',
+      },
+    });
+    if (!('run' in request) || !request.run) throw Error('Missing review');
+    const { runId } = request.run;
+    await f.store.enqueueRun({ runId, now: T0 });
+    await f.orchestrator.confirmDispatch(runId);
+    await f.store.claimQueuedRun({
+      pipelines: ['claude'],
+      now: T0,
+      claimedBy: 'runner',
+      claimedBySubject: 'executor',
+      tokenHash: 'a'.repeat(64),
+    });
+    await f.orchestrator.observeAutomaticReviewHead(runId, HEAD_2, T0);
+    await f.orchestrator.executorExited(runId, {
+      runner: 'runner',
+      subject: 'executor',
+      claimFingerprint: 'a'.repeat(64),
+    });
+    expect((await f.store.readRun(runId))?.state).toBe('lost');
+    expect(await f.store.listRuns(anchor)).toHaveLength(1);
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        trigger: 'open-sweep',
+      }),
+    ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+    await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+      trigger: 'open-sweep',
+    });
+    expect(await f.store.listRuns(anchor)).toHaveLength(2);
+    expect(await f.store.readActiveRun(anchor)).toMatchObject({
+      params: { mode: 'review', reviewHead: HEAD_2 },
+    });
+  });
 });

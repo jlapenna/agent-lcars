@@ -18,6 +18,7 @@ import {
   hasOperatorReviewRequest,
   isLive,
   isRefusal,
+  latestRun,
   type Orchestrator,
   type OrchestratorStore,
   type Run,
@@ -2492,9 +2493,12 @@ async function reconcilePullRequestRemediationOnce(
   const settledRun = options?.afterRun;
   const settledRunNeedsReview =
     settledRun !== undefined && settledRun.result?.summary !== 'park';
+  const latest = latestRun(runs);
+  const supersededLoss =
+    latest?.state === 'lost' && latest.reviewSuperseded !== undefined;
   const sweepFoundMissingReview =
     options?.trigger === 'open-sweep' &&
-    snapshot.reviewDecision === 'REVIEW_REQUIRED';
+    (snapshot.reviewDecision === 'REVIEW_REQUIRED' || supersededLoss);
   const unresolvedThreadCount = snapshot.reviewThreads.nodes.filter(
     (thread) => thread !== null && !thread.isResolved,
   ).length;
