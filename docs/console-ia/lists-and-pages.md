@@ -184,6 +184,10 @@ the controls the page does not carry - retrigger, the reply hand-off and the
 local-agent prompt - until the page carries them. A run or session row
 previews through the same row component the lists use.
 
+Below 64em Bridge has no second column, so a selection replaces the
+destination summaries and the lists. A shared link then opens with the preview
+near the top of the screen, and **All activity** brings the rest back.
+
 The Inbox preview keeps the question and its response controls together.
 Show recent session messages as a compact conversation with speaker labels,
 formatted Markdown and a link to the full session. Each previewed message
