@@ -612,6 +612,23 @@ export function deliveryCorrectionAuthorized(
   );
 }
 
+/** Whether the delivery monitor may correct this task's waiting PR. When it
+ * may not, it only watches for the merge, so the PR needs another corrector. */
+export async function deliveryMonitorMayCorrect(
+  deps: DeliveryGithubDeps,
+  task: Task,
+  run: Run,
+): Promise<boolean> {
+  return (
+    deliveryCorrectionAuthorized(task, run) ||
+    deliveryCorrectionAuthorized(
+      task,
+      run,
+      await readGithubIntakePermission(deps, task, run),
+    )
+  );
+}
+
 export async function observeGithubDelivery(
   deps: DeliveryGithubDeps,
   binding: DeliveryBinding,
