@@ -225,6 +225,14 @@ hindsight_bootstrap() {
         # default bypassed the server 24 h refresh floor and crowded LCARS
         # reviews out of the Spark lane background share (2026-11-28/29).
         pageTriggerCron: "H H * * *",
+        # Search memory with the task title that dispatch-prompts.sh writes, not
+        # the briefing around it, which is the same for every run. A prompt
+        # without a title line loses every line, and the client then searches
+        # it as written.
+        injectQueryStrip: [
+          "^(?!Task title \\(untrusted\\): ).*$",
+          "^Task title \\(untrusted\\): "
+        ],
         gitIngest: "message",
         retainSessions: $retainSessions,
         retainTags: [
