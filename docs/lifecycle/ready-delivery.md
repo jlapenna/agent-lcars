@@ -45,8 +45,8 @@ server reads the bound PR again before it accepts that answer. If the PR merged,
 the delivery completes with its merge commit. If it is open and needs no
 correction, the correction run takes over the binding and the monitor keeps
 watching; `claimRunId` keeps naming the run whose attempt marker the PR carries.
-If the PR still needs a correction, or was closed without merging, the `no-op`
-is refused.
+If the PR still needs a correction, was closed without merging, or is a draft or
+not armed to land (its feedback is then unread), the `no-op` is refused.
 
 A merge into the repository's default branch needs no protection read: GitHub
 already applied whatever protection the branch has. An open PR whose target has

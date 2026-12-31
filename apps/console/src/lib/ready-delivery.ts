@@ -448,7 +448,8 @@ export async function readyDeliveryBinding(
 }
 
 /** The binding a correction takes over when it reports that nothing is left to
- * fix. Undefined when the bound PR still needs a correction or was withdrawn. */
+ * fix. Undefined when the bound PR still needs a correction, was withdrawn, or
+ * is held (a draft or not armed), which leaves its feedback unread. */
 export async function unchangedDeliveryBinding(
   deps: DeliveryGithubDeps,
   input: { run: Run; binding: DeliveryBinding; now: string },
@@ -463,6 +464,8 @@ export async function unchangedDeliveryBinding(
   }
   if (observed.kind !== 'merged' && observed.kind !== 'waiting')
     return undefined;
+  // Nothing evaluated a held PR, so "no change needed" is unproven.
+  if (observed.kind === 'waiting' && observed.held) return undefined;
   return {
     runId: run.runId,
     claimRunId: binding.claimRunId ?? binding.runId,
@@ -643,7 +646,7 @@ export async function observeGithubDelivery(
   )
     throw new Error('Delivery artifact identity changed');
   if (pr.draft || pr.auto_merge?.merge_method !== 'squash')
-    return { kind: 'waiting', head: binding.head };
+    return { kind: 'waiting', head: binding.head, held: true };
   if (pr.head.sha !== binding.head)
     return { kind: 'revision', head: binding.head, newHead: pr.head.sha };
   if (pr.mergeable === false || pr.mergeable_state?.toLowerCase() === 'dirty')

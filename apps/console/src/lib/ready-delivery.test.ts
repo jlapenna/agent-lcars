@@ -509,6 +509,8 @@ describe('authenticated ready delivery evidence', () => {
     it.each([
       { name: 'still conflicts', pr: { mergeable: false } },
       { name: 'was closed unmerged', pr: { state: 'closed' } },
+      { name: 'is a draft', pr: { draft: true } },
+      { name: 'is not armed to land', pr: { auto_merge: null } },
     ])('is refused when the PR $name', async ({ pr }) => {
       expect(await observe(fixture({ pr }))).toBeUndefined();
     });
@@ -1147,6 +1149,7 @@ describe('maintainer withdrawal of ready delivery', () => {
     expect(await observeGithubDelivery(deps, BINDING)).toEqual({
       kind: 'waiting',
       head: HEAD,
+      held: true,
     });
     expect(vi.mocked(deps.fetchImpl).mock.calls).toHaveLength(1);
   });
@@ -2135,6 +2138,7 @@ describe('same-head review feedback before unavailable check evidence', () => {
       expect(await observeGithubDelivery(deps, BINDING)).toEqual({
         kind: 'waiting',
         head: HEAD,
+        held: true,
       });
       expect(deps.fetchImpl).toHaveBeenCalledTimes(1);
     },
