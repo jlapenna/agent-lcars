@@ -32,6 +32,8 @@ A caller without credentials gets 401; an authenticated one without access gets 
 
 `console.admin` also reads what the Work pages show: `GET /items`,
 `/items/{id}`, `/issues`, `/issues/source` and `/jobs` with its occurrences.
+The `/jobs` reads also need the `goose` pipeline grant, which
+`svc:oncall-retro-job` does not hold, and keep the caller's repository limits.
 Changing any of them needs `work.operator`.
 
 Every Inbox change also needs `work.operator`, and an answer is admitted under

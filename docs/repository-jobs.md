@@ -687,9 +687,10 @@ The authenticated Work › Jobs screen (`/work/jobs`) uses these Work API endpoi
   `POST /api/work/v1/jobs/invoke` returns HTTP 200 with `outcome: busy`.
   Replaying a matching `requestId` can return its existing occurrence.
 
-Both `GET` endpoints require the `work.operator` scope and the `goose`
-pipeline grant; a caller whose grant covers the repository but lacks either
-gets 403. Repository-bound callers, such as a GitHub Actions OIDC principal,
+Both `GET` endpoints and the occurrence reads require the `goose` pipeline grant
+and either `console.admin` or `work.operator`; a reader needs no
+`work.operator`. A caller whose grant covers the repository but lacks either part
+gets 403. Every change below requires `work.operator`. Repository-bound callers, such as a GitHub Actions OIDC principal,
 can list jobs but cannot use the profiles endpoint: the Work API's
 repository-bound operation allowlist omits it, so they get 403 even with both
 grants and a matching repository.
