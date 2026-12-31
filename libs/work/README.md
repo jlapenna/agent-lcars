@@ -240,6 +240,28 @@ work out by default
 A new kind of built-in maintenance adds a value here and sets it in its
 admitter; no reader changes.
 
+## Requested draft deliverable
+
+`WorkSpec.deliverable: 'draft-pull-request'` explicitly requests a draft handoff
+at admission (`lcars work create ... --deliverable draft-pull-request`, or
+Quick Task's Draft pull request outcome). The immutable origin principal owns
+release. The server verifies the exact attempt-marked open draft, stores the
+PR/head and typed hold on the existing delivery binding, and settles execution
+once. The Work stays parked and visibly held/unlanded; it starts no correction
+or automatic review while held. This intent is available only to native
+repository coding Work, not reports, Claw, repository recipes or workflows.
+
+After readying/arming the PR through its normal protected publication workflow,
+the owner (or a properly granted Console administrator) explicitly calls
+`lcars work release-draft <id> --head <full SHA>`. The API observes the exact
+ready artifact and its existing protection gates before transferring logical
+ownership to ordinary delivery. It changes no GitHub state and starts no
+provider. A repeat at the same head is idempotent. Work detail shows the owner,
+PR and hold and offers this explicit release action. See
+[Ready delivery](../../docs/lifecycle/ready-delivery.md) for trust and resource
+retirement boundaries. Old requests and intentional prose parks remain
+compatible; omission never guesses draft intent from the task text.
+
 ## Report deliverable
 
 Read-only work whose result is findings, not a change, opts in at creation

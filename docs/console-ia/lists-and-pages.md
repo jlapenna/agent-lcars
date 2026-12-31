@@ -351,3 +351,13 @@ Show tool errors and explicit turn outcomes separately, so a failed tool
 can be followed by a successful turn. The session page reads only the
 session's archive and a shared live window: it has no way to open a file
 from the viewer's machine.
+
+### Requested draft handoff
+
+Quick Task offers Draft pull request alongside Make a change and Read-only
+report. It says the requester owns release and that the result remains held.
+The Work detail's Delivery section shows Draft held, the PR/head and release
+principal. It cannot label a held draft landed or verified from execution
+success. An explicit Release draft action supplies the full operator-reviewed
+head of an already ready/armed PR; failures leave the hold and entered head
+visible. Ordinary protected delivery follows release.
