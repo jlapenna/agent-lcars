@@ -69,8 +69,9 @@ export interface SessionTitleOverlay {
  * about can't occur when the join is pure and its input is always pristine.
  *
  * Candidate derivation, the entire correctness argument:
- *  - `declared`  comes only from the overlay — the transcript itself never
- *    produces a declared title, so there is nothing on `summary` to prefer.
+ *  - `declared`  comes from the overlay. A transcript can also hold one (a
+ *    rename in Claude Code or Pi); with no overlay title there is then no
+ *    candidate here, and `summary` keeps its own.
  *  - `generated` comes only from the summary's own generated title (such as
  *    Claude's `aiTitle`), reduced moments ago from the actual transcript.
  *  - `inferred` comes only from the summary — the overlay has no inferred

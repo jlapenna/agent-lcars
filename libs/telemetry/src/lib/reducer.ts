@@ -20,6 +20,10 @@ import {
   type SessionPlanStep,
 } from './session-plan';
 import {
+  selectSessionTitle,
+  type SessionTitleSelection,
+} from './session-title-selection';
+import {
   reduceLines,
   type TranscriptReduction,
 } from './transcript-adapter-types';
@@ -28,7 +32,6 @@ import {
   ReduceTranscriptOptions,
   SessionResult,
   SessionSummary,
-  SessionTitleSource,
   TokenUsage,
 } from './types';
 import {
@@ -39,7 +42,6 @@ import {
   asString,
   claudeMessage,
   isSafeIdentifier,
-  truncateTitle,
 } from './unknown-value';
 interface SessionState {
   sessionId: string;
@@ -58,6 +60,8 @@ interface SessionState {
   tokens: TokenUsage;
   lastToolCall?: { name: string; timestamp: string };
   aiTitle?: string;
+  /** The latest `/rename`. */
+  customTitle?: string;
   firstUserPrompt?: string;
   qualifiedPRs: Map<string, QualifiedSessionPR>;
   publicationCandidates: Map<string, QualifiedSessionPR>;
@@ -466,6 +470,10 @@ function applyLine(
   if (aiTitle) {
     state.aiTitle = aiTitle;
   }
+  if (raw['type'] === 'custom-title') {
+    const customTitle = asString(raw['customTitle'])?.trim();
+    if (customTitle) state.customTitle = customTitle;
+  }
 
   // Per-turn cost, when the transcript line carries it (sibling of
   // `message`/`usage`, not inside them) — accumulated the same way Claude
@@ -573,18 +581,12 @@ function finalizeState(state: SessionState): SessionSummary {
   };
 }
 
-function resolveTitle(
-  state: SessionState,
-): { title: string; source: SessionTitleSource } | undefined {
-  if (state.aiTitle) {
-    const title = truncateTitle(state.aiTitle);
-    if (title) return { title, source: 'generated' };
-  }
-  if (state.firstUserPrompt) {
-    const title = truncateTitle(state.firstUserPrompt);
-    if (title) return { title, source: 'inferred' };
-  }
-  return undefined;
+function resolveTitle(state: SessionState): SessionTitleSelection | undefined {
+  return selectSessionTitle({
+    declared: state.customTitle,
+    generated: state.aiTitle,
+    inferred: state.firstUserPrompt,
+  });
 }
 
 /**
