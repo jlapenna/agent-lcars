@@ -85,6 +85,19 @@ function FeedbackValue({
   );
 }
 
+function ArtifactState({ artifact }: { artifact: ArtifactListing }) {
+  return (
+    <>
+      <Text size="xs" c="dimmed">
+        Feedback: <FeedbackValue feedback={artifact.feedback} />
+      </Text>
+      <Text size="xs" c="dimmed">
+        Listening: {LISTENING_LABEL[artifact.listening]}
+      </Text>
+    </>
+  );
+}
+
 /** A row opens the artifact in its own tool. */
 function ArtifactTitle({ artifact }: { artifact: ArtifactListing }) {
   return artifact.viewerUrl ? (
@@ -213,7 +226,7 @@ export function ArtifactList({
           const badgeLabel =
             artifact.displayName ?? artifact.viewer ?? artifact.provider;
           return (
-            <Group key={artifact.id} gap={4} wrap="nowrap">
+            <Group key={artifact.id} gap={4} wrap="wrap">
               <Badge size="xs" variant="light">
                 {badgeLabel}
               </Badge>
@@ -229,6 +242,7 @@ export function ArtifactList({
               ) : (
                 <Text size="xs">{artifact.title}</Text>
               )}
+              <ArtifactState artifact={artifact} />
             </Group>
           );
         })}
@@ -261,12 +275,7 @@ export function ArtifactList({
               v{artifact.revision}
             </Badge>
             <ArtifactTitle artifact={artifact} />
-            <Text size="xs" c="dimmed">
-              Feedback: <FeedbackValue feedback={artifact.feedback} />
-            </Text>
-            <Text size="xs" c="dimmed">
-              Listening: {LISTENING_LABEL[artifact.listening]}
-            </Text>
+            <ArtifactState artifact={artifact} />
             {artifact.totalFiles > 0 && (
               <Text size="xs" c="dimmed">
                 ({artifact.totalFiles}{' '}
