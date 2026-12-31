@@ -172,10 +172,10 @@ export interface SessionResult {
  * entire remaining life. The `declared` tier exists precisely because
  * nothing else in this pipeline can express "the operator says otherwise,
  * right now" (`lcars session title`, or a rename in the harness itself): it is
- * the only channel that carries current intent, so it has to outrank a machine-generated label even though nothing about being
- * hand-typed makes it more "real" than `aiTitle`. `inferred` (a first-prompt
- * fragment) is the fallback of last resort, used only when nothing more
- * intentional exists yet.
+ * the only channel that carries current intent, so it has to outrank a
+ * machine-generated label even though nothing about being hand-typed makes it
+ * more "real" than `aiTitle`. `inferred` (a first-prompt fragment) is the
+ * fallback of last resort, used only when nothing more intentional exists yet.
  */
 export type SessionTitleSource = 'declared' | 'generated' | 'inferred';
 
