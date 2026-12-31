@@ -79,7 +79,35 @@ describe('loadRunnerSecrets', () => {
     });
 
     it.each([
+      ['a single field', 'PASSWORD=dotenv-secret', 'dotenv-secret'],
+      ['a quoted value', 'A="quoted-secret" # note', 'quoted-secret'],
+      ['a commented value', 'A=plain-secret # note', 'plain-secret'],
+      [
+        'a field among other lines',
+        'A=mixed-secret\nplain words',
+        'mixed-secret',
+      ],
+      ['a short line', 'some header line\nten-chars!', 'ten-chars!'],
+      [
+        'a key inside JSON',
+        '{"key":"-----BEGIN KEY-----\\nMIIBase64Line\\nab==\\n-----END KEY-----"}',
+        'MIIBase64Line',
+      ],
+    ])('takes %s alone', (_, value, secret) => {
+      expect(delivered(value)).toContain(secret);
+    });
+
+    it('accepts a token padded with =', () => {
+      expect(delivered('dG9rZW4tdmFsdWU=')).toEqual(['dG9rZW4tdmFsdWU=']);
+    });
+
+    it.each([
       '123456',
+      'PASSWORD=s3cr3t',
+      'PASSWORD="s3cr3t" # the shared one',
+      'PASSWORD=s3cr3t # the shared one',
+      'some header line\ns3cr3t',
+      'PASSWORD=s3cr3t\nsome other line',
       '{"password":"s3cr3t"}',
       '{"nested":[{"pin":123456}]}',
       'user = somebody\npassword = "s3cr3t"\n',

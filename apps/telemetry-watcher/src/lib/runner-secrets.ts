@@ -55,9 +55,9 @@ export function secretsInFile(contents: string): string[] {
 /** Fields of a credential file that name a service, not a secret. */
 const PLAIN_FIELDS = new Set(['type', 'provider', 'region']);
 
-/** The named fields of a JSON, rclone or dotenv file, or nothing when the
- * value is not made of fields. */
-function credentialFields(value: string): [string, string][] | undefined {
+/** Every string and number in a JSON credential, with its field name, or
+ * nothing when the value is not a JSON object or array. */
+function jsonFields(value: string): [string, string][] | undefined {
   const fields: [string, string][] = [];
   const walk = (name: string, item: unknown): void => {
     if (typeof item === 'string' || typeof item === 'number')
@@ -72,50 +72,74 @@ function credentialFields(value: string): [string, string][] | undefined {
     walk('', parsed);
     return fields;
   } catch {
-    // Not JSON.
+    return undefined;
   }
+}
+
+/** What a reader of an rclone or dotenv line may take as its value: all of
+ * it, and without its quotes or a trailing comment. */
+function readings(raw: string): string[] {
+  const quote = raw[0];
+  if (quote === '"' || quote === "'") {
+    const first = raw.indexOf(quote, 1);
+    if (first > 0)
+      return [raw, raw.slice(1, first), raw.slice(1, raw.lastIndexOf(quote))];
+  }
+  const comment = raw.search(/\s[#;]/u);
+  return comment < 0 ? [raw] : [raw, raw.slice(0, comment).trim()];
+}
+
+/** The parts of a text credential a tool could print alone: the value of each
+ * `name=value` or `name: value` line, and every other line whole. */
+function textParts(value: string): string[] {
+  const parts: string[] = [];
   const lines = value
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line !== '' && !/^[#;]|^\[.*\]$/u.test(line));
-  if (lines.length < 2) return undefined;
-  for (const line of lines) {
+    .filter((line) => line !== '');
+  for (const [index, line] of lines.entries()) {
+    if (/^[#;]|^\[.*\]$|^-----(?:BEGIN|END) [A-Z0-9 ]+-----$/u.test(line))
+      continue;
     const field = /^(?:export\s+)?([\w.-]+)\s*[=:](.*)$/u.exec(line);
-    if (!field) return undefined;
-    fields.push([
-      field[1] ?? '',
-      (field[2] ?? '').trim().replace(/^(["'])(.*)\1$/u, '$2'),
-    ]);
+    const raw = field?.[2]?.trim() ?? '';
+    // An empty or `=` right side is an empty field or base64 padding.
+    if (field && !/^=*$/u.test(raw)) {
+      const values = readings(raw);
+      if (
+        !PLAIN_FIELDS.has((field[1] ?? '').toLowerCase()) &&
+        !values.some((item) => item === '' || /^(?:true|false)$/iu.test(item))
+      )
+        parts.push(...values);
+      continue;
+    }
+    if (field && raw === '' && lines.length > 1 && /[=:]$/u.test(line)) {
+      // `name =` holds nothing, but a long line may be padded base64.
+      if (line.length >= MIN_JSON_LEAF_LENGTH) parts.push(line);
+      continue;
+    }
+    // The last line of a key's base64 can be a few characters.
+    const endsKey =
+      index > 1 && lines[index + 1]?.startsWith('-----END ') === true;
+    if (!endsKey || line.length >= MIN_SECRET_LENGTH) parts.push(line);
   }
-  return fields;
+  return parts;
 }
 
-/** A value known to be a secret: whole, and each field or line a tool could
- * print alone. Throws when a part is too short to replace safely, such as a
+/** A value known to be a secret: whole, and each part a tool could print
+ * alone. Throws when a part is too short to replace safely, such as a
  * six-digit PIN: the caller must then archive nothing. */
 function deliveredSecrets(value: string): string[] {
   const whole = value.trim();
   if (whole === '') return [];
-  const fields = credentialFields(whole);
-  const parts = fields
-    ? fields
-        .filter(
-          ([name, part]) =>
-            part.trim() !== '' &&
-            !/^(?:true|false)$/iu.test(part) &&
-            !PLAIN_FIELDS.has(name.toLowerCase()),
-        )
-        .map(([, part]) => part)
-    : [];
+  const parts =
+    jsonFields(whole)?.flatMap(([name, part]) => {
+      if (part.trim() === '' || PLAIN_FIELDS.has(name.toLowerCase())) return [];
+      if (/^(?:true|false)$/iu.test(part)) return [];
+      return part.includes('\n') ? [part, ...textParts(part)] : [part];
+    }) ?? textParts(whole);
   if ([whole, ...parts].some((part) => part.trim().length < MIN_SECRET_LENGTH))
     throw new Error('A delivered secret is too short to remove safely');
-  const lines = fields
-    ? []
-    : whole
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line.length >= MIN_JSON_LEAF_LENGTH);
-  return [value, ...parts, ...lines];
+  return [value, ...parts];
 }
 
 /**
