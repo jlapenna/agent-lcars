@@ -62,6 +62,7 @@ const UNDELIVERABLE: Readonly<Record<string, string>> = {
     'the session is not in a terminal the workstation can type into',
   'terminal-gone': 'its terminal has closed',
   'foreground-changed': 'its terminal now runs something else',
+  'conversation-switched': 'its terminal now shows another conversation',
   'no-status': 'its program does not report when it is ready',
 };
 

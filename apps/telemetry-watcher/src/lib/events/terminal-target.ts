@@ -8,7 +8,7 @@ import {
 
 import type { HerdrCoreAnswer } from '../hook/herdr-pane';
 import { HOOK_RUNTIMES, type HookRuntime } from '../hook/hook-payload';
-import type { HookSessionState } from '../hook/hook-state';
+import { type HookSessionState, lastEventMs } from '../hook/hook-state';
 
 /** herdr-core names a terminal's program as session documents do. */
 const QUEUING_APPS: ReadonlySet<unknown> = new Set(
@@ -35,6 +35,10 @@ export function isCodexThread(runtime: HookRuntime | undefined): boolean {
  * PID never matches. A terminal outlives its session, and a dead session
  * reads as idle in telemetry for up to ten minutes, so only the terminal's
  * current foreground process is trusted: it must be exactly that process.
+ * One process serves several conversations, so a matching foreground is
+ * not yet the session: the session must also be the newest reporter from
+ * that pane, or another conversation holds it and the notice would be
+ * typed there.
  *
  * - `ready`: the terminal runs the session, which waits at its prompt.
  * - `busy`: mid-turn or blocked; only verified working harnesses accept input.
@@ -85,6 +89,9 @@ export const UNDELIVERABLE_REASONS = [
   'terminal-gone',
   /** The terminal now runs some other process. */
   'foreground-changed',
+  /** The pane now shows another conversation: another session on this host
+   * reported more recently from the same terminal and process. */
+  'conversation-switched',
   /** The program never reports its status, so a turn cannot be confirmed. */
   'no-status',
   /** Two notices were typed and neither started a turn. */
@@ -139,9 +146,41 @@ function checkWithoutTerminal(
   return codex ? { kind: 'ready', ...codex, turn: session.seq } : undefined;
 }
 
+/** Whether another conversation took over this session's pane. A harness
+ * such as OpenCode or Antigravity serves several conversations from one
+ * process, so the terminal's foreground process cannot tell them apart:
+ * another session sharing this pane and process that has reported since
+ * this session's last event now holds the pane, and a notice typed here
+ * would reach that conversation instead. A subagent record names its
+ * parent's process, so it never supersedes. */
+function supersededInPane(
+  session: HookSessionState,
+  listSessions: () => HookSessionState[],
+): boolean {
+  const recorded = session.herdrForeground;
+  if (!session.herdrPaneId || !recorded) return false;
+  const lastMs = lastEventMs(session);
+  return listSessions().some((other) => {
+    if (isClaudeSubagentSessionId(other.sessionId)) return false;
+    if (other.herdrPaneId !== session.herdrPaneId) return false;
+    const otherForeground = other.herdrForeground;
+    return (
+      otherForeground !== undefined &&
+      otherForeground.pid === recorded.pid &&
+      otherForeground.start === recorded.start &&
+      lastEventMs(other) > lastMs
+    );
+  });
+}
+
 export interface TerminalTargetDependencies {
   readonly findCodex?: (id: string, fresh?: boolean) => Promise<TargetCheck>;
   readonly readSession: (sessionId: string) => HookSessionState | undefined;
+  /** Every hook session state this host recorded. A harness such as
+   * OpenCode serves several conversations from one process, so only the
+   * sessions' own reports can tell which conversation holds a shared
+   * pane. */
+  readonly listSessions: () => HookSessionState[];
   /** herdr-core's `terminal.get` for a local address. */
   readonly getTerminal: (address: string) => Promise<HerdrCoreAnswer>;
   /** `processStartIdentity` of a local PID. */
@@ -245,6 +284,9 @@ async function lookupTarget(
     deps.processStart(recorded.pid) !== recorded.start
   ) {
     return { kind: 'gone', reason: 'foreground-changed' };
+  }
+  if (supersededInPane(session, deps.listSessions)) {
+    return { kind: 'gone', reason: 'conversation-switched' };
   }
   const app = asRecord(terminal['status'])?.['app'];
   // A legacy hook record may lack runtime. A matching foreground process

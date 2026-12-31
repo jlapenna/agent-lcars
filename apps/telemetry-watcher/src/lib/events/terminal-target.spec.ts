@@ -46,6 +46,7 @@ function deps(
 ): TerminalTargetDependencies {
   return {
     readSession: vi.fn(() => session),
+    listSessions: vi.fn(() => []),
     getTerminal: vi.fn(async () => answer),
     processStart: vi.fn(processStart),
   };
@@ -509,6 +510,70 @@ describe('checkTerminalTarget', () => {
         SESSION,
       ),
     ).toEqual({ kind: 'gone', reason: 'foreground-changed' });
+  });
+
+  it('is gone when another conversation in the same pane and process reported later', async () => {
+    // OpenCode and agy serve several conversations from one process, so the
+    // pane and its foreground match every conversation. The newest reporter
+    // holds the pane; a message for an older one would be typed into the
+    // conversation now shown there.
+    const d = {
+      ...deps(state({ lastShippedAt: '2026-11-25T12:00:00.000Z' }), terminal()),
+      listSessions: vi.fn(() => [
+        state({ lastShippedAt: '2026-11-25T12:00:00.000Z' }),
+        state({
+          sessionId: 'session-2',
+          lastShippedAt: '2026-11-25T12:05:00.000Z',
+        }),
+      ]),
+    };
+    expect(await checkTerminalTarget(d, SESSION)).toEqual({
+      kind: 'gone',
+      reason: 'conversation-switched',
+    });
+  });
+
+  it.each<[string, HookSessionState]>([
+    [
+      'a subagent record of the parent',
+      state({
+        sessionId: 'parent--subagent--child',
+        lastShippedAt: '2026-11-25T12:05:00.000Z',
+      }),
+    ],
+    [
+      'a session in another pane',
+      state({
+        sessionId: 'session-2',
+        herdrPaneId: 't37',
+        lastShippedAt: '2026-11-25T12:05:00.000Z',
+      }),
+    ],
+    [
+      'a session in another process',
+      state({
+        sessionId: 'session-2',
+        herdrForeground: { pid: 801, start: START },
+        lastShippedAt: '2026-11-25T12:05:00.000Z',
+      }),
+    ],
+    [
+      'a session that reported at the same instant',
+      state({
+        sessionId: 'session-2',
+        lastShippedAt: '2026-11-25T12:00:00.000Z',
+      }),
+    ],
+  ])('keeps the pane against %s', async (_name, peer) => {
+    const d = {
+      ...deps(state({ lastShippedAt: '2026-11-25T12:00:00.000Z' }), terminal()),
+      listSessions: vi.fn(() => [peer]),
+    };
+    expect(await checkTerminalTarget(d, SESSION)).toEqual({
+      kind: 'ready',
+      address: 't36',
+      turn: 4,
+    });
   });
 
   it('is gone when the PID was reused by another process', async () => {
