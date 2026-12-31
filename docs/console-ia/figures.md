@@ -210,7 +210,9 @@ Reading never starts Work.
 
 ### Regression coverage before provider admission
 
-For a corrected merged head, Factory can record verified existing coverage
+For a corrected merged head already eligible under the
+[acceptance contract](../lifecycle/acceptance-evidence.md#automatic-evidence-after-merge),
+Factory can record verified existing coverage
 instead of starting regression Work. The final trusted marked reviewer approval
 must attest to the inspected assertions in one fenced `lcars-coverage` object:
 `{"head":"<full SHA>","cases":[{"findingId":"finding:1","requirementId":"requirement-1","test":"path and test name","assertion":"the inspected behavior it proves","check":"exact Actions check name","checkId":123}]}`.
@@ -242,3 +244,8 @@ Pending, missing, stale, ambiguous or incomplete coverage follows ordinary
 regression admission and its existing per-head idempotency. Preserve the
 worker's early coverage check for those cases and investigate uncovered cases;
 never skip by inferring assertion coverage from check success alone.
+
+Unknown finding history only refuses the skip. It never establishes correction
+eligibility or starts Work for a clean head, including a dismissed legacy
+approval. Coverage evaluation preserves the existing different-head failed
+criterion admission rule.
