@@ -2025,6 +2025,9 @@ async function reconcilePullRequestRemediationOnce(
     return { action: 'ignored', reason: 'task-busy' };
   const waitingDeliveries = await correctingDeliveries(deps, boundDeliveries);
   const deliveryOwned = waitingDeliveries.length > 0;
+  const releasedDraft = waitingDeliveries.some(
+    ({ task }) => task.draftRelease !== undefined,
+  );
   if (!deliveryOwned && synchronizeHead !== undefined) {
     return { action: 'ignored', reason: 'ordinary-synchronize' };
   }
@@ -2041,7 +2044,8 @@ async function reconcilePullRequestRemediationOnce(
   let deliveryOwnedRuns: Run[] | undefined;
   if (deliveryOwned) {
     // The delivery monitor owns corrections and completion. Only recover a
-    // missing independent review after the PR's own remediation has settled.
+    // missing independent review after its remediation settles or an explicit
+    // draft release makes its suppressed ready event recoverable.
     // Persisted history lets a later sweep retry a missed settlement read.
     deliveryOwnedRuns = await deps.store.listRuns(anchor);
     if (taskBusy) {
@@ -2052,13 +2056,20 @@ async function reconcilePullRequestRemediationOnce(
     );
     // Unsuccessful remediation cannot qualify for recovery and must not
     // suppress ordinary review admission on a later push.
-    if (synchronizeHead !== undefined && !successfulRemediation) {
+    if (
+      synchronizeHead !== undefined &&
+      !successfulRemediation &&
+      !releasedDraft
+    ) {
       return { action: 'ignored', reason: 'ordinary-synchronize' };
     }
     const deliveryCorrectionActive = waitingDeliveries.some(
       ({ task }) => task.activeRunId !== undefined,
     );
-    if (deliveryCorrectionActive || !successfulRemediation) {
+    if (
+      deliveryCorrectionActive ||
+      (!successfulRemediation && !releasedDraft)
+    ) {
       // The delivery monitor corrects trusted feedback only. A thread nobody
       // trusted opened still blocks the merge (every enrolled ruleset requires
       // conversation resolution), and the monitor would wait on it forever.
@@ -2567,6 +2578,11 @@ async function reconcilePullRequestRemediationOnce(
           run.params['reviewHead'] === snapshot.headRefOid &&
           run.params['reviewPolicyEpoch'] === since &&
           Date.parse(run.createdAt) >= Date.parse(since),
+      ) &&
+      !boundDeliveries.some(
+        ({ task }) =>
+          task.draftRelease?.head === snapshot.headRefOid &&
+          Date.parse(task.draftRelease.observedAt) >= Date.parse(since),
       )
     )
       return { action: 'ignored', reason: 'head-predates-review-resumption' };
@@ -2960,7 +2976,8 @@ export async function reconcileOpenPullRequestRemediations(
           !pausedCandidate(projection) &&
           waiting.length > 0 &&
           (waiting.some(({ task }) => task.activeRunId !== undefined) ||
-            ((projection.unresolvedReviewThreadCount ?? 0) === 0 &&
+            (!waiting.some(({ task }) => task.draftRelease !== undefined) &&
+              (projection.unresolvedReviewThreadCount ?? 0) === 0 &&
               !(
                 projection.reviewRequirement === 'required' &&
                 projection.headSha !== undefined &&
