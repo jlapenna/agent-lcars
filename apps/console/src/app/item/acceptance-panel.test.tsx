@@ -73,3 +73,60 @@ it('leaves the PR link to the enclosing Delivery section', () => {
   );
   expect(screen.getByRole('button', { name: 'Check evidence' })).toBeVisible();
 });
+
+it('shows requirement identity, scope, relationships and unreconciled gaps in the count', async () => {
+  const head = 'a'.repeat(40);
+  vi.mocked(inspectAcceptance).mockResolvedValue({
+    head,
+    regressionId: undefined,
+    history: [
+      {
+        id: 8,
+        commit: head,
+        dismissed: false,
+        stale: false,
+        rows: [
+          {
+            id: 'report.new',
+            scope: 'source',
+            criterion: 'New report',
+            status: 'passed',
+            evidence: 'Inspected assertions',
+            reconciles: ['report.original'],
+            checkId: undefined,
+          },
+          {
+            id: 'report.original',
+            scope: 'deployment',
+            criterion: 'Deployed report',
+            status: 'unknown',
+            evidence: 'Reconciliation missing',
+            carriedForward: true,
+            checkId: undefined,
+          },
+        ],
+      },
+    ],
+  });
+  render(
+    <MantineProvider env="test">
+      <AcceptancePanel repo="o/r" number={5} />
+    </MantineProvider>,
+  );
+  fireEvent.click(screen.getByText('Check evidence'));
+  expect(await screen.findByText('1 of 2 verified')).toBeVisible();
+  expect(
+    screen.getByText('passed · report.new · source · New report'),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      'unknown · report.original · deployment · Deployed report',
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText('Unreconciled requirement · omitted from this review'),
+  ).toBeVisible();
+  expect(
+    screen.getByText('Related requirements · report.original'),
+  ).toBeVisible();
+});

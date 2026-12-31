@@ -109,10 +109,21 @@ export function AcceptancePanel({
                   </summary>
                   <Stack gap="xs">
                     {review.rows.map((row) => (
-                      <div key={row.criterion}>
+                      <div key={row.id ?? row.criterion}>
                         <Text fw={600}>
-                          {row.status} · {row.criterion}
+                          {row.status} · {row.id ? row.id + ' · ' : ''}
+                          {row.scope ?? 'Unspecified scope'} · {row.criterion}
                         </Text>
+                        {row.carriedForward && (
+                          <Text size="sm">
+                            Unreconciled requirement · omitted from this review
+                          </Text>
+                        )}
+                        {row.reconciles && (
+                          <Text size="sm">
+                            Related requirements · {row.reconciles.join(', ')}
+                          </Text>
+                        )}
                         <Text size="sm">Reviewer · {row.evidence}</Text>
                         {row.check && (
                           <Text size="sm">

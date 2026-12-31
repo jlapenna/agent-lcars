@@ -117,7 +117,7 @@ class Factory {
     if (
       !current ||
       current.stale ||
-      !current.rows.length ||
+      !current.rows.some((row) => !row.carriedForward) ||
       !data.approved ||
       !data.pr.merged ||
       data.head !== head ||
@@ -169,7 +169,9 @@ class Factory {
     }
     if (d.passed === d.total) d.state = 'verified';
     else if (
-      current.rows.some((r) => r.check && r.status === 'unknown') &&
+      current.rows.some(
+        (r) => !r.carriedForward && r.check && r.status === 'unknown',
+      ) &&
       Date.now() - Date.parse(d.at) < day
     )
       wait(d, 'awaiting checks', 30);

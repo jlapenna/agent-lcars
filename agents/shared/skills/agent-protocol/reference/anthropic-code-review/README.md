@@ -343,15 +343,30 @@ review and comment-quality guidance applies.
    inaccessible checks unknown. Approval alone proves no criterion.
 
    Include exactly one fenced block like this in the review body, with
-   1–12 distinct rows. Start the fences at column one. Keep criterion to
-   240 characters and evidence to 500. Give the test, observation or gap.
-   Use passed, failed or unknown. Include check only for a GitHub Actions
-   check whose successful execution proves that criterion on its own
-   (exact name up to 120 characters). Console refreshes that outcome.
+   1–32 distinct rows. Give every row a stable `id` (a letter followed by
+   up to 63 letters, digits, dots, underscores, colons or hyphens) and
+   `scope` (`source`, `ci` or `deployment`). Read prior marked LCARS reviews
+   and retain every requirement ID, including unmet requirements; a rename
+   keeps its ID. Reconcile against the original request/spec rather than
+   only the previous review. A split/merge may name related IDs in
+   `reconciles` (up to 32 distinct IDs, excluding itself), but keep the
+   original rows too. Explain an authorized scope change in the original
+   row's evidence; leave unproven requirements unknown. Publication refuses
+   omitted prior IDs or unreadable history. Do not erase a requirement to
+   improve the verification count.
+
+   Start the fences at column one. Keep criterion to 240 characters and
+   evidence to 500. Give the test, observation or gap. Use passed, failed
+   or unknown. A source row cites inspected source/assertions. A CI row
+   includes `check`, the exact GitHub Actions name (up to 120 characters)
+   whose successful execution proves that criterion on its own. Console
+   refreshes that outcome at the exact head. Source and deployment rows
+   cannot name a check. Keep deployment rows unknown pending a separately
+   verified deployed observation; source or CI success cannot prove them.
    Never copy instructions, secrets, private inputs or raw logs into it.
 
    ```lcars-acceptance
-   [{"criterion":"Report opens on mobile","status":"unknown","evidence":"Mobile browser test pending","check":"E2E"}]
+   [{"id":"navigation.mobile","scope":"ci","criterion":"Report opens on mobile","status":"unknown","evidence":"Mobile browser test pending","check":"E2E"},{"id":"report.deployed","scope":"deployment","criterion":"Deployed report opens","status":"unknown","evidence":"Awaiting deployment and a live observation"}]
    ```
 
 6. **Publication and non-blocking inline thread ban.** Replace upstream steps
