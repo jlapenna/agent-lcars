@@ -61,6 +61,9 @@ export default createVitestConfig({
     },
     test: {
       ...(process.env.CI && { maxWorkers: 2 }),
+      // Vitest reads this limit from the root only; inside a project it is
+      // ignored, and workers then grow to their share of all memory (#4553).
+      vmMemoryLimit: '650MB',
       projects: [
         {
           extends: true,
@@ -69,7 +72,6 @@ export default createVitestConfig({
             exclude: [...domTests, ...forkNodeTests],
             // Keep the real Firestore clients in their own processes.
             pool: process.env.FIRESTORE_EMULATOR_HOST ? 'forks' : 'vmThreads',
-            vmMemoryLimit: '450MB',
           },
         },
         {
@@ -87,7 +89,6 @@ export default createVitestConfig({
             include: domTests,
             exclude: forkDomTests,
             pool: 'vmThreads',
-            vmMemoryLimit: '650MB',
           },
         },
         {

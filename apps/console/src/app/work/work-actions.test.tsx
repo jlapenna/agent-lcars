@@ -1,3 +1,6 @@
+// Follow up loads this dialog on first use; a cold import can outlast the wait.
+import '../quick-task-dialog';
+
 import {
   compilePresentation,
   compileScreen,
