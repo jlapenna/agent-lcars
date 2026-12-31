@@ -1,8 +1,11 @@
 import 'server-only';
 
+import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import { logger } from '@agent-lcars/logging';
 import {
   displayLiveness,
+  HARNESS_TERMINAL,
+  HARNESS_TRANSCRIPT,
   isActiveLiveness,
   type SessionDoc,
 } from '@agent-lcars/telemetry';
@@ -21,7 +24,6 @@ import {
   type AgentEventPublisher,
   defaultAgentEventPublisher,
 } from './agent-event-routing';
-import { sessionLiveOnHost } from './agent-event-subscriptions-router';
 import {
   sessionMessagePending,
   type SessionMessageStore,
@@ -78,18 +80,26 @@ function publicationRejected(error: unknown): boolean {
   return typeof code === 'number' && REJECTED_PUBLICATION.has(code);
 }
 
-/** The host a session can be messaged on: a CLI session its telemetry
- * shows as live or idle there. Unlike a subscription this keeps the display's
- * hour: OpenCode and Antigravity record no end when their terminal moves to
- * another conversation, and the host would type the message into that one. */
+/** Agents whose host can tell that a quiet session still holds its terminal. */
+const MESSAGED_WHILE_QUIET: ReadonlySet<unknown> = new Set(
+  DISPATCH_PIPELINES.filter(
+    (pipeline) => HARNESS_TERMINAL[pipeline].reportsConversationSwitch,
+  ).map((pipeline) => HARNESS_TRANSCRIPT[pipeline].agent),
+);
+
+/** The host a session can be messaged on: a CLI session with no recorded
+ * end. An agent that does not report a conversation switch keeps the
+ * display's hour, because its host would type the message into whichever
+ * conversation the terminal now shows (docs/lifecycle/operator-messages.md,
+ * "Sending"). */
 export function sessionMessageHost(
   doc: SessionDoc | undefined,
   now: Date,
 ): string | undefined {
-  const host = doc?.source === 'cli' ? doc.host?.toLowerCase() : undefined;
-  return host &&
-    doc &&
-    sessionLiveOnHost(doc, host) &&
+  if (doc?.source !== 'cli') return undefined;
+  if (doc.liveness === 'ended' || doc.liveness === 'stale') return undefined;
+  const reachable =
+    MESSAGED_WHILE_QUIET.has(doc.agent) ||
     isActiveLiveness(
       displayLiveness(
         doc.liveness,
@@ -97,9 +107,8 @@ export function sessionMessageHost(
         now.toISOString(),
         doc.observedAt,
       ),
-    )
-    ? host
-    : undefined;
+    );
+  return reachable ? doc.host?.toLowerCase() || undefined : undefined;
 }
 
 const inputSchema = z.strictObject({
