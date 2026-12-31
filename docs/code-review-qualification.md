@@ -9,6 +9,48 @@ two independent passes and one fresh validator per candidate, and
 `opencode.md` for OpenCode and Pi, which each run one combined pass and
 validate their own candidates.
 
+## Finding identity and repair batches
+
+New packaged reviewers include one `lcars-findings` JSON array in the review
+body, including an empty array when there are no findings. Each row has a
+PR-local stable `id` (`finding:<positive integer>`), `invariant` (240 characters),
+a reachable `reproducer` (500), `disposition` (`blocking`, `follow-up` or
+`resolved`), `classification` (`initial`, `prior-unfixed`, `delta-introduced` or
+`previously-reviewed`) and `evidence` (500). There are at most 64 distinct IDs;
+normal review body limits still apply. These are finding records, separate from
+acceptance requirement IDs and from GitHub line/thread positions.
+
+The coordinator assigns a new ID only for a new validated root cause. Re-review
+carries every prior ID, including resolved and non-blocking records, and keeps
+the same ID when lines move or same-cause siblings are found. The affected
+invariant and reachable trigger accompany the ID throughout the repair batch.
+Existing materiality, re-review scope and independent validation decide the
+verdict; a receipt never upgrades a follow-up to a blocker. An approval cannot
+contain a blocking row. Missing or malformed history is never proof that a
+finding disappeared.
+
+Console validates a supplied receipt and paginates the reviewer's complete
+marked review history before publication. Every prior ID must be present.
+Malformed trusted finding history or an unreadable page prevents publication;
+legacy reviews without the block remain compatible. The final ownership,
+current-head and policy checks still follow history reads. The receipt adds no
+provider pass, automatic test suite or semantic claim that a fix is correct.
+
+Authors read the complete trusted batch before editing and keep a compact map
+from each blocking finding ID to its invariant, reachable failure transition,
+existing assertion and observed result at the repaired commit. For changed
+stateful paths, inspect relevant success, retry, timeout/cancel, duplicate,
+permission and stale-observation transitions; name only reachable transitions.
+Reuse assertions that prove the invariant, add focused coverage only for real
+gaps, and state unknown or unavailable evidence explicitly. Publish the map in
+the existing repair summary or thread replies with the same IDs and one batched
+push. Independent re-review validates fixes; author assertions do not resolve
+reviewer findings or grant approval.
+
+After runner publication, real stateful PR repairs must retain those IDs and
+maps across review rounds. Evaluate repeated repairs together with escaped
+material defects; fewer review rounds alone is not success.
+
 ## Provider variants
 
 `package-review.sh` renders the adapter twice. `README.md` is the hosted
