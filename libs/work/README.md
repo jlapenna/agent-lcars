@@ -248,7 +248,9 @@ Quick Task's Draft pull request outcome). The immutable origin principal owns
 release. The server verifies the exact attempt-marked open draft, stores the
 PR/head and typed hold on the existing delivery binding, and settles execution
 once. The Work stays parked and visibly held/unlanded; it starts no correction
-or automatic review while held. This intent is available only to native
+or automatic review while held. `ItemView.delivery` projects the task's current
+binding; per-run delivery receipts remain history. Hold controls use that
+current projection so an older run cannot appear as the current release target. This intent is available only to native
 repository coding Work; other spec shapes do not accept it. The brief names
 `draftHandoff.releasePrincipal` for an initial or explicitly continued draft
 round. Delivery corrections after release use the ordinary ready-PR contract.
