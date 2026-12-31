@@ -36,6 +36,14 @@ Without that authority the monitor corrects nothing and only watches for the
 merge; [automatic PR remediation](#automatic-pr-remediation) then corrects the
 PR like one no binding owns, and the push advances the binding. Scheduled
 regression Work and issues the App itself requested are delivered this way.
+Follow-up runs editing a bot-authored PR body append their
+`<!-- attempt-claim:... -->` marker without removing existing markers. Once
+initial handoff binds a PR, the delivery monitor recognizes the bound PR by its
+original `claimRunId` marker, a same-or-newer generation marker from the bound
+owning task, or an attempt-claim marker from a run on the bound PR's own anchor
+(`<repo>#<number>/r<k>`), so remediation or correction body edits still advance
+`task.delivery.head` instead of stalling delivery monitoring. Foreign or missing
+markers still fail the identity check.
 A correction starts a new provider session. It keeps the corrected run's
 harness, model, target and other parameters, but not a reply's text or the
 session that reply resumed: that archive predates the work being corrected.

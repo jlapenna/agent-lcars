@@ -704,6 +704,51 @@ export async function deliveryMonitorMayCorrect(
   );
 }
 
+const ATTEMPT_CLAIM_MARKER_RE = /<!-- attempt-claim:g(\d+):([^\s>]+) -->/gu;
+
+/** Once initial handoff binds a PR, recognize the original claim marker, a
+ * same-or-newer generation of the bound owning task, or a run on the bound
+ * PR's own anchor (e.g. automatic PR remediation or a PR reply). */
+function matchesBoundDeliveryClaim(
+  body: string | null | undefined,
+  binding: DeliveryBinding,
+  claimRunId: string,
+  claimGeneration: number,
+): boolean {
+  const attempt = formatAttemptId({
+    generation: claimGeneration,
+    intentId: claimRunId,
+  });
+  if (body?.includes(formatClaimMarker(attempt))) return true;
+  if (!body) return false;
+  const claimSlash = claimRunId.lastIndexOf('/r');
+  const claimTaskPrefix =
+    claimSlash > 0 ? claimRunId.slice(0, claimSlash) : undefined;
+  const prAnchorPrefix = `${binding.repo}#${binding.number}`.toLowerCase();
+  for (const match of body.matchAll(ATTEMPT_CLAIM_MARKER_RE)) {
+    const markerRunId = match[2];
+    const runGen = parseRunGeneration(markerRunId);
+    if (runGen === undefined || runGen < 1) continue;
+    const markerSlash = markerRunId.lastIndexOf('/r');
+    if (markerSlash <= 0 || markerRunId.slice(markerSlash) !== `/r${runGen}`)
+      continue;
+    const canonical = formatClaimMarker(
+      formatAttemptId({ generation: runGen, intentId: markerRunId }),
+    );
+    if (match[0] !== canonical) continue;
+    const markerPrefix = markerRunId.slice(0, markerSlash);
+    if (
+      (claimTaskPrefix !== undefined &&
+        markerPrefix === claimTaskPrefix &&
+        runGen >= claimGeneration) ||
+      markerPrefix.toLowerCase() === prAnchorPrefix
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function observeGithubDelivery(
   deps: DeliveryGithubDeps,
   binding: DeliveryBinding,
@@ -731,10 +776,9 @@ export async function observeGithubDelivery(
   const claimRunId = binding.claimRunId ?? binding.runId;
   const generation = parseRunGeneration(claimRunId);
   if (generation === undefined) throw new Error('Delivery generation invalid');
-  const attempt = formatAttemptId({ generation, intentId: claimRunId });
   if (
     pr.base.ref !== binding.baseRef ||
-    !pr.body?.includes(formatClaimMarker(attempt))
+    !matchesBoundDeliveryClaim(pr.body, binding, claimRunId, generation)
   )
     throw new Error('Delivery artifact identity changed');
   if (pr.draft || pr.auto_merge?.merge_method !== 'squash')

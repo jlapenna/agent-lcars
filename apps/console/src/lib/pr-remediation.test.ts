@@ -805,6 +805,239 @@ describe('automatic pull-request review & conflict remediation', () => {
     expect((await f.store.readTask(source))?.task.delivery).toEqual(delivery);
   });
 
+  it('remediates scheduled regression Work after CHANGES_REQUESTED, advances delivery across PR body claim replacement, rereviews, and completes on merge', async () => {
+    const f = createFixture();
+    const workAnchor = { workId: '01MATWW7JGJ2G6S3W5GXF2GEFQ' };
+    const workRunId = `work:${workAnchor.workId}/r1`;
+    const prAnchor = { repo: REPO, issue: 7742 };
+    const workMarker = `<!-- attempt-claim:g1:${workRunId} -->`;
+    const mergeCommit = 'c'.repeat(40);
+    let prState: {
+      head: string;
+      body: string;
+      state: 'open' | 'closed';
+      merged: boolean;
+      mergeCommitSha: string | null;
+    } = {
+      head: HEAD_1,
+      body: `Regression fix.\n\n${workMarker}`,
+      state: 'open',
+      merged: false,
+      mergeCommitSha: null,
+    };
+
+    const snapshotFetch = vi.mocked(f.fetchImpl).getMockImplementation();
+    if (snapshotFetch === undefined) throw new Error('Missing GitHub fixture');
+    vi.mocked(f.fetchImpl).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/pulls/7742')) {
+        return Response.json({
+          number: 7742,
+          body: prState.body,
+          state: prState.state,
+          draft: false,
+          head: { sha: prState.head },
+          base: { ref: 'main' },
+          user: { login: 'agent-lcars[bot]' },
+          merged: prState.merged,
+          merge_commit_sha: prState.mergeCommitSha,
+          auto_merge: prState.merged ? null : { merge_method: 'squash' },
+        });
+      }
+      if (url.includes('/rules/branches/main?')) {
+        return Response.json([
+          { type: 'pull_request' },
+          {
+            type: 'required_status_checks',
+            parameters: { required_status_checks: [{ context: 'Verify' }] },
+          },
+        ]);
+      }
+      if (url.includes('/check-runs?')) {
+        return Response.json({
+          total_count: 1,
+          check_runs: [
+            {
+              id: 1,
+              name: 'Verify',
+              head_sha: prState.head,
+              status: 'completed',
+              conclusion: 'success',
+            },
+          ],
+        });
+      }
+      return snapshotFetch(input, init);
+    });
+
+    const authored = await f.orchestrator.request({
+      taskId: workAnchor,
+      requestId: 'regression:7740',
+      pipeline: 'codex',
+      params: { mode: 'implement' },
+      work: {
+        origin: {
+          principal: 'svc:job-scheduler',
+          channel: 'cron',
+          internal: 'regression',
+        },
+        spec: {
+          title: 'Regression test for #7740',
+          description: 'Add missing regression coverage',
+          pipeline: 'codex',
+          target: { repo: REPO },
+        },
+      },
+    });
+    if ('refused' in authored) throw new Error('Work admission refused');
+    const initialDelivery = {
+      runId: workRunId,
+      repo: REPO,
+      number: 7742,
+      baseRef: 'main',
+      head: HEAD_1,
+      state: 'waiting' as const,
+      observedAt: f.now(),
+    };
+    const handedOff = await f.orchestrator.report(
+      workRunId,
+      {
+        ok: true,
+        summary: 'pull-request',
+        ref: `https://github.com/${REPO}/pull/7742`,
+      },
+      undefined,
+      undefined,
+      initialDelivery,
+    );
+    if ('refused' in handedOff) throw new Error('Work handoff refused');
+    f.advanceMinutes(1);
+
+    // Reviewer posts CHANGES_REQUESTED + unresolved thread on HEAD_1.
+    f.setPr(REPO, 7742, {
+      author: { login: 'agent-lcars[bot]' },
+      body: prState.body,
+      headRefName: 'factory/regression-7740',
+      headRefOid: HEAD_1,
+      mergeStateStatus: 'BLOCKED',
+      reviewDecision: 'CHANGES_REQUESTED',
+      reviews: [
+        {
+          databaseId: 910,
+          state: 'CHANGES_REQUESTED',
+          author: { login: 'agent-lcars-reviewer[bot]' },
+          commit: { oid: HEAD_1 },
+        },
+      ],
+      reviewThreads: [{ id: 'PRRT_7742', isResolved: false }],
+    });
+
+    const firstCheck = await reconcilePullRequestRemediation(
+      f.remediationDeps,
+      prAnchor,
+    );
+    expect(firstCheck).toMatchObject({
+      action: 'remediated',
+      outcome: { kind: 'accepted', runId: `${REPO}#7742/r1` },
+    });
+    const remediationRun = await f.store.readActiveRun(prAnchor);
+    expect(remediationRun).toMatchObject({
+      runId: `${REPO}#7742/r1`,
+      pipeline: 'codex',
+      params: {
+        mode: 'implement',
+        context: expect.stringContaining(
+          'keeping any existing attempt-claim markers in the PR body',
+        ),
+      },
+    });
+    expect(await f.store.readActiveRun(workAnchor)).toBeUndefined();
+
+    // Remediation run pushes HEAD_2, resolves the thread, overwrites the PR
+    // body with its own PR-anchored attempt claim, and settles.
+    await f.drain();
+    const remediationToken = mintRunToken();
+    await f.store.claimQueuedRun({
+      pipelines: ['codex'],
+      now: f.now(),
+      claimedBy: 'runner-remediation',
+      claimedBySubject: 'executor@example.com',
+      tokenHash: hashRunToken(remediationToken),
+    });
+    const remediationMarker = `<!-- attempt-claim:g1:${REPO}#7742/r1 -->`;
+    prState = {
+      ...prState,
+      head: HEAD_2,
+      body: `Updated per review.\n\n${remediationMarker}`,
+    };
+    f.setPr(REPO, 7742, {
+      author: { login: 'agent-lcars[bot]' },
+      body: prState.body,
+      headRefName: 'factory/regression-7740',
+      headRefOid: HEAD_2,
+      mergeStateStatus: 'BLOCKED',
+      reviewDecision: 'REVIEW_REQUIRED',
+      reviews: [
+        {
+          databaseId: 910,
+          state: 'CHANGES_REQUESTED',
+          author: { login: 'agent-lcars-reviewer[bot]' },
+          commit: { oid: HEAD_1 },
+        },
+      ],
+      reviewThreads: [{ id: 'PRRT_7742', isResolved: true }],
+    });
+    const settled = await f.orchestrator.report(
+      `${REPO}#7742/r1`,
+      { ok: true, summary: 'pull-request' },
+      hashRunToken(remediationToken),
+    );
+    if ('refused' in settled) throw new Error('Remediation report refused');
+    const afterRemediation = await reconcilePullRequestRemediation(
+      f.remediationDeps,
+      prAnchor,
+      { afterRun: settled.run },
+    );
+    expect(afterRemediation).toMatchObject({
+      action: 'rereviewed',
+      outcome: { kind: 'accepted', runId: `${REPO}#7742/r2` },
+    });
+    expect(await f.store.readActiveRun(prAnchor)).toMatchObject({
+      runId: `${REPO}#7742/r2`,
+      pipeline: 'claude',
+      params: { mode: 'review', reviewHead: HEAD_2 },
+    });
+    expect((await f.store.readTask(workAnchor))?.task.delivery).toMatchObject({
+      runId: workRunId,
+      head: HEAD_2,
+      state: 'waiting',
+    });
+
+    // After approval + merge, the delivery monitor completes the native Work.
+    prState = {
+      ...prState,
+      state: 'closed',
+      merged: true,
+      mergeCommitSha: mergeCommit,
+    };
+    await f.store.wakeOutbox({
+      entryId: `delivery/${workRunId}`,
+      now: f.now(),
+    });
+    const mergeDrain = await f.drain();
+    expect(
+      mergeDrain.failed.filter((entry) =>
+        entry.entryId.startsWith('delivery/'),
+      ),
+    ).toEqual([]);
+    expect((await f.store.readTask(workAnchor))?.task.delivery).toMatchObject({
+      runId: workRunId,
+      head: HEAD_2,
+      state: 'complete',
+      mergeCommit,
+    });
+  });
+
   it('admits one ordinary push review after unsuccessful PR remediation while the source owns delivery', async () => {
     const { f, anchor, source, delivery, busySync, review, sync } =
       await exerciseReviewLifecycle({

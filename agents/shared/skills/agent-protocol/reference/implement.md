@@ -385,12 +385,13 @@ automatic review-comment or merge-conflict remediation):
    implement a review's `Follow-ups (non-blocking)` items or add revert,
    rollback or recovery behaviour that no blocking finding requires: file them
    as one follow-up issue and link it from the PR (#3804).
-3. On a bot-authored PR, ensure your `<!-- attempt-claim:$ATTEMPT_ID -->` marker
-   is stamped in the PR body (or a bot-authored summary comment if no body edit
-   is appropriate). On a **human-authored PR**, stamping the human-authored PR
-   body does not satisfy the bot-author deliverable check; always post ONE
-   concise summary comment carrying `<!-- attempt-claim:$ATTEMPT_ID -->` after
-   pushing and resolving threads.
+3. On a bot-authored PR, append your `<!-- attempt-claim:$ATTEMPT_ID -->` marker
+   to the PR body without removing existing `attempt-claim` markers (or post a
+   bot-authored summary comment if no body edit is appropriate). On a
+   **human-authored PR**, stamping the human-authored PR body does not satisfy
+   the bot-author deliverable check; always post ONE concise summary comment
+   carrying `<!-- attempt-claim:$ATTEMPT_ID -->` after pushing and resolving
+   threads.
 
 Reply dispatches recognize `@claude`, the generic `@agent` alias for Claude,
 `/codex`, `/opencode`, `/oc`, `/agy`, `/antigravity`, and `/pi` in an owner or

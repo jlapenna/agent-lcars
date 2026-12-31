@@ -1566,7 +1566,8 @@ function buildRemediationContext(input: {
     `Fetch origin/${input.baseRefName}, resolve any merge conflicts cleanly on ${input.headRefName}, ` +
     `address every actionable review comment and thread, push to ${input.headRefName}, ` +
     `resolve addressed review threads via GraphQL resolveReviewThread, and post or update a ` +
-    `deliverable carrying your exact <!-- attempt-claim:$ATTEMPT_ID --> marker. ` +
+    `deliverable carrying your exact <!-- attempt-claim:$ATTEMPT_ID --> marker ` +
+    `(keeping any existing attempt-claim markers in the PR body). ` +
     `If origin/${input.baseRefName} already contains this PR's change or a merged change made it ` +
     `obsolete, close the PR as superseded as the agent protocol describes instead of resolving it.` +
     (checks.length > 0
