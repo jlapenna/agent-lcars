@@ -1,12 +1,12 @@
-import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { REVIEWER_BOT_LOGIN } from '@agent-lcars/dispatch-contracts';
+import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { slotItemId } from '@agent-lcars/work';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { acceptanceHistory, assessAcceptance } from './acceptance';
 import type { Delivery, FailureGroup, Outcome } from './factory';
 import { maintainFactory } from './factory-runtime';
 import { jobDigest } from './repository-job-definition';
-import { acceptanceHistory, assessAcceptance } from './acceptance';
 
 const data = vi.hoisted(() => ({
   queue: [] as Outcome[],
