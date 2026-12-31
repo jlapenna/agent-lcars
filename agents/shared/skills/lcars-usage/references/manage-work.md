@@ -8,6 +8,7 @@ starts a paid run. Run one only when your user asked for that change.
 - [Start work at a later time](#start-work-at-a-later-time)
 - [Check back later](#check-back-later)
 - [Answer, redispatch and cancel](#answer-redispatch-and-cancel)
+- [Draft deliverables and superseded Work](#draft-deliverables-and-superseded-work)
 - [Move work between your session and the fleet](#move-work-between-your-session-and-the-fleet)
 
 ## Create Work
@@ -19,9 +20,12 @@ lcars work create --repo <owner/name> --pipeline <agent> \
 
 The worker sees only the description and the repository, so include the goal,
 the constraints and what counts as done. Add `--deliverable report` when the
-result is an answer rather than a pull request. To run an existing GitHub
-issue, use `lcars work dispatch '<owner/repo>#<n>' --pipeline <agent>
---request-id <key>`. To hand off a local branch, use the `lcars-handoff` skill.
+result is an answer rather than a pull request, or
+`--deliverable draft-pull-request` when the worker should publish an open draft
+pull request and park on a draft hold until you release or retire it. To run an
+existing GitHub issue, use `lcars work dispatch '<owner/repo>#<n>' --pipeline
+<agent> --request-id <key>`. To hand off a local branch, use the
+`lcars-handoff` skill.
 
 ## Start work at a later time
 
@@ -83,6 +87,7 @@ worker does not schedule another one.
 | Goal                                            | Command                                                                                  |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Answer a parked item or continue a finished one | `lcars work reply <id> --text "<text>" --request-id <key>`                               |
+| Release a held draft pull-request deliverable   | `lcars work release-draft <id> --head <full SHA>`                                        |
 | Run a GitHub issue or pull request again        | `lcars work redispatch '<owner/repo>#<n>' --mode <implement\|review> --request-id <key>` |
 | Run a native item again                         | `lcars work redispatch <id>`                                                             |
 | Cancel a native item                            | `lcars work cancel <id>`                                                                 |
@@ -97,6 +102,33 @@ Cancel that run with the run ID from `lcars work owner`, then redispatch. Only
 an unclaimed run can be canceled this way: a claimed one is a live
 conversation. The issue or pull request stays open. First rule out a start time
 that has not come yet.
+
+## Draft deliverables and superseded Work
+
+Native Work created with `--deliverable draft-pull-request` settles its run once
+the worker publishes an open draft pull request, and parks on a draft hold owned
+by the requesting principal
+([contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/lifecycle/ready-delivery.md#ready-deliverable-ownership)).
+While held, LCARS starts no delivery monitor, automatic review, or conflict
+remediation, and ignores GitHub observations on that pull request (including
+readying, conflicts, or closure).
+
+- **Release a held draft to land.** `lcars work release-draft` only observes an
+  already ready and armed pull request; it never mutates GitHub. First mark the
+  pull request ready and arm squash auto-merge through the repository's normal
+  protected workflow, then run `lcars work release-draft <id> --head <full SHA>`
+  with the exact 40-character head SHA so LCARS transfers the item to ordinary
+  waiting delivery.
+- **Retire superseded Work and its pull request.** Holding a prerequisite or
+  sibling pull request in draft only prevents a separate merge _before_ an
+  integrating pull request lands. Once another pull request cherry-picks,
+  collapses, or otherwise merges those changes onto the base branch, LCARS and
+  PR auto-heal will neither close the draft pull request nor settle its held or
+  failed native Work item. Close the superseded pull request with merge
+  provenance (`gh pr close <n> --repo <owner/repo> --comment "Superseded by
+#<merged> (<merge-sha>)."`) and cancel its unmerged native Work item
+  (`lcars work cancel <id>`). Do not leave a superseded pull request open in
+  draft or run `release-draft` on it.
 
 ## Move work between your session and the fleet
 
