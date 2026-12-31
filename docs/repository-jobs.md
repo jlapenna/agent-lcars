@@ -495,9 +495,15 @@ the owners of resource enforcement. A failed capped run remains failed.
 The worker passes every recipe value (fixed inputs, invocation parameters and
 the previous baseline) as a private file, not as a command-line argument. The
 Work API serves the admitted recipe with each declared parameter rewritten to a
-Goose `file` parameter (required, no default; only those declaration scalars
-change, so templates render byte-for-byte as before), and Goose reads each file
-into the template. Values are therefore not limited by Linux's 128 KiB
+Goose `file` parameter (required, no default), and Goose reads each file into
+the template. Goose fills the template before it parses the YAML, so a bare
+`{{ name }}` reference inside a block scalar (`prompt: |`) is also served with an
+`indent` filter: a multi-line value stays inside the block and reaches the
+prompt unchanged. The worker writes a carriage return, U+0085, U+2028 or U+2029
+as a newline, because Goose's YAML parser also ends lines there. A reference
+that already uses a filter, or one in a
+single-line scalar, is served as written; keep values that can span lines in a
+block scalar. Nothing else in the recipe changes. Values are therefore not limited by Linux's 128 KiB
 per-argument limit. Goose itself still refuses more than 32 declared parameters
 (the fixed inputs and `baseline` included) and parameter declarations above
 128 KiB, so the catalog applies those limits when it parses a definition. A

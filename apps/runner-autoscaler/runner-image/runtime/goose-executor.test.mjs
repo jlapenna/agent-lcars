@@ -55,6 +55,23 @@ test('subprocess preserves resource causes without exposing stderr secrets', asy
       !error.message.includes('private-token'),
   );
 });
+test('subprocess names an invalid recipe without its contents', async () => {
+  await assert.rejects(
+    subprocess(
+      process.execPath,
+      [
+        '-e',
+        'console.error("Error: Invalid recipe: private detail");process.exit(1)',
+      ],
+      {
+        cwd: '/tmp',
+        signal: new AbortController().signal,
+        environment: {},
+      },
+    ),
+    { message: 'Goose exited 1: Invalid recipe' },
+  );
+});
 test('subprocess names an unreachable provider without its message', async () => {
   await assert.rejects(
     subprocess(
@@ -192,13 +209,19 @@ console.log(JSON.stringify({ metadata: { status: 'completed' }, messages: [{ rol
       },
     });
     // Each value alone exceeds Linux's 128 KiB MAX_ARG_STRLEN.
-    const baseline = { findings: 'b'.repeat(512 * 1024) };
+    const baseline = {
+      findings: 'b'.repeat(512 * 1024),
+      pasted: 'a\u0085b\u2028c\u2029d',
+    };
     const target = 't'.repeat(200 * 1024);
     const result = await execute({
       run: {
         definition: {
           recipeText: 'original',
-          job: { inputs: { mode: 'report' }, execution: { resources: {} } },
+          job: {
+            inputs: { mode: 'one\rtwo\r\nthree\u0085four\u2028five\u2029six' },
+            execution: { resources: {} },
+          },
         },
         fileRecipeText: 'rewritten',
       },
@@ -209,9 +232,11 @@ console.log(JSON.stringify({ metadata: { status: 'completed' }, messages: [{ rol
     assert.equal(result.recipe, 'rewritten');
     assert.deepEqual(result.values, {
       target,
-      mode: 'report',
-      baseline: JSON.stringify(baseline),
+      // Every line break Goose's YAML parser knows arrives as a newline.
+      mode: 'one\ntwo\nthree\nfour\nfive\nsix',
+      baseline: result.values.baseline,
     });
+    assert.deepEqual(JSON.parse(result.values.baseline), baseline);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

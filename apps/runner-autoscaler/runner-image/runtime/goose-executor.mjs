@@ -102,7 +102,12 @@ export function gooseExecutor({
       const parameters = {
         ...invocationParameters,
         ...run.definition.job.inputs,
-        baseline: JSON.stringify(baseline),
+        // Escaped, because a line break inside a JSON string is not JSON.
+        baseline: JSON.stringify(baseline).replace(
+          /[\u0085\u2028\u2029]/gu,
+          (character) =>
+            `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+        ),
       };
       if (fileParameters) {
         // Goose reads each file parameter's contents into the template, so
@@ -113,7 +118,13 @@ export function gooseExecutor({
           if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/u.test(key))
             throw recipeError('Invalid recipe parameter name');
           const path = join(values, key);
-          await writeFile(path, value, { mode: 0o600, flag: 'wx' });
+          // Goose's YAML parser also breaks lines at these characters, but its
+          // `indent` filter, which keeps a value inside its block, does not.
+          await writeFile(
+            path,
+            value.replace(/\r\n?|[\u0085\u2028\u2029]/gu, '\n'),
+            { mode: 0o600, flag: 'wx' },
+          );
           args.push('--params', `${key}=${path}`);
         }
       } else
@@ -443,7 +454,7 @@ export async function subprocess(
         // container logs. Goose exits 1 once its provider retries are spent.
         const causes =
           stderr.match(
-            /No space left on device|Cannot allocate memory|Operation not permitted|Permission denied|Read-only file system|No such file or directory|out of memory|Network error|Could not connect|Request timed out|Rate limit exceeded|ResourceExhausted|RESOURCE_EXHAUSTED|insufficient_quota|exceeded your current quota|usage_limit_reached|service_spend_limit_reached|org_spend_cap_reached|Credit balance is too low|monthly spend limit|model is at capacity|Server error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection error|APIConnectionError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/giu,
+            /Invalid recipe|No space left on device|Cannot allocate memory|Operation not permitted|Permission denied|Read-only file system|No such file or directory|out of memory|Network error|Could not connect|Request timed out|Rate limit exceeded|ResourceExhausted|RESOURCE_EXHAUSTED|insufficient_quota|exceeded your current quota|usage_limit_reached|service_spend_limit_reached|org_spend_cap_reached|Credit balance is too low|monthly spend limit|model is at capacity|Server error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection error|APIConnectionError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/giu,
           ) ?? [];
         reject(
           new Error(
