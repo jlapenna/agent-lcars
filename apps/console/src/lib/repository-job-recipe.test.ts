@@ -32,6 +32,7 @@ describe('multi-line recipe parameters', () => {
     ['a two-space block', '  ', 'prompt: |\n'],
     ['a deeper block', '      ', 'prompt: |-\n'],
     ['a block after a blank line', '  ', 'prompt: |\n\n'],
+    ['a block after a CRLF blank line', '  ', 'prompt: |\r\n\r\n'],
     ['a block with an indentation indicator', '  ', 'prompt: |2-\n'],
     ['a block with a trailing indicator', '    ', 'prompt: |+4\n'],
   ])('reach the prompt unchanged in %s', (_name, pad, header) => {
@@ -69,6 +70,7 @@ describe('multi-line recipe parameters', () => {
     '{% raw %}{{ steps }}{% endraw %}',
     '{# {{ steps }} #}',
     '{{ "{{ steps }}" }}',
+    "{{ don't }}",
     "{% if x == '{{ steps }}' %}{% endif %}",
   ])('leaves the quoted reference in %s as written', (quoted) => {
     expect(
@@ -78,6 +80,7 @@ describe('multi-line recipe parameters', () => {
 
   it.each([
     ['quoted strings', '{{' + '""'.repeat(20_000)],
+    ['unbalanced quotes', "{{ ' }}".repeat(10_001)],
     ['openers', '{{ x '.repeat(20_000)],
     ['comments', '{# x '.repeat(20_000)],
     ['raw sections', '{% raw %} x '.repeat(10_000)],

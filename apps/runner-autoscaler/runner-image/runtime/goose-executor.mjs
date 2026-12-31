@@ -102,7 +102,12 @@ export function gooseExecutor({
       const parameters = {
         ...invocationParameters,
         ...run.definition.job.inputs,
-        baseline: JSON.stringify(baseline),
+        // Escaped, because a line break inside a JSON string is not JSON.
+        baseline: JSON.stringify(baseline).replace(
+          /[\u0085\u2028\u2029]/gu,
+          (character) =>
+            `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+        ),
       };
       if (fileParameters) {
         // Goose reads each file parameter's contents into the template, so

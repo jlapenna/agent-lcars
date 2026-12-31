@@ -62,7 +62,12 @@ function regionEnd(text: string, start: number): number {
   const region = text[start + 1] === '{' ? EXPRESSION : STATEMENT;
   region.lastIndex = start;
   const token = region.exec(text)?.[0];
-  if (token === undefined) return -1;
+  if (token === undefined) {
+    // Goose keeps an expression with an unbalanced quote (`{{ don't }}`) as
+    // literal text and carries on after it.
+    const close = region === EXPRESSION ? text.indexOf('}}', start + 2) : -1;
+    return close < 0 ? -1 : close + 2;
+  }
   if (!RAW.test(token)) return start + token.length;
   END_RAW.lastIndex = start + token.length;
   return END_RAW.test(text) ? END_RAW.lastIndex : -1;
@@ -94,7 +99,7 @@ function indentReferences(
   }
 }
 
-const FIRST_LINE_INDENT = /^(?:[ \t]*\n)*( *)\S/u;
+const FIRST_LINE_INDENT = /^(?:[ \t]*\r?\n)*( *)[^ \r\n]/u;
 
 /**
  * Goose substitutes a value into the recipe text and only then parses the

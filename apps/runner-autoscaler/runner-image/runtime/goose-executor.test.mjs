@@ -209,7 +209,10 @@ console.log(JSON.stringify({ metadata: { status: 'completed' }, messages: [{ rol
       },
     });
     // Each value alone exceeds Linux's 128 KiB MAX_ARG_STRLEN.
-    const baseline = { findings: 'b'.repeat(512 * 1024) };
+    const baseline = {
+      findings: 'b'.repeat(512 * 1024),
+      pasted: 'a\u0085b\u2028c\u2029d',
+    };
     const target = 't'.repeat(200 * 1024);
     const result = await execute({
       run: {
@@ -231,8 +234,9 @@ console.log(JSON.stringify({ metadata: { status: 'completed' }, messages: [{ rol
       target,
       // Every line break Goose's YAML parser knows arrives as a newline.
       mode: 'one\ntwo\nthree\nfour\nfive\nsix',
-      baseline: JSON.stringify(baseline),
+      baseline: result.values.baseline,
     });
+    assert.deepEqual(JSON.parse(result.values.baseline), baseline);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
