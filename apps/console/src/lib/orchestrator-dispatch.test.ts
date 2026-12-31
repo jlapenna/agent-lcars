@@ -2,6 +2,7 @@
 
 import {
   decidedRun,
+  deriveItemState,
   externalizeRunMessage,
   isRefusal,
   MemoryStore,
@@ -1734,6 +1735,62 @@ describe('native delivery finalization reuses terminal outcome', () => {
     expect((await f.store.readTask(f.run.task))!.task.delivery).toMatchObject({
       state: 'waiting',
     });
+  });
+  it('defers GitHub reads on the one-minute clock while a correction run is active and completes the item once the PR merges', async () => {
+    const f = await waiting();
+    const corrDecision = await f.orchestrator.observeDelivery(
+      f.run.runId,
+      { kind: 'correction', head: HEAD, reason: 'conflict with main' },
+      () => true,
+    );
+    if (isRefusal(corrDecision)) throw new Error(corrDecision.reason);
+    const correction = corrDecision.additionalRuns![0]!;
+
+    // A merge webhook wakes the monitor while `correction` still holds activeRunId.
+    const fetchImpl = vi.fn(async () =>
+      Response.json({
+        number: 12,
+        body: `<!-- attempt-claim:g1:${f.run.runId} -->`,
+        state: 'closed',
+        draft: false,
+        head: { sha: HEAD },
+        base: { ref: 'main' },
+        user: { login: 'author' },
+        merged: true,
+        merge_commit_sha: MERGE,
+        auto_merge: null,
+      }),
+    );
+    await drainOutbox({ ...f.deps, fetchImpl, now: () => at(DUE) });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await pendingMonitors(f.store, at(DUE + 30_000))).toEqual([]);
+    expect(await pendingMonitors(f.store, at(DUE + 60_000))).toEqual([
+      { entryId: `delivery/${f.run.runId}` },
+    ]);
+
+    // Even if the correction settles failed, observing the merged PR completes the item.
+    await f.orchestrator.confirmDispatch(correction.runId);
+    expect(
+      isRefusal(
+        await f.orchestrator.report(correction.runId, {
+          ok: false,
+          summary: 'completion-callback-failed',
+          message: 'Completion rejected (HTTP 409).',
+        }),
+      ),
+    ).toBe(false);
+    await drainOutbox({ ...f.deps, fetchImpl, now: () => at(DUE + 60_000) });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const settledTask = (await f.store.readTask(f.run.task))!.task;
+    expect(settledTask.delivery).toMatchObject({
+      runId: f.run.runId,
+      correctionRunId: correction.runId,
+      state: 'complete',
+      mergeCommit: MERGE,
+    });
+    expect(
+      deriveItemState(settledTask, await f.store.listRuns(f.run.task)),
+    ).toBe('done');
   });
   it('an unreadable PR backs off like any other failing entry and retires after the 72-hour budget', async () => {
     const f = await waiting();

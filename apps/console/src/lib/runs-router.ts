@@ -886,10 +886,22 @@ const MAX_CLAIM_ATTEMPTS = 5;
  * one missed, same as any other transiently-failed outbox entry.
  */
 async function drainAfterCompletion(
-  context: Pick<RunsContext, 'drain'>,
+  context: Pick<RunsContext, 'drain' | 'now' | 'store'>,
   runId: string,
+  settledTask?: Task,
 ): Promise<void> {
   try {
+    if (
+      settledTask?.activeRunId === undefined &&
+      settledTask?.delivery?.state === 'waiting' &&
+      settledTask.delivery.hold === undefined &&
+      settledTask.delivery.runId !== runId
+    ) {
+      await context.store.wakeOutbox({
+        entryId: `delivery/${settledTask.delivery.runId}`,
+        now: context.now().toISOString(),
+      });
+    }
     await context.drain();
   } catch (error) {
     logger.error(
@@ -2127,7 +2139,7 @@ export const runsRouter = os.router({
     }
     // Deliver the loss outcome and dispatch the retry now, not on the next
     // maintenance tick. A drain failure leaves the entries pending for it.
-    await drainAfterCompletion(context, run.runId);
+    await drainAfterCompletion(context, run.runId, settled.task);
     return { runId: run.runId, state: 'lost' };
   }),
 
@@ -2271,11 +2283,14 @@ export const runsRouter = os.router({
     if (
       deliveryCorrection &&
       result.ok &&
-      result.summary === 'no-op' &&
+      (result.summary === 'no-op' ||
+        (result.summary === 'comment' &&
+          run.params?.deliveryPredecessor === undefined)) &&
       task?.delivery !== undefined
     ) {
+      let unchanged: DeliveryBinding | undefined;
       try {
-        delivery = await (
+        unchanged = await (
           context.loadUnchangedDeliveryBinding ?? unchangedDeliveryBinding
         )(
           { tokens: context.tokens },
@@ -2292,14 +2307,19 @@ export const runsRouter = os.router({
           error,
         );
       }
-      // The task delivered a PR; only the correction had nothing to do. A
-      // `no-op` here would release workflow steps that wait for the merge.
-      if (delivery !== undefined)
-        result = {
-          ...result,
-          summary: 'pull-request',
-          ref: `https://github.com/${delivery.repo}/pull/${delivery.number}`,
-        };
+      if (result.summary === 'no-op') {
+        delivery = unchanged;
+        // The task delivered a PR; only the correction had nothing to do. A
+        // `no-op` here would release workflow steps that wait for the merge.
+        if (delivery !== undefined)
+          result = {
+            ...result,
+            summary: 'pull-request',
+            ref: `https://github.com/${delivery.repo}/pull/${delivery.number}`,
+          };
+      } else if (unchanged?.state === 'complete') {
+        delivery = unchanged;
+      }
     }
     if (
       deliveryCorrection &&
@@ -2469,7 +2489,8 @@ export const runsRouter = os.router({
       settled.existingRun.queue?.tokenHash === run.queue?.tokenHash;
     if (!isRefusal(settled) || terminalSameClaim) {
       try {
-        if (!isRefusal(settled)) await drainAfterCompletion(context, run.runId);
+        if (!isRefusal(settled))
+          await drainAfterCompletion(context, run.runId, settled.task);
       } finally {
         if (usesCodexCredentials(run)) {
           await releaseCodexCredentialLease(context, run);

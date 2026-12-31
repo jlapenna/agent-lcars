@@ -394,6 +394,62 @@ it('blocks a delivered dependent once an accepted correction is withdrawn', asyn
     reason: 'No verified merge for a',
   });
 });
+it('releases a merged dependent when the bound PR lands after a failed delivery correction', async () => {
+  const store = new MemoryStore();
+  const cmd = start([a, { ...b, needs: ['a'], when: 'merged' }]);
+  const first = await runWorkflow(store, cmd);
+  await finish(store, first.steps[0]!, 'waiting');
+  const { task, revision } = (await store.readTask({
+    workId: first.steps[0]!.workId!,
+  }))!;
+  const handoff = (await store.readRun(first.steps[0]!.runId!))!;
+  const correctionRunId = `work:${first.steps[0]!.workId!}/r2`;
+  const mergeCommit = 'b'.repeat(40);
+  await store.apply({
+    expectedRevision: revision,
+    decision: {
+      task: {
+        ...task,
+        runCount: 2,
+        delivery: {
+          ...task.delivery!,
+          state: 'complete',
+          mergeCommit,
+          correctionRunId,
+        },
+      },
+      run: handoff,
+      additionalRuns: [
+        {
+          ...handoff,
+          runId: correctionRunId,
+          requestId: `delivery:${handoff.runId}`,
+          requestSource: 'delivery-correction',
+          createdAt: '2026-10-01T00:01:00.000Z',
+          updatedAt: '2026-10-01T00:01:00.000Z',
+          params: {
+            mode: 'implement',
+            deliveryPredecessor: handoff.runId,
+          },
+          delivery: undefined,
+          result: {
+            ok: false,
+            summary: 'completion-callback-failed',
+            message: 'Completion rejected (HTTP 409).',
+          },
+        },
+      ],
+      outbox: [],
+    },
+  });
+  const result = await runWorkflow(store, cmd);
+  expect(result.steps[0]).toMatchObject({
+    state: 'done',
+    pullRequest: { repo, number: 1 },
+    mergeCommit,
+  });
+  expect(result.steps[1]).toMatchObject({ state: 'running' });
+});
 it.each(['no-op', 'merged'] as const)(
   'combines frozen evidence and verifies a %s',
   async (outcome) => {

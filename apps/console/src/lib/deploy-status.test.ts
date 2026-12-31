@@ -215,8 +215,18 @@ it('joins Work rows by the delivered merge, excluding PR heads and previous roun
     {
       ...item,
       id: 'later',
+      delivery: run.delivery,
+      runs: [run, { ...run, runId: 'r2', delivery: undefined }],
+    },
+    {
+      ...item,
+      id: 'corrected',
+      delivery: { ...run.delivery, correctionRunId: 'r2' },
       runs: [run, { ...run, runId: 'r2', delivery: undefined }],
     },
   ]);
-  expect([...results]).toEqual([['matched', 'Deploy workflow failed']]);
+  expect([...results]).toEqual([
+    ['matched', 'Deploy workflow failed'],
+    ['corrected', 'Deploy workflow failed'],
+  ]);
 });

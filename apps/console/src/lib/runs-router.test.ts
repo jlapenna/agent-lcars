@@ -9807,6 +9807,71 @@ describe('reply recovery preserves incomplete delivery output requirements', () 
       f.originalResult,
     );
   });
+  it('accepts a reply comment when the bound PR merged while the reply held activeRunId, but refuses an unmerged one', async () => {
+    const unmerged = await recovery(false);
+    const stillWaiting = vi.fn(async () => ({
+      ...unmerged.originalBinding!,
+      runId: unmerged.runId,
+      claimRunId: unmerged.originalId,
+      state: 'waiting' as const,
+    }));
+    expect(
+      (
+        await call(
+          { ...unmerged.ctx, loadUnchangedDeliveryBinding: stillWaiting },
+          'POST',
+          runPath(unmerged.runId, '/complete'),
+          { outcome: 'comment' },
+        )
+      ).status,
+    ).toBe(409);
+
+    const f = await recovery(false);
+    const mergedMidRun = vi.fn(async () => ({
+      ...f.originalBinding!,
+      runId: f.runId,
+      claimRunId: f.originalId,
+      state: 'complete' as const,
+      mergeCommit: 'b'.repeat(40),
+    }));
+    expect(
+      await call(
+        { ...f.ctx, loadUnchangedDeliveryBinding: mergedMidRun },
+        'POST',
+        runPath(f.runId, '/complete'),
+        { outcome: 'comment' },
+      ),
+    ).toEqual({ status: 200, json: { runId: f.runId, state: 'finished' } });
+    expect(mergedMidRun).toHaveBeenCalledOnce();
+    const run = (await f.store.readRun(f.runId))!;
+    const task = (await f.store.readTask(run.task))!.task;
+    expect(run.result?.summary).toBe('comment');
+    expect(task.delivery).toMatchObject({
+      runId: f.runId,
+      claimRunId: f.originalId,
+      state: 'complete',
+      mergeCommit: 'b'.repeat(40),
+    });
+    expect(deriveItemState(task, await f.store.listRuns(run.task))).toBe(
+      'done',
+    );
+  });
+  it('wakes the waiting delivery monitor when a subsequent run settles without replacing the binding', async () => {
+    const f = await recovery(false);
+    const wake = vi.spyOn(f.store, 'wakeOutbox');
+    expect(
+      (
+        await call(f.ctx, 'POST', runPath(f.runId, '/complete'), {
+          outcome: 'completion-callback-failed',
+          message: 'Completion rejected (HTTP 409).',
+        })
+      ).status,
+    ).toBe(200);
+    expect(wake).toHaveBeenCalledWith({
+      entryId: `delivery/${f.originalId}`,
+      now: NOW,
+    });
+  });
 });
 
 describe('claw agent runs', () => {

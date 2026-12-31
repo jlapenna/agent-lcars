@@ -133,8 +133,21 @@ An auto-merge arm alone is not landing; the merged PR and its merge commit are.
 
 A delivery binding has two states: waiting until the PR merges, then complete.
 A PR closed without merging, or merged into a branch other than the bound
-target, drops the binding. There is no runtime-receipt state; a WorkSpec's
-legacy `deliveryRuntime` field is accepted and ignored.
+target, drops the binding. Once the binding is `complete` with its verified
+`mergeCommit`, item state is `done`—and workflow and deployment projections
+observe that PR and merge commit—whether the latest run is the handoff run or
+the `delivery-correction` lineage (`correctionRunId` or matching
+`params.deliveryPredecessor`) dispatched to land it, even if that correction
+attempt failed or ran out of retries before the merge was observed. Later
+`reply` and `event` runs keep their own outcomes; if the bound PR merged while
+such a run held `activeRunId` (leaving stored `Task.delivery` in `waiting`), a
+`comment` completion also advances the binding to `complete` once GitHub proves
+the merge, while an unmerged PR still refuses `comment`. While any live run
+holds `Task.activeRunId`, a woken `monitor-delivery` entry skips GitHub reads
+and retries on the one-minute handoff clock, and settling a subsequent run
+without replacing a waiting unheld binding wakes that monitor immediately.
+There is no runtime-receipt state; a WorkSpec's legacy `deliveryRuntime` field
+is accepted and ignored.
 
 Native logical completion emits a distinct `delivery-outcome/<runId>` event
 through the existing outcome outbox. The original
