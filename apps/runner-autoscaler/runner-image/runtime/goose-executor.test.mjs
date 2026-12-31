@@ -672,3 +672,29 @@ test('declared result rejects unsafe paths, links, nonfiles, invalid JSON and ov
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('a failure keeps whole stderr lines for the private transcript', async () => {
+  const lines = 'x'.repeat(100) + '\\n';
+  await assert.rejects(
+    subprocess(
+      process.execPath,
+      [
+        '-e',
+        `process.stderr.write('${lines}'.repeat(2000) + 'last'); process.exitCode = 1;`,
+      ],
+      {
+        cwd: '/tmp',
+        environment: { PATH: '/usr/bin:/bin' },
+        signal: new AbortController().signal,
+      },
+    ),
+    (error) => {
+      const kept = error.stderr.split('\n');
+      assert.equal(kept.pop(), 'last');
+      assert.ok(kept.length > 600 && kept.length < 660);
+      assert.ok(kept.every((line) => line === 'x'.repeat(100)));
+      assert.ok(!error.message.includes('x'.repeat(100)));
+      return true;
+    },
+  );
+});

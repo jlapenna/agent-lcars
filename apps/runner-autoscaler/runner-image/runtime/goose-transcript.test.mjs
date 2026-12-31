@@ -1,3 +1,4 @@
+/* eslint-disable vitest/no-import-node-test -- runner-image shell suite and Docker image use node --test without Vitest. */
 import assert from 'node:assert/strict';
 import {
   mkdir,
@@ -10,8 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-
-import { test } from 'vitest';
+import test from 'node:test';
 
 import {
   archiveGooseTranscripts,

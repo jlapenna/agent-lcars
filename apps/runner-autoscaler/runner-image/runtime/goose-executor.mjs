@@ -372,6 +372,15 @@ export async function settleGooseFailure(
   }
 }
 
+const STDERR_MAX_LENGTH = 64 * 1024;
+/** Drops whole lines, so a credential is never cut into a part that the
+ * transcript's redaction cannot recognize. */
+function keepTail(text) {
+  if (text.length <= STDERR_MAX_LENGTH) return text;
+  const newline = text.indexOf('\n', text.length - STDERR_MAX_LENGTH);
+  return newline < 0 ? '' : text.slice(newline + 1);
+}
+
 export async function subprocess(
   executable,
   args,
@@ -406,13 +415,13 @@ export async function subprocess(
       killTimer ??= setTimeout(() => kill('SIGKILL'), 1000);
     };
     const consume = (chunk, output) => {
-      // stderr keeps only a 4 KiB tail, so only stdout counts toward the guard.
+      // stderr keeps only a bounded tail, so only stdout counts toward the guard.
       if (output) bytes += chunk.length;
       if (bytes > OUTPUT_MAX_BYTES) {
         failure = new Error(`${label} output exceeds 16 MiB`);
         stop();
       } else if (output) stdout.push(chunk);
-      else stderr = (stderr + chunk.toString('utf8')).slice(-4096);
+      else stderr = keepTail(stderr + chunk.toString('utf8'));
     };
     child.stdout.on('data', (chunk) => consume(chunk, true));
     child.stderr.on('data', (chunk) => consume(chunk, false));

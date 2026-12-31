@@ -540,7 +540,8 @@ credentials, the job's own delivered secrets included. The order matters: a
 settled run's Pod may be deleted at once.
 
 The main session of a failed run ends with a `failure` record: the reason and
-the last 4 KiB of Goose's stderr. A recipe that Goose refuses at startup has no
+the end
+of Goose's stderr (at most 64 KiB). A recipe that Goose refuses at startup has no
 session, so its transcript holds only that record. The run's public message still
 names only known causes. An archive that fails or takes over 90 seconds is logged
 and never changes the job's result. Sessions of other harnesses that a recipe

@@ -1,4 +1,5 @@
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   readdir,
@@ -74,6 +75,7 @@ let timedOut = false;
 let codexAuth;
 let claudeAuth;
 let agyAuth;
+let restoredHome;
 let failure;
 let archive = async () => {
   /* Goose has not started: there is nothing to archive. */
@@ -154,6 +156,11 @@ try {
           redirect: 'error',
         }),
     });
+    restoredHome = await mkdtemp(join('/dev/shm', 'lcars-restored-login-'));
+    await copyFile(
+      join(environment.CODEX_HOME, 'auth.json'),
+      join(restoredHome, 'codex-auth.json'),
+    );
   }
   if (brief.profile?.providerAuth === 'claude')
     claudeAuth = await claudeJobAuth({ environment });
@@ -188,8 +195,20 @@ try {
       secretFiles: [
         ...(secretHome ? [join(secretHome, 'redact-env.json')] : []),
         ...files.map((file) => join(secretHome, 'files', file)),
-        ...(environment.CODEX_HOME
-          ? [join(environment.CODEX_HOME, 'auth.json')]
+        // A login may be renewed during the run; both versions are secrets.
+        ...(restoredHome
+          ? [
+              join(restoredHome, 'codex-auth.json'),
+              join(environment.CODEX_HOME, 'auth.json'),
+            ]
+          : []),
+        ...(agyAuth
+          ? [
+              join(
+                environment.REPO_EVAL_ANTIGRAVITY_AUTH_DIR,
+                'antigravity-oauth-token',
+              ),
+            ]
           : []),
       ],
     });
@@ -232,7 +251,6 @@ try {
 } finally {
   clearTimeout(timeout);
   claudeAuth?.close();
-  await agyAuth?.close();
   if (codexAuth) {
     try {
       if (!codexAuth.persistenceAttempted) await codexAuth.persist();
@@ -244,6 +262,8 @@ try {
   // A canceled or unsettled run, once its login is safe.
   if (failure) await archive(failure);
   await codexAuth?.close();
+  await agyAuth?.close();
   if (home) await rm(home, { recursive: true, force: true });
-  if (secretHome) await rm(secretHome, { recursive: true, force: true });
+  for (const directory of [secretHome, restoredHome])
+    if (directory) await rm(directory, { recursive: true, force: true });
 }
