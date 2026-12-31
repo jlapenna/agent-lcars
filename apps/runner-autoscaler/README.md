@@ -962,6 +962,24 @@ directory):
   complete. It forwards `SIGTERM`/`SIGINT`/`SIGHUP` to the runner, exits with
   its status, and waits at most two seconds after that exit for background
   children's output to drain.
+- `runtime/gh-command-guard.sh`: invoked by `direct-runner.sh`'s renewable
+  `$CREDENTIAL_BIN/gh` wrapper before delegating to the real `gh` binary across
+  every pipeline, including Goose recipe jobs. It rejects unexpanded `@<path>`
+  values passed to literal-text flags (`-b`/`--body`, `--notes`, `-m`/`--message`,
+  and `gh api` `-f`/`--raw-field`, naming `--body-file` or `-F` instead) so a
+  path string is never posted as a GitHub comment, issue, pull request, or
+  review body. It also refuses adding `status:needs-human` (`gh issue/pr create`
+  or `edit`, or `gh api` `POST`/`PUT` `repos/<owner>/<repo>/issues/<number>/labels`)
+  unless the body being created or an existing comment on that issue or pull
+  request carries a valid `Human ask: <1-400 characters>` header line.
+- `runtime/verify-outcome.sh`: exact attempt-marker deliverable verifier for
+  GitHub issue and pull-request anchors. A bot comment carrying
+  `<!-- agent-result:v1:park -->` and the run's `<!-- attempt-claim:... -->`
+  marker settles as `park` only when its first non-blank, non-HTML-comment line
+  is a valid `Human ask: <1-400 characters>` header (never an unexpanded `@/`
+  file path); otherwise verification fails closed with `NO_DELIVERABLE=1` (rather
+  than parking with no human ask or falling through to a plain `comment`),
+  earning the same-session correction round.
 - `runtime/goose-executor.mjs`: the Goose adapter `runtime/goose-job.mjs`
   uses for repository-job recipes; runs only inside a caller-owned, enforced
   job allocation and bounds the result it returns.

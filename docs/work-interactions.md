@@ -186,7 +186,10 @@ the task: `owner/repo#number` stands where native Work uses its ID. An answer to
 a parked run resumes that run through the same reply admission as a
 `Human option:` button, so it needs the item open with `status:needs-human`.
 The answer is not posted to GitHub. The public park comment still carries the
-`Human ask:`, so a reader without Console access can see what is blocked.
+`Human ask:`, so a reader without Console access can see what is blocked;
+`verify-outcome.sh`, `/review-park`, and the runner's `gh` wrapper refuse a
+GitHub park or `status:needs-human` handoff that lacks a valid `Human ask:`
+header line or passes an unexpanded `@file` path as literal text.
 Review and report runs keep their existing handoff.
 
 While the question is open and unanswered, Console shows it in place of the offered choices
