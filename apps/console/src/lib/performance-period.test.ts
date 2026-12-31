@@ -1,0 +1,67 @@
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { loadPerformance, performanceView } from './console-views';
+import type { Delivery } from './factory';
+
+const reads = vi.hoisted(() => ({ period: vi.fn(), archive: vi.fn() }));
+vi.mock('./factory-store', () => ({ recentFactory: reads.period }));
+vi.mock('./session-archive', async (original) => ({
+  ...(await original<typeof import('./session-archive')>()),
+  getSessionArchive: reads.archive,
+}));
+afterEach(() => vi.resetAllMocks());
+
+it('counts both complete weeks independently of the 500-row receipt list', async () => {
+  const now = Date.now();
+  const day = 86400000;
+  const from = new Date(now - 14 * day).toISOString();
+  const until = new Date(now).toISOString();
+  const receipt: Delivery = {
+    kind: 'delivery',
+    at: new Date(now - day).toISOString(),
+    state: 'verified',
+    repo: 'owner/project',
+    number: 1,
+    head: 'a'.repeat(40),
+    total: 1,
+    passed: 1,
+    first: true,
+  };
+  reads.period.mockResolvedValue({
+    from,
+    until,
+    rows: [
+      ...Array.from({ length: 501 }, (_, n) => ({ ...receipt, number: n + 1 })),
+      { ...receipt, number: 999, at: new Date(now - 8 * day).toISOString() },
+    ],
+  });
+  reads.archive.mockResolvedValue({
+    warnings: [],
+    spend: { deliverables: [] },
+  });
+  const result = await loadPerformance(now);
+  expect(result?.rows).toHaveLength(500);
+  expect(result?.receiptWindow).toEqual({
+    from,
+    until,
+    complete: true,
+    records: 502,
+    listed: 500,
+  });
+  expect(result?.current).toMatchObject({
+    deliveries: 501,
+    verified: 501,
+    firstVerified: 501,
+    first: 100,
+  });
+  expect(result?.previous).toMatchObject({ deliveries: 1, verified: 1 });
+});
+
+it('withholds the whole period after a page read fails', async () => {
+  reads.period.mockRejectedValue(new Error('second page unavailable'));
+  expect(await loadPerformance(Date.now())).toBeUndefined();
+  expect(reads.archive).not.toHaveBeenCalled();
+  await expect(performanceView()).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+  });
+});

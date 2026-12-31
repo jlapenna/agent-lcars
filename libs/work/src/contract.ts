@@ -199,6 +199,7 @@ export const itemRunViewSchema = z.strictObject({
   priority: workSpecSchema.shape.priority,
   createdAt: z.string(),
   updatedAt: z.string(),
+  settledAt: z.iso.datetime().optional(),
   /** The run's earliest start, when its creator set one. */
   startAt: z.string().optional(),
   result: runResultSchema.optional(),

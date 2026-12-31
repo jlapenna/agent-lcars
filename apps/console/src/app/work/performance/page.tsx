@@ -18,6 +18,7 @@ import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { DataTable } from '../../data-table';
 import { OpsPanel, StateMark, UNAVAILABLE } from '../../ops-primitives';
+import { PacificTime } from '../../pacific-time';
 import { WorkSubnav } from '../work-subnav';
 import type { metrics } from './metrics';
 
@@ -28,7 +29,7 @@ const pct = (n?: number) => (n === undefined ? UNAVAILABLE : n + '%');
 function values(s: Summary) {
   return [
     [
-      'Cost per verified delivery',
+      'Cost per priced verified PR',
       s.cost === undefined ? UNAVAILABLE : '$' + s.cost.toFixed(2),
       s.priced +
         ' of ' +
@@ -38,9 +39,9 @@ function values(s: Summary) {
         ' estimated total',
     ],
     [
-      'First-attempt success',
+      'First-review verified deliveries',
       pct(s.first),
-      s.deliveries + ' reviewed deliveries',
+      s.firstVerified + ' of ' + s.deliveries + ' reviewed deliveries',
     ],
     [
       'Acceptance coverage',
@@ -48,9 +49,9 @@ function values(s: Summary) {
       s.passed + ' of ' + s.total + ' criteria',
     ],
     [
-      'Human interventions per delivery',
+      'Formal human change requests per delivery',
       s.interventions?.toFixed(2) ?? UNAVAILABLE,
-      'Formal change requests',
+      'Excludes messages, replies and other operator actions',
     ],
     ['Recurring defects', pct(s.recurrence), s.diagnosed + ' diagnosed groups'],
     ['Autonomous recovery', pct(s.recovery), s.groups + ' failure groups'],
@@ -148,7 +149,7 @@ async function Performance() {
         Could not load outcomes.
       </OpsPanel>
     );
-  const { rows } = performance;
+  const { rows, receiptWindow } = performance;
   if (!rows.length)
     return (
       <OpsPanel title="No outcomes yet">
@@ -162,11 +163,12 @@ async function Performance() {
     <div className="ops-stack">
       <OpsPanel title="Delivery and recovery" meta="Rolling seven-day periods">
         <Stack gap="sm">
-          {performance.limited && (
-            <Text>
-              Partial sample · latest 500 records including single failures.
-            </Text>
-          )}
+          <Text size="sm">
+            Complete period totals · {receiptWindow.records} receipts · showing{' '}
+            {receiptWindow.listed} most recent. Window:{' '}
+            <PacificTime value={receiptWindow.from} /> to{' '}
+            <PacificTime value={receiptWindow.until} />.
+          </Text>
           {performance.costIncomplete && <Text>Cost data is incomplete.</Text>}
           <DataTable
             stack
@@ -207,10 +209,11 @@ async function Performance() {
             </TableTbody>
           </DataTable>
           <Text size="sm">
-            Verified deliveries passed all criteria. First-attempt success also
-            requires approval on the first marked review. Costs use attributed
-            session shares. Recurrence counts matching failure signatures on
-            earlier UTC days in this sample. A dash means insufficient evidence.
+            Verified deliveries passed all criteria. First-review verification
+            also requires one marked review; this is not a source-defect rate.
+            Costs use attributed session shares for priced PRs. Recurrence
+            counts matching failure signatures on earlier UTC days in this
+            period. A dash means insufficient evidence.
           </Text>
         </Stack>
       </OpsPanel>

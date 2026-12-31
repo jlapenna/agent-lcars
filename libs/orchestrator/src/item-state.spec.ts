@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { taskDerivedFrom } from './item-state';
+import { runTerminalAt, taskDerivedFrom } from './item-state';
 import type { Run, Task } from './model';
 
 const UPDATED = '2026-11-25T12:00:00.000Z';
@@ -30,6 +30,26 @@ const task: Pick<
   Task,
   'closedAt' | 'consecutiveLost' | 'delivery' | 'desiredRevision' | 'updatedAt'
 > = { consecutiveLost: 0, updatedAt: UPDATED };
+
+it('keeps settlement independent of late delivery updates and missing clocks', () => {
+  const settledAt = '2026-11-25T11:00:00.000Z';
+  const finished = run('finished', {
+    events: [{ at: settledAt, to: 'finished', by: 'report' }],
+  });
+  expect(runTerminalAt(finished)).toBe(settledAt);
+  expect(runTerminalAt(run('finished'))).toBeUndefined();
+  expect(runTerminalAt({ ...finished, state: 'running' })).toBeUndefined();
+  expect(
+    runTerminalAt({
+      ...finished,
+      state: 'canceled',
+      events: [
+        ...finished.events,
+        { at: UPDATED, to: 'canceled', by: 'operator' },
+      ],
+    }),
+  ).toBe(UPDATED);
+});
 
 describe('taskDerivedFrom sort keys', () => {
   it.each([
