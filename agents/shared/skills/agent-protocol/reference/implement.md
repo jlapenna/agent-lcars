@@ -364,6 +364,19 @@ automatic review-comment or merge-conflict remediation):
    every addressed thread** via the GraphQL `resolveReviewThread` mutation
    (`input: {threadId: <PRRT_...>}`). Replying alone leaves `isResolved: false`
    and blocks protected merge.
+   Before editing, assemble the full trusted blocking batch, retaining each
+   `lcars-findings` ID, affected invariant and reachable reproducer (use the
+   existing thread URL for a legacy finding). Map each ID to the failure
+   transition being repaired and an existing assertion that proves the
+   invariant. On changed stateful paths, inspect relevant success, retry,
+   timeout/cancel, duplicate callback, permission and stale-observation
+   transitions; include only reachable cases. Reuse sufficient coverage and
+   add a focused assertion only for an actual gap. In the existing repair
+   summary or thread replies, record that map with assertion location, exact
+   repaired commit and observed result; label unavailable evidence unknown.
+   Fix the whole batch before one push. Author evidence does not resolve an
+   independent review or supply approval, and this adds no model pass or
+   blanket test suite.
    For each blocking finding, find and fix every other site of the same
    defect in this PR's change, not only the cited line. Before pushing, run
    the repository's focused test, typecheck and lint targets for the files you
@@ -425,6 +438,17 @@ count a passing comment as approval, or dispatch another review yourself:
 LCARS reviews each pushed head and recovers a review that failed or was
 missed. An authorized maintainer can still comment `/review` to ask again.
 Explicit human review requests and approvals reserved for a human still apply.
+
+**Requested draft handoff:** when the trusted native brief includes
+`draftHandoff.releasePrincipal`, the immutable Work explicitly requests a
+draft artifact and names its release owner. Publish and verify the exact
+attempt-marked draft, keep it unarmed, and end with its PR URL. Console
+records a typed hold and releases execution; no prose PARK is required and
+a NO-OP cannot substitute for the requested artifact. The owner releases it
+later through Work after normal protected publication. The ready/arming
+steps below do not apply to this initial handoff. Released delivery
+corrections have no `draftHandoff` and follow the normal ready-PR path.
+Without this typed brief, preserve the existing deliberate-park behavior.
 
 Publish new PRs as drafts: this lets you check interpreted links before a
 ready-PR auto-merge backstop can arm them. Once the closing-reference check and any required local independent

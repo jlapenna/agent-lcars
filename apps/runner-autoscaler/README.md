@@ -910,6 +910,8 @@ short-lived access-token file under `LCARS_JOB_SECRET_FILES_DIR` and points
 The `sprinkles-verify` profile is the first consumer: it admits only sprinkles'
 `verify-deployment` recipe, runs its tools on the Claude subscription login
 (`providerAuth: "claude"`) and selects the `sprinkles-verify` credential set.
+Revision 2 of that set also delivers the read-only Primes corpus API token as
+the file `primes-corpus-read`; the corpus API refuses it for any change.
 `sprinkles-jobs`, which runs `heal-pr` on pull-request code, holds no
 credential set.
 

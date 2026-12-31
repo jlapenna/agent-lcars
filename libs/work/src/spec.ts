@@ -53,12 +53,10 @@ export const workSpecSchema = z
     /** Retired runtime-receipt policy; ignored. Still accepted because stored
      * items are immutable and some carry it (no schedule does). */
     deliveryRuntime: z.enum(['none', 'required']).optional(),
-    /** Trusted immutable intake for read-only work whose result is findings,
-     * not a change: the worker's final message is the report and the item
-     * settles `done`. Omitted keeps PR/park/no-op as the only outcomes, so
-     * implement work can never substitute a report. A supported deliverable
-     * (#2845). */
-    deliverable: z.enum(['report']).optional(),
+    /** Immutable outcome choice. A report returns findings; a requested draft
+     * hands off a held PR whose release owner is the requesting principal.
+     * Omission keeps the ordinary ready PR/park/no-op contract. */
+    deliverable: z.enum(['report', 'draft-pull-request']).optional(),
     target: workTargetSchema,
   })
   .refine((spec) => !spec.fallbackPipelines?.includes(spec.pipeline), {

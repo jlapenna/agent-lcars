@@ -90,6 +90,8 @@ export interface ItemSessionView {
 export interface ItemView {
   id: string;
   state: ItemState;
+  /** Current logical owner; per-run bindings are historical receipts. */
+  delivery?: DeliveryBinding;
   spec: StoredWorkSpec;
   origin: WorkOrigin;
   issue?: TrackerIssue;
@@ -264,6 +266,9 @@ export function toItemView(input: {
   const { ordered, ...header } = toItemHeader(input.task, input.runs);
   const takesReplies = input.runs.some((run) => takesReply(input.task, run));
   return {
+    ...(input.task.delivery === undefined
+      ? {}
+      : { delivery: input.task.delivery }),
     id: input.workId,
     ...header,
     ...(takesReplies ? { takesReplies } : {}),

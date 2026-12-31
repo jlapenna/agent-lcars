@@ -19,6 +19,8 @@ import {
 } from './github-app-tokens';
 import {
   deliveryCorrectionAuthorized,
+  draftDeliveryBinding,
+  draftDeliveryRequested,
   observeGithubDelivery,
   readGithubIntakePermission,
   readyDeliveryBinding,
@@ -2370,5 +2372,106 @@ describe('nullable historical review identities', () => {
         BINDING,
       ),
     ).toEqual({ kind: 'waiting', head: HEAD });
+  });
+});
+
+describe('typed draft and release evidence', () => {
+  const run = {
+    ...RUN,
+    runId: 'work:01MARDZX8A0RAWT8HPPZ4GW7ED/r1',
+    task: { workId: '01MARDZX8A0RAWT8HPPZ4GW7ED' },
+    params: { mode: 'implement' },
+  } as Run;
+  const task = {
+    ...TASK,
+    work: {
+      origin: { principal: 'user:operator', channel: 'api' },
+      spec: {
+        title: 'Draft',
+        description: 'Prepare the change',
+        pipeline: 'claude',
+        target: { repo: 'octo/example' },
+        deliverable: 'draft-pull-request',
+      },
+    },
+  } as unknown as Task;
+  const pr = {
+    draft: true,
+    body: `<!-- attempt-claim:g1:${run.runId} -->`,
+    head: { sha: HEAD, repo: { full_name: 'octo/example' } },
+    user: { login: 'agent-lcars[bot]' },
+    auto_merge: null,
+  };
+  it('binds an exact open draft to its immutable requester without reading CI or protection', async () => {
+    const deps = fixture({ pr });
+    const binding = await draftDeliveryBinding(deps, {
+      run,
+      task,
+      repo: 'octo/example',
+      number: 12,
+      now: NOW,
+    });
+    expect(binding).toMatchObject({
+      state: 'waiting',
+      head: HEAD,
+      hold: { kind: 'draft', releasePrincipal: 'user:operator' },
+    });
+    expect(deps.fetchImpl).toHaveBeenCalledOnce();
+    expect(draftDeliveryRequested(run, task)).toBe(true);
+    expect(
+      draftDeliveryRequested(
+        { ...run, params: { mode: 'implement', deliveryPredecessor: 'old' } },
+        task,
+      ),
+    ).toBe(false);
+  });
+  it.each([
+    { body: '<!-- attempt-claim:g1:foreign -->' },
+    { body: `quoted <!-- attempt-claim:g1:${run.runId} -->` },
+    { head: { sha: HEAD, repo: { full_name: 'foreign/repo' } } },
+    { head: { sha: HEAD } },
+    { user: { login: 'person' } },
+    { draft: false },
+    { state: 'closed' },
+    { merged: true },
+    { auto_merge: { merge_method: 'squash' } },
+  ])('refuses unbound or released draft evidence: %j', async (change) => {
+    await expect(
+      draftDeliveryBinding(fixture({ pr: { ...pr, ...change } }), {
+        run,
+        task,
+        repo: 'octo/example',
+        number: 12,
+        now: NOW,
+      }),
+    ).rejects.toThrow();
+  });
+  it('checks exact released head and same-repository identity before normal policy checks', async () => {
+    for (const head of [
+      { sha: MERGE, repo: { full_name: 'octo/example' } },
+      { sha: HEAD, repo: { full_name: 'foreign/repo' } },
+    ]) {
+      await expect(
+        readyDeliveryBinding(
+          fixture({
+            pr: {
+              ...pr,
+              draft: false,
+              auto_merge: { merge_method: 'squash' },
+              head,
+            },
+          }),
+          {
+            run,
+            task,
+            repo: 'octo/example',
+            number: 12,
+            now: NOW,
+            expectedHead: HEAD,
+            requireSameRepositoryHead: true,
+          },
+        ),
+      ).rejects.toThrow('invalid-pr-claim');
+    }
   });
 });

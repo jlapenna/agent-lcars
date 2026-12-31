@@ -61,7 +61,62 @@ protection counts as none) settles as a delivered PR without a binding, because
 the monitor cannot tell which checks it needs. An unreadable policy is still
 refused.
 
-A draft PR is refused as `draft-hold`, because nothing will ever merge it. When
+Native Work may explicitly request `WorkSpec.deliverable: draft-pull-request`
+at admission. Its release owner is the immutable requesting principal in
+`Work.origin.principal`; return and display that owner with the hold. A draft
+is a successful execution handoff, never a landed change. Before accepting
+it, read GitHub and require this run's exact attempt marker, requested target
+repository, same-repository head, an open draft, no merge/arm, and a full head
+SHA. Retain the existing delivery binding with `state: waiting` and a typed
+`hold: {kind: draft, releasePrincipal}`. The run reports its PR once and releases
+its execution resources; the Work remains parked and visibly held/unlanded.
+No final-message wording supplies draft intent or release ownership.
+
+A held binding starts no delivery monitor, coding correction, automatic
+review, or missing-review recovery. A wake or changed PR leaves the hold in
+place, including if someone marks the PR ready. Explicit replies may request
+more authoring, but an unchanged hold creates no provider run. Preserve
+physical claim retirement and credential cleanup. Duplicate completion for
+the same claim and PR retains its original binding and execution outcome;
+the normal terminal-token refusal prevents a second handoff.
+
+The release owner, or a Console administrator with the ordinary Work and
+repository grants, may explicitly release the hold using
+`lcars work release-draft <id> --head <full SHA>`. This observes an artifact
+already readied/armed through the normal protected PR publication workflow;
+it never changes GitHub draft state or arms delivery, and executes no provider
+inline.
+Re-read the exact PR and require the supplied head, original attempt claim,
+same repository and target, and every existing ready-delivery policy and
+protection gate. A still-draft, unarmed, mismatched or unreadable artifact
+cannot release. Recheck owner, binding and stopped Work in the transaction.
+The first authorized release also records `Task.draftRelease` with the run,
+released head, actor and server observation time. This durable fact survives
+a later withdrawal that clears the PR binding. Initial runs and replies while
+held retain draft behavior; after release, replies and redispatches follow
+ordinary delivery even when the released PR closed without merging. Repeated
+release callbacks retain the original record and never rewrite run outcomes.
+
+Transfer to ordinary waiting delivery, or record its verified merge, with
+idempotent repeated release at the same head. Later delivery updates do not
+rewrite the original execution result or settlement clock. Only actual
+protected merge completes logical delivery. A canceled Work cannot release.
+
+After release, the existing five-minute open-PR sweep recovers a missing
+independent review of the released head under normal review policy, grants,
+head and retry fences. A ready event suppressed while held need not be
+redelivered. The durable release observation supplies post-resumption work
+evidence for that exact head when it occurred after review policy resumed.
+Active native corrections still hold recovery, and an effective current-head
+verdict prevents a duplicate review. Held drafts remain excluded.
+
+The Work API, CLI, Quick Task outcome choice and Work detail all expose this
+same contract. The detail names the release owner and links the PR, keeps
+review/CI/merge progress separate, and offers release only as an explicit
+operator action. Existing protected reads, Work outcomes, timeline and
+metrics/probes observe the hold without paid work or publishing a health test.
+
+Without that typed request, a draft PR is refused as `draft-hold`. When
 the worker's final message ends with a `PARK` line, the draft is deliberate
 (for example, the task said to leave it for the maintainer) and the run settles
 as a park that links the PR.
