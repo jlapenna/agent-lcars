@@ -495,9 +495,15 @@ the owners of resource enforcement. A failed capped run remains failed.
 The worker passes every recipe value (fixed inputs, invocation parameters and
 the previous baseline) as a private file, not as a command-line argument. The
 Work API serves the admitted recipe with each declared parameter rewritten to a
-Goose `file` parameter (required, no default; only those declaration scalars
-change, so templates render byte-for-byte as before), and Goose reads each file
-into the template. Values are therefore not limited by Linux's 128 KiB
+Goose `file` parameter (required, no default), and Goose reads each file into
+the template. Goose fills the template before it parses the YAML, so a bare
+`{{ name }}` reference inside a block scalar (`prompt: |`) is also served with an
+`indent` filter: a multi-line value stays inside the block and reaches the
+prompt unchanged. The worker writes a carriage return, U+0085, U+2028 or U+2029
+as a newline, because Goose's YAML parser also ends lines there. A reference
+that already uses a filter, or one in a
+single-line scalar, is served as written; keep values that can span lines in a
+block scalar. Nothing else in the recipe changes. Values are therefore not limited by Linux's 128 KiB
 per-argument limit. Goose itself still refuses more than 32 declared parameters
 (the fixed inputs and `baseline` included) and parameter declarations above
 128 KiB, so the catalog applies those limits when it parses a definition. A
@@ -627,8 +633,9 @@ On every request LCARS checks that the token matches the live, unexpired run,
 that the run belongs to its job occurrence, and that the occurrence's profile is
 unchanged and still authorized. It then looks up the subject
 `job-profile:<profile name>` in `AGENT_LCARS_WORK_GRANTS`. A profile without a
-grant gives its runs no API access, which is every profile except `lcars-admin`.
-There is no stored credential. Access ends with the run, so cancel the run to
+grant gives its runs no API access. Only `lcars-admin` and the read-only
+`oncall-retro` profile have such grants. There is no stored API credential.
+Access ends with the run, so cancel the run to
 stop it at once. Removing the grant or changing the profile stops it only when
 the Console deployment carrying that change is serving.
 
@@ -646,6 +653,25 @@ GitHub tokens can write to every watched repository.
 - An answer to an Inbox question is still the maintainer's. A job never chooses one.
 - The profile admits only the repositories it lists, and `svc:lcars-admin-job`
   is not among its principals, so an administrative job cannot start another.
+
+#### Oncall retrospective reads
+
+The `oncall-retro` profile admits only `jlapenna/homelab` and the maintainer,
+interactive CLI and scheduler principals. Its live run resolves to
+`svc:oncall-retro-job`, which has `console.admin` for Console reads on the
+Codex and Claude pipelines, without `work.operator`, `secrets.admin` or
+`work.cron`. It cannot dispatch, cancel or invoke work, answer Inbox questions
+or change credentials. Neither it nor `svc:lcars-admin-job` is admitted as a
+caller of this profile.
+
+This job uses repository-scoped GitHub App credentials, not `crossRepo`, and
+pins `outline-artifacts` revision 1 to publish the review. The exact
+`jlapenna/homelab/oncall-retro` credential grant is provisioned through the
+existing job-secrets administration workflow before activation. Its reviewed
+prompt permits only the retrospective report, Outline publication and
+deduplicated follow-up issues in Homelab; production changes and other
+repositories remain outside its authority. The existing archive, native job
+runner, resource limits and artifact registration own the execution path.
 
 Profile changes fence unminted reservations and recipe execution checks; they do
 not revoke already minted run authority or issued credentials. Stop an admitted

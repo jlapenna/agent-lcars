@@ -564,6 +564,9 @@ export interface ProviderFallbackRequest {
  * `runtimeGate`/`runtimeEvidence`, which parsing drops. */
 export const deliveryBindingSchema = z.object({
   runId: z.string().min(1).max(RUN_ID_MAX_LENGTH),
+  /** The run whose attempt marker the PR carries, when it is not `runId`: a
+   * correction that needed no change owns the binding without republishing. */
+  claimRunId: z.string().min(1).max(RUN_ID_MAX_LENGTH).optional(),
   repo: githubAnchorSchema.shape.repo,
   number: githubAnchorSchema.shape.issue,
   baseRef: z.string().min(1).max(255),

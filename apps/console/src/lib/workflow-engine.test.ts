@@ -369,6 +369,31 @@ it('expands deterministic templates and rejects ambiguous or unsafe handoffs', (
     ]),
   ).toThrow();
 });
+it('blocks a delivered dependent once an accepted correction is withdrawn', async () => {
+  const store = new MemoryStore();
+  const cmd = start([a, { ...b, needs: ['a'], when: 'delivered' }]);
+  const first = await runWorkflow(store, cmd);
+  // The correction took over an open PR, so its run settles as a PR.
+  await finish(store, first.steps[0]!, 'waiting');
+  const { task, revision } = (await store.readTask({
+    workId: first.steps[0]!.workId!,
+  }))!;
+  const run = (await store.readRun(first.steps[0]!.runId!))!;
+  delete task.delivery;
+  await store.apply({
+    expectedRevision: revision,
+    decision: {
+      task,
+      run: { ...run, result: { ok: true, summary: 'pull-request' } },
+      outbox: [],
+    },
+  });
+  const result = await runWorkflow(store, cmd);
+  expect(result.steps[1]).toMatchObject({
+    state: 'blocked',
+    reason: 'No verified merge for a',
+  });
+});
 it.each(['no-op', 'merged'] as const)(
   'combines frozen evidence and verifies a %s',
   async (outcome) => {

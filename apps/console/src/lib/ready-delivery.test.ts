@@ -22,6 +22,7 @@ import {
   observeGithubDelivery,
   readGithubIntakePermission,
   readyDeliveryBinding,
+  unchangedDeliveryBinding,
   UnqualifiedDeliveryError,
 } from './ready-delivery';
 
@@ -354,11 +355,13 @@ describe('authenticated ready delivery evidence', () => {
     { pr: { auto_merge: null }, unqualified: true },
     { pr: { auto_merge: { merge_method: 'merge' } }, unqualified: false },
     { pr: { auto_merge: { merge_method: 'rebase' } }, unqualified: false },
-    { pr: { auto_merge: null }, rules: [], unqualified: false },
+    // Classic branch protection returns no rules.
+    { pr: {}, rules: [], unqualified: true },
+    { pr: { auto_merge: null }, rules: [], unqualified: true },
     {
       pr: { auto_merge: null },
       rules: [{ type: 'pull_request' }],
-      unqualified: false,
+      unqualified: true,
     },
     {
       pr: { auto_merge: null },
@@ -418,6 +421,26 @@ describe('authenticated ready delivery evidence', () => {
       ).toEqual({ ...BINDING, mergeCommit: MERGE, state: 'complete' });
     });
 
+    it('accepts a merge into the default branch without reading its rules', async () => {
+      const base = { ref: 'main', repo: { default_branch: 'main' } };
+      expect(
+        await readyDeliveryBinding(
+          fixture({ pr: { ...merged, base }, rules: [] }),
+          input,
+        ),
+      ).toEqual({ ...BINDING, mergeCommit: MERGE, state: 'complete' });
+    });
+
+    it('refuses a merge into another branch without protection', async () => {
+      const base = { ref: 'stack', repo: { default_branch: 'main' } };
+      await expect(
+        readyDeliveryBinding(
+          fixture({ pr: { ...merged, base }, rules: [] }),
+          input,
+        ),
+      ).rejects.toThrow('Protected delivery policy');
+    });
+
     it.each([
       {
         name: 'a failed protected rule suite',
@@ -446,6 +469,51 @@ describe('authenticated ready delivery evidence', () => {
         expect(error).not.toBeInstanceOf(UnqualifiedDeliveryError);
       },
     );
+  });
+
+  describe('a correction that found nothing to fix', () => {
+    const run = { ...RUN, runId: 'octo/example#7/r2' } as Run;
+    const owned = {
+      ...BINDING,
+      runId: run.runId,
+      claimRunId: RUN.runId,
+    };
+    const observe = (deps: ReturnType<typeof fixture>, binding = BINDING) =>
+      unchangedDeliveryBinding(deps, { run, binding, now: NOW });
+
+    it('completes the delivery of a merged PR', async () => {
+      const pr = { state: 'closed', merged: true, merge_commit_sha: MERGE };
+      expect(await observe(fixture({ pr }))).toEqual({
+        ...owned,
+        state: 'complete',
+        mergeCommit: MERGE,
+      });
+    });
+
+    it('takes over an open PR that needs no correction, at its current head', async () => {
+      expect(await observe(fixture())).toEqual(owned);
+      expect(
+        await observe(fixture(), { ...BINDING, head: 'c'.repeat(40) }),
+      ).toEqual(owned);
+    });
+
+    it('stays monitorable through the original attempt marker', async () => {
+      const binding = (await observe(fixture()))!;
+      expect(await observeGithubDelivery(fixture(), binding)).toEqual({
+        kind: 'waiting',
+        head: HEAD,
+      });
+      expect((await observe(fixture(), binding))?.claimRunId).toBe(RUN.runId);
+    });
+
+    it.each([
+      { name: 'still conflicts', pr: { mergeable: false } },
+      { name: 'was closed unmerged', pr: { state: 'closed' } },
+      { name: 'is a draft', pr: { draft: true } },
+      { name: 'is not armed to land', pr: { auto_merge: null } },
+    ])('is refused when the PR $name', async ({ pr }) => {
+      expect(await observe(fixture({ pr }))).toBeUndefined();
+    });
   });
 
   it('keeps unreadable PR evidence and a foreign target generic', async () => {
@@ -1081,6 +1149,7 @@ describe('maintainer withdrawal of ready delivery', () => {
     expect(await observeGithubDelivery(deps, BINDING)).toEqual({
       kind: 'waiting',
       head: HEAD,
+      held: true,
     });
     expect(vi.mocked(deps.fetchImpl).mock.calls).toHaveLength(1);
   });
@@ -2069,6 +2138,7 @@ describe('same-head review feedback before unavailable check evidence', () => {
       expect(await observeGithubDelivery(deps, BINDING)).toEqual({
         kind: 'waiting',
         head: HEAD,
+        held: true,
       });
       expect(deps.fetchImpl).toHaveBeenCalledTimes(1);
     },

@@ -57,6 +57,35 @@ jq -e '.retainSessions == true and .autoInject == "recall" and .autoSeed == fals
   "$tmp/enabled/.hindsight/coding-agent.json" >/dev/null ||
   fail "enabled: expected default retainSessions=true, autoInject=recall, autoSeed=false, daily pageTriggerCron"
 
+# Memory is searched with the task title alone, applied the way the client's
+# promptQuery applies injectQueryStrip; a prompt without one is searched whole.
+cat > "$tmp/query.cjs" <<'JS'
+const fs = require('fs');
+const strip = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).injectQueryStrip;
+const prompt = fs.readFileSync(0, 'utf8');
+let q = prompt;
+for (const re of strip) q = q.replace(new RegExp(re, 'gm'), '');
+process.stdout.write(q.trim() || prompt.trim());
+JS
+search_query() { node "$tmp/query.cjs" "$tmp/enabled/.hindsight/coding-agent.json"; }
+printf '%s\n' '{"anchor":{"title":" Fix the $HOME (tablet)\n menu "}}' > "$tmp/context.json"
+for mode in implement review; do
+  query="$(
+    # shellcheck source=dispatch-prompts.sh
+    source "$here/dispatch-prompts.sh"
+    MODE=$mode ANCHOR_TYPE=github REPORT_DELIVERABLE=0 RESUME_SESSION_ID='' REPLY=''
+    ATTEMPT_ID=attempt-17 REVIEW_HEAD='' AGENT_REVIEW_PATH=/trusted/review
+    # shellcheck disable=SC2034 # read by build_dispatch_prompts
+    AGENT_DISPATCH_CONTEXT="$tmp/context.json"
+    build_dispatch_prompts
+    printf '%s' "$AGENT_PROMPT" | search_query
+  )"
+  [ "$query" = 'Fix the $HOME (tablet) menu' ] || fail "search query ($mode): got: $query"
+done
+[ "$(printf 'A human replied\n\nUse the smaller menu.\n' | search_query)" = $'A human replied\n\nUse the smaller menu.' ] ||
+  fail "search query: a prompt without a title line must be searched whole"
+echo "ok: search query"
+
 expect dream-env "enabled bank=agent-lcars::example api=https://memory.lan.jlapenna.net" false \
   HINDSIGHT_TOKEN_FILE="$tmp/token" TARGET_REPO=octo/example HINDSIGHT_RETAIN_SESSIONS=false
 jq -e '.retainSessions == false and .autoInject == "none" and .autoSeed == false' \

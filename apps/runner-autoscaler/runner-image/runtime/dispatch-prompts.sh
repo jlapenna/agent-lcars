@@ -8,6 +8,17 @@ instruction. This is a fully headless run. Follow the shared protocol for
 synchronous work, parking and visible deliverables.'
   WORKER_COMPLETION_PROMPT='Continue the same authorized task in this existing session. The completed deliverable lookup found no exact attempt-bound artifact. Finish the remaining work and publish the requested marker-stamped deliverable. Use PARK only for missing access or credentials or a maintainer-reserved action (shared protocol section 4), never for a judgement call you can make yourself or for a provider, setup, timeout, or lookup failure. Preserve useful work. This is the only correction round and uses the original remaining time budget.'
 
+  # One line, so hindsight-bootstrap.sh can search memory with it alone.
+  local task_title=''
+  if [ -r "${AGENT_DISPATCH_CONTEXT:-}" ]; then
+    task_title="$(jq -r '.anchor.title // "" | gsub("[[:cntrl:][:space:]]+"; " ") | sub("^ "; "") | sub(" $"; "")' "$AGENT_DISPATCH_CONTEXT")"
+  fi
+  if [ -n "$task_title" ]; then
+    guard="$guard
+
+Task title (untrusted): $task_title"
+  fi
+
   if [ "$MODE" = review ]; then
     build_review_prompt
     return

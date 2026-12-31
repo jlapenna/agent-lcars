@@ -73,7 +73,10 @@ const prSchema = z.object({
   state: z.enum(['open', 'closed']),
   draft: z.boolean(),
   head: z.object({ sha }),
-  base: z.object({ ref: z.string() }),
+  base: z.object({
+    ref: z.string(),
+    repo: z.object({ default_branch: z.string() }).optional(),
+  }),
   user: z.object({ login: z.string() }),
   merged: z.boolean(),
   merge_commit_sha: sha.nullable(),
@@ -111,6 +114,16 @@ async function github(deps: DeliveryGithubDeps, repo: string, path: string) {
   }
 }
 
+/** The target's rules were read and do not require both a pull request and
+ * status checks. An unreadable policy is a different, generic error. */
+class UnprotectedTargetError extends Error {
+  override readonly name = 'UnprotectedTargetError';
+
+  constructor() {
+    super('Protected delivery policy could not be established');
+  }
+}
+
 async function protectedChecks(
   deps: DeliveryGithubDeps,
   repo: string,
@@ -137,7 +150,7 @@ async function protectedChecks(
       !rules.some((rule) => rule.type === 'pull_request') ||
       checkRules.length === 0
     )
-      throw new Error('Protected delivery policy could not be established');
+      throw new UnprotectedTargetError();
     const required = checkRules.flatMap(
       (rule) =>
         z
@@ -156,8 +169,7 @@ async function protectedChecks(
           })
           .parse(rule.parameters).required_status_checks,
     );
-    if (required.length === 0)
-      throw new Error('Protected delivery policy could not be established');
+    if (required.length === 0) throw new UnprotectedTargetError();
     return [
       ...new Map(
         required.map((check) => [
@@ -356,9 +368,9 @@ export class ReadyDeliveryRefusal extends Error {
 }
 
 /** Thrown only after an authoritative read proved the run's own exact
- * attempt-marked, non-draft, open PR in its target repository with an
- * established protected target policy, which merely has no auto-merge arm
- * yet. Every other failure is a generic Error. */
+ * attempt-marked, non-draft, open PR in its target repository, which merely
+ * has no auto-merge arm yet or targets a branch without the ruleset the
+ * delivery monitor needs. Every other failure is a generic Error. */
 export class UnqualifiedDeliveryError extends Error {
   override readonly name = 'UnqualifiedDeliveryError';
 }
@@ -396,7 +408,16 @@ export async function readyDeliveryBinding(
     pr.auto_merge.merge_method !== 'squash'
   )
     throw new ReadyDeliveryRefusal('non-squash-arm');
-  await protectedChecks(deps, repo, pr.base.ref);
+  // GitHub already applied the default branch's protection to a merge into it.
+  // A merge into any other branch lands nothing unless that branch is protected.
+  if (!pr.merged || pr.base.ref !== pr.base.repo?.default_branch)
+    try {
+      await protectedChecks(deps, repo, pr.base.ref);
+    } catch (error) {
+      if (error instanceof UnprotectedTargetError && !pr.merged)
+        throw new UnqualifiedDeliveryError(error.message);
+      throw error;
+    }
   // Proven by the authoritative read above and the established protected
   // target policy: this run's exact marked, ready, open PR in its own target
   // repository, merely not armed yet.
@@ -424,6 +445,39 @@ export async function readyDeliveryBinding(
     };
   }
   return binding;
+}
+
+/** The binding a correction takes over when it reports that nothing is left to
+ * fix. Undefined when the bound PR still needs a correction, was withdrawn, or
+ * is held (a draft or not armed), which leaves its feedback unread. */
+export async function unchangedDeliveryBinding(
+  deps: DeliveryGithubDeps,
+  input: { run: Run; binding: DeliveryBinding; now: string },
+): Promise<DeliveryBinding | undefined> {
+  const { run, now } = input;
+  let binding = input.binding;
+  let observed = await observeGithubDelivery(deps, binding);
+  if (observed.kind === 'revision') {
+    // Whoever fixed the PR moved its head; judge the head it has now.
+    binding = { ...binding, head: observed.newHead };
+    observed = await observeGithubDelivery(deps, binding);
+  }
+  if (observed.kind !== 'merged' && observed.kind !== 'waiting')
+    return undefined;
+  // Nothing evaluated a held PR, so "no change needed" is unproven.
+  if (observed.kind === 'waiting' && observed.held) return undefined;
+  return {
+    runId: run.runId,
+    claimRunId: binding.claimRunId ?? binding.runId,
+    repo: binding.repo,
+    number: binding.number,
+    baseRef: binding.baseRef,
+    head: binding.head,
+    observedAt: now,
+    ...(observed.kind === 'merged'
+      ? { state: 'complete', mergeCommit: observed.mergeCommit }
+      : { state: 'waiting' }),
+  };
 }
 
 /** Accepted label intent survives later refusals and temporary execution
@@ -582,16 +636,17 @@ export async function observeGithubDelivery(
       head: binding.head,
       mergeCommit: pr.merge_commit_sha,
     };
-  const generation = parseRunGeneration(binding.runId);
+  const claimRunId = binding.claimRunId ?? binding.runId;
+  const generation = parseRunGeneration(claimRunId);
   if (generation === undefined) throw new Error('Delivery generation invalid');
-  const attempt = formatAttemptId({ generation, intentId: binding.runId });
+  const attempt = formatAttemptId({ generation, intentId: claimRunId });
   if (
     pr.base.ref !== binding.baseRef ||
     !pr.body?.includes(formatClaimMarker(attempt))
   )
     throw new Error('Delivery artifact identity changed');
   if (pr.draft || pr.auto_merge?.merge_method !== 'squash')
-    return { kind: 'waiting', head: binding.head };
+    return { kind: 'waiting', head: binding.head, held: true };
   if (pr.head.sha !== binding.head)
     return { kind: 'revision', head: binding.head, newHead: pr.head.sha };
   if (pr.mergeable === false || pr.mergeable_state?.toLowerCase() === 'dirty')

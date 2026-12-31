@@ -11,7 +11,9 @@ import { type DeliveryBinding, type Run, type Task } from './model';
 
 /** Exact server observation; partial GitHub/projection data has no authority. */
 export type DeliveryObservation =
-  | { kind: 'waiting'; head: string }
+  /** `held`: a draft or not armed to land, so its reviews and checks were not
+   * read. */
+  | { kind: 'waiting'; head: string; held?: true }
   | { kind: 'merged'; head: string; mergeCommit: string }
   /** Closed without merging, or merged into another branch: nothing landed. */
   | { kind: 'withdrawn'; head: string }
