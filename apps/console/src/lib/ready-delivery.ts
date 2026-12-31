@@ -468,6 +468,7 @@ export function draftDeliveryRequested(
     isWorkAnchor(run.task) &&
     run.params?.['mode'] !== 'review' &&
     !run.params?.['deliveryPredecessor'] &&
+    task?.draftRelease === undefined &&
     (task?.delivery === undefined || task.delivery.hold?.kind === 'draft') &&
     workPayloadSchema.safeParse(task?.work).data?.spec.deliverable ===
       'draft-pull-request'

@@ -4720,7 +4720,7 @@ describe('complete', () => {
     expect(task.activeRunId).toBeUndefined();
     expect(deriveItemState(task, [run])).toBe('parked');
   });
-  it.each(['waiting', 'complete'] as const)(
+  it.each(['waiting', 'complete', 'withdrawn'] as const)(
     'uses ordinary reply delivery after a draft is released (%s)',
     async (state) => {
       const f = await claimedForCompletion(
@@ -4747,7 +4747,8 @@ describe('complete', () => {
       const { hold: _hold, ...unheld } = held;
       const released = {
         ...unheld,
-        state,
+        state:
+          state === 'complete' ? ('complete' as const) : ('waiting' as const),
         ...(state === 'complete' ? { mergeCommit: 'b'.repeat(40) } : {}),
       };
       expect(
@@ -4758,6 +4759,25 @@ describe('complete', () => {
           administrator: false,
         }),
       ).not.toHaveProperty('refused');
+      const withdrawal =
+        state === 'withdrawn'
+          ? await f.orchestrator.observeDelivery(
+              f.runId,
+              { kind: 'withdrawn', head: held.head },
+              () => false,
+            )
+          : undefined;
+      expect(withdrawal ?? {}).not.toHaveProperty('refused');
+      const task = (await f.store.readTask({
+        workId: wid('draft-released-reply-' + state),
+      }))!.task;
+      expect(task.delivery).toEqual(
+        state === 'withdrawn' ? undefined : released,
+      );
+      expect(task.draftRelease).toMatchObject({
+        head: held.head,
+        runId: f.runId,
+      });
       const requested = await f.orchestrator.request({
         taskId: { workId: wid('draft-released-reply-' + state) },
         requestId: 'reply-after-release',
@@ -4800,7 +4820,7 @@ describe('complete', () => {
         (await call(ctx, 'POST', runPath(runId, '/heartbeat'))).status,
       ).toBe(200);
       const result =
-        state === 'complete'
+        state !== 'waiting'
           ? { outcome: 'no-op', message: 'Verified the merged result' }
           : {
               outcome: 'pull-request',
@@ -4811,7 +4831,7 @@ describe('complete', () => {
       ).toBe(200);
       expect(loadDraftDeliveryBinding).not.toHaveBeenCalled();
       expect(loadReadyDeliveryBinding).toHaveBeenCalledTimes(
-        state === 'complete' ? 0 : 1,
+        state === 'waiting' ? 1 : 0,
       );
       expect((await f.store.readRun(runId))?.result?.ok).toBe(true);
     },

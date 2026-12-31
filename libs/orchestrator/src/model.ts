@@ -934,6 +934,15 @@ export type EventResumeState = z.infer<typeof eventResumeStateSchema>;
 export const taskSchema = z.strictObject({
   task: taskIdSchema,
   delivery: deliveryBindingSchema.optional(),
+  /** Explicit release survives a later PR withdrawal that clears delivery. */
+  draftRelease: z
+    .strictObject({
+      runId: z.string().min(1).max(RUN_ID_MAX_LENGTH),
+      head: z.string().regex(/^[a-f0-9]{40}$/u),
+      principal: z.string().min(1).max(128),
+      observedAt: isoUtc,
+    })
+    .optional(),
   /** The mutex. Set iff a run is live. */
   activeRunId: z.string().min(1).max(RUN_ID_MAX_LENGTH).optional(),
   /** Monotonic count of runs ever started, for run-id minting. */

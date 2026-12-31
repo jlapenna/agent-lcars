@@ -414,6 +414,9 @@ export function requestRun(input: RequestRunInput): Decision | Refusal {
     ...(input.task?.delivery === undefined
       ? {}
       : { delivery: input.task.delivery }),
+    ...(input.task?.draftRelease === undefined
+      ? {}
+      : { draftRelease: input.task.draftRelease }),
     // Written once: only the request that creates the task may set `work`.
     work,
     ...(issue === undefined ? {} : { issue }),

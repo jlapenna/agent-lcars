@@ -166,7 +166,17 @@ export function releaseDraftDelivery(input: {
   if (held.hold.releasePrincipal !== input.principal && !input.administrator)
     return refused('not-claimant');
   return {
-    task: { ...task, delivery, updatedAt: now },
+    task: {
+      ...task,
+      delivery,
+      draftRelease: {
+        runId: run.runId,
+        head: delivery.head,
+        principal: input.principal,
+        observedAt: now,
+      },
+      updatedAt: now,
+    },
     run: { ...run, delivery, updatedAt: now },
     outbox: deliveryHandoffOutbox(task, run, delivery, now),
   };

@@ -153,6 +153,12 @@ describe('typed draft ownership', () => {
     const decision = releaseDraftDelivery(input);
     if (isRefusal(decision)) throw Error(decision.reason);
     expect(decision.task.delivery?.hold).toBeUndefined();
+    expect(decision.task.draftRelease).toEqual({
+      runId: run.runId,
+      head: HEAD,
+      principal: owner,
+      observedAt: NOW,
+    });
     expect(decision.run?.result).toEqual(run.result);
     expect(decision.run?.events).toEqual(run.events);
     expect(deriveItemState(decision.task, [decision.run!])).toBe('running');
@@ -162,10 +168,24 @@ describe('typed draft ownership', () => {
     expect(
       releaseDraftDelivery({
         ...input,
+        now: '2027-01-01T00:00:00.000Z',
         task: decision.task,
         run: decision.run!,
       }),
-    ).toMatchObject({ outbox: [] });
+    ).toMatchObject({
+      outbox: [],
+      task: { draftRelease: decision.task.draftRelease },
+    });
+    const withdrawn = advanceDelivery({
+      now: NOW,
+      task: decision.task,
+      run: decision.run!,
+      observation: { kind: 'withdrawn', head: HEAD },
+      correctionAuthorized: false,
+    });
+    if (isRefusal(withdrawn)) throw Error(withdrawn.reason);
+    expect(withdrawn.task.delivery).toBeUndefined();
+    expect(withdrawn.task.draftRelease).toEqual(decision.task.draftRelease);
     const merged = releaseDraftDelivery({
       ...input,
       delivery: { ...ready, state: 'complete', mergeCommit: 'b'.repeat(40) },
