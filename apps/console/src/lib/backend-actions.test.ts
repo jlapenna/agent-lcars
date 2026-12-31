@@ -2021,9 +2021,11 @@ describe('retriggerIssue (orchestrator dispatch, #1183)', () => {
       taskId: { repo: DEFAULT_REPO_KEY, issue: 41 },
       requestId: 'urgent-issue',
       pipeline: 'claude',
+      priority: 'urgent',
       work: { ...work, spec: { ...work.spec, priority: 'urgent' } },
     });
     if ('refused' in issue) throw new Error('issue request was refused');
+    expect(issue.run.priority).toBe('urgent');
 
     await retriggerIssue(DEFAULT_REPO, taskId.issue, DISPATCH_ID, OPERATOR);
 
