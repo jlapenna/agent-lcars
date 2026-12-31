@@ -601,9 +601,9 @@ On every request LCARS checks that the token matches the live, unexpired run,
 that the run belongs to its job occurrence, and that the occurrence's profile is
 unchanged and still authorized. It then looks up the subject
 `job-profile:<profile name>` in `AGENT_LCARS_WORK_GRANTS`. A profile without a
-grant gives its runs no API access, which is every profile except `lcars-admin`
-and `lcars-review`.
-There is no stored credential. Access ends with the run, so cancel the run to
+grant gives its runs no API access. Only `lcars-admin` and the read-only
+`lcars-review` and `oncall-retro` profiles have such grants. There is no stored
+API credential. Access ends with the run, so cancel the run to
 stop it at once. Removing the grant or changing the profile stops it only when
 the Console deployment carrying that change is serving.
 
@@ -639,6 +639,25 @@ otherwise steer a run that holds operator access.
 Its result is its report, which waits in the maintainer's Inbox. Like every
 run it can still ask the maintainer a question and publish artifacts with its
 own run token.
+
+#### Oncall retrospective reads
+
+The `oncall-retro` profile admits only `jlapenna/homelab` and the maintainer,
+interactive CLI and scheduler principals. Its live run resolves to
+`svc:oncall-retro-job`, which has `console.admin` for Console reads on the
+Codex and Claude pipelines, without `work.operator`, `secrets.admin` or
+`work.cron`. It cannot dispatch, cancel or invoke work, answer Inbox questions
+or change credentials. Neither it nor `svc:lcars-admin-job` is admitted as a
+caller of this profile.
+
+This job uses repository-scoped GitHub App credentials, not `crossRepo`, and
+pins `outline-artifacts` revision 1 to publish the review. The exact
+`jlapenna/homelab/oncall-retro` credential grant is provisioned through the
+existing job-secrets administration workflow before activation. Its reviewed
+prompt permits only the retrospective report, Outline publication and
+deduplicated follow-up issues in Homelab; production changes and other
+repositories remain outside its authority. The existing archive, native job
+runner, resource limits and artifact registration own the execution path.
 
 Profile changes fence unminted reservations and recipe execution checks; they do
 not revoke already minted run authority or issued credentials. Stop an admitted

@@ -118,30 +118,30 @@ Stored in LCARS's named Firestore dispatch database (the database configured
 for Work, runs, and sessions). **No prose summary, comment text, anchor
 payload, or duplicated watch-subscription state is stored in `ArtifactRecord`:**
 
-| Field            | Set by | Meaning                                                                                                                                                                                   |
-| ---------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`             | Server | SHA-256 of `uri` alone, so one artifact has one record whoever touches it                                                                                                                 |
-| `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                                                     |
-| `provider`       | Caller | Open storage/service provider slug                                                                                                                                                        |
-| `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                                                   |
-| `displayName`    | Caller | Optional human badge label (Console falls back to `viewer ?? provider`)                                                                                                                   |
-| `externalId`     | Caller | Provider-scoped stable identifier                                                                                                                                                         |
-| `title`          | Caller | Single-line human-readable title                                                                                                                                                          |
-| `revision`       | Server | Monotonic positive integer incremented transactionally when `contentSha256` changes                                                                                                       |
-| `contentSha256`  | Caller | Optional aggregate digest of published inputs; identical digest makes re-upsert a no-op                                                                                                   |
-| `remoteRevision` | Caller | Optional provider revision counter (e.g. Outline `doc.revision`) from the agent's last write, enabling human-edit conflict checks across ephemeral runners                                |
-| `viewerUrl`      | Caller | Optional sanitized `https://` browser review/editor URL (omitted for raw Garage prefixes)                                                                                                 |
-| `watchKey`       | Caller | Optional subscription address when watchable, as registered, set by the first registration that supplies one and then fixed (live watch state lives in `agent-event-subscriptions`)       |
-| `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                                                       |
-| `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                                                              |
-| `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                                                          |
-| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                                                     |
-| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed at creation, even when absent                                                          |
-| `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                                                   |
-| `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                                                           |
-| `publicCopy`     | Server | The artifact's public copy, `{ name, url, revision }`, where `revision` is the record's version the copy was made from. `null` after a public item with no original is unpublished (§5.3) |
-| `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                                                 |
-| `updatedAt`      | Server | Latest changed upsert timestamp; a passive capture of an existing record leaves it                                                                                                        |
+| Field            | Set by | Meaning                                                                                                                                                                                        |
+| ---------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | Server | SHA-256 of `uri` alone, so one artifact has one record whoever touches it                                                                                                                      |
+| `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                                                          |
+| `provider`       | Caller | Open storage/service provider slug                                                                                                                                                             |
+| `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                                                        |
+| `displayName`    | Caller | Optional human badge label (Console falls back to `viewer ?? provider`)                                                                                                                        |
+| `externalId`     | Caller | Provider-scoped stable identifier                                                                                                                                                              |
+| `title`          | Caller | Single-line human-readable title                                                                                                                                                               |
+| `revision`       | Server | Monotonic positive integer incremented transactionally when `contentSha256` changes                                                                                                            |
+| `contentSha256`  | Caller | Optional aggregate digest of published inputs; identical digest makes re-upsert a no-op                                                                                                        |
+| `remoteRevision` | Caller | Optional provider revision counter (e.g. Outline `doc.revision`) from the agent's last write, enabling human-edit conflict checks across ephemeral runners                                     |
+| `viewerUrl`      | Caller | Optional sanitized `https://` browser review/editor URL (omitted for raw Garage prefixes)                                                                                                      |
+| `watchKey`       | Caller | Optional subscription address when watchable, not blank, as registered, set by the first registration that supplies one and then fixed (live watch state lives in `agent-event-subscriptions`) |
+| `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                                                            |
+| `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                                                                   |
+| `owner`          | Server | The **current** session, native Work or GitHub-anchored run: the last to register the artifact explicitly (§3.2)                                                                               |
+| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from the current `owner.jobOccurrence`                                                                                                          |
+| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry), fixed at creation, even when absent                                                               |
+| `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                                                        |
+| `usedBy`         | Server | Bounded (`<= 64`) keys of every session, Work item, job occurrence and issue that worked on the artifact (§3.2)                                                                                |
+| `publicCopy`     | Server | The artifact's public copy, `{ name, url, revision }`, where `revision` is the record's version the copy was made from. `null` after a public item with no original is unpublished (§5.3)      |
+| `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                                                      |
+| `updatedAt`      | Server | Latest changed upsert timestamp; a passive capture of an existing record leaves it                                                                                                             |
 
 `ArtifactUpsertInput` (sent on upsert requests in §4.1–§4.2) consists strictly
 of the **Caller**-set fields above; all **Server**-set fields are derived
@@ -793,7 +793,8 @@ nudges reuse each harness's existing synchronous channel after a tool call:
 - **Viewer-agnostic `ArtifactList`:** renders `ArtifactSummary` /
   `ArtifactRecord` items with loading, empty, `403` forbidden, and
   LAN-unreachable states, showing `displayName ?? viewer ?? provider`,
-  `v<revision>`, and the feedback and listening of §8.1. Never iframes arbitrary LAN
+  `v<revision>`, and the feedback and listening of §8.1. The compact form in a
+  session row leaves out the revision and file count. Never iframes arbitrary LAN
   URLs inside Console.
 - **Console views:** session list row (`apps/console/src/app/session-row.tsx`),
   session detail header (`apps/console/src/app/sessions/[id]/session-header.tsx`),
