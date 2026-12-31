@@ -193,12 +193,12 @@ describe('grant scopes', () => {
     expect(admin?.scopes).toEqual(reader?.scopes);
     expect(admin?.pipelines).toEqual(reader?.pipelines);
     expect(admin?.scopes).not.toContain('secrets.admin');
-    // No other profile's runs hold API authority.
+    // The retrospective profile holds only Console read authority.
     expect(
       grants
         .flatMap((grant) => grant.subjects)
         .filter((subject) => subject.startsWith('job-profile:')),
-    ).toEqual(['job-profile:lcars-admin']);
+    ).toEqual(['job-profile:lcars-admin', 'job-profile:oncall-retro']);
     // An administrative run cannot start another one.
     const profiles = jobProfileSchema
       .array()
@@ -208,6 +208,40 @@ describe('grant scopes', () => {
     ).toEqual(['user:jlapenna', 'svc:work-reader', 'svc:job-scheduler']);
     expect(
       profiles.filter((p) => p.principals.includes('svc:lcars-admin-job')),
+    ).toEqual([]);
+  });
+
+  it('lets the oncall retro read evidence and publish without operating Work or widening GitHub access', () => {
+    const { env } = parseYaml(
+      readFileSync(
+        path.join(import.meta.dirname, '../../apphosting.yaml'),
+        'utf8',
+      ),
+    ) as { env: { variable: string; value?: string }[] };
+    const value = (name: string) =>
+      env.find((entry) => entry.variable === name)?.value;
+    const grants = parseWorkGrants(value('AGENT_LCARS_WORK_GRANTS'));
+    const retro = resolvePrincipal('job-profile:oncall-retro', grants);
+    expect(retro?.principal).toBe('svc:oncall-retro-job');
+    expect(retro?.scopes).toEqual(['console.admin']);
+    expect(retro?.pipelines).toEqual(['codex', 'claude']);
+    const profiles = jobProfileSchema
+      .array()
+      .parse(JSON.parse(value('AGENT_LCARS_JOB_PROFILES') ?? '[]'));
+    const profile = profiles.find((p) => p.name === 'oncall-retro');
+    expect(profile?.repositories).toEqual(['jlapenna/homelab']);
+    expect(profile?.principals).toEqual([
+      'user:jlapenna',
+      'svc:work-reader',
+      'svc:job-scheduler',
+    ]);
+    expect(profile?.crossRepo).not.toBe(true);
+    expect(profile?.credentialSet).toEqual({
+      name: 'outline-artifacts',
+      revision: 1,
+    });
+    expect(
+      profiles.filter((p) => p.principals.includes('svc:oncall-retro-job')),
     ).toEqual([]);
   });
 
