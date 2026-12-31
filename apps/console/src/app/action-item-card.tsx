@@ -248,13 +248,13 @@ export function ActionItemCard({
   variant?: 'card' | 'workspace';
   onReplyDraftChange?: (hasDraft: boolean) => void;
 }) {
-  const { asked, unknown, notice } = useAgentQuestion(
+  const { asked, unknown, unread, notice } = useAgentQuestion(
     repoItemKey(item.repo, item.number),
     item.actionTypes.includes('needs-human') ? item.decisionRunId : undefined,
   );
   const handoff = issueHumanDecision(item);
   // The question itself takes the place of the choices in the handoff.
-  const decision = unknown || asked ? undefined : handoff;
+  const decision = unread || asked ? undefined : handoff;
   const [answeredDecision, setAnsweredDecision] = useState<string>();
   const answeringDecision = useRef(false);
   const [expanded, setExpanded] = useState(false);
@@ -751,12 +751,15 @@ export function ActionItemCard({
           <HumanDecisionButtons
             decision={decision}
             disabled={
-              !ready || isPending || answeredDecision === decision.runId
+              !ready ||
+              unknown ||
+              isPending ||
+              answeredDecision === decision.runId
             }
             onChoose={choose}
           />
         )}
-        {!unknown && !asked && !decision && decisionSummary && (
+        {!unread && !asked && !decision && decisionSummary && (
           <Text size="sm" aria-label="Inbox summary">
             {decisionSummary}
           </Text>
