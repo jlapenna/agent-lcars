@@ -16,9 +16,11 @@ variable "job_secret_names" {
   # Garage key that archives eval history).
   # outline-agent-api-key: Outline API token for repository jobs that publish
   # human-facing outputs via `lcars artifact publish outline`.
+  # primes-corpus-read: read-only Primes corpus API token for the
+  # `sprinkles-verify` credential set (Homelab docs/secrets.md owns its value).
   # job-artifacts-garage-rclone: rclone profile for the dedicated 10 GiB
   # `lcars-job-artifacts` Garage bucket (Homelab docs/garage.md).
-  default = ["github-jlapenna", "job-artifacts-garage-rclone", "outline-agent-api-key", "skill-evals-claude-token", "skill-evals-garage-rclone", "weekly-duty-ssh"]
+  default = ["github-jlapenna", "job-artifacts-garage-rclone", "outline-agent-api-key", "primes-corpus-read", "skill-evals-claude-token", "skill-evals-garage-rclone", "weekly-duty-ssh"]
   validation {
     condition     = alltrue([for name in var.job_secret_names : can(regex("^[a-z][a-z0-9-]{0,63}$", name))])
     error_message = "Job secret names must be lowercase LCARS logical identifiers."
