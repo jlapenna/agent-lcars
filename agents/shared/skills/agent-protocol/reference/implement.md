@@ -368,14 +368,14 @@ automatic review-comment or merge-conflict remediation):
    (legacy: thread URLs), invariants and reproducers. Inspect reachable success,
    retry, timeout/cancel, duplicate callback, permission and stale-observation
    transitions on changed stateful paths. In existing summaries/replies, map
-   each ID to its repaired transition, assertion location, exact commit and
-   result; unavailable evidence is unknown. Reuse coverage, testing only gaps.
+   each ID to its repaired transition, location of an assertion proving the
+   invariant, exact commit and observed result; unavailable stays unknown.
+   Reuse coverage, testing only gaps.
    Repair the batch before one push. This map is not independent approval;
    it adds no model pass or blanket suite.
    Fix every same-defect site in this PR's change, not only the cited line.
-   Before pushing, run
-   the repository's focused test, typecheck and lint targets for the files you
-   changed, and do not push a change that fails them because of your edit. A
+   Before pushing, run the repository's focused tests, typecheck and lint for
+   changed files; your edits must pass them. A
    failure that already exists on the base, or a check you cannot run, does
    not hold the push: name it in the step-3 result. §6 still applies, so do
    not hold the push for slow or E2E suites. When you decline part of a
