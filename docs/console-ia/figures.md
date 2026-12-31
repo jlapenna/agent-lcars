@@ -225,7 +225,9 @@ must bind to this exact reviewed/merged head and the final approval. Its
 requirement IDs must exist and pass in the current identified acceptance
 receipt; deployment requirements cannot be proven by this source/test shortcut.
 Every case must reference one unambiguous, completed, successful GitHub Actions
-check at that same head by exact name and numeric ID. A CI-scoped requirement
+check at that same head by exact name and numeric ID. The reviewer must independently
+verify that this named check executes the cited test/assertion at that head;
+an unrelated successful job cannot establish execution proof. A CI-scoped requirement
 must name that same check. A generic green check, filename match, author prose,
 or missing/legacy/stale/ambiguous evidence cannot establish semantic coverage.
 

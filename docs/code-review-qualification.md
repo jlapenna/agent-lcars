@@ -331,7 +331,8 @@ After independently inspecting an existing test's actual assertions, a reviewer
 may include the `lcars-coverage` evidence defined in
 [Factory Performance](console-ia/figures.md#regression-coverage-before-provider-admission).
 Bind every corrected finding ID and its stable acceptance requirement ID to the
-exact reviewed head, assertion and exact Actions check ID/name. An approval or
+exact reviewed head, assertion and exact Actions check ID/name. Independently
+verify that the named check executes that cited assertion at this head. An approval or
 generic green suite alone is insufficient. Omit an attestation when coverage is
 unknown; preserve real gaps and unknown evidence. This adds no provider pass,
 mandatory test run or change to materiality. Factory revalidates the attestation
