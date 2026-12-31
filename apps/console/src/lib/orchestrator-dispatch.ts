@@ -983,9 +983,9 @@ async function handleReportOutcome(
     }
   } else if (runResolvesNeedsHumanLabel(run)) {
     // The symmetric out-of-order case: an older success can be delivered
-    // after a newer park/failure. That newer terminal result still needs the
-    // operator signal, so never let this old success clear it.
-    if (!(await hasLaterNeedsHumanRun(store, run))) {
+    // after a newer park/failure, and a `mode=review` run does not resolve an
+    // unresolved non-review park on the same pull request.
+    if (!(await shouldPreserveNeedsHumanLabel(store, run))) {
       await removeNeedsHumanLabelBestEffort(
         deps.fetchImpl,
         tokens,
@@ -1407,6 +1407,10 @@ function runNeedsHumanLabel(run: Run): boolean {
   return run.result?.summary === PARK_OUTCOME_SUMMARY;
 }
 
+function isReviewRun(run: Run): boolean {
+  return run.params?.['mode'] === 'review';
+}
+
 /**
  * A subsequent successful result resolves the earlier request for human
  * attention unless the result is itself an explicit park. Failed, canceled,
@@ -1421,11 +1425,36 @@ function runResolvesNeedsHumanLabel(run: Run): boolean {
   );
 }
 
+/** True when the highest-generation non-review run that either parked or
+ * resolved a human blocker settled as `park` (ignoring later failed, lost, or
+ * canceled non-review attempts that did not resolve it). */
+function hasUnresolvedNonReviewPark(runs: readonly Run[]): boolean {
+  let newestRelevant: Run | undefined;
+  for (const candidate of runs) {
+    if (isReviewRun(candidate)) continue;
+    if (
+      !runNeedsHumanLabel(candidate) &&
+      !runResolvesNeedsHumanLabel(candidate)
+    ) {
+      continue;
+    }
+    if (
+      newestRelevant === undefined ||
+      (parseRunGeneration(candidate.runId) ?? 0) >
+        (parseRunGeneration(newestRelevant.runId) ?? 0)
+    ) {
+      newestRelevant = candidate;
+    }
+  }
+  return newestRelevant !== undefined && runNeedsHumanLabel(newestRelevant);
+}
+
 /**
  * Reads the task's durable run history only while considering an add, the
  * rare path where the human-attention projection is changing. Outbox entries
  * are intentionally fair rather than strictly FIFO, so an older report can
  * otherwise land after a newer successful result and recreate a stale label.
+ * A `mode=review` run never resolves a non-review `park`.
  * A read failure remains best-effort: preserving the current park/failure
  * signal is safer than turning the outcome comment into a retry.
  */
@@ -1436,23 +1465,39 @@ async function hasLaterSuccessfulNonParkRun(
   return hasLaterRunMatching(
     store,
     run,
-    runResolvesNeedsHumanLabel,
+    (candidate) =>
+      runResolvesNeedsHumanLabel(candidate) &&
+      (isReviewRun(run) || !isReviewRun(candidate)),
     'before labeling',
   );
 }
 
-/** The converse of `hasLaterSuccessfulNonParkRun`: an old success must not
- * clear a human-needed signal established by a newer terminal run. */
-async function hasLaterNeedsHumanRun(
+/** Preserves `status:needs-human` when a newer run parked, when a `mode=review`
+ * run settles while the non-review lane still holds an unresolved `park`, or
+ * when durable run history cannot be read safely. */
+async function shouldPreserveNeedsHumanLabel(
   store: OrchestratorStore,
   run: Run,
 ): Promise<boolean> {
-  return hasLaterRunMatching(
-    store,
-    run,
-    runNeedsHumanLabel,
-    'before clearing a label',
-  );
+  try {
+    const runs = await store.listRuns(run.task);
+    if (
+      runs.some(
+        (candidate) =>
+          isLaterRun(candidate, run) && runNeedsHumanLabel(candidate),
+      )
+    ) {
+      return true;
+    }
+    return isReviewRun(run) && hasUnresolvedNonReviewPark(runs);
+  } catch (error) {
+    logger.error(
+      'agent-lcars: could not check runs before clearing a label for %s:',
+      run.runId,
+      error,
+    );
+    return true;
+  }
 }
 
 async function hasLaterRunMatching(

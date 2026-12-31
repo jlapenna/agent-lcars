@@ -3714,6 +3714,129 @@ describe('automatic pull-request review & conflict remediation', () => {
     });
   });
 
+  it('does not release an agent park fence when a subsequent mode=review run succeeds and drains its outbox', async () => {
+    const f = createFixture();
+    const anchor: TaskId = { repo: REPO, issue: 4032 };
+    const labels = new Set<string>();
+    const unlabeledEvents: { createdAt: string; label: string }[] = [];
+    const syncSnapshot = () => {
+      f.setPr(REPO, 4032, {
+        headRefOid: HEAD_1,
+        labels: [...labels],
+        mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY',
+        unlabeledEvents: [...unlabeledEvents],
+      });
+    };
+    syncSnapshot();
+
+    const parked = await f.orchestrator.request({
+      taskId: anchor,
+      pipeline: 'claude',
+      requestId: 'caller-park-4032',
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'user:jlapenna', channel: 'api' },
+        spec: {
+          title: 'Parked PR',
+          description: 'Initial description',
+          pipeline: 'claude',
+          target: { repo: REPO },
+        },
+      },
+    });
+    expect('refused' in parked).toBe(false);
+    await f.orchestrator.report(`${REPO}#4032/r1`, {
+      ok: true,
+      summary: 'park',
+      ref: `https://github.com/${REPO}/pull/4032#issuecomment-1`,
+    });
+
+    f.advanceMinutes(5);
+    const review = await f.orchestrator.request({
+      taskId: anchor,
+      pipeline: 'codex',
+      requestId: 'caller-review-4032',
+      params: { mode: 'review', reviewHead: HEAD_1 },
+      work: {
+        origin: { principal: 'user:jlapenna', channel: 'api' },
+        spec: {
+          title: 'Review PR',
+          description: 'Review description',
+          pipeline: 'codex',
+          target: { repo: REPO },
+        },
+      },
+    });
+    expect('refused' in review).toBe(false);
+    await f.orchestrator.report(`${REPO}#4032/r2`, {
+      ok: true,
+      summary: 'review',
+      ref: `https://github.com/${REPO}/pull/4032#pullrequestreview-2`,
+    });
+
+    await drainOutbox({
+      store: f.store,
+      orchestrator: f.orchestrator,
+      tokens: { tokenFor: async () => 'ghs_test' },
+      now: () => f.now(),
+      fetchImpl: (async (url: RequestInfo | URL, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        const target = String(url);
+        if (method === 'POST' && target.endsWith('/labels')) {
+          labels.add('status:needs-human');
+          syncSnapshot();
+          return new Response(
+            JSON.stringify([{ name: 'status:needs-human' }]),
+            {
+              status: 200,
+            },
+          );
+        }
+        if (
+          method === 'DELETE' &&
+          target.endsWith('/labels/status%3Aneeds-human')
+        ) {
+          if (labels.delete('status:needs-human')) {
+            unlabeledEvents.push({
+              createdAt: f.now(),
+              label: 'status:needs-human',
+            });
+            syncSnapshot();
+          }
+          return new Response(null, { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({ assignees: [{ login: 'agent-lcars-bot' }] }),
+          {
+            status:
+              target.endsWith('/comments') ||
+              target.endsWith('/reactions') ||
+              target.endsWith('/assignees')
+                ? 201
+                : 200,
+          },
+        );
+      }) as typeof fetch,
+    });
+
+    // Review outbox delivery preserved status:needs-human and emitted no
+    // UnlabeledEvent, so remediation stays fenced.
+    expect(labels.has('status:needs-human')).toBe(true);
+    expect(unlabeledEvents).toEqual([]);
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toEqual({ action: 'ignored', reason: 'parked-or-excluded-label' });
+
+    // Even if best-effort label application had failed earlier (labels empty),
+    // the successful review emitted no UnlabeledEvent, so the park run stays fenced.
+    labels.clear();
+    syncSnapshot();
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toEqual({ action: 'ignored', reason: 'parked' });
+  });
+
   it('normalizes raw GraphQL Bot actors (authorAssociation: NONE, login without [bot]) and sweeps open PR projections during maintenance ticks', async () => {
     const f = createFixture();
     const anchor: TaskId = { repo: LCARS_REPO, issue: 3488 };

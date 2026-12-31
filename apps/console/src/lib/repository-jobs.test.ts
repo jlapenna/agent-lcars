@@ -1852,6 +1852,10 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     const sprinklesJobs = profiles.find((p) => p.name === 'sprinkles-jobs');
     expect(sprinklesJobs?.credentialSet).toBeUndefined();
     expect(sprinklesJobs?.providerAuth).toBeUndefined();
+    expect(sprinklesJobs?.inputSets).toContainEqual({
+      repository: 'supersprinklesracing/sprinkles',
+      policyRevision: '828186a514422d36601f3d823ba45167aa30eeb2',
+    });
   });
 
   it('renders Outline and Garage artifact instructions scoped to provisioned bindings', () => {

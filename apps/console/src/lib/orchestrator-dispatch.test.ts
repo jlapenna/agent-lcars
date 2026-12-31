@@ -1210,6 +1210,119 @@ describe('outcomeCommentBody', () => {
       });
     }
   });
+
+  it('preserves status:needs-human when a mode=review run succeeds while a non-review park remains unresolved', async () => {
+    const { store, orchestrator } = fixture();
+    const requestRun = async (
+      requestId: string,
+      pipeline: string,
+      params: Record<string, string>,
+    ) => {
+      const outcome = await orchestrator.request({
+        taskId: TASK,
+        requestId,
+        pipeline,
+        params,
+        work: {
+          origin: { principal: 'test:orchestrator-dispatch', channel: 'api' },
+          spec: {
+            title: 'Dispatch test work',
+            description: 'Current Work payload for the dispatch test.',
+            pipeline,
+            target: { repo: TASK.repo },
+          },
+        },
+      });
+      if (isRefusal(outcome)) {
+        throw new Error(`unexpected refusal: ${outcome.reason}`);
+      }
+      return decidedRun(outcome);
+    };
+
+    const parked = await requestRun('req-impl-park', 'claude', {
+      mode: 'implement',
+    });
+    await orchestrator.report(parked.runId, {
+      ok: true,
+      summary: 'park',
+      ref: 'https://github.com/octo/example/pull/7#issuecomment-201',
+    });
+
+    const failedRetry = await requestRun('req-impl-fail', 'claude', {
+      mode: 'implement',
+    });
+    await orchestrator.report(failedRetry.runId, {
+      ok: false,
+      summary: 'provider-limit',
+    });
+
+    const reviewRun = await requestRun('req-review-ok', 'codex', {
+      mode: 'review',
+    });
+    await orchestrator.report(reviewRun.runId, {
+      ok: true,
+      summary: 'review',
+      ref: 'https://github.com/octo/example/pull/7#pullrequestreview-202',
+    });
+
+    const calls: { url: string; method: string }[] = [];
+    const fetchImpl = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        calls.push({ url: String(url), method });
+        return new Response(
+          JSON.stringify({ assignees: [{ login: 'agent-lcars-bot' }] }),
+          {
+            status:
+              String(url).endsWith('/comments') ||
+              String(url).endsWith('/reactions') ||
+              String(url).endsWith('/assignees')
+                ? 201
+                : 200,
+          },
+        );
+      },
+    ) as typeof fetch;
+
+    const drained = await drainOutbox({
+      store,
+      orchestrator,
+      tokens,
+      fetchImpl,
+      now: () => NOW,
+    });
+    expect(drained.failed).toEqual([]);
+    expect(calls).toContainEqual({
+      url: 'https://api.github.com/repos/octo/example/issues/7/labels',
+      method: 'POST',
+    });
+    expect(calls).not.toContainEqual({
+      url: 'https://api.github.com/repos/octo/example/issues/7/labels/status%3Aneeds-human',
+      method: 'DELETE',
+    });
+
+    // A subsequent successful non-review hand-back run DOES clear status:needs-human.
+    calls.length = 0;
+    const replyRun = await requestRun('req-reply-ok', 'claude', {
+      mode: 'reply',
+    });
+    await orchestrator.report(replyRun.runId, {
+      ok: true,
+      summary: 'pull-request',
+      ref: 'https://github.com/octo/example/pull/7',
+    });
+    await drainOutbox({
+      store,
+      orchestrator,
+      tokens,
+      fetchImpl,
+      now: () => NOW,
+    });
+    expect(calls).toContainEqual({
+      url: 'https://api.github.com/repos/octo/example/issues/7/labels/status%3Aneeds-human',
+      method: 'DELETE',
+    });
+  });
 });
 
 describe('delayed failure outcome advice', () => {
