@@ -530,7 +530,6 @@ CHECKOUT_AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$CHECKO
 
 workspace="$RUNNER_TEMP/checkout"
 if [ ! -d "$workspace/.git" ]; then
-  mkdir -p "$workspace"
   # Fix round 1 (review-critical): never embed the token in the clone URL.
   # A URL credential is what `git clone` persists verbatim into the fresh
   # repo's own `.git/config` (`[remote "origin"] url = https://x-access-
@@ -547,8 +546,32 @@ if [ ! -d "$workspace/.git" ]; then
   # keeps full history/metadata and only defers fetching blob contents
   # until something asks for them, at comparable cost for this bootstrap's
   # single-branch checkout.
-  git -c http.extraheader="$CHECKOUT_AUTH_HEADER" \
-    clone --filter=blob:none "https://github.com/${TARGET_REPO}.git" "$workspace"
+  # Because `--filter=blob:none` makes a second promisor-remote connection to
+  # check out HEAD blobs after initializing `$workspace/.git`, a transient TCP
+  # failure leaves a half-populated directory behind (exit 128). Wipe
+  # `$workspace` before each attempt so retries start clean (#4675).
+  clone_attempt=1
+  clone_attempts="${CHECKOUT_CLONE_ATTEMPTS:-4}"
+  clone_retry_seconds="${CHECKOUT_CLONE_RETRY_SECONDS:-5}"
+  while true; do
+    rm -rf -- "$workspace"
+    mkdir -p "$workspace"
+    clone_exit=0
+    git -c http.extraheader="$CHECKOUT_AUTH_HEADER" \
+      clone --filter=blob:none "https://github.com/${TARGET_REPO}.git" "$workspace" || clone_exit=$?
+    if [ "$clone_exit" -eq 0 ]; then
+      break
+    fi
+    if [ "$clone_attempt" -ge "$clone_attempts" ]; then
+      rm -rf -- "$workspace"
+      echo "FATAL: repository clone failed after $clone_attempts attempts (exit $clone_exit)" >&2
+      exit "$clone_exit"
+    fi
+    echo "GitHub repository clone failed with exit $clone_exit (attempt $clone_attempt of $clone_attempts); retrying in $clone_retry_seconds seconds" >&2
+    sleep "$clone_retry_seconds"
+    clone_attempt=$((clone_attempt + 1))
+    clone_retry_seconds=$((clone_retry_seconds * 2))
+  done
 fi
 cd "$workspace"
 # Supply the initial credential only until the renewable helper is installed.

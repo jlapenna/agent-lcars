@@ -1143,6 +1143,53 @@ export function reportResult(input: {
     events: [...run.events, { at: now, to: 'finished', by: 'report' }],
     updatedAt: now,
   };
+  if (isPreProviderRunnerFailure(settled, task)) {
+    const retryBudget = maxAutoRetries(settled);
+    if (isEffectfulRun(settled) && retryBudget === 0) {
+      return settle(
+        resetLossBudgets(releaseLock(task, run.runId, now)),
+        settled,
+        now,
+      );
+    }
+    const consecutiveLost = task.consecutiveLost + 1;
+    const charged = settle(
+      {
+        ...returnAcceptedSteers(releaseLock(task, run.runId, now), run),
+        consecutiveLost,
+      },
+      settled,
+      now,
+    );
+    if (consecutiveLost > retryBudget) return charged;
+    const retry = mintRun({
+      now,
+      taskId: settled.task,
+      task: charged.task,
+      issueSnapshot: settled.issueSnapshot,
+      requestId: `retry:${settled.runId}`,
+      requestSource: 'auto-retry',
+      pipeline: settled.pipeline,
+      priority: settled.priority ?? 'normal',
+      ...(settled.placementWaits === undefined
+        ? {}
+        : { placementWaits: settled.placementWaits }),
+      sessionDecision: settled.sessionDecision,
+      ...(settled.params === undefined ? {} : { params: settled.params }),
+      ...(settled.providerFallback === undefined
+        ? {}
+        : { providerFallback: settled.providerFallback }),
+    });
+    return {
+      task: retry.task,
+      run: settled,
+      additionalRuns: [decidedRun(retry)],
+      ...(retry.newIssueSnapshot === undefined
+        ? {}
+        : { newIssueSnapshot: retry.newIssueSnapshot }),
+      outbox: [...charged.outbox, ...retry.outbox],
+    };
+  }
   const decision = settle(
     resetLossBudgets(releaseLock(task, run.runId, now)),
     settled,
@@ -1159,6 +1206,29 @@ export function reportResult(input: {
     };
   }
   return advanceSourceRevision(decision, now);
+}
+
+const MISSING_REVIEW_HEAD_PREFIX = 'Could not fetch the review head ';
+
+/** A claimed worker that reported `runner-failed` before spawning its provider
+ *  process performed no model or tool work, so it shares the bounded lost-run
+ *  retry budget unless its failure requires operator choice or current-head
+ *  review recovery (#4675). */
+function isPreProviderRunnerFailure(run: Run, task: Task): boolean {
+  return (
+    task.closedAt === undefined &&
+    run.sourceRevision === undefined &&
+    run.reviewSuperseded === undefined &&
+    run.result?.ok === false &&
+    run.result.summary === 'runner-failed' &&
+    run.queue?.state === 'claimed' &&
+    run.queue.providerProcessStartedAt === undefined &&
+    run.queue.sessionRestore?.status !== 'failed' &&
+    !(
+      run.params?.['mode'] === 'review' &&
+      (run.result.message ?? '').startsWith(MISSING_REVIEW_HEAD_PREFIX)
+    )
+  );
 }
 
 /** Returns a still-live claim to the queue when the exact claimant and token

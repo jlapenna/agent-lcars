@@ -655,7 +655,11 @@ read-only key file directly, rather than exporting the key to the OpenCode
 process, so routine agent tool-shell environment inspection cannot recover it.
 
 The direct runner clones the target repository at `$RUNNER_TEMP/checkout`
-and discards it with the Pod. It exports that path to recipes and providers
+(`--filter=blob:none`, retrying transient clone or promisor-checkout failures up
+to `CHECKOUT_CLONE_ATTEMPTS` attempts, default `4`, with doubling backoff
+starting at `CHECKOUT_CLONE_RETRY_SECONDS`, default `5` seconds, after clearing
+any partial directory) and discards it with the Pod. It exports that path to
+recipes and providers
 as `WORKSPACE` and as `REPO_DISPOSABLE_CHECKOUT`, repo-tools'
 runtime-neutral disposable-checkout contract: `repo-require-worktree` lets
 the agent branch and commit in place in that one checkout (never on `main`),

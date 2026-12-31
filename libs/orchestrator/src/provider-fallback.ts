@@ -207,6 +207,7 @@ export function settleProviderFallback(input: {
   uncooledPipelines: readonly string[];
 }): Decision | Refusal {
   const { settled } = input;
+  if (settled.task.activeRunId !== undefined) return settled;
   const previous = decidedRun(settled);
   // The Console already refused this review because its pull request moved
   // on: the review is moot whatever stopped it, so no provider retries it.

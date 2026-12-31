@@ -25,8 +25,11 @@ Part of [Agent dispatch](../lifecycle-systems.md). How Work is admitted, starts,
    by the five-minute maintenance tick), followed by the same bounded retry.
    Normal executor recovery retires the exact settled claim's original Job
    with guarded foreground deletion; admission waits for its owned Pods to
-   drain. Expiry alone is not deletion authority. Both perform bounded retry; an exhausted retry budget parks the
-   task for manual action.
+   drain. Expiry alone is not deletion authority. Both perform bounded retry,
+   and a claimed worker that reports `runner-failed` before its provider
+   process starts (excluding session-restore failures, superseded reviews and
+   missing dispatched review heads) shares that same bounded `retry:<runId>`
+   budget; an exhausted retry budget leaves the task settled for manual action.
 
 The five default issue agents use the coding pipelines. Custom
 [GitHub issue agent profiles](../repository-agents.md#github-issue-agent-profiles)

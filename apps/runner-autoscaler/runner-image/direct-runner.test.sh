@@ -579,6 +579,28 @@ done
 if $is_clone; then
   printf '%s\n' "$*" >> "$GIT_CLONE_ARGV_LOG"
   target="${@: -1}"
+  if [ -d "$target" ] && [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
+    echo "fatal: destination path '$target' already exists and is not an empty directory." >&2
+    exit 128
+  fi
+  if [ "${FAKE_GIT_CLONE_FAIL:-}" = 1 ]; then
+    mkdir -p "$target/.git"
+    echo "fatal: could not fetch deadbeef from promisor remote" >&2
+    echo "warning: Clone succeeded, but checkout failed." >&2
+    exit 128
+  fi
+  if [ -n "${FAKE_GIT_CLONE_FAIL_COUNT:-}" ]; then
+    fail_file="$GIT_CLONE_ARGV_LOG.failures"
+    failures="$(cat "$fail_file" 2>/dev/null || echo 0)"
+    if [ "$failures" -lt "$FAKE_GIT_CLONE_FAIL_COUNT" ]; then
+      printf '%s' "$((failures + 1))" > "$fail_file"
+      mkdir -p "$target/.git"
+      touch "$target/.git/partial-promisor-failure"
+      echo "fatal: could not fetch deadbeef from promisor remote" >&2
+      echo "warning: Clone succeeded, but checkout failed." >&2
+      exit 128
+    fi
+  fi
   mkdir -p "$target/.git"
 elif $is_config; then
   printf '%s\n' "$*" >> ".git/config"
@@ -3655,6 +3677,43 @@ grep -q 'GitHub checkout credential request failed (attempt 2 of 4)' "$scenario_
   fail "checkout-token-transient: retry was not logged ($(cat "$scenario_log"))"
 
 echo "scenario checkout-token-transient: OK"
+
+# --- Scenario 5c: transient git clone partial-checkout failure ---------------
+# work:01MB3CAKE8FJ0YMRWG4AQECKXQ/r1 failed when `git clone --filter=blob:none`
+# created $workspace/.git and then timed out connecting to the promisor remote
+# during worktree checkout (exit 128). Transient failures must wipe the partial
+# directory and succeed on retry.
+export FAKE_GIT_CLONE_FAIL_COUNT=2 CHECKOUT_CLONE_RETRY_SECONDS=0
+run_scenario checkout-clone-transient
+unset FAKE_GIT_CLONE_FAIL_COUNT CHECKOUT_CLONE_RETRY_SECONDS
+
+[ "$rc" = 0 ] || fail "checkout-clone-transient: expected success after retries, got $rc ($(cat "$scenario_log"))"
+[ "$(wc -l < "$GIT_CLONE_ARGV_LOG")" = 3 ] ||
+  fail "checkout-clone-transient: expected 3 clone attempts, got $(wc -l < "$GIT_CLONE_ARGV_LOG")"
+[ ! -e "$scenario_runner_temp/checkout/.git/partial-promisor-failure" ] ||
+  fail "checkout-clone-transient: partial clone state survived retry"
+grep -q 'GitHub repository clone failed with exit 128 (attempt 2 of 4)' "$scenario_log" ||
+  fail "checkout-clone-transient: retry was not logged ($(cat "$scenario_log"))"
+
+echo "scenario checkout-clone-transient: OK"
+
+# --- Scenario 5d: persistent git clone failure -------------------------------
+export FAKE_GIT_CLONE_FAIL=1 CHECKOUT_CLONE_RETRY_SECONDS=0
+run_scenario checkout-clone-128
+unset FAKE_GIT_CLONE_FAIL CHECKOUT_CLONE_RETRY_SECONDS
+
+[ "$rc" -eq 128 ] || fail "checkout-clone-128: expected exit 128, got $rc"
+[ ! -f "$CLAUDE_ARGS_LOG" ] || fail "checkout-clone-128: provider ran despite failed clone"
+[ "$(wc -l < "$GIT_CLONE_ARGV_LOG")" = 4 ] ||
+  fail "checkout-clone-128: persistent clone failure did not try all 4 attempts"
+[ "$(grep -c 'GitHub repository clone failed with exit 128 (attempt' "$scenario_log")" = 3 ] ||
+  fail "checkout-clone-128: persistent failure was not retried three times ($(cat "$scenario_log"))"
+grep -q '"outcome":"runner-failed"' "$COMPLETE_LOG" ||
+  fail "checkout-clone-128: complete call did not report runner-failed ($(cat "$COMPLETE_LOG"))"
+grep -q 'exit 128' "$COMPLETE_LOG" ||
+  fail "checkout-clone-128: complete call lost exit 128 ($(cat "$COMPLETE_LOG"))"
+
+echo "scenario checkout-clone-128: OK"
 
 # A heartbeat's reservation refuses the save without changing anything, so the
 # same login is sent again. Any other conflict is final.

@@ -1069,6 +1069,27 @@ describe('outcomeCommentBody', () => {
       }),
     ).toContain(`triggering failure: ${original.runId}`);
   });
+  it('reports an automatic retry successor for a pre-provider runner-failed run instead of asking for a manual re-request', () => {
+    const failed = run({
+      runId: `${TASK.repo}#${TASK.issue}/r1`,
+      pipeline: 'codex',
+      result: { ok: false, summary: 'runner-failed' },
+    });
+    const retry = run({
+      runId: `${TASK.repo}#${TASK.issue}/r2`,
+      pipeline: 'codex',
+      state: 'pending',
+      requestSource: 'auto-retry',
+      requestId: `retry:${failed.runId}`,
+    });
+    const body = outcomeCommentBody(failed, undefined, retry);
+    expect(body).toContain(
+      `Retrying automatically as run ${retry.runId} on codex; no re-request is needed.`,
+    );
+    expect(body).not.toContain('No auto-retry will follow');
+    expect(body).not.toContain('A newer request already exists');
+  });
+
   it('includes the agent final message on a parked run', () => {
     const body = outcomeCommentBody(
       run({
