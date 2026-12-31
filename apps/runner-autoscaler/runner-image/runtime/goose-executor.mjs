@@ -39,6 +39,7 @@ export function gooseExecutor({
   environment,
   workingDirectory,
   onProviderStarted,
+  onStderr,
   resultFile,
 }) {
   if (typeof assertAllocation !== 'function')
@@ -139,6 +140,7 @@ export function gooseExecutor({
             }),
           onStderr: (tail) => {
             stderr = tail;
+            onStderr?.(tail);
           },
         });
       } catch (error) {
@@ -385,13 +387,30 @@ export async function settleGooseFailure(
 /** What the run's public message may be matched against. */
 const PUBLIC_STDERR_LENGTH = 4096;
 const STDERR_MAX_BYTES = 64 * 1024;
-/** Drops whole lines, so a credential is never cut into a part that the
+/** Keeps the last whole lines of a stream. A line longer than the limit is
+ * dropped to its end, so a credential is never cut into a part that the
  * transcript's redaction cannot recognize. */
-function keepTail(text) {
-  const bytes = Buffer.from(text);
-  if (bytes.length <= STDERR_MAX_BYTES) return text;
-  const newline = bytes.indexOf('\n', bytes.length - STDERR_MAX_BYTES);
-  return newline < 0 ? '' : bytes.subarray(newline + 1).toString('utf8');
+function lineTail() {
+  let text = '';
+  let dropping = false;
+  return {
+    add(chunk) {
+      let added = chunk;
+      if (dropping) {
+        const end = added.indexOf('\n');
+        if (end < 0) return;
+        added = added.slice(end + 1);
+        dropping = false;
+      }
+      text += added;
+      const bytes = Buffer.from(text);
+      if (bytes.length <= STDERR_MAX_BYTES) return;
+      const newline = bytes.indexOf('\n', bytes.length - STDERR_MAX_BYTES);
+      dropping = newline < 0;
+      text = dropping ? '' : bytes.subarray(newline + 1).toString('utf8');
+    },
+    text: () => text,
+  };
 }
 
 export async function subprocess(
@@ -408,7 +427,7 @@ export async function subprocess(
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const stdout = [];
-    let stderr = '';
+    const stderr = lineTail();
     let publicStderr = '';
     let spawnAcknowledged = Promise.resolve();
     let providerStarted = false;
@@ -436,12 +455,13 @@ export async function subprocess(
         stop();
       } else if (output) stdout.push(chunk);
       else {
-        const text = chunk.toString('utf8');
-        stderr = keepTail(stderr + text);
-        publicStderr = (publicStderr + text).slice(-PUBLIC_STDERR_LENGTH);
+        stderr.add(chunk);
+        publicStderr = (publicStderr + chunk).slice(-PUBLIC_STDERR_LENGTH);
       }
     };
     child.stdout.on('data', (chunk) => consume(chunk, true));
+    // Whole characters, wherever a chunk ends.
+    child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk) => consume(chunk, false));
     child.on('error', (error) => {
       failure = error;
@@ -457,14 +477,15 @@ export async function subprocess(
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();
     // The tail of stderr goes only into the private transcript.
-    const fail = (error) => reject(Object.assign(error, { stderr }));
+    const fail = (error) =>
+      reject(Object.assign(error, { stderr: stderr.text() }));
     child.on('close', async (code, exitSignal) => {
       await spawnAcknowledged;
       signal.removeEventListener('abort', stop);
       clearTimeout(killTimer);
       // Also terminate any descendants retaining a detached process group.
       kill('SIGKILL');
-      onStderr?.(stderr);
+      onStderr?.(stderr.text());
       if (failure) fail(failure);
       else if (signal.aborted) fail(new Error(`${label} cancelled`));
       else if (code !== 0) {

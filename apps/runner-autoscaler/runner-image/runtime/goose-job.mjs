@@ -12,7 +12,10 @@ import {
   settleGooseFailure,
   subprocess,
 } from './goose-executor.mjs';
-import { archiveGooseTranscripts } from './goose-transcript.mjs';
+import {
+  archiveGooseTranscripts,
+  incompleteResult,
+} from './goose-transcript.mjs';
 import { applyJobSecrets } from './job-secret-environment.mjs';
 
 // Invoked by direct-runner after activation, heartbeat and shared checkout/tool bootstrap.
@@ -171,11 +174,15 @@ try {
       ),
     );
   }
+  let stderr;
   const execute = gooseExecutor({
     workingDirectory,
     environment,
     assertAllocation: cgroupAllocation,
     resultFile: brief.profile?.resultFile,
+    onStderr: (tail) => {
+      stderr = tail;
+    },
     onProviderStarted: () =>
       call('heartbeat', { providerProcessStarted: true }),
   });
@@ -191,6 +198,7 @@ try {
       workingDirectory,
       startedAt,
       failure,
+      stderr,
       secretValues,
       secretFiles: [
         // A login may be renewed during the run; both versions are secrets.
@@ -223,7 +231,9 @@ try {
   runSignal.throwIfAborted();
   if (codexAuth) await codexAuth.persist();
   // Before every settlement, because the Pod may be deleted right after it.
-  await archive();
+  // LCARS may still refuse the result, so stderr is kept in any case.
+  const incomplete = incompleteResult(result);
+  await archive(incomplete && { message: incomplete, stderr });
   await call('recipe', { result });
 } catch (error) {
   failure = error;

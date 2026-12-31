@@ -128,6 +128,8 @@ describe('loadRunnerSecrets', () => {
       'PASSWORD="long\\u002dsecret"',
       '# PASSWORD=old-secret\nPASSWORD=long-secret',
       '[drive]\ntype = drive\ntoken = {"refresh_token":"example-refresh-token"}',
+      '{"recoveryCode":1234567890123456789}',
+      '{"ratio":12345678.25}',
       'some words\nlong-secret',
       '//registry.example/:_authToken=long-secret',
       'machine host login someone password long-secret',

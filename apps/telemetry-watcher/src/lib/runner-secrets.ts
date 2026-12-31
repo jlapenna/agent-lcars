@@ -63,18 +63,23 @@ function jsonFields(value: string): [string, string][] | undefined {
   if (!/^[[{]/u.test(value)) return undefined;
   const fields: [string, string][] = [];
   const walk = (name: string, item: unknown): void => {
-    if (typeof item === 'string' || typeof item === 'number')
+    if (typeof item === 'string') fields.push([name, item]);
+    else if (typeof item === 'number') {
+      // Any other number was rounded, so its own digits are unknown here.
+      if (!Number.isSafeInteger(item)) throw new Error(UNSUPPORTED);
       fields.push([name, String(item)]);
-    else if (Array.isArray(item)) for (const entry of item) walk(name, entry);
+    } else if (Array.isArray(item)) for (const entry of item) walk(name, entry);
     else if (item !== null && typeof item === 'object')
       for (const [key, entry] of Object.entries(item)) walk(key, entry);
   };
+  let parsed: unknown;
   try {
-    walk('', JSON.parse(value));
-    return fields;
+    parsed = JSON.parse(value);
   } catch {
     return undefined;
   }
+  walk('', parsed);
+  return fields;
 }
 
 /** The base64 lines of one PEM key, or nothing when the value is not one. */

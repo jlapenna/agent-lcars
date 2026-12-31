@@ -15,6 +15,7 @@ import test from 'node:test';
 
 import {
   archiveGooseTranscripts,
+  incompleteResult,
   writeGooseTranscripts,
 } from './goose-transcript.mjs';
 
@@ -95,6 +96,23 @@ test('exports the main session, its subagent and the failure', async (t) => {
   assert.equal(files[MAIN][2].stderr, 'Error: boom');
   assert.equal(files[child][0].parentSessionId, MAIN);
   assert.equal(files[child].length, 2);
+});
+
+test('keeps stderr beside a returned result', async (t) => {
+  const { root, options } = await fixture(t);
+  await writeGooseTranscripts({ ...options, directory: root, stderr: 'warn' });
+  const files = await transcripts(root);
+  assert.equal(files[MAIN].at(-1).type, 'stderr');
+  assert.equal(files[MAIN].at(-1).stderr, 'warn');
+  assert.equal(files['goose-work-01ABC-r1-20261231_2'].at(-1).type, 'message');
+});
+
+test('recognizes a result that LCARS records as a failure', () => {
+  const audit = (status) => ({ coverage: { checks: [{ status }] } });
+  assert.ok(incompleteResult({ complete: false }));
+  assert.ok(incompleteResult(audit('failed')));
+  for (const result of [{ complete: true }, audit('complete'), null, 'text'])
+    assert.equal(incompleteResult(result), undefined);
 });
 
 test('keeps the reason when Goose refuses the recipe before any session', async (t) => {

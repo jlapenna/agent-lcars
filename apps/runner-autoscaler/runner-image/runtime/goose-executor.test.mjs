@@ -759,3 +759,28 @@ if (process.argv[2] === 'run') {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('an oversized stderr line is dropped to its end, across reads', async () => {
+  const script = `
+    const write = (text) => new Promise((done) => process.stderr.write(text, done));
+    const pause = () => new Promise((done) => setTimeout(done, 100));
+    (async () => {
+      await write('x'.repeat(70 * 1024) + 'secret-pre');
+      await pause();
+      await write('fix-value');
+      await pause();
+      await write(' end\\nnext line\\n');
+      process.exitCode = 1;
+    })();`;
+  await assert.rejects(
+    subprocess(process.execPath, ['-e', script], {
+      cwd: '/tmp',
+      environment: { PATH: '/usr/bin:/bin' },
+      signal: new AbortController().signal,
+    }),
+    (error) => {
+      assert.equal(error.stderr, 'next line\n');
+      return true;
+    },
+  );
+});

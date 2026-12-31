@@ -38,9 +38,21 @@ function sessionIds(root) {
 const archivedId = (runId, id) =>
   `goose-${runId.replace(/[^A-Za-z0-9._-]/gu, '-')}-${id}`.slice(0, 128);
 
+/** Why LCARS will record a valid result as a failed run, if it will: the
+ * recipe reported that it did not finish. */
+export function incompleteResult(result) {
+  const checks = result?.coverage?.checks;
+  return result?.complete === false ||
+    (Array.isArray(checks) &&
+      checks.some((check) => check?.status !== 'complete'))
+    ? 'Recipe coverage incomplete'
+    : undefined;
+}
+
 /** Writes each session as JSONL: a `goose_session` header, one line for each
  * message exactly as Goose exports it, and in the main session the failure
- * that ended the run. A run without a session still gets a header, so a crash
+ * that ended the run, or Goose's stderr when it returned a result. A run
+ * without a session still gets a header, so a crash
  * at startup leaves its reason. */
 export async function writeGooseTranscripts({
   directory,
@@ -49,6 +61,7 @@ export async function writeGooseTranscripts({
   workingDirectory,
   startedAt,
   failure,
+  stderr,
   executable = 'goose',
   exportBudgetMs = ARCHIVE_TIMEOUT_MS / 2,
 }) {
@@ -118,6 +131,12 @@ export async function writeGooseTranscripts({
         message,
       })),
     ];
+    if (!failure && stderr && session.id === main?.id)
+      lines.push({
+        type: 'stderr',
+        timestamp: new Date().toISOString(),
+        stderr,
+      });
     if (failure && session.id === main?.id)
       lines.push({
         type: 'failure',
