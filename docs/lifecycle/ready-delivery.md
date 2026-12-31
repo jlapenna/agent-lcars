@@ -72,6 +72,14 @@ SHA. Retain the existing delivery binding with `state: waiting` and a typed
 its execution resources; the Work remains parked and visibly held/unlanded.
 No final-message wording supplies draft intent or release ownership.
 
+A genuine structured `park` takes precedence over that draft handoff: retain
+the exact verified draft binding and PR link, but preserve the park outcome,
+blocker message and ordinary resume trigger. The native runner recognizes only
+the private, byte-exact PARK record for this attempt; prose, a foreign attempt
+or a no-op record cannot turn a published draft into a park. Successful draft
+handoffs without that record retain their ordinary `pull-request` outcome.
+Completion must not rewrite an explicit park to a successful draft handoff.
+
 A held binding starts no delivery monitor, coding correction, automatic
 review, or missing-review recovery. A wake or changed PR leaves the hold in
 place, including if someone marks the PR ready. Explicit replies may request
