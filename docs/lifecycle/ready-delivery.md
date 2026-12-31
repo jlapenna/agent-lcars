@@ -194,7 +194,10 @@ process group, including child reviewers, before finalization. The runner
 retains its lease while finalizing and starts no correction round. Settlement
 and latest-head recovery remain the same bounded, idempotent path; no second
 review starts while the obsolete claim owns the task. Keep existing provider
-limit/capacity classifications and the already-charged review budget. No
+limit/capacity classifications and the already-charged review budget. If the
+worker disappears after a supersession marker, retain its real `lost` state
+and physical-exit/credential-cleanup fences, but mint no retry of that obsolete
+head. The ordinary current-head recovery remains responsible for new work. No
 push debounce is introduced without replay evidence.
 
 The existing timeline records the marker's `observedAt`, and existing lifecycle
