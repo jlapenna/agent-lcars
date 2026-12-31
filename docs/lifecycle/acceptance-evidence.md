@@ -14,17 +14,47 @@ uses REQUEST_CHANGES and the existing bounded PR remediation path. Missing
 evidence alone does not change the review verdict. Post-deployment checks
 remain separate Work and never change delivery semantics.
 
-The review body carries a single fenced lcars-acceptance JSON array with
-1–12 rows. Each row has criterion (1–240 characters), status (passed,
-failed or unknown), evidence (1–500 characters) and optionally check (the
-exact check run name, 1–120 characters). The Console rejects malformed
-blocks and approval with a failed criterion. Older clients without a block
-remain compatible. Read only the LCARS reviewer identity's marked reviews
-in watched repositories. GitHub supplies the revision and review identity.
-A later push makes older results historical. For named checks use current
-GitHub Actions check runs for that head, so a pending result can resolve
-without another review. Treat ambiguous, skipped or missing checks as
-unknown. Never infer success from approval alone.
+The review body carries a single fenced lcars-acceptance JSON array. New
+receipts contain 1–32 rows, each with a stable `id` (a letter followed by up
+to 63 letters, digits, dots, underscores, colons or hyphens), `scope`
+(`source`, `ci` or `deployment`), criterion (1–240 characters), status
+(passed, failed or unknown), and evidence (1–500 characters). IDs and
+criterion text are unique within the receipt. A rename retains its ID. A
+split or merge may list related IDs in `reconciles` (up to 32 distinct IDs,
+excluding itself); this records the relationship and never retires a
+requirement. Keep every prior identified requirement as a row, including
+unmet ones. Explain any authorized scope change against the original
+request/spec in its evidence; leave unproven requirements unknown.
+
+A source row reports inspected source/assertions. A CI row names `check`
+(the exact GitHub Actions check run name, 1–120 characters) whose successful
+execution proves that criterion on its own. Source and deployment rows
+cannot name a check. The Console refreshes CI outcomes only from an
+unambiguous GitHub Actions check on the exact current head; ambiguous,
+skipped or missing results remain unknown. Deployment evidence remains
+unknown in a review receipt even when source or CI is green. A separately
+verified deployment observation is required to prove runtime acceptance;
+this contract does not manufacture that observation or mark it passed.
+Confirmed failures remain failed. Approval alone proves no criterion.
+
+Read only marked reviews by the LCARS reviewer identity. GitHub supplies
+the revision and review identity. A later push makes older results
+historical. Build requirement history from all reviews before limiting the
+visible history. If a later receipt omits a known ID, show that requirement
+as unknown with an explicit unreconciled warning; do not reuse its earlier
+pass, CI result, or evidence as current proof. This applies even when the
+later review has no receipt or uses the legacy format. Dismissal invalidates
+proof without erasing requirement identity. New identified submissions
+must retain every prior ID; fail publication closed if prior reviews cannot
+be read completely. Recheck run ownership and the PR head after that read.
+
+Older clients without a block, or with 1–12 legacy rows containing only
+criterion, status, evidence and optional check, remain compatible. Legacy
+rows display unspecified scope: do not infer stable IDs or deployment
+proof from their prose. Do not mix identified and legacy rows in one
+receipt. The Console rejects malformed blocks and approval with a failed
+criterion. Evidence gaps alone do not change the material-defect verdict;
+they remain visibly unverified and cannot count as successful acceptance.
 
 ### Automatic evidence after merge
 
