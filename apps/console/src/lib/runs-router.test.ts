@@ -39,6 +39,7 @@ import { TRIAGE_DESCRIPTION } from './fleet-triage-work';
 import { drainOutbox } from './orchestrator-dispatch';
 import {
   readyDeliveryBinding,
+  ReadyDeliveryRefusal,
   UnqualifiedDeliveryError,
 } from './ready-delivery';
 import { agentKey } from './repository-agent-definition';
@@ -4651,6 +4652,40 @@ describe('complete', () => {
     },
   );
 
+  it('settles a deliberately parked draft as a park that links its PR', async () => {
+    const f = await claimedForCompletion('work-complete-parked-draft');
+    const message = 'Tests pass.\n\nPARK Release hold. Resume when approved.';
+    expect(
+      await call(
+        {
+          ...f,
+          ...context,
+          bearerToken: f.token,
+          loadReadyDeliveryBinding: async () => {
+            throw new ReadyDeliveryRefusal('draft-hold');
+          },
+        },
+        'POST',
+        runPath(f.runId, '/complete'),
+        {
+          outcome: 'pull-request',
+          outcomeReference: { kind: 'pull-request', number: 4 },
+          message,
+        },
+      ),
+    ).toEqual({ status: 200, json: { runId: f.runId, state: 'finished' } });
+    const run = (await f.store.readRun(f.runId))!;
+    expect(run.result).toMatchObject({
+      ok: true,
+      summary: 'park',
+      ref: 'https://github.com/jlapenna/agent-lcars/pull/4',
+      message,
+    });
+    expect(
+      deriveItemState((await f.store.readTask(run.task))!.task, [run]),
+    ).toBe('parked');
+  });
+
   it('settles an initial PR whose ready handoff is not yet qualified, without delivery ownership', async () => {
     const { store, orchestrator, now } = fixture();
     const runId = await seedQueuedRun(store, orchestrator, {
@@ -8954,6 +8989,55 @@ describe('merged delivery corrections cross the authenticated PR gate', () => {
       expect((await f.store.readRun(f.runId))?.state).toBe('running');
     },
   );
+  it.each([
+    { state: 'complete' as const, item: 'done' },
+    { state: 'waiting' as const, item: 'running' },
+  ])('accepts a no-op once its bound PR is $state', async ({ state, item }) => {
+    const f = await correction();
+    const task = (await f.store.readRun(f.runId))!.task;
+    const bound = {
+      runId: 'prior-run',
+      repo: 'jlapenna/agent-lcars',
+      number: 99,
+      baseRef: 'main',
+      head: 'a'.repeat(40),
+      state: 'waiting' as const,
+      correctionRunId: f.runId,
+      observedAt: NOW,
+    };
+    const { correctionRunId: _correction, ...unbound } = bound;
+    const readTask = f.store.readTask.bind(f.store);
+    vi.spyOn(f.store, 'readTask').mockImplementationOnce(async (anchor) => {
+      const stored = (await readTask(anchor))!;
+      return { ...stored, task: { ...stored.task, delivery: bound } };
+    });
+    const unchanged = vi.fn(async () => ({
+      ...unbound,
+      runId: f.runId,
+      claimRunId: 'prior-run',
+      state,
+      ...(state === 'complete' ? { mergeCommit: 'b'.repeat(40) } : {}),
+    }));
+    expect(
+      await call(
+        { ...f.ctx, loadUnchangedDeliveryBinding: unchanged },
+        'POST',
+        runPath(f.runId, '/complete'),
+        { outcome: 'no-op', message: 'NO-OP already merged' },
+      ),
+    ).toEqual({ status: 200, json: { runId: f.runId, state: 'finished' } });
+    expect(unchanged).toHaveBeenCalledOnce();
+    expect(f.ready).not.toHaveBeenCalled();
+    const run = (await f.store.readRun(f.runId))!;
+    expect(run.result).toMatchObject({
+      ok: true,
+      summary: 'pull-request',
+      ref: 'https://github.com/jlapenna/agent-lcars/pull/99',
+    });
+    const settled = (await f.store.readTask(task))!.task;
+    expect(settled.delivery).toMatchObject({ runId: f.runId, state });
+    expect(deriveItemState(settled, [run])).toBe(item);
+  });
   it('keeps an unqualified correction PR refused and the run live', async () => {
     const f = await correction();
     f.ready.mockRejectedValueOnce(

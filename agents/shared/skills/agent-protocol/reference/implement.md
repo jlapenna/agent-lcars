@@ -523,7 +523,9 @@ not a substitute for this worker-owned handoff. If arming or the readback
 fails, apply the one-diagnosis-one-targeted-action rule (§7); if it still
 cannot be armed, park with the exact failure instead of requesting review or
 claiming the PR is ready. A deliberately parked draft stays draft and must not
-be armed until its blocker is cleared.
+be armed until its blocker is cleared. When the task itself says to leave the
+PR a draft, end the final message with the `PARK <who releases it and when>`
+line (§4); without that line LCARS records the draft as a failed delivery.
 
 **Refresh feedback before every ready or arm.** Immediately before marking a
 PR ready, arming auto-merge, or re-arming it — including after a CI wait on a
@@ -566,9 +568,10 @@ retirement. An already merged initial handoff completes with its merge commit;
 branch protection, not a separate approval, decides what review a merge needs. One
 narrow exception settles an initial ordinary pull-request result without durable
 delivery ownership: authoritative reads prove the run's own exact
-attempt-marked, ready, open PR in its stored target repository with an
-established protected target policy that merely has no auto-merge arm yet (for
-example, a repository workflow arms it after the executor exits).
+attempt-marked, ready, open PR in its stored target repository, and the PR
+merely has no auto-merge arm yet (for example, a repository workflow arms it
+after the executor exits) or its target has no ruleset that requires both a pull
+request and status checks.
 
 This is an initial-result settlement exception, not a review bypass before
 publication or arming. Unreadable or malformed evidence, wrong identities,
@@ -585,7 +588,9 @@ this implementation handoff.
 The durable Task keeps delivery ownership while its own required CI is queued
 or running. Maintenance monitors that exact PR without a provider process; real
 required-check failures or review feedback request one freshly fenced correction
-on the same currently authorized provider. Corrections retain existing claim,
+on the same currently authorized provider. A correction that finds the PR
+already merged or already fixed ends as a NO-OP (§4); LCARS re-reads the PR
+before accepting it. Corrections retain existing claim,
 credential and physical-retirement admission barriers. A PR, auto-merge arm or
 executor exit never makes this handoff logically done.
 
