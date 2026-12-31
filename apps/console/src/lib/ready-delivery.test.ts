@@ -622,6 +622,159 @@ describe('authenticated ready delivery evidence', () => {
     });
     expect(deps.fetchImpl).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    {
+      name: 'PR-anchored remediation replacing the original marker',
+      binding: BINDING,
+      body: 'Fixed review comment.\n<!-- attempt-claim:g2:octo/example#12/r2 -->',
+    },
+    {
+      name: 'PR-anchored remediation with different repository case',
+      binding: BINDING,
+      body: '<!-- attempt-claim:g1:Octo/Example#12/r1 -->',
+    },
+    {
+      name: 'same-task successor run editing the PR body before completion',
+      binding: BINDING,
+      body: '<!-- attempt-claim:g2:octo/example#7/r2 -->',
+    },
+    {
+      name: 'native Work successor run editing the PR body before completion',
+      binding: {
+        ...BINDING,
+        runId: 'work:01MATWW7JGJ2G6S3W5GXF2GEFQ/r1',
+      },
+      body: '<!-- attempt-claim:g2:work:01MATWW7JGJ2G6S3W5GXF2GEFQ/r2 -->',
+    },
+    {
+      name: 'PR-anchored remediation on a native Work binding',
+      binding: {
+        ...BINDING,
+        runId: 'work:01MATWW7JGJ2G6S3W5GXF2GEFQ/r1',
+      },
+      body: '<!-- attempt-claim:g1:octo/example#12/r1 -->',
+    },
+  ])('advances revisions across $name', async ({ binding, body }) => {
+    const deps = fixture({
+      pr: {
+        body,
+        head: { sha: MERGE },
+      },
+    });
+    expect(await observeGithubDelivery(deps, binding)).toEqual({
+      kind: 'revision',
+      head: HEAD,
+      newHead: MERGE,
+    });
+  });
+
+  it('accepts no-op correction takeover when PR-anchored remediation replaced the marker', async () => {
+    const run = { ...RUN, runId: 'octo/example#7/r2' } as Run;
+    const pr = {
+      body: '<!-- attempt-claim:g2:octo/example#12/r2 -->',
+      head: { sha: MERGE },
+    };
+    const deps = fixture({
+      pr,
+      review: {
+        headRefOid: MERGE,
+        reviews: {
+          pageInfo: { hasPreviousPage: false },
+          nodes: [
+            {
+              state: 'APPROVED',
+              author: { login: 'reviewer' },
+              commit: { oid: MERGE },
+            },
+          ],
+        },
+      },
+      checks: {
+        total_count: 1,
+        check_runs: [
+          {
+            name: 'Verify',
+            head_sha: MERGE,
+            status: 'queued',
+            conclusion: null,
+          },
+        ],
+      },
+    });
+    expect(
+      await unchangedDeliveryBinding(deps, {
+        run,
+        binding: BINDING,
+        now: NOW,
+      }),
+    ).toEqual({
+      ...BINDING,
+      runId: run.runId,
+      claimRunId: RUN.runId,
+      head: MERGE,
+    });
+  });
+
+  it.each([
+    {
+      name: 'earlier generation of the bound owning task',
+      binding: { ...BINDING, runId: 'octo/example#7/r2' },
+      pr: { body: '<!-- attempt-claim:g1:octo/example#7/r1 -->' },
+    },
+    {
+      name: 'mismatched attempt generation',
+      binding: BINDING,
+      pr: { body: '<!-- attempt-claim:g1:octo/example#12/r2 -->' },
+    },
+    {
+      name: 'zero generation',
+      binding: BINDING,
+      pr: { body: '<!-- attempt-claim:g0:octo/example#12/r0 -->' },
+    },
+    {
+      name: 'foreign PR anchor',
+      binding: BINDING,
+      pr: { body: '<!-- attempt-claim:g2:octo/example#99/r2 -->' },
+    },
+    {
+      name: 'foreign repository PR anchor',
+      binding: BINDING,
+      pr: { body: '<!-- attempt-claim:g2:other/example#12/r2 -->' },
+    },
+    {
+      name: 'foreign native Work',
+      binding: {
+        ...BINDING,
+        runId: 'work:01MATWW7JGJ2G6S3W5GXF2GEFQ/r1',
+      },
+      pr: {
+        body: '<!-- attempt-claim:g1:work:01OTHERWORKID00000000000000/r1 -->',
+      },
+    },
+    {
+      name: 'unmarked body',
+      binding: BINDING,
+      pr: { body: 'No marker' },
+    },
+    {
+      name: 'null body',
+      binding: BINDING,
+      pr: { body: null },
+    },
+    {
+      name: 'changed base branch with valid PR-anchor marker',
+      binding: BINDING,
+      pr: {
+        base: { ref: 'release' },
+        body: '<!-- attempt-claim:g2:octo/example#12/r2 -->',
+      },
+    },
+  ])('rejects identity drift for $name', async ({ binding, pr }) => {
+    await expect(
+      observeGithubDelivery(fixture({ pr }), binding),
+    ).rejects.toThrow('Delivery artifact identity changed');
+  });
 });
 
 describe('trusted GitHub intake correction authority', () => {
