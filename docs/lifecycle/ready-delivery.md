@@ -166,7 +166,7 @@ issue, to a live or idle interactive CLI session working the PR (the session
 that wrote it, as `lcars work owner` reports, or one whose checkout is on the
 PR's head branch; a fleet push would race the author's commits, #3804,
 #3906), to a waiting delivery binding whose monitor may correct the PR (its
-same-provider correction above) or whose task has a live run, to an agent `PARK`, and to `status:needs-human`, `status:blocked`, and
+same-provider correction above) or whose task has a live run, to an unresolved agent `PARK`, and to `status:needs-human`, `status:blocked`, and
 ready green dependency-bot (e.g. Renovate) PRs; draft or failing-check
 dependency-bot PRs enter `qualifyDependencyUpdate` first and then ordinary
 remediation. Fork PRs are never remediated. After
@@ -356,8 +356,17 @@ from the fleet App, which GitHub counts as a separate reviewer.
 
 The round count comes from run history and resets only on a human `reply` or
 a non-remediation caller run. Removing `status:needs-human` alone fires
-`pull_request: unlabeled`, so the label is re-applied while the same blockers
-remain; reply on the PR to resume automatic remediation. When review threads
+`pull_request: unlabeled`, so a cap or `no-op` escalation re-applies the label
+while the same blockers remain; reply on the PR to resume automatic
+remediation after hitting those limits. By contrast, when the newest non-review
+run settled as an agent `PARK` (for example an external prerequisite or outage
+hold that needs no code reply) and `status:needs-human` is later cleared
+(via `POST /inbox/resolve`, the Console action, or removing the label on
+GitHub), the observed `UnlabeledEvent` at or after that run's settlement
+releases its `park` fence so automatic conflict/feedback remediation and
+missing-review recovery resume on the unheld PR. Before that label removal is
+observed, the `park` outcome itself still holds remediation while the outbox
+applies `status:needs-human`. When review threads
 or reviews exceed one GraphQL page, remediation stops and parks only a
 conflicting PR.
 

@@ -15,8 +15,10 @@ respective artifact facts.
   maintainer must take the next action; `status:blocked` means work cannot
   proceed because of an obstacle the agent cannot resolve on its own. Record
   the concrete obstacle and the external action needed to unblock it.
-  Requesting or awaiting review, pending CI, and review feedback the agent
-  can address are normal delivery work, never reasons to add `status:blocked`.
+  Requesting or awaiting review, pending or queued CI (including temporary
+  self-hosted runner stalls or capacity waits), and review feedback the agent
+  can address are normal delivery work, never reasons to add `status:blocked`
+  or `status:needs-human`.
   It is not a general-purpose merge hold. They are not aliases.
   On a pull request either label holds the merge: auto-merge is disarmed
   while the label is present and armed again when the last of them is
@@ -191,7 +193,10 @@ they are not label-triggered admission.
 
 - Assignees express ownership.
 - `status:needs-human` is cleared by the authorized hand-back path, not inferred
-  from the newest comment author.
+  from the newest comment author or from passing CI. Clearing it on a pull
+  request whose last non-review run parked releases that run's park hold so
+  auto-merge re-arming, conflict/feedback remediation, and missing-review
+  recovery resume.
 - Every `status:*` label admits its anchor to the console, and each one has a
   home there: `status:needs-human` and `status:ready-for-agent` are Decision
   Inbox reasons; `status:post-deploy-action` and `status:blocked` are waits,
