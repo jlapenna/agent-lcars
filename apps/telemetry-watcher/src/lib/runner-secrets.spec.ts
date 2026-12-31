@@ -80,55 +80,61 @@ describe('loadRunnerSecrets', () => {
 
     it.each([
       ['a single field', 'PASSWORD=dotenv-secret', 'dotenv-secret'],
-      ['a quoted value', 'A="quoted-secret" # note', 'quoted-secret'],
-      ['a commented value', 'A=plain-secret # note', 'plain-secret'],
-      [
-        'a field among other lines',
-        'A=mixed-secret\nplain words',
-        'mixed-secret',
-      ],
-      ['a short line', 'some header line\nten-chars!', 'ten-chars!'],
+      ['a quoted value', "export A='quoted-secret'", 'quoted-secret'],
       [
         'a key inside JSON',
         '{"key":"-----BEGIN KEY-----\\nMIIBase64Line\\nab==\\n-----END KEY-----"}',
         'MIIBase64Line',
       ],
-      ['a line like a comment', 'user words\n#hash-secret', '#hash-secret'],
-      ['a line like a section', 'user words\n[box-secret]', '[box-secret]'],
-      ['a disabled field', 'A=other-secret\n#B=old-secret', 'old-secret'],
-      ['a triple-quoted value', 'A="""triple-secret"""', 'triple-secret'],
-      ['joined quotes', `A='joined-one'"-secret"`, 'joined-one-secret'],
-      ['a comment sign in quotes', 'A="true #1-secret"', 'true #1-secret'],
-      ['a padded line', 'user words\nc2VjcmV0cw==', 'c2VjcmV0cw=='],
+      [
+        'JSON inside JSON',
+        '{"a":"{\\"b\\":\\"inner-secret\\"}"}',
+        'inner-secret',
+      ],
     ])('takes %s alone', (_, value, secret) => {
       expect(delivered(value)).toContain(secret);
     });
 
-    it('ignores empty and boolean fields and short comments', () => {
-      const file =
-        '[s3]\n# old\nA=""\nB="true" \nenv_auth = false\nKEY=long-secret\n';
-      expect(new Set(delivered(file))).toEqual(new Set([file, 'long-secret']));
-    });
+    it.each(['dG9rZW4tdmFsdWU=', 'one line # with "anything"'])(
+      'takes the one-line value %s whole',
+      (value) => {
+        expect(delivered(value)).toEqual([value]);
+      },
+    );
 
-    it('accepts a token padded with =', () => {
-      expect(delivered('dG9rZW4tdmFsdWU=')).toEqual(['dG9rZW4tdmFsdWU=']);
+    it('ignores empty and boolean fields', () => {
+      const file = '[s3]\nA=""\nB="true"\nenv_auth = false\nKEY=long-secret\n';
+      expect(delivered(file)).toEqual([file, 'long-secret']);
     });
 
     it.each([
       '123456',
-      'PASSWORD=s3cr3t',
-      'some header line\ns3cr3t=',
-      'PASSWORD="""s3cr3t"""',
-      'PASSWORD="s3cr3t" # the shared one',
-      'PASSWORD=s3cr3t # the shared one',
-      'some header line\ns3cr3t',
-      'PASSWORD=s3cr3t\nsome other line',
       '{"password":"s3cr3t"}',
       '{"nested":[{"pin":123456}]}',
+      'PASSWORD=s3cr3t',
       'user = somebody\npassword = "s3cr3t"\n',
     ])('refuses %s, which it could not remove safely', (value) => {
       expect(() => delivered(value)).toThrow(
         'A delivered secret is too short to remove safely',
+      );
+    });
+
+    // A reader could take another value from each of these than we would.
+    it.each([
+      'PASSWORD=s3cr3t#production',
+      'PASSWORD=long-secret # shared',
+      'PASSWORD="""long-secret"""',
+      `PASSWORD='long-one'"-secret"`,
+      'PASSWORD="long\\u002dsecret"',
+      '# PASSWORD=old-secret\nPASSWORD=long-secret',
+      '[drive]\ntype = drive\ntoken = {"refresh_token":"example-refresh-token"}',
+      'some words\nlong-secret',
+      '{"cut":"off-secret"\n}}',
+      'postgres://someone:s3cr3t@database/name',
+      '{"url":"https://someone:s3cr3t@host.example"}',
+    ])('refuses the unsupported form %s', (value) => {
+      expect(() => delivered(value)).toThrow(
+        'A delivered secret has an unsupported format',
       );
     });
 

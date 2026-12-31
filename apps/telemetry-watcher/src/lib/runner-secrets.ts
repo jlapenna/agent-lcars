@@ -55,9 +55,12 @@ export function secretsInFile(contents: string): string[] {
 /** Fields of a credential file that name a service, not a secret. */
 const PLAIN_FIELDS = new Set(['type', 'provider', 'region']);
 
-/** Every string and number in a JSON credential, with its field name, or
- * nothing when the value is not a JSON object or array. */
+const UNSUPPORTED = 'A delivered secret has an unsupported format';
+
+/** The string and number fields of a JSON object or array, or nothing when
+ * the value is not one. */
 function jsonFields(value: string): [string, string][] | undefined {
+  if (!/^[[{]/u.test(value)) return undefined;
   const fields: [string, string][] = [];
   const walk = (name: string, item: unknown): void => {
     if (typeof item === 'string' || typeof item === 'number')
@@ -67,92 +70,90 @@ function jsonFields(value: string): [string, string][] | undefined {
       for (const [key, entry] of Object.entries(item)) walk(key, entry);
   };
   try {
-    const parsed: unknown = JSON.parse(value);
-    if (parsed === null || typeof parsed !== 'object') return undefined;
-    walk('', parsed);
+    walk('', JSON.parse(value));
     return fields;
   } catch {
     return undefined;
   }
 }
 
-/** Every value a reader of an rclone or dotenv line may take from it: with or
- * without its quotes and a trailing comment. Empty when all of those are
- * empty, `true` or `false`. */
-function readings(raw: string): string[] {
-  const comment = raw.search(/\s[#;]/u);
-  const uncommented = comment < 0 ? raw : raw.slice(0, comment).trim();
-  // Covers triple and joined quotes as well.
-  const values = [uncommented.replaceAll(/["']/gu, '')];
-  const quote = raw[0];
-  if (quote === '"' || quote === "'") {
-    const first = raw.indexOf(quote, 1);
-    if (first > 0)
-      values.push(raw.slice(1, first), raw.slice(1, raw.lastIndexOf(quote)));
-  } else values.push(uncommented, raw);
-  const usable = values.filter(
-    (value) => !/^(?:true|false)?$/iu.test(value.replaceAll(/["'\s]/gu, '')),
+/** The base64 lines of one PEM key, or nothing when the value is not one. */
+function pemLines(lines: string[]): string[] | undefined {
+  const body = lines.slice(1, -1);
+  if (
+    !/^-----BEGIN [A-Z0-9 ]+-----$/u.test(lines[0] ?? '') ||
+    !/^-----END [A-Z0-9 ]+-----$/u.test(lines.at(-1) ?? '') ||
+    !body.every((line) => /^[\w+/=-]+$/u.test(line))
+  )
+    return undefined;
+  // The last line can be a few characters, which reveal nothing.
+  return body.filter(
+    (line, index) =>
+      index < body.length - 1 || line.length >= MIN_SECRET_LENGTH,
   );
-  return usable.length > 0 ? [raw, ...usable] : [];
 }
 
-function textField(line: string): { name: string; raw: string } | undefined {
-  const field = /^(?:export\s+)?([\w.-]+)\s*[=:](.*)$/u.exec(line);
-  const raw = field?.[2]?.trim() ?? '';
-  // An empty or `=` right side may be base64 padding.
-  return field && !/^=*$/u.test(raw)
-    ? { name: (field[1] ?? '').toLowerCase(), raw }
-    : undefined;
-}
-
-/** The parts of a text credential a tool could print alone: the value of each
- * `name=value` or `name: value` line, and every other line whole. */
-function textParts(value: string): string[] {
-  const parts: string[] = [];
-  const lines = value
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-  for (const [index, line] of lines.entries()) {
-    if (/^-----(?:BEGIN|END) [A-Z0-9 ]+-----$/u.test(line)) continue;
-    if (/^[#;]|^\[.*\]$/u.test(line)) {
-      // Usually a comment or a section name, so a short one is no secret.
-      const old = textField(line.replace(/^[#;]+/u, '').trim());
-      parts.push(
-        ...[line, ...(old ? readings(old.raw) : [])].filter(
-          (part) => part.length >= MIN_SECRET_LENGTH,
-        ),
-      );
-      continue;
-    }
-    const field = textField(line);
-    if (field) {
-      if (!PLAIN_FIELDS.has(field.name)) parts.push(...readings(field.raw));
-      continue;
-    }
-    // The last line of a key's base64 can be a few characters.
-    const endsKey =
-      index > 1 && lines[index + 1]?.startsWith('-----END ') === true;
-    if (!endsKey || line.length >= MIN_SECRET_LENGTH) parts.push(line);
+/** The fields of an rclone or dotenv file. Every reader must take the same
+ * value from a line, so one with a comment, an inner quote, a space or
+ * another structure inside is unsupported. */
+function textFields(lines: string[]): [string, string][] {
+  const fields: [string, string][] = [];
+  for (const line of lines) {
+    if (/^\[[\w.-]+\]$/u.test(line)) continue;
+    const field = /^(?:export\s+)?([\w.-]+)\s*[=:](.*)$/u.exec(line);
+    if (!field) throw new Error(UNSUPPORTED);
+    const raw = (field[2] ?? '').trim();
+    const quoted = /^"([^"]*)"$|^'([^']*)'$/u.exec(raw);
+    const value = quoted ? (quoted[1] ?? quoted[2] ?? '') : raw;
+    const path = value.replace(/^https?:\/\/[\w.-]+(?::\d+)?/u, '');
+    if (!/^[\w./+@~%=-]*$/u.test(path)) throw new Error(UNSUPPORTED);
+    fields.push([field[1] ?? '', value]);
   }
-  return parts;
+  return fields;
 }
 
 /** A value known to be a secret: whole, and each part a tool could print
- * alone. Throws when a part is too short to replace safely, such as a
- * six-digit PIN: the caller must then archive nothing. */
+ * alone. It must be a one-line value, JSON, a PEM key or a plain rclone or
+ * dotenv file. Throws for any other form and for a part too short to replace
+ * safely, such as a six-digit PIN: the caller must then archive nothing. */
 function deliveredSecrets(value: string): string[] {
   const whole = value.trim();
   if (whole === '') return [];
-  const parts =
-    jsonFields(whole)?.flatMap(([name, part]) => {
-      if (part.trim() === '' || PLAIN_FIELDS.has(name.toLowerCase())) return [];
-      if (/^(?:true|false)$/iu.test(part)) return [];
-      return part.includes('\n') ? [part, ...textParts(part)] : [part];
-    }) ?? textParts(whole);
-  if ([whole, ...parts].some((part) => part.trim().length < MIN_SECRET_LENGTH))
+  if (whole.length < MIN_SECRET_LENGTH)
     throw new Error('A delivered secret is too short to remove safely');
-  return [value, ...parts];
+  // A password inside a URL can be printed without the URL.
+  if (/:\/\/[^\s/]*@/u.test(whole)) throw new Error(UNSUPPORTED);
+  const lines = whole
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  const json = jsonFields(whole);
+  const pem = json ? undefined : pemLines(lines);
+  if (pem) return [value, ...pem];
+  // A lone token can end in base64 padding, or hold no `=` or `:` at all.
+  if (
+    !json &&
+    lines.length === 1 &&
+    !/^(?:export\s+)?[\w.-]+\s*[=:]\s*[^=\s]/u.test(whole)
+  )
+    return [value];
+  const fields = json ?? textFields(lines);
+  return [
+    value,
+    ...fields.flatMap(([name, part]) =>
+      part.trim() === '' ||
+      /^(?:true|false)$/iu.test(part) ||
+      PLAIN_FIELDS.has(name.toLowerCase())
+        ? []
+        : json
+          ? deliveredSecrets(part)
+          : [part],
+    ),
+  ].map((part) => {
+    if (part.trim().length < MIN_SECRET_LENGTH)
+      throw new Error('A delivered secret is too short to remove safely');
+    return part;
+  });
 }
 
 /**

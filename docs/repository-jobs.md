@@ -537,11 +537,15 @@ it exports each session in the private `GOOSE_PATH_ROOT`, subagent sessions
 included, and hands them to the shared finalize pass
 ([`libs/telemetry`](../libs/telemetry/README.md)). That pass removes the Pod's
 credentials, the job's own delivered secrets included. It uses the values the
-job started with, so a rotated or deleted credential file changes nothing. A
-delivered value, or a field inside one, shorter than eight characters cannot be
-removed safely, so a job that has one archives no transcript; only the fields
-`type`, `provider` and `region` may be shorter. The order matters: a settled
-run's Pod may be deleted at once.
+job started with, so a rotated or deleted credential file changes nothing.
+Each part of a job's own secret must be removable by itself, so the archive
+supports one-line values, JSON, PEM keys and plain rclone or dotenv files. A
+job with a secret in any other form (a comment, an inner quote or JSON on a
+line, a password in a URL), or with a part shorter than eight characters,
+archives no transcript. Only the fields `type`, `provider` and `region` may be
+shorter.
+
+The order matters: a settled run's Pod may be deleted at once.
 
 The main session of a failed run ends with a `failure` record: the reason and
 the end
