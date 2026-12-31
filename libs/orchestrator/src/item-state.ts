@@ -18,7 +18,15 @@ export type ItemState = z.infer<typeof itemStateSchema>;
  * updates. Legacy records without an event stay unknown. */
 export function runTerminalAt(run: Pick<Run, 'state' | 'events'>) {
   if (isLive(run.state)) return undefined;
-  return [...run.events].reverse().find((event) => event.to === run.state)?.at;
+  // Exit/credential observations can append the same terminal state. Walk
+  // back to its transition, without crossing an intervening different state.
+  let at: string | undefined;
+  for (let i = run.events.length - 1; i >= 0; i--) {
+    const event = run.events[i];
+    if (event?.to !== run.state) break;
+    at = event.at;
+  }
+  return at;
 }
 
 type RunOrder = Pick<Run, 'runId' | 'createdAt'>;
