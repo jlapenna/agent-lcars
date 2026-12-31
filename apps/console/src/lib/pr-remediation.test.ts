@@ -759,9 +759,39 @@ describe('automatic pull-request review & conflict remediation', () => {
         body: { ignored: expect.any(String) },
       });
       expect(await f.store.listRuns(anchor)).toHaveLength(3);
-      expect((await f.store.readTask(source))?.task.delivery).toEqual(delivery);
+      expect((await f.store.readTask(source))?.task.delivery).toEqual({
+        ...delivery,
+        // The monitor answers a rejected head itself, on the source issue.
+        ...(fence === 'current-head veto' && {
+          correctionRunId: `${REPO}#${source.issue}/r2`,
+        }),
+      });
     },
   );
+
+  it('remediates a rejected head whose delivery monitor may not correct it', async () => {
+    const {
+      f,
+      source,
+      delivery,
+      review: remediation,
+    } = await exerciseReviewLifecycle({
+      deliveryOwned: true,
+      fence: 'current-head veto',
+      ownerPermission: 'read',
+    });
+    expect(remediation).toMatchObject({
+      task: { repo: REPO, issue: 3751 },
+      params: {
+        mode: 'implement',
+        context: expect.stringContaining('blocking code review feedback'),
+      },
+      providerFallback: { principal: 'svc:github-pr-remediation' },
+    });
+    // The source keeps watching the PR for its merge.
+    expect(await f.store.readActiveRun(source)).toBeUndefined();
+    expect((await f.store.readTask(source))?.task.delivery).toEqual(delivery);
+  });
 
   it('admits one ordinary push review after unsuccessful PR remediation while the source owns delivery', async () => {
     const { f, anchor, source, delivery, busySync, review, sync } =
@@ -799,8 +829,11 @@ describe('automatic pull-request review & conflict remediation', () => {
     fence,
     recoverFromSweep = false,
     failRemediation = false,
+    ownerPermission = 'write',
   }: {
     deliveryOwned: boolean;
+    /** Below triage, the source's delivery monitor may not correct the PR. */
+    ownerPermission?: 'read' | 'write';
     fence: 'none' | 'current-head veto' | 'dismissed review' | 'human hold';
     recoverFromSweep?: boolean;
     failRemediation?: boolean;
@@ -1068,8 +1101,8 @@ describe('automatic pull-request review & conflict remediation', () => {
         }
         if (url.endsWith('/collaborators/jlapenna/permission')) {
           return Response.json({
-            permission: 'read',
-            role_name: 'read',
+            permission: ownerPermission,
+            role_name: ownerPermission,
             user: { login: 'jlapenna' },
           });
         }
