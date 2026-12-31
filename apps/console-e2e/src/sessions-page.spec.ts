@@ -160,7 +160,11 @@ test.describe('/sessions workspace @smoke', () => {
 
     // The theme action lives on Settings, reached from the console menu on
     // every route.
-    await page.getByRole('button', { name: 'More console options' }).click();
+    const header = page.locator(
+      '.console-header[data-current="sessions"]:not([data-streaming-fallback])',
+    );
+    await expect(header).toBeVisible();
+    await header.getByRole('button', { name: 'More console options' }).click();
     await page
       .getByRole('menu')
       .getByRole('menuitem', { name: 'Settings' })

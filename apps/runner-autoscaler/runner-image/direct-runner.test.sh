@@ -737,8 +737,18 @@ if [ -n "${FAKE_NATIVE_OUTCOME:-}" ]; then
 fi
 printf '%s' "${CLAUDE_CODE_OAUTH_TOKEN:-}|${GITHUB_TOKEN:-}${GH_TOKEN:-}" > "$CLAUDE_ENV_TOKEN_LOG"
 printf '%s' "${CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:-default}" > "$CLAUDE_ENV_TOKEN_LOG.bg-wait"
-if [ -n "${FAKE_CREDENTIAL_USE_AFTER_SLEEP:-}" ]; then
-  python3 "$FIXTURE_TIMING_HELPER" workload "$FAKE_CREDENTIAL_USE_AFTER_SLEEP" || exit $?
+if [ "${FAKE_CREDENTIAL_USE_AFTER_REFRESH:-}" = 1 ]; then
+  # Keep this provider process alive across the actual file rotation. A fixed
+  # sleep raced the refresh loop when integration shared its supported lane.
+  refresh_deadline=$((SECONDS + 30))
+  while [ ! -r "$RUNNER_TEMP/github-credentials/token" ] ||
+    [ "$(cat "$RUNNER_TEMP/github-credentials/token" 2>/dev/null)" != "$FAKE_REFRESHED_TOKEN" ]; do
+    if (( SECONDS >= refresh_deadline )); then
+      echo 'fixture did not observe checkout token rotation before its deadline' >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
   git push
   gh api repos/octo/example
 fi
@@ -1767,12 +1777,12 @@ export FAKE_REFRESHED_TOKEN='fake-refreshed-checkout-token-uvw456'
 export FAKE_CHECKOUT_TOKEN_TTL_SECONDS=6
 export CHECKOUT_TOKEN_REFRESH_MARGIN_SECONDS=4
 export CHECKOUT_TOKEN_REFRESH_RETRY_SECONDS=1
-export FAKE_CREDENTIAL_USE_AFTER_SLEEP=3
+export FAKE_CREDENTIAL_USE_AFTER_REFRESH=1
 export FAKE_GLOBAL_GIT_TOKEN='stale-token-from-global-helper'
 run_scenario renewable-checkout-token
 unset FAKE_REFRESHED_TOKEN FAKE_CHECKOUT_TOKEN_TTL_SECONDS \
   CHECKOUT_TOKEN_REFRESH_MARGIN_SECONDS CHECKOUT_TOKEN_REFRESH_RETRY_SECONDS \
-  FAKE_CREDENTIAL_USE_AFTER_SLEEP FAKE_GLOBAL_GIT_TOKEN
+  FAKE_CREDENTIAL_USE_AFTER_REFRESH FAKE_GLOBAL_GIT_TOKEN
 [ "$(cat "$CHECKOUT_TOKEN_REQUEST_LOG")" -ge 2 ] ||
   fail 'renewable checkout token was not refreshed'
 [ "$(cat "$GIT_PUSH_TOKEN_LOG")" = 'fake-refreshed-checkout-token-uvw456' ] ||
