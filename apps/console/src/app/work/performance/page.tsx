@@ -212,8 +212,8 @@ async function Performance() {
             Verified deliveries passed all criteria. First-review verification
             also requires one marked review; this is not a source-defect rate.
             Costs use attributed session shares for priced PRs. Recurrence
-            counts matching failure signatures on earlier UTC days in this
-            period. A dash means insufficient evidence.
+            counts matching failure signatures on earlier UTC days in the 14-day
+            window. A dash means insufficient evidence.
           </Text>
         </Stack>
       </OpsPanel>
