@@ -364,7 +364,11 @@ hold that needs no code reply) and `status:needs-human` is later cleared by an
 authorized hand-back (via `POST /inbox/resolve`, the Console action, or
 removing the label on GitHub), the observed `UnlabeledEvent` at or after that
 run's settlement releases its `park` fence so automatic conflict/feedback
-remediation and missing-review recovery resume on the unheld PR. A completed
+remediation and missing-review recovery resume on the unheld PR; if the parked
+run was itself an automatic remediation or dependency-qualification round whose
+head and blockers are unchanged, the releasing hand-back mints a distinct
+`:unpark:` request key so repair restarts instead of deduplicating to the
+parked round (while still counting toward the round cap). A completed
 `mode=review` run never removes `status:needs-human` (or suppresses a pending
 park label) while the task has an unresolved non-review `park`, so automated
 post-review outcome delivery cannot release an agent `PARK` without a
