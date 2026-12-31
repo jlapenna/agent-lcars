@@ -209,34 +209,36 @@ test('hands the transcripts and every secret file to finalize, then removes them
   await assert.rejects(readdir(seen.at(-1)), { code: 'ENOENT' });
 });
 
-test('archives once, and again only when LCARS refused the result', async () => {
-  const refusal = Object.assign(new Error('Work API HTTP 500'), {
+test('archives once, and again only with an error answer to the result', async () => {
+  const answer = Object.assign(new Error('Work API HTTP 500'), {
     httpStatus: 500,
   });
-  const run = async (...failures) => {
+  const run = async (...calls) => {
     const written = [];
     const archive = transcriptArchiver(
       () => ({ stderr: 'warn' }),
       async (options) => written.push(options),
     );
-    for (const failure of failures) await archive(failure);
-    return written;
+    for (const call of calls) await archive(...call);
+    return written.map((options) => options.failure);
   };
-  const [first, second, ...more] = await run(undefined, refusal, refusal);
-  assert.equal(first.failure, undefined);
-  assert.deepEqual(second.failure, {
-    message: 'LCARS refused the result: Work API HTTP 500',
-    stderr: 'warn',
-  });
-  assert.ok(second.timeoutMs <= first.timeoutMs);
-  assert.deepEqual(more, []);
-  // A lost reply does not say that the run failed.
-  assert.equal((await run(undefined, new Error('timed out'))).length, 1);
+  const submission = { beforeSubmission: true };
+  const incomplete = { message: 'Recipe coverage incomplete' };
+  const submitting = 'Submitting the result failed: Work API HTTP 500';
+  assert.deepEqual(await run([undefined, submission], [answer], [answer]), [
+    undefined,
+    { message: submitting, stderr: 'warn' },
+  ]);
+  assert.deepEqual(await run([incomplete, submission], [answer], [answer]), [
+    incomplete,
+    { message: `Recipe coverage incomplete. ${submitting}`, stderr: 'warn' },
+  ]);
+  // A lost reply says nothing about the result.
+  assert.deepEqual(await run([undefined, submission], [new Error('lost')]), [
+    undefined,
+  ]);
   const failed = { message: 'Goose exited 1' };
-  assert.deepEqual(
-    (await run(failed, refusal)).map((options) => options.failure),
-    [failed],
-  );
+  assert.deepEqual(await run([failed], [answer]), [failed]);
 });
 
 test('a failed archive never fails the job', async (t) => {

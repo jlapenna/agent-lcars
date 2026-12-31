@@ -225,9 +225,11 @@ try {
   runSignal.throwIfAborted();
   if (codexAuth) await codexAuth.persist();
   // Before every settlement, because the Pod may be deleted right after it.
-  // If LCARS refuses the result, the run is archived again with that reason.
+  // If the Work API answers with an error, the run is archived again with it.
   const incomplete = incompleteResult(result);
-  await archive(incomplete && { message: incomplete, stderr });
+  await archive(incomplete && { message: incomplete, stderr }, {
+    beforeSubmission: true,
+  });
   await call('recipe', { result });
 } catch (error) {
   failure = error;

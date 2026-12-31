@@ -205,26 +205,37 @@ export async function archiveGooseTranscripts({
 }
 
 /** Archives a run once, before it settles. The exception is a run archived
- * with a result that the Work API then refused (an error with `httpStatus`):
- * it is archived again with that reason, in what is left of the same time. */
+ * with a result still to be submitted: when the Work API answers that with an
+ * error (one with `httpStatus`), the run is archived again with the answer, in
+ * what is left of the same time. The answer does not say whether the run
+ * settled, because LCARS can fail after recording the result. */
 export function transcriptArchiver(options, write = archiveGooseTranscripts) {
-  let last;
+  let submitted;
+  let done = false;
   let timeoutMs = ARCHIVE_TIMEOUT_MS;
-  return async (failure) => {
-    const refused = last && !last.failure && failure?.httpStatus !== undefined;
-    if ((last && !refused) || timeoutMs <= 0) return;
-    last = { failure };
+  return async (failure, { beforeSubmission = false } = {}) => {
+    const answered = submitted && failure?.httpStatus !== undefined;
+    if (done || (submitted && !answered) || timeoutMs <= 0) return;
+    done = !beforeSubmission;
+    const { stderr, ...rest } = options();
     const started = Date.now();
     await write({
-      ...options(),
-      failure: refused
+      ...rest,
+      stderr,
+      failure: answered
         ? {
-            message: `LCARS refused the result: ${failure.message}`,
-            stderr: options().stderr,
+            message: [
+              submitted.reason,
+              `Submitting the result failed: ${failure.message}`,
+            ]
+              .filter(Boolean)
+              .join('. '),
+            stderr,
           }
         : failure,
       timeoutMs,
     });
     timeoutMs -= Date.now() - started;
+    if (beforeSubmission) submitted = { reason: failure?.message };
   };
 }
