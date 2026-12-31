@@ -70,7 +70,7 @@ export function secretsInFile(
  * `LCARS_REDACT_VALUES_FILE` is a JSON array of delivered values. Each one is
  * known to be a secret, so it is taken whole as well as by its contents, and
  * a file that cannot be read fails the pass: nothing may be archived without
- * it.
+ * it. So does a value too short to replace safely, such as a six-digit PIN.
  */
 export function loadRunnerSecrets(
   env: NodeJS.ProcessEnv = process.env,
@@ -101,9 +101,12 @@ export function loadRunnerSecrets(
     }
     if (!Array.isArray(values))
       throw new Error('Delivered secret values are unreadable');
-    for (const value of values)
-      if (typeof value === 'string')
-        secrets.push(value, ...secretsInFile(value, MIN_SECRET_LENGTH));
+    for (const value of values) {
+      if (typeof value !== 'string' || value.trim() === '') continue;
+      if (value.trim().length < MIN_SECRET_LENGTH)
+        throw new Error('A delivered secret is too short to remove safely');
+      secrets.push(value, ...secretsInFile(value, MIN_SECRET_LENGTH));
+    }
   }
   return [...new Set(secrets)].filter(
     (secret) => secret.length >= MIN_SECRET_LENGTH,

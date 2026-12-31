@@ -55,7 +55,6 @@ describe('loadRunnerSecrets', () => {
     const delivered = [
       'twelve-chars',
       JSON.stringify({ password: 'json-secret1' }),
-      'short',
     ];
     const load = (contents: string) =>
       loadRunnerSecrets(
@@ -67,6 +66,9 @@ describe('loadRunnerSecrets', () => {
       delivered[1],
       'json-secret1',
     ]);
+    expect(() => load('["123456"]')).toThrow(
+      'A delivered secret is too short to remove safely',
+    );
     expect(() => load('["cut-off-secret')).toThrow(
       'Delivered secret values are unreadable',
     );

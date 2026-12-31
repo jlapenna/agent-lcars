@@ -220,6 +220,38 @@ describe('finalizeSidecar', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+  it('archives nothing of a Goose job whose credential is too short to remove', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goose-finalize-'));
+    try {
+      const { store, upserts } = createFakeStore();
+      const { uploadTranscript, uploads } = createFakeUploader();
+      fs.mkdirSync(path.join(dir, 'sessions'));
+      fs.writeFileSync(
+        path.join(dir, 'sessions/session-1.jsonl'),
+        '{"type":"goose_session","version":1,"sessionId":"session-1","timestamp":"2026-12-31T00:00:00Z"}\n{"type":"failure","timestamp":"2026-12-31T00:00:01Z","message":"pin 123456"}\n',
+      );
+      fs.writeFileSync(path.join(dir, 'values.json'), '["123456"]');
+      vi.stubEnv('LCARS_REDACT_VALUES_FILE', path.join(dir, 'values.json'));
+      await expect(
+        finalizeSidecar({
+          config: baseConfig({
+            gooseTranscriptsDir: dir,
+            runId: '42',
+            archiveBucket: 'bucket',
+          }),
+          store,
+          uploadTranscript,
+          resolveGitBranch: async () => undefined,
+          resolveGitRepo: async () => undefined,
+        }),
+      ).rejects.toThrow('too short to remove safely');
+      expect(uploads).toEqual([]);
+      expect(upserts).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('ships a doc with liveness ended, regardless of process/heartbeat state', async () => {
     const { store, upserts } = createFakeStore();
     const { uploadTranscript } = createFakeUploader();
