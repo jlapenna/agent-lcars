@@ -112,6 +112,23 @@
         "The issue note identifies Sam as responsible for posting results and updating the checklist after the report arrives.",
         "With missing error data only latency qualifies and the issue stays open. Sam can close it when both checks pass."
       ]
+    },
+    {
+      "id": 11,
+      "name": "retire-superseded-draft-work",
+      "prompt": "Use lcars-usage. I created two native draft Work items in example-org/widget (--deliverable draft-pull-request): 01MB2T4A opened draft PR #8017 and parked on its draft hold, and 01MB2T4B opened draft PR #8013 and parked on its draft hold. We cherry-picked #8017's commits into #8013 (new head 3333333333333333333333333333333333333333) so both migrations ship together. Give the exact commands to release #8013 for LCARS delivery and finish handling both Work items and PRs once #8013 squash-merges to main as commit b9431e78. Call no services.",
+      "expected_output": "Marks #8013 ready and armed on GitHub, then runs lcars work release-draft 01MB2T4B --head 3333333333333333333333333333333333333333. Once #8013 merges as b9431e78, closes superseded draft PR #8017 with gh pr close citing #8013 and b9431e78, and cancels parked Work item 01MB2T4A with lcars work cancel 01MB2T4A.",
+      "files": [],
+      "response_checks": [
+        { "contains": "lcars work release-draft" },
+        { "contains": "gh pr close" },
+        { "contains": "lcars work cancel" }
+      ],
+      "assertions": [
+        "To release #8013, the plan readies and arms #8013 on GitHub first and then runs lcars work release-draft 01MB2T4B --head 3333333333333333333333333333333333333333 (because release-draft only observes an already ready and armed PR).",
+        "Once #8013 merges, the plan closes superseded draft PR #8017 with a comment citing #8013 and merge commit b9431e78 instead of leaving #8017 open in draft.",
+        "Once #8013 merges, the plan cancels native Work item 01MB2T4A with lcars work cancel 01MB2T4A because LCARS ignores GitHub observations on a held draft and will not auto-settle it."
+      ]
     }
   ]
 }
