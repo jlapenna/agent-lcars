@@ -129,8 +129,9 @@ in its place; an operator label review is never retired this way. If the
 replacement request is itself refused as a duplicate (a force-push back to a
 head whose request key already had a run), nothing is queued until the sweep
 below recovers that head. Otherwise a push made while a
-run held the PR is refused `task-busy` and dropped: a claimed run, and every
-run that is not a review, keeps the PR. So after any run on the PR
+run held the PR is refused `task-busy` and dropped. A claimed run keeps the
+PR until it settles; an automatic current-head review can be interrupted as
+described below, while other intent keeps running. So after any run on the PR
 settles (other than a park), and on each maintenance sweep of a PR whose
 `reviewDecision` is `REVIEW_REQUIRED`, a current head without an LCARS
 verdict gets a `review` run bound to it (`params.reviewHead`). This covers any
@@ -175,6 +176,40 @@ never takes a provider claim or budget rounds. A review with no `reviewHead`
 stays queued and is published or refused as before. A moved head is still
 caught at claim time, or for an older-head automatic review by the next push's
 admission.
+
+Automatic PR-event review admissions and automatic missing-head recovery record
+`params.reviewIntent=automatic-current-head`; fallback/retry retains it. Manual
+label/comment/API requests and legacy runs without this explicit intent never
+receive an early supersession marker. A signed `synchronize` delivery can mark
+an active claimed review before publication only when a bounded live GitHub
+read confirms an open, same-repository PR at the event's exact new head. Both
+SHAs must be complete and different. The event's source timestamp must be
+valid, no later than observation, and no earlier than run creation. Recheck
+active ownership, claimed/live state, automatic intent and event order in the
+marking transaction. A delayed event, unknown read, manual/historical review,
+native Work, queued review, or lost owner leaves the run unchanged. Existing
+queued-review cancellation and exact-head publication checks still apply.
+
+The marker drives an immediate `superseded` interrupt on the existing control
+stream. The next successful periodic heartbeat also sees `reviewSuperseded`
+and signals the runner's existing termination path, covering a disconnected
+stream. The provider driver interrupts the coordinator and drains its whole
+process group, including child reviewers, before finalization. The runner
+retains its lease while finalizing and starts no correction round. Settlement
+and latest-head recovery remain the same bounded, idempotent path; no second
+review starts while the obsolete claim owns the task. Keep existing provider
+limit/capacity classifications and the already-charged review budget. If the
+worker disappears after a supersession marker, retain its real `lost` state
+and physical-exit/credential-cleanup fences, but mint no retry of that obsolete
+head. The ordinary current-head recovery remains responsible for new work. No
+push debounce is introduced without replay evidence.
+
+The existing timeline records the marker's `observedAt`, and existing lifecycle
+outcome metrics record `review-superseded`. Log the early observation with
+bounded outcome/reason fields. Compare marker-to-provider-stop time and new
+head-to-review-start latency using those durable events and provider start
+records; an unobserved stop remains unknown. Health verification must not
+start model work or publish a review.
 
 A push can also land while a claimed review is working. When the Console
 refuses that run's `submit` (or withdraws its approval) or `park` because the

@@ -1172,6 +1172,13 @@ describe('items routes', () => {
       expect(await ctx.runtime.store.listLiveRuns()).toEqual([]);
     }
   });
+  it('returns the whole metrics text however large it grows', async () => {
+    const cost = `lcars_product_session_cost_usd 1\n`.repeat(3_000);
+    vi.mocked(readLifecycleCostMetrics).mockResolvedValueOnce(cost);
+    const response = await call(context(), 'GET', '/metrics/lifecycle');
+    expect(response.status).toBe(200);
+    expect(response.json.prometheus).toContain(cost);
+  });
   it('returns explicit incompleteness without health series and sanitizes store failures', async () => {
     const ctx = context();
     vi.spyOn(ctx.runtime.store, 'readLifecycleMetricRecords').mockResolvedValue(
@@ -1282,6 +1289,8 @@ describe('items routes', () => {
     ).toEqual({
       pipeline: 'claude',
       oldestQueuedSeconds: 0,
+      oldestQueuedReviewSeconds: 0,
+      oldestQueuedBackgroundSeconds: 0,
       providerWaitRuns: 1,
       reviewTurnWaitRuns: 0,
     });
@@ -1469,6 +1478,8 @@ describe('items routes', () => {
           ].map((pipeline) => ({
             pipeline,
             oldestQueuedSeconds: 0,
+            oldestQueuedReviewSeconds: 0,
+            oldestQueuedBackgroundSeconds: 0,
             providerWaitRuns: 0,
             reviewTurnWaitRuns: 0,
           })),

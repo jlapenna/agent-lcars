@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -55,7 +56,10 @@ beforeEach(() => {
     Response.json({ id: 'org/repo#12', runId: run.runId, state: 'parked' }),
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 const history = { state: 'parked', runs: [run] } as ItemView;
 
 it('leads with the full question, plain options and a separate posted comment', async () => {
@@ -346,4 +350,57 @@ it('shows the later handoff of a run that already read its answer', async () => 
   expect(screen.queryByText('Which day?')).toBe(null);
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.getByRole('button', { name: 'Answer agent' })).toBeVisible();
+});
+
+it('keeps an open answer and its focus while the question reloads', async () => {
+  const question = parkedQuestion(item, history, 'joe')!;
+  const read = (runId = run.runId) =>
+    Response.json({ id: 'org/repo#12', runId, state: 'parked' });
+  let refresh = Promise.withResolvers<Response>();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(read())
+    .mockImplementation(() => refresh.promise);
+  vi.stubGlobal('fetch', fetch);
+  render(
+    <MantineProvider>
+      <QuestionProvider id="org/repo#12" runId={run.runId}>
+        <ParkedQuestion question={question} label="PR #12" />
+        <AnswerAgent item={item} question={question} />
+      </QuestionProvider>
+    </MantineProvider>,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Answer agent' }));
+  const input = await screen.findByRole('textbox');
+  fireEvent.change(input, { target: { value: 'In stages' } });
+  act(() => input.focus());
+  const send = screen.getByRole('button', { name: 'Send to agent' });
+  const reload = () =>
+    act(async () => {
+      window.dispatchEvent(new Event('lcars:work-refresh'));
+    });
+
+  await reload();
+  expect(input).toHaveFocus();
+  expect(send).toBeDisabled();
+  await act(async () => refresh.resolve(new Response(null, { status: 503 })));
+  expect(input).toHaveFocus();
+  expect(send).toBeDisabled();
+  expect(
+    within(screen.getByRole('dialog')).getByRole('alert'),
+  ).toHaveTextContent('Couldn’t load the question');
+
+  refresh = Promise.withResolvers();
+  await reload();
+  await act(async () => refresh.resolve(read()));
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue('In stages');
+  expect(send).toBeEnabled();
+
+  // An answer for another round is refused.
+  refresh = Promise.withResolvers();
+  await reload();
+  await act(async () => refresh.resolve(read('org/repo#12/r2')));
+  expect(send).toBeDisabled();
+  expect(continueGithubWork).not.toHaveBeenCalled();
 });

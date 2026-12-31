@@ -1987,6 +1987,58 @@ describe('retriggerIssue (orchestrator dispatch, #1183)', () => {
     );
   });
 
+  it('claims a Console retry on an open PR before urgent new issue work', async () => {
+    const now = '2026-01-01T00:00:00.000Z';
+    const { orchestrator, store } = fixtureOrchestratorRuntime(now);
+    mockOctokit();
+    const taskId = { repo: DEFAULT_REPO_KEY, issue: 42 };
+    const work = testWork('claude');
+    const seeded = await orchestrator.request({
+      taskId,
+      requestId: 'seed-pr',
+      pipeline: 'claude',
+      work,
+    });
+    if ('refused' in seeded) throw new Error('seed request was refused');
+    await orchestrator.report(seeded.run.runId, { ok: true });
+    await store.applyGithubAnchorProjectionRefresh({
+      anchor: taskId,
+      generation: await store.beginGithubAnchorProjectionRefresh(taskId),
+      projection: {
+        anchor: taskId,
+        kind: 'pr',
+        state: 'open',
+        title: work.spec.title,
+        body: work.spec.description,
+        url: 'https://example.org/pull/42',
+        labels: [],
+        assigneeLogins: [],
+        sourceUpdatedAt: now,
+        observedAt: now,
+      },
+    });
+    const issue = await orchestrator.request({
+      taskId: { repo: DEFAULT_REPO_KEY, issue: 41 },
+      requestId: 'urgent-issue',
+      pipeline: 'claude',
+      priority: 'urgent',
+      work: { ...work, spec: { ...work.spec, priority: 'urgent' } },
+    });
+    if ('refused' in issue) throw new Error('issue request was refused');
+    expect(issue.run.priority).toBe('urgent');
+
+    await retriggerIssue(DEFAULT_REPO, taskId.issue, DISPATCH_ID, OPERATOR);
+
+    const claimed = await store.claimQueuedRun({
+      pipelines: ['claude'],
+      now,
+      claimedBy: 'test-executor',
+      claimedBySubject: 'executor@example.org',
+      tokenHash: 'test-token-hash',
+    });
+    expect(claimed?.task).toEqual(taskId);
+  });
+
   it("reads the task's immutable Work instead of defaulting", async () => {
     const { store, orchestrator, calls } = fixtureOrchestratorRuntime();
     mockOctokit();

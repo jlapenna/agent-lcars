@@ -4183,8 +4183,7 @@
                       "type": "boolean"
                     },
                     "prometheus": {
-                      "type": "string",
-                      "maxLength": 65536
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -4749,6 +4748,14 @@
                                 "type": "number",
                                 "minimum": 0
                               },
+                              "oldestQueuedReviewSeconds": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "oldestQueuedBackgroundSeconds": {
+                                "type": "number",
+                                "minimum": 0
+                              },
                               "providerWaitRuns": {
                                 "type": "integer",
                                 "minimum": 0,
@@ -4763,6 +4770,8 @@
                             "required": [
                               "pipeline",
                               "oldestQueuedSeconds",
+                              "oldestQueuedReviewSeconds",
+                              "oldestQueuedBackgroundSeconds",
                               "providerWaitRuns",
                               "reviewTurnWaitRuns"
                             ],

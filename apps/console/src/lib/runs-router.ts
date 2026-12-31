@@ -50,7 +50,7 @@ import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement, ORPCError } from '@orpc/server';
 import { z } from 'zod';
 
-import { readAcceptance } from './acceptance';
+import { missingAcceptanceIds, readAcceptance } from './acceptance';
 import { readAgentDispatchSetting } from './agent-dispatch';
 import { anchorTarget } from './anchor-target';
 import { CODE_REVIEW_DISABLED_MESSAGE } from './code-review-control';
@@ -2576,6 +2576,27 @@ export const runsRouter = os.router({
       if (missing.length)
         throw errors.UNPROCESSABLE_CONTENT({
           message: `Retain prior finding IDs, including resolved findings: ${missing.join(', ')}`,
+        });
+    }
+
+    if (criteria?.some((row) => row.id)) {
+      const reviews = await client
+        .paginate(client.rest.pulls.listReviews, {
+          owner,
+          repo: name,
+          pull_number: issue,
+          per_page: 100,
+        })
+        .catch((error: unknown) => {
+          logGithubReadFailure('acceptance history', runId, error);
+          throw errors.BAD_GATEWAY({
+            message: 'GitHub acceptance history unavailable',
+          });
+        });
+      const missing = missingAcceptanceIds(reviews, criteria);
+      if (missing.length)
+        throw errors.UNPROCESSABLE_CONTENT({
+          message: `Retain prior acceptance requirement IDs, including unmet requirements: ${missing.slice(0, 32).join(', ')}`,
         });
     }
 

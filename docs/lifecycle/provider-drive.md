@@ -170,6 +170,10 @@ takes them.
 
 ### Cancel
 
+A confirmed newer head on an explicitly automatic current-head review sends
+`interrupt: superseded` through this same control stream. Its heartbeat marker
+also signals the runner termination path if the stream is disconnected.
+
 On `interrupt`, or on `SIGTERM` to the worker, the driver interrupts the
 harness natively, waits ten seconds for the turn to settle, then terminates the
 harness's process group. The round is over only when that group is empty, even

@@ -21,6 +21,7 @@ import {
   invalidateSourceRevision,
   isRefusal,
   markReviewSuperseded,
+  observeAutomaticReviewHead,
   observePlacement,
   observeStartupPlacement,
   queueEventResume,
@@ -565,6 +566,23 @@ export class Orchestrator {
         run,
         claimFingerprint,
         head,
+      }),
+    );
+  }
+
+  /** Internal only: the caller confirmed this signed event's head at GitHub. */
+  async observeAutomaticReviewHead(
+    runId: string,
+    head: string,
+    eventAt: string,
+  ): Promise<Decision | Refusal> {
+    return this.transactOnRun(runId, (task, run) =>
+      observeAutomaticReviewHead({
+        now: this.clock.now(),
+        task,
+        run,
+        head,
+        eventAt,
       }),
     );
   }

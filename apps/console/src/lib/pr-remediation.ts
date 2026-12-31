@@ -2626,6 +2626,7 @@ async function reconcilePullRequestRemediationOnce(
       params: {
         mode: 'review',
         reviewHead: snapshot.headRefOid,
+        reviewIntent: 'automatic-current-head',
         ...(staleApprovalRefresh === undefined
           ? {}
           : {

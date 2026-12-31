@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { decidedRun, eventResumeRequestId, isRefusal } from './decide';
+import {
+  decidedRun,
+  eventResumeRequestId,
+  isRefusal,
+  observeAutomaticReviewHead,
+} from './decide';
 import { MemoryStore } from './memory-store';
 import type { TaskId, WorkAnchor } from './model';
 import {
@@ -256,6 +261,128 @@ describe('run control', () => {
       ),
     ).toMatchObject({ reason: 'not-claimant' });
   });
+});
+
+describe('automatic newer-head observation', () => {
+  const params = {
+    mode: 'review',
+    reviewHead: 'a'.repeat(40),
+    reviewIntent: 'automatic-current-head',
+  };
+  const anchor = { repo: 'o/r', issue: 1 };
+  it('interrupts immediately without releasing the live claim or refusing its heartbeat', async () => {
+    const f = await working({ taskId: anchor, params });
+    f.advance(60_000);
+    await f.orchestrator.observeAutomaticReviewHead(
+      f.runId,
+      'b'.repeat(40),
+      T0,
+    );
+    expect(await f.control()).toEqual({ interrupt: 'superseded' });
+    expect((await f.store.readTask(anchor))?.task.activeRunId).toBe(f.runId);
+    expect(isRefusal(await f.orchestrator.renew(f.runId, TOKEN))).toBe(false);
+    await f.orchestrator.observeAutomaticReviewHead(
+      f.runId,
+      'c'.repeat(40),
+      T0,
+    );
+    expect((await f.store.readRun(f.runId))?.reviewSuperseded?.head).toBe(
+      'b'.repeat(40),
+    );
+  });
+
+  it('preserves explicit/manual, unknown, native, queued, stale and invalid observations', async () => {
+    const f = await working({ taskId: anchor, params });
+    f.advance(60_000);
+    const run = (await f.store.readRun(f.runId))!;
+    const task = (await f.store.readTask(anchor))!.task;
+    const base = {
+      now: new Date(Date.parse(T0) + 60_000).toISOString(),
+      task,
+      run,
+      head: 'b'.repeat(40),
+      eventAt: T0,
+    };
+    const cases = [
+      {
+        ...base,
+        run: {
+          ...run,
+          operatorReviewRequest: {
+            actor: 'jlapenna',
+            label: 'review',
+            deliveryId: 'manual',
+            head: params.reviewHead,
+          },
+        },
+      },
+      {
+        ...base,
+        run: { ...run, params: { ...params, reviewIntent: 'historical' } },
+      },
+      {
+        ...base,
+        run: {
+          ...run,
+          params: { mode: 'review', reviewHead: params.reviewHead },
+        },
+      },
+      { ...base, run: { ...run, task: WORK } },
+      { ...base, run: { ...run, params: { ...params, mode: 'implement' } } },
+      {
+        ...base,
+        run: { ...run, queue: { ...run.queue!, state: 'queued' as const } },
+      },
+      { ...base, run: { ...run, params: { ...params, reviewHead: 'short' } } },
+      { ...base, eventAt: 'invalid' },
+      { ...base, eventAt: new Date(Date.parse(T0) - 1).toISOString() },
+      { ...base, eventAt: new Date(Date.parse(base.now) + 1).toISOString() },
+      { ...base, head: params.reviewHead },
+      { ...base, head: 'short' },
+    ];
+    for (const input of cases) {
+      const result = observeAutomaticReviewHead(input);
+      expect(
+        isRefusal(result) ? result : result.run?.reviewSuperseded,
+      ).toBeUndefined();
+    }
+    expect(
+      observeAutomaticReviewHead({
+        ...base,
+        task: { ...task, activeRunId: 'other' },
+      }),
+    ).toMatchObject({ refused: true, reason: 'stale-lease' });
+    expect(
+      observeAutomaticReviewHead({ ...base, run: { ...run, state: 'lost' } }),
+    ).toMatchObject({ refused: true, reason: 'run-not-live' });
+  });
+
+  it.each(['executor', 'expiry'] as const)(
+    'does not retry an obsolete head after %s loss',
+    async (by) => {
+      const f = await working({ taskId: anchor, params });
+      await f.orchestrator.observeAutomaticReviewHead(
+        f.runId,
+        'b'.repeat(40),
+        T0,
+      );
+      if (by === 'executor') {
+        await f.orchestrator.executorExited(f.runId, {
+          runner: 'runner-1',
+          subject: 'google:executor',
+          claimFingerprint: TOKEN,
+        });
+      } else {
+        f.advance(3 * 60 * 60_000);
+        await f.orchestrator.sweepExpired();
+      }
+      expect((await f.store.readRun(f.runId))?.state).toBe('lost');
+      expect(
+        (await f.store.readTask(anchor))?.task.activeRunId,
+      ).toBeUndefined();
+      expect(await f.store.listRuns(anchor)).toHaveLength(1);
+    },
+  );
 });
 
 describe('replies to a working run', () => {

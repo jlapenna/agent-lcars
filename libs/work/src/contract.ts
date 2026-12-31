@@ -360,6 +360,8 @@ export const maintenanceTickOutputSchema = z.strictObject({
           z.strictObject({
             pipeline: z.enum([...DISPATCH_PIPELINES, 'unknown']),
             oldestQueuedSeconds: z.number().nonnegative(),
+            oldestQueuedReviewSeconds: z.number().nonnegative(),
+            oldestQueuedBackgroundSeconds: z.number().nonnegative(),
             providerWaitRuns: z.number().int().nonnegative(),
             reviewTurnWaitRuns: z.number().int().nonnegative(),
           }),
@@ -737,7 +739,7 @@ export const itemsContract = {
         observedAt: z.iso.datetime(),
         windowSeconds: z.literal(3600),
         complete: z.boolean(),
-        prometheus: z.string().max(65_536),
+        prometheus: z.string(),
       }),
     ),
   outboxList: base
