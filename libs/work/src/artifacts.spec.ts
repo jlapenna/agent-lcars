@@ -153,6 +153,25 @@ describe('artifacts contract', () => {
       ).toBe(false);
     });
 
+    it.each([
+      [' ', false],
+      ['\t\n', false],
+      [' hook:x1c ', true],
+    ])('accepts watch address %j: %s', (watchKey, accepted) => {
+      expect(
+        artifactUpsertInputSchema.safeParse({
+          uri: 'lcars://artifact/outline/doc-1',
+          provider: 'outline',
+          externalId: 'doc-1',
+          title: 'Spec',
+          watchKey,
+          totalFiles: 0,
+          files: [],
+          source: 'cli',
+        }).success,
+      ).toBe(accepted);
+    });
+
     it('strips files and contentSha256 in ArtifactSummary and measures UTF-8 bytes', () => {
       const owner = { kind: 'session' as const, host: 'pike', sessionId: 's1' };
       const uri = 'lcars://artifact/outline/doc-1';

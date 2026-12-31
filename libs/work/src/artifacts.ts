@@ -222,7 +222,13 @@ export const artifactUpsertInputSchema = z
     contentSha256: artifactSha256Schema.optional(),
     remoteRevision: artifactRemoteRevisionSchema.optional(),
     viewerUrl: artifactUrlSchema.optional(),
-    watchKey: z.string().min(1).max(512).optional(),
+    // Stored trimmed, so a blank one would fail the record schema on every read.
+    watchKey: z
+      .string()
+      .min(1)
+      .max(512)
+      .refine((key) => key.trim() !== '', 'A watch address cannot be blank')
+      .optional(),
     totalFiles: z.number().int().nonnegative(),
     files: z.array(artifactFileEntrySchema).max(MAX_ARTIFACT_FILES),
     source: artifactSourceSchema,
