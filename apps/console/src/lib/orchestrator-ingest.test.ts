@@ -1282,7 +1282,7 @@ describe('unified cross-model PR review intake', () => {
         expect(decide(OTHER_REPO, action, author, labels)).toEqual(here);
         expect(here).toMatchObject({
           kind: 'request',
-          params: { mode: 'review' },
+          params: { mode: 'review', reviewIntent: 'automatic-current-head' },
         });
       },
     );

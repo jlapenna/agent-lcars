@@ -539,6 +539,14 @@ export async function handleWebhookDelivery(
     await withdrawFleetApproval(deps, input);
     await recoverStaleApprovalOnDismissal(deps, input);
     let interpreted = interpretDelivery(input);
+    // Do this before synchronize recovery can return task-busy: that claimed
+    // automatic review is exactly the work a newer head makes obsolete.
+    if (
+      interpreted.kind === 'request' &&
+      !isWorkAnchor(interpreted.taskId) &&
+      interpreted.reviewContext?.synchronizeHead !== undefined
+    )
+      await observeNewAutomaticReviewHead(deps, input.payload, interpreted);
     // A `/review` comment's payload names no head and no head repository.
     // Read both, so the run is bound to the head it reviews and a fork's
     // branch is never checked out by an agent.
@@ -613,6 +621,71 @@ export async function handleWebhookDelivery(
   } catch (error) {
     if (error instanceof ProjectionRefreshError) throw error;
     return internalError('webhook delivery', error);
+  }
+}
+
+async function observeNewAutomaticReviewHead(
+  deps: OrchestratorRouteDeps,
+  payload: unknown,
+  interpreted: IngestDecision,
+) {
+  if (isWorkAnchor(interpreted.taskId) || !deps.readPullRequestReviewState)
+    return;
+  const head = interpreted.reviewContext?.synchronizeHead;
+  const event = z
+    .object({ pull_request: z.object({ updated_at: z.iso.datetime() }) })
+    .safeParse(payload);
+  if (!head || !event.success) return;
+  const run = await deps.store.readActiveRun(interpreted.taskId);
+  if (
+    !run ||
+    run.params?.['mode'] !== 'review' ||
+    run.params['reviewIntent'] !== 'automatic-current-head' ||
+    run.queue?.state !== 'claimed' ||
+    run.operatorReviewRequest ||
+    run.params['reviewHead'] === head ||
+    run.reviewSuperseded ||
+    Date.parse(run.createdAt) > Date.parse(event.data.pull_request.updated_at)
+  )
+    return;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const live = await Promise.race([
+      deps.readPullRequestReviewState(interpreted.taskId),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error('Review head observation timed out')),
+          3_500,
+        );
+      }),
+    ]);
+    if (live?.state !== 'OPEN' || live.fork !== false || live.head !== head)
+      return;
+    const result = await deps.orchestrator.observeAutomaticReviewHead(
+      run.runId,
+      head,
+      event.data.pull_request.updated_at,
+    );
+    logger.info('lcars-review-head-observation %j', {
+      outcome:
+        'refused' in result
+          ? 'unchanged'
+          : result.run?.reviewSuperseded
+            ? 'superseded'
+            : 'unchanged',
+      reason: 'confirmed-new-head',
+      runId: run.runId,
+    });
+  } catch {
+    // This is an optimization. An unavailable read leaves exact-head
+    // publication and ordinary settlement/recovery as the safety boundary.
+    logger.warn('lcars-review-head-observation %j', {
+      outcome: 'unknown',
+      reason: 'observation-unavailable',
+      runId: run.runId,
+    });
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
