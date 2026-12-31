@@ -85,18 +85,14 @@ export async function reviewSnapshot(
       (r) => r.id === current?.id && r.state === 'APPROVED',
     ),
     first: history.length === 1,
-    corrected:
-      regressionCoverage.requiresRegression ||
-      history
-        .slice(1)
-        .some(
-          (h) =>
-            h.commit !== head &&
-            h.rows.some((r) => r.status === 'failed') &&
-            reviews.some(
-              (r) => r.id === h.id && r.state === 'CHANGES_REQUESTED',
-            ),
-        ),
+    corrected: history
+      .slice(1)
+      .some(
+        (h) =>
+          h.commit !== head &&
+          h.rows.some((r) => r.status === 'failed') &&
+          reviews.some((r) => r.id === h.id && r.state === 'CHANGES_REQUESTED'),
+      ),
     interventions: reviews.filter(
       (r) => r.state === 'CHANGES_REQUESTED' && r.user?.type === 'User',
     ).length,

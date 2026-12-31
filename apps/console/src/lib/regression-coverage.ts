@@ -78,7 +78,6 @@ export function assessRegressionCoverage(input: {
   checks: Check[];
   current?: { id: number; commit: string; stale: boolean; rows: unknown[] };
 }): {
-  requiresRegression: boolean;
   reason: string;
   receipt?: VerifiedRegressionCoverage;
 } {
@@ -101,7 +100,6 @@ export function assessRegressionCoverage(input: {
       if (row.disposition === 'blocking') corrected.add(row.id);
   }
   const refuse = (reason: string) => ({
-    requiresRegression: corrected.size > 0 || unknownHistory,
     reason,
   });
   if (unknownHistory) return refuse('unknown-finding-history');
@@ -169,7 +167,6 @@ export function assessRegressionCoverage(input: {
       return refuse('unproven-check');
   }
   return {
-    requiresRegression: true,
     reason: 'all-findings-proven',
     receipt: {
       head: input.head,

@@ -122,3 +122,75 @@ it.each([true, false])(
     );
   },
 );
+
+it.each([
+  {
+    name: 'dismissed legacy approval',
+    state: 'DISMISSED',
+    status: 'passed',
+    sameHead: false,
+    corrected: false,
+  },
+  {
+    name: 'same-head failed criterion',
+    state: 'CHANGES_REQUESTED',
+    status: 'failed',
+    sameHead: true,
+    corrected: false,
+  },
+  {
+    name: 'different-head failed criterion',
+    state: 'CHANGES_REQUESTED',
+    status: 'failed',
+    sameHead: false,
+    corrected: true,
+  },
+])(
+  'preserves existing admission for $name with unknown findings',
+  async ({ state, status, sameHead, corrected }) => {
+    const head = 'a'.repeat(40);
+    const receipt = (status: string) =>
+      '```lcars-acceptance\n' +
+      JSON.stringify([
+        {
+          id: 'owner-fence',
+          scope: 'source',
+          criterion: 'Only the active owner writes',
+          status,
+          evidence: 'Inspected source',
+        },
+      ]) +
+      '\n```\n<!-- attempt-claim:review -->';
+    client.rest.pulls.listReviews.mockResolvedValue({
+      data: [
+        {
+          id: 1,
+          state,
+          commit_id: sameHead ? head : 'b'.repeat(40),
+          user: { login: 'agent-lcars-reviewer[bot]', type: 'Bot' },
+          body: receipt(status),
+        },
+        {
+          id: 2,
+          state: 'APPROVED',
+          commit_id: head,
+          user: { login: 'agent-lcars-reviewer[bot]', type: 'Bot' },
+          body: receipt('passed'),
+        },
+      ],
+    });
+    client.rest.pulls.get.mockResolvedValue({ data: { head: { sha: head } } });
+    client.rest.checks.listForRef.mockResolvedValue({
+      data: { total_count: 0, check_runs: [] },
+    });
+    const snapshot = await reviewSnapshot(
+      'example/project',
+      7,
+      Date.now() + 30_000,
+    );
+    expect(snapshot.approved).toBe(true);
+    expect(snapshot.corrected).toBe(corrected);
+    expect(snapshot.regressionCoverage.receipt).toBeUndefined();
+    expect(snapshot.regressionCoverage.reason).toBe('unknown-finding-history');
+  },
+);

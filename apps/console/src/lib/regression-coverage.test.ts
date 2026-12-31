@@ -75,7 +75,6 @@ function fixture() {
 describe('regression coverage preflight', () => {
   it('uses explicit semantic evidence only from the current trusted review and successful exact-head check', () => {
     expect(assessRegressionCoverage(fixture())).toEqual({
-      requiresRegression: true,
       reason: 'all-findings-proven',
       receipt: {
         head,
@@ -187,22 +186,19 @@ describe('regression coverage preflight', () => {
       block('lcars-coverage', manifest) +
       '\n<!-- attempt-claim:current -->';
     expect(assessRegressionCoverage(data)).toMatchObject({
-      requiresRegression: true,
       reason: 'incomplete-finding-coverage',
     });
     expect(assessRegressionCoverage(data).receipt).toBeUndefined();
   });
-  it('requests ordinary investigation for unknown dismissed blocker history even without parsed IDs', () => {
+  it('refuses coverage for unknown dismissed history without creating admission eligibility', () => {
     const data = fixture();
     data.reviews[0]!.state = 'DISMISSED';
     data.reviews[0]!.body = 'Earlier blocker\n<!-- attempt-claim:older -->';
     expect(assessRegressionCoverage(data)).toEqual({
-      requiresRegression: true,
       reason: 'unknown-finding-history',
     });
     data.reviews[0]!.commit_id = head;
     expect(assessRegressionCoverage(data)).toEqual({
-      requiresRegression: true,
       reason: 'unknown-finding-history',
     });
   });

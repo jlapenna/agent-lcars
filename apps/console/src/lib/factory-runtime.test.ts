@@ -119,7 +119,6 @@ it('records verified existing regression coverage without a Work admission or bu
   const snapshot = await data.review();
   snapshot.history[0].rows = [{ status: 'passed' }];
   snapshot.regressionCoverage = {
-    requiresRegression: true,
     reason: 'all-findings-proven',
     receipt: {
       head: row.head,
@@ -147,7 +146,6 @@ it('invalidates stale coverage and falls back to one ordinary regression admissi
   const { row, tick, store } = setup();
   const snapshot = await data.review();
   snapshot.regressionCoverage = {
-    requiresRegression: true,
     reason: 'all-findings-proven',
     receipt: {
       head: row.head,
@@ -173,7 +171,6 @@ it('leaves an existing regression run in place when coverage becomes available',
   const existing = row.regression;
   const snapshot = await data.review();
   snapshot.regressionCoverage = {
-    requiresRegression: true,
     reason: 'all-findings-proven',
     receipt: {
       head: row.head,
