@@ -137,7 +137,7 @@ export async function loadPerformance(now: number) {
   );
   const archive = await getSessionArchive(
     { days: 14 },
-    { includeSpend: true, observedAt: sample.until },
+    { includeSpend: true },
   ).catch(() => undefined);
   const trajectories = await loadExecutionTrajectories({
     from: sample.from,
@@ -468,9 +468,11 @@ export async function performanceView() {
     ...(costIncomplete ? ['Cost data is incomplete.'] : []),
     ...(!data.trajectories
       ? ['Execution trajectories could not be read.']
-      : !data.trajectories.sessions.complete
-        ? ['Execution session joins are incomplete.']
-        : []),
+      : !data.trajectories.sessions.available
+        ? ['Execution session telemetry unavailable.']
+        : !data.trajectories.sessions.complete
+          ? ['Execution session joins are incomplete.']
+          : []),
   ]);
 }
 

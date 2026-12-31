@@ -93,3 +93,52 @@ it('keeps a failed trajectory read unavailable even when there are no Factory re
   });
   expect(view.data.trajectories).toBeUndefined();
 });
+
+it('preserves known live-session rows and spend newer than the admission request clock', async () => {
+  const now = Date.now();
+  reads.period.mockResolvedValue({
+    from: new Date(now - 14 * 86400000).toISOString(),
+    until: new Date(now).toISOString(),
+    rows: [
+      {
+        kind: 'delivery',
+        repo: 'owner/project',
+        number: 1,
+        head: 'a'.repeat(40),
+        at: new Date(now - 1000).toISOString(),
+        state: 'verified',
+        total: 1,
+        passed: 1,
+      },
+    ],
+  });
+  const row = {
+    sessionId: 'live',
+    runId: 'run',
+    lastActivityAt: new Date(now + 1000).toISOString(),
+  };
+  const price = {
+    key: 'owner/project#1',
+    url: 'https://github.com/owner/project/pull/1',
+    status: 'merged',
+    unpricedShares: 0,
+    sessions: 1,
+    estimatedCostUsd: 0,
+    reportedCostUsd: 4.5,
+  };
+  reads.archive.mockImplementation(async (_query, options) => ({
+    rows: options?.observedAt ? [] : [row],
+    warnings: [],
+    spend: { deliverables: options?.observedAt ? [] : [price] },
+  }));
+  reads.trajectories.mockImplementation(async ({ archive }) => ({
+    sessions: { available: true, complete: true, joined: archive.rows.length },
+  }));
+  const result = await loadPerformance(now);
+  expect(result?.trajectories?.sessions.joined).toBe(1);
+  expect(result?.current.cost).toBe(4.5);
+  expect(reads.archive).toHaveBeenCalledWith(
+    { days: 14 },
+    { includeSpend: true },
+  );
+});

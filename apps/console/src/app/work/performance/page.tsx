@@ -242,17 +242,21 @@ async function Performance() {
                   {t.exactHeadAttempts} of {t.attempts} attempts have exact
                   PR-head attribution. {t.missingTasks} task joins unavailable.
                 </Text>
-                <Text size="sm">
-                  {t.sessions.complete
-                    ? 'Session read complete'
-                    : 'Session joins incomplete'}{' '}
-                  · {t.sessions.joined} joined sessions · {t.sessions.children}{' '}
-                  children · {t.sessions.missingParents} missing parents ·{' '}
-                  {t.sessions.missingRunId} without run identity ·{' '}
-                  {t.sessions.outsideCohort} outside this admission cohort.{' '}
-                  {t.sessions.attemptsWithoutSessions} attempts have no observed
-                  session.
-                </Text>
+                {t.sessions.available ? (
+                  <Text size="sm">
+                    {t.sessions.complete
+                      ? 'Session read complete'
+                      : 'Session joins incomplete'}{' '}
+                    · {t.sessions.joined} joined sessions ·{' '}
+                    {t.sessions.children} children · {t.sessions.missingParents}{' '}
+                    missing parents · {t.sessions.missingRunId} without run
+                    identity · {t.sessions.outsideCohort} outside this admission
+                    cohort. {t.sessions.attemptsWithoutSessions} attempts have
+                    no observed session.
+                  </Text>
+                ) : (
+                  <Text size="sm">Session telemetry unavailable.</Text>
+                )}
                 <Text size="sm">
                   Executor exit observed after provider start for{' '}
                   {t.executionExitObserved} of {t.terminalAttempts} terminal
@@ -275,8 +279,10 @@ async function Performance() {
                       {row.runId}
                     </Link>
                     <Text size="sm">
-                      {row.role} · {row.outcome} · {row.sessions.length}{' '}
-                      sessions
+                      {row.role} · {row.outcome} ·{' '}
+                      {row.sessions === undefined
+                        ? 'sessions unavailable'
+                        : `${row.sessions.length} sessions`}
                     </Text>
                     {row.pr && (
                       <a

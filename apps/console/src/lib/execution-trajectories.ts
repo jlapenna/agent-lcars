@@ -81,10 +81,10 @@ export function executionTrajectories(input: {
         b.runId.localeCompare(a.runId),
     );
   const cohort = new Set(runs.map((run) => run.runId));
+  const sessionsAvailable =
+    input.archive !== undefined && input.archive.available !== false;
   const sessionComplete =
-    input.archive !== undefined &&
-    input.archive.available !== false &&
-    input.archive.warnings.length === 0;
+    sessionsAvailable && input.archive?.warnings.length === 0;
   const runnerSessions = (input.archive?.rows ?? []).filter(
     (row) => row.source === 'issue-agent',
   );
@@ -166,19 +166,23 @@ export function executionTrajectories(input: {
         },
       }),
       taskKnown: task !== undefined,
-      sessions: observed.map((session) => ({
-        id: session.sessionId,
-        ...(session.parentSessionId && {
-          parentId: session.parentSessionId,
-          parentInRun: own.has(session.parentSessionId),
-        }),
-        agent: session.agent,
-        ...(session.model && { model: session.model }),
-        ...(session.resolvedModel && { resolvedModel: session.resolvedModel }),
-      })),
+      ...(sessionsAvailable && {
+        sessions: observed.map((session) => ({
+          id: session.sessionId,
+          ...(session.parentSessionId && {
+            parentId: session.parentSessionId,
+            parentInRun: own.has(session.parentSessionId),
+          }),
+          agent: session.agent,
+          ...(session.model && { model: session.model }),
+          ...(session.resolvedModel && {
+            resolvedModel: session.resolvedModel,
+          }),
+        })),
+      }),
     };
   });
-  const joined = rows.flatMap((row) => row.sessions);
+  const joined = rows.flatMap((row) => row.sessions ?? []);
   return {
     from: input.from,
     until: input.until,
@@ -195,19 +199,23 @@ export function executionTrajectories(input: {
       (row) => !['pending', 'running'].includes(row.state),
     ).length,
     sessions: {
+      available: sessionsAvailable,
       complete: sessionComplete,
-      observed: runnerSessions.length,
-      joined: joined.length,
-      children: joined.filter((session) => session.parentId).length,
-      missingParents: joined.filter(
-        (session) => session.parentId && !session.parentInRun,
-      ).length,
-      missingRunId: runnerSessions.filter((session) => !session.runId).length,
-      outsideCohort: runnerSessions.filter(
-        (session) => session.runId && !cohort.has(session.runId),
-      ).length,
-      attemptsWithoutSessions: rows.filter((row) => row.sessions.length === 0)
-        .length,
+      ...(sessionsAvailable && {
+        observed: runnerSessions.length,
+        joined: joined.length,
+        children: joined.filter((session) => session.parentId).length,
+        missingParents: joined.filter(
+          (session) => session.parentId && !session.parentInRun,
+        ).length,
+        missingRunId: runnerSessions.filter((session) => !session.runId).length,
+        outsideCohort: runnerSessions.filter(
+          (session) => session.runId && !cohort.has(session.runId),
+        ).length,
+        attemptsWithoutSessions: rows.filter(
+          (row) => row.sessions?.length === 0,
+        ).length,
+      }),
     },
     // Existing archive-ledger coverage, including CLI and carry-over sessions;
     // cumulative prices are never assigned to a run by this projection.

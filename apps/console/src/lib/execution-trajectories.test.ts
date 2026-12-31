@@ -125,7 +125,7 @@ it('counts all attempts before clipping details and keeps unknown session eviden
     attempts: 501,
     listed: 100,
     roles: { review: 501 },
-    sessions: { complete: false, attemptsWithoutSessions: 501 },
+    sessions: { available: false, complete: false },
   });
   expect(result.rows).toHaveLength(100);
 });
@@ -301,4 +301,29 @@ it('does not infer no prior execution after release erases claim/start bookkeepi
   expect(project({ runs: [decidedRun(canceled)] }).rows[0]?.outcome).toBe(
     'canceled-start-unknown',
   );
+});
+
+it.each([
+  undefined,
+  { ...archive([]), available: false, warnings: ['failed'] },
+])(
+  'omits aggregate and per-attempt session counts when unavailable',
+  (archive) => {
+    const result = project({ archive });
+    expect(result.sessions).toEqual({ available: false, complete: false });
+    expect(result.rows[0]).not.toHaveProperty('sessions');
+    expect(result.attempts).toBe(1);
+  },
+);
+
+it('keeps observed counts for a partial archive distinct from an unavailable read', () => {
+  const result = project({
+    archive: { ...archive([session('root')]), warnings: ['partial'] },
+  });
+  expect(result.sessions).toMatchObject({
+    available: true,
+    complete: false,
+    joined: 1,
+  });
+  expect(result.rows[0]?.sessions).toHaveLength(1);
 });
