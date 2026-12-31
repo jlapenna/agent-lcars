@@ -3135,6 +3135,72 @@ describe('evidence', () => {
     expect(r.status).toBe(401);
     expect(await evidenceOf()).toBeUndefined();
   });
+
+  it('queues an automatic retry and clears Codex cleanup when a claimed worker fails before provider start (#4675)', async () => {
+    const { store, orchestrator, now } = fixture();
+    const workId = wid('work-codex-setup-128');
+    const r1Id = await seedQueuedRun(store, orchestrator, {
+      workId,
+      pipeline: 'codex',
+      priority: 'background',
+      now: NOW,
+    });
+    const token1 = mintRunToken();
+    await store.claimQueuedRun({
+      pipelines: ['codex'],
+      now: NOW,
+      claimedBy: 'runner-1',
+      claimedBySubject: 'google:autoscaler@example.iam.gserviceaccount.com',
+      tokenHash: hashRunToken(token1),
+    });
+    const drain = () =>
+      drainOutbox({
+        store,
+        orchestrator,
+        tokens: context.tokens,
+        now: () => now().toISOString(),
+      });
+    const ctx: RunsContext = {
+      store,
+      orchestrator,
+      now,
+      ...context,
+      drain,
+      bearerToken: token1,
+    };
+    expect(
+      (await call(ctx, 'POST', runPath(r1Id, '/heartbeat'), {})).status,
+    ).toBe(200);
+    const completed = await call(ctx, 'POST', runPath(r1Id, '/complete'), {
+      outcome: 'runner-failed',
+      outcomeReference: null,
+      message:
+        'Runner setup or finalization failed (exit 128). Inspect the retained runner diagnostics.',
+    });
+    expect(completed).toEqual({
+      status: 200,
+      json: { runId: r1Id, state: 'finished' },
+    });
+    const r1 = await store.readRun(r1Id);
+    expect(r1?.credentialOperation).toBeUndefined();
+    const r2Id = `work:${workId}/r2`;
+    const r2 = await store.readRun(r2Id);
+    expect(r2).toMatchObject({
+      runId: r2Id,
+      state: 'running',
+      requestSource: 'auto-retry',
+      requestId: `retry:${r1Id}`,
+      pipeline: 'codex',
+      priority: 'background',
+      queue: { state: 'queued' },
+    });
+    // r2 is immediately claimable once r1's claim retires on executor exit.
+    await orchestrator.executorExited(r1Id, {
+      subject: 'google:autoscaler@example.iam.gserviceaccount.com',
+      runner: 'runner-1',
+      claimFingerprint: hashRunToken(token1),
+    });
+  });
 });
 
 describe('emergency code review stop', () => {

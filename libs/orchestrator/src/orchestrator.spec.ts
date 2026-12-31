@@ -550,6 +550,167 @@ describe('auto-retry on loss', () => {
     expect(await store.listRuns(TASK)).toHaveLength(3);
   });
 
+  it('automatically retries a claimed pre-provider runner-failed run up to maxAutoRetries and keeps item state running until exhausted', async () => {
+    const { clock, store, orchestrator } = fixture();
+    const workTask = { workId: '01MB3CAKE8FJ0YMRWG4AQECKXQ' };
+    const admitted = await orchestrator.request({
+      taskId: workTask,
+      requestId: 'regression-8026',
+      pipeline: 'codex',
+      priority: 'background',
+      params: { mode: 'implement' },
+      work: {
+        origin: {
+          principal: 'svc:job-scheduler',
+          channel: 'cron',
+          internal: 'regression',
+        },
+        spec: {
+          title: 'Capture regression case for PR #8026',
+          description: 'Verify regression coverage',
+          pipeline: 'codex',
+          priority: 'background',
+          target: { repo: 'supersprinklesracing/sprinkles' },
+        },
+      },
+    });
+    if (isRefusal(admitted)) throw new Error(admitted.reason);
+    const r1 = decidedRun(admitted);
+
+    const claimAndFailBootstrap = async (runId: string, idx: number) => {
+      await orchestrator.confirmDispatch(runId);
+      await store.enqueueRun({ runId, now: clock.now() });
+      const tokenHash = `hash-${idx}`;
+      const claimed = await store.claimQueuedRun({
+        pipelines: ['codex'],
+        now: clock.now(),
+        claimedBy: `runner-${idx}`,
+        claimedBySubject: 'google:executor@example.iam.gserviceaccount.com',
+        tokenHash,
+      });
+      expect(claimed?.runId).toBe(runId);
+      await orchestrator.renew(runId, tokenHash);
+      const outcome = await orchestrator.report(
+        runId,
+        {
+          ok: false,
+          summary: 'runner-failed',
+          message:
+            'Runner setup or finalization failed (exit 128). Inspect the retained runner diagnostics.',
+        },
+        tokenHash,
+      );
+      if (isRefusal(outcome)) throw new Error(outcome.reason);
+      return outcome;
+    };
+
+    // r1 fails during git clone before providerProcessStartedAt: auto-retries as r2.
+    const out1 = await claimAndFailBootstrap(r1.runId, 1);
+    const r2 = out1.additionalRuns?.[0];
+    if (r2 === undefined) throw new Error('expected r2 auto-retry');
+    expect(r2).toMatchObject({
+      runId: 'work:01MB3CAKE8FJ0YMRWG4AQECKXQ/r2',
+      requestId: `retry:${r1.runId}`,
+      requestSource: 'auto-retry',
+      pipeline: 'codex',
+      priority: 'background',
+      params: { mode: 'implement' },
+    });
+    expect((await store.readTask(workTask))?.derived?.state).toBe('running');
+    expect((await store.readTask(workTask))?.task.consecutiveLost).toBe(1);
+
+    // r2 also fails before provider startup: auto-retries as r3.
+    clock.advanceMinutes(1);
+    const out2 = await claimAndFailBootstrap(r2.runId, 2);
+    const r3 = out2.additionalRuns?.[0];
+    if (r3 === undefined) throw new Error('expected r3 auto-retry');
+    expect(r3.runId).toBe('work:01MB3CAKE8FJ0YMRWG4AQECKXQ/r3');
+    expect((await store.readTask(workTask))?.derived?.state).toBe('running');
+    expect((await store.readTask(workTask))?.task.consecutiveLost).toBe(2);
+
+    // r3 exhausts MAX_AUTO_RETRIES (2): no r4 is minted and item settles failed.
+    clock.advanceMinutes(1);
+    const out3 = await claimAndFailBootstrap(r3.runId, 3);
+    expect(out3.additionalRuns ?? []).toEqual([]);
+    const finalTask = await store.readTask(workTask);
+    expect(finalTask?.task.activeRunId).toBeUndefined();
+    expect(finalTask?.task.consecutiveLost).toBe(3);
+    expect(finalTask?.derived?.state).toBe('failed');
+  });
+
+  it('does not auto-retry runner-failed after providerProcessStartedAt, on session-restore failure, on missing review head, or when maxAttempts is 1', async () => {
+    const cases: readonly {
+      name: string;
+      startProvider?: boolean;
+      failRestore?: boolean;
+      missingReviewHead?: boolean;
+      maxAttempts?: string;
+    }[] = [
+      { name: 'post-provider', startProvider: true },
+      { name: 'session-restore-failed', failRestore: true },
+      { name: 'missing-review-head', missingReviewHead: true },
+      { name: 'max-attempts-1', maxAttempts: '1' },
+    ];
+
+    for (const [index, c] of cases.entries()) {
+      const { clock, store, orchestrator } = fixture();
+      const taskId = c.missingReviewHead
+        ? { repo: 'octo/example', issue: 90 + index }
+        : { workId: `01MB3CAKE8FJ0YMRWG4AQECK0${index}` };
+      const params: Record<string, string> = {
+        mode: c.missingReviewHead ? 'review' : 'implement',
+        ...(c.failRestore
+          ? {
+              resumeSessionId: 'sess_1',
+              resumeTranscriptGcsUri: 'gs://bucket/1',
+            }
+          : {}),
+        ...(c.missingReviewHead ? { reviewHead: 'a'.repeat(40) } : {}),
+        ...(c.maxAttempts ? { maxAttempts: c.maxAttempts } : {}),
+      };
+      const admitted = await orchestrator.request({
+        taskId,
+        requestId: `case-${c.name}`,
+        pipeline: 'claude',
+        params,
+        work: { title: c.name },
+      });
+      if (isRefusal(admitted)) throw new Error(admitted.reason);
+      const r1 = decidedRun(admitted);
+      await orchestrator.confirmDispatch(r1.runId);
+      await store.enqueueRun({ runId: r1.runId, now: clock.now() });
+      const tokenHash = `hash-${c.name}`;
+      await store.claimQueuedRun({
+        pipelines: ['claude'],
+        now: clock.now(),
+        claimedBy: 'runner-1',
+        claimedBySubject: 'google:executor@example.iam.gserviceaccount.com',
+        tokenHash,
+      });
+      await orchestrator.renew(
+        r1.runId,
+        tokenHash,
+        c.startProvider === true ? true : undefined,
+        undefined,
+        c.failRestore === true ? 'failed' : undefined,
+      );
+      const reported = await orchestrator.report(
+        r1.runId,
+        {
+          ok: false,
+          summary: 'runner-failed',
+          message: c.missingReviewHead
+            ? `Could not fetch the review head ${'a'.repeat(40)} (force-pushed away?); LCARS recovers the current head's review.`
+            : 'Runner setup or finalization failed (exit 1).',
+        },
+        tokenHash,
+      );
+      if (isRefusal(reported)) throw new Error(reported.reason);
+      expect(reported.additionalRuns ?? []).toEqual([]);
+      expect((await store.readTask(taskId))?.task.activeRunId).toBeUndefined();
+    }
+  });
+
   it('resets the budget once a retried run finishes, so a later loss retries again', async () => {
     const { clock, orchestrator } = fixture();
     await started(orchestrator);

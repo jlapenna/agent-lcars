@@ -889,6 +889,7 @@ async function handleReportOutcome(
       native,
       result,
       fallbackSuccessor,
+      latestSubsequentRun,
     );
     return;
   }
@@ -1017,6 +1018,7 @@ async function deliverNativeOutcome(
   { workId, task }: { workId: string; task: Task },
   result: DrainOutboxResult,
   fallbackSuccessor?: Run,
+  latestSubsequentRun?: Run,
 ): Promise<void> {
   const finalDelivery = entry.entryId === `delivery-outcome/${run.runId}`;
   const completedBinding = finalDelivery
@@ -1118,11 +1120,16 @@ async function deliverNativeOutcome(
         }),
   };
 
+  const autoRetrySuccessor =
+    latestSubsequentRun?.requestSource === 'auto-retry' &&
+    latestSubsequentRun.requestId === `retry:${run.runId}`
+      ? latestSubsequentRun
+      : undefined;
   const deliver = deps.deliverOutcomeWebhook ?? deliverOutcomeWebhookDefault;
   try {
     if (origin.channel === 'linear') {
       await deliverLinearOutcome(payload, deps.fetchImpl);
-      if (!fallbackSuccessor) {
+      if (!fallbackSuccessor && !autoRetrySuccessor) {
         const status = finalDelivery
           ? 'completed'
           : payload.parked
@@ -1544,6 +1551,14 @@ export function outcomeCommentBody(
       } else if (fallbackSuccessor !== undefined) {
         lines.push(
           `A fresh fallback attempt ${fallbackSuccessor.runId} on ${fallbackSuccessor.pipeline} was created after this ${FALLBACK_TRIGGER_TEXT[fallbackSuccessor.providerFallback?.trigger?.reason ?? 'provider-limit']}. Original intent: ${fallbackSuccessor.providerFallback?.originalRunId}.`,
+        );
+      } else if (
+        run.result?.ok === false &&
+        latestSubsequentRun?.requestSource === 'auto-retry' &&
+        latestSubsequentRun.requestId === `retry:${run.runId}`
+      ) {
+        lines.push(
+          `Retrying automatically as run ${latestSubsequentRun.runId} on ${latestSubsequentRun.pipeline}; no re-request is needed.`,
         );
       } else if (
         run.result?.ok === false &&
