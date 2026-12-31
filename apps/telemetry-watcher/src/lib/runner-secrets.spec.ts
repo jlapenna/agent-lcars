@@ -95,8 +95,8 @@ describe('loadRunnerSecrets', () => {
       expect(delivered(value)).toContain(secret);
     });
 
-    it.each(['dG9rZW4tdmFsdWU=', 'one line # with "anything"'])(
-      'takes the one-line value %s whole',
+    it.each(['dG9rZW4tdmFsdWU=', 'sk-a_plain/token.1'])(
+      'takes the plain token %s whole',
       (value) => {
         expect(delivered(value)).toEqual([value]);
       },
@@ -129,6 +129,11 @@ describe('loadRunnerSecrets', () => {
       '# PASSWORD=old-secret\nPASSWORD=long-secret',
       '[drive]\ntype = drive\ntoken = {"refresh_token":"example-refresh-token"}',
       'some words\nlong-secret',
+      '//registry.example/:_authToken=long-secret',
+      'machine host login someone password long-secret',
+      '"long-secret"',
+      '[box-secret]',
+      '# long-secret',
       '{"cut":"off-secret"\n}}',
       'postgres://someone:s3cr3t@database/name',
       '{"url":"https://someone:s3cr3t@host.example"}',

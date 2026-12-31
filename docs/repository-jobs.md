@@ -539,8 +539,8 @@ included, and hands them to the shared finalize pass
 credentials, the job's own delivered secrets included. It uses the values the
 job started with, so a rotated or deleted credential file changes nothing.
 Each part of a job's own secret must be removable by itself, so the archive
-supports one-line values, JSON, PEM keys and plain rclone or dotenv files. A
-job with a secret in any other form (a comment, an inner quote or JSON on a
+supports plain tokens, JSON, PEM keys and plain rclone or dotenv files. A
+job with a secret in any other form (a space, a comment, an inner quote or JSON on a
 line, a password in a URL), or with a part shorter than eight characters,
 archives no transcript. Only the fields `type`, `provider` and `region` may be
 shorter.

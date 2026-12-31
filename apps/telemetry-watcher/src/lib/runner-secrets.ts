@@ -109,11 +109,12 @@ function textFields(lines: string[]): [string, string][] {
     if (!/^[\w./+@~%=-]*$/u.test(path)) throw new Error(UNSUPPORTED);
     fields.push([field[1] ?? '', value]);
   }
+  if (fields.length === 0) throw new Error(UNSUPPORTED);
   return fields;
 }
 
 /** A value known to be a secret: whole, and each part a tool could print
- * alone. It must be a one-line value, JSON, a PEM key or a plain rclone or
+ * alone. It must be one plain token, JSON, a PEM key or a plain rclone or
  * dotenv file. Throws for any other form and for a part too short to replace
  * safely, such as a six-digit PIN: the caller must then archive nothing. */
 function deliveredSecrets(value: string): string[] {
@@ -130,13 +131,8 @@ function deliveredSecrets(value: string): string[] {
   const json = jsonFields(whole);
   const pem = json ? undefined : pemLines(lines);
   if (pem) return [value, ...pem];
-  // A lone token can end in base64 padding, or hold no `=` or `:` at all.
-  if (
-    !json &&
-    lines.length === 1 &&
-    !/^(?:export\s+)?[\w.-]+\s*[=:]\s*[^=\s]/u.test(whole)
-  )
-    return [value];
+  // One token without any structure, base64 padding aside.
+  if (/^[\w./+@~%-]+={0,2}$/u.test(whole)) return [value];
   const fields = json ?? textFields(lines);
   return [
     value,
