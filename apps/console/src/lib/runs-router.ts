@@ -93,6 +93,7 @@ import {
   DeliveryReadUnavailable,
   readyDeliveryBinding,
   ReadyDeliveryRefusal,
+  unchangedDeliveryBinding,
   UnqualifiedDeliveryError,
 } from './ready-delivery';
 import {
@@ -121,7 +122,7 @@ import {
   verifyReviewCompletion,
 } from './review-completion';
 import { readEffectiveReviewPolicy } from './review-policy';
-import { toClawRunResult, toRunResult } from './run-result';
+import { endsWithPark, toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
@@ -221,6 +222,7 @@ export interface RunsContext {
   agents?: AgentStore;
   agentProfiles?: () => AgentProfile[];
   loadReadyDeliveryBinding?: typeof readyDeliveryBinding;
+  loadUnchangedDeliveryBinding?: typeof unchangedDeliveryBinding;
   /** Exact lifecycle read before exposing a claimed GitHub implementation
    * run to a worker. Undefined is allowed for isolated callers/tests. */
   loadIssueLifecycle?: (
@@ -2225,18 +2227,55 @@ export const runsRouter = os.router({
       (task !== undefined &&
         deliveryWaiting(task) &&
         task.delivery?.runId !== run.runId);
+    let delivery: DeliveryBinding | undefined;
     if (
       deliveryCorrection &&
+      result.ok &&
+      result.summary === 'no-op' &&
+      task?.delivery !== undefined
+    ) {
+      try {
+        delivery = await (
+          context.loadUnchangedDeliveryBinding ?? unchangedDeliveryBinding
+        )(
+          { tokens: context.tokens },
+          { run, binding: task.delivery, now: context.now().toISOString() },
+        );
+      } catch (error) {
+        if (error instanceof DeliveryReadUnavailable)
+          throw new ORPCError('SERVICE_UNAVAILABLE', {
+            message: 'Delivery evidence temporarily unavailable',
+          });
+        logger.warn(
+          'agent-lcars: could not verify the no-op delivery correction %s:',
+          run.runId,
+          error,
+        );
+      }
+      if (delivery !== undefined)
+        result = {
+          ...result,
+          ref: `https://github.com/${delivery.repo}/pull/${delivery.number}`,
+        };
+    }
+    if (
+      deliveryCorrection &&
+      delivery === undefined &&
       result.ok &&
       result.summary !== 'park' &&
       (!['pull-request', 'merged-deliverable'].includes(result.summary ?? '') ||
         !/\/pull\/\d+$/u.test(result.ref ?? ''))
-    )
+    ) {
+      logger.warn(
+        'agent-lcars: refused %s from delivery correction %s: its PR still needs a correction',
+        result.summary,
+        run.runId,
+      );
       throw new ORPCError('CONFLICT', {
         message:
-          'A delivery correction must publish its freshly marked PR or explicitly park',
+          'A delivery correction must publish its freshly marked PR, explicitly park, or report no-op once its PR needs no change',
       });
-    let delivery: DeliveryBinding | undefined;
+    }
     let deliveryRefused = false;
     const reference = result.ref?.match(/\/pull\/(\d+)$/u);
     const samePullRequestAnchor =
@@ -2246,6 +2285,7 @@ export const runsRouter = os.router({
       run.task.issue === Number(reference[1]);
     if (
       result.ok &&
+      delivery === undefined &&
       reference !== undefined &&
       reference !== null &&
       !samePullRequestAnchor &&
@@ -2270,7 +2310,14 @@ export const runsRouter = os.router({
           },
         );
       } catch (error) {
-        if (error instanceof ReadyDeliveryRefusal) {
+        if (
+          error instanceof ReadyDeliveryRefusal &&
+          error.reason === 'draft-hold' &&
+          endsWithPark(result.message)
+        ) {
+          // The worker left the draft for someone to release, and said so.
+          result = { ...result, summary: 'park' };
+        } else if (error instanceof ReadyDeliveryRefusal) {
           // Settle through the same authenticated report transaction. The
           // rejected artifact never establishes delivery ownership, and only
           // this attempt's verified PR is retained for diagnosis.

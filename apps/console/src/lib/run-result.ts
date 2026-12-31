@@ -58,6 +58,18 @@ function artifactUrl(
     : undefined;
 }
 
+/** Whether a worker's final message ends with the protocol's
+ * `PARK <blocker and resume trigger>` paragraph. */
+export function endsWithPark(message: string | undefined): boolean {
+  return /^PARK\s+\S/u.test(
+    message
+      ?.trim()
+      .split(/\n\s*\n/u)
+      .at(-1)
+      ?.trim() ?? '',
+  );
+}
+
 /** Converts the QueueExecutor's Work API completion report into the run
  * result, carrying the whole message (never truncated) for storage. The `runs-router` contract test exercises the public
  * `/runs/{runId}/complete` boundary, including its result and item state. */

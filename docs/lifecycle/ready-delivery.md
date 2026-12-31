@@ -39,6 +39,27 @@ Temporary provider fallback still requires its existing current source grant
 and repository policy. Credential debt and physically retained
 claims remain owned by the existing queue/capacity barriers.
 
+A correction that finds nothing left to fix reports `no-op`. The PR often
+merges, or another run fixes it, while the correction waits in the queue. The
+server reads the bound PR again before it accepts that answer. If the PR merged,
+the delivery completes with its merge commit. If it is open and needs no
+correction, the correction run takes over the binding and the monitor keeps
+watching; `claimRunId` keeps naming the run whose attempt marker the PR carries.
+If the PR still needs a correction, or was closed without merging, the `no-op`
+is refused.
+
+A merge into the repository's default branch needs no protection read: GitHub
+already applied whatever protection the branch has. An open PR whose target has
+no ruleset requiring both a pull request and status checks (classic branch
+protection counts as none) settles as a delivered PR without a binding, because
+the monitor cannot tell which checks it needs. An unreadable policy is still
+refused.
+
+A draft PR is refused as `draft-hold`, because nothing will ever merge it. When
+the worker's final message ends with a `PARK` line, the draft is deliberate
+(for example, the task said to leave it for the maintainer) and the run settles
+as a park that links the PR.
+
 An auto-merge arm alone is not landing; the merged PR and its merge commit are.
 
 A delivery binding has two states: waiting until the PR merges, then complete.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { toClawRunResult, toRunResult } from './run-result';
+import { endsWithPark, toClawRunResult, toRunResult } from './run-result';
 
 describe('toRunResult', () => {
   it.each([
@@ -354,4 +354,14 @@ describe('toClawRunResult', () => {
     const report = 'x'.repeat(200_000);
     expect(toClawRunResult('report', report).message).toBe(report);
   });
+});
+
+it.each([
+  ['Done.\n\nPARK Release hold. Resume when approved.', true],
+  ['PARK Release hold', true],
+  ['PARK Hold cleared earlier.\n\nPR is ready.', false],
+  ['The PR is a draft.', false],
+  [undefined, false],
+])('reads a closing PARK paragraph from %j', (message, parked) => {
+  expect(endsWithPark(message)).toBe(parked);
 });
