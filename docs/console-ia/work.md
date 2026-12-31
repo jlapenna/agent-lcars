@@ -15,7 +15,8 @@ or retry. Only a parked GitHub run prompts a question read in Inbox. A failure
 diagnosis can point to an older run. Show loading, then on
 failure show “Couldn’t load the question” and “Reload question”. Reload only
 reads the interaction. Keep an existing form draft across a failed refresh
-with submission disabled until recovery. A successful read restores the
+with submission disabled until recovery. Rereading the same round likewise
+keeps an open reply dialog, its text and its focus. A successful read restores the
 current form or, when no unanswered form remains, the usual actions. Never
 carry a form draft to a different item, round or request.
 
