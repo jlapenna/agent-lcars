@@ -734,7 +734,7 @@ if (process.argv[2] === 'run') {
     );
     const execute = gooseExecutor({
       executable,
-      assertAllocation: async () => {},
+      assertAllocation: async () => true,
       environment: { HOME: directory, GOOSE_PATH_ROOT: directory },
       workingDirectory: directory,
     });
