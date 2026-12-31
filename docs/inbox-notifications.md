@@ -84,7 +84,8 @@ notification title is the item title (falling back to `Agent LCARS`) and the
 body is the structured `Human ask:` (with any `Approve:` or `Options:` choices),
 falling back to a bounded excerpt of a parked native handoff or a generic
 prompt when no decision text is available. A blocked local session's title is
-the title it declared (`lcars session title`). When it declared none, the
+the title it declared (`lcars session title`, or a rename in Claude Code or
+Pi). When it declared none, the
 title is `<repository> session on <host>`, or `Session on <host>` when its
 repository is unknown: a title its harness inferred or generated comes from
 the conversation (Codex uses the first user message), and a branch name can

@@ -508,8 +508,10 @@ a session or database cannot be read, or 2 for a usage error. See
 
 Every tracked session gets a title, chosen by rank: `declared` >
 `generated` > `inferred`. `inferred` (a fragment of the first user message)
-is the reducer's own fallback and needs nothing from an agent. The other two
-tiers are overlay data, layered on top of the reducer's pristine summary —
+is the reducer's own fallback and needs nothing from an agent. `generated`
+and a harness rename also come from the transcript. A title set with
+`lcars session title` is overlay data, layered on top of the reducer's
+pristine summary —
 see `libs/telemetry/src/lib/session-title-annotation.ts` for the envelope
 and `libs/telemetry/src/lib/session-title-selection.ts` for the rank.
 
@@ -534,7 +536,9 @@ and `libs/telemetry/src/lib/session-title-selection.ts` for the rank.
 
 For Codex, the reducer derives its inferred title from the first real user
 input in the rollout JSONL. Claude's `aiTitle` remains a transcript-derived
-generated title.
+generated title. A `/rename` in Claude Code (`custom-title` in the transcript)
+is a declared title: the latest one replaces `aiTitle`, and
+`lcars session title` still overrides it.
 
 ## Hook client (`lcars hook`)
 
