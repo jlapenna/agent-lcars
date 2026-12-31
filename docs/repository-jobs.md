@@ -545,7 +545,8 @@ line, a password in a URL), or with a part shorter than eight characters,
 archives no transcript. Only the fields `type`, `provider` and `region` may be
 shorter.
 
-The order matters: a settled run's Pod may be deleted at once.
+The order matters: a settled run's Pod may be deleted at once. The whole archive
+gets at most two minutes, so it cannot keep a run from reporting its result.
 
 The main session of a failed run ends with a `failure` record: the reason and
 the end

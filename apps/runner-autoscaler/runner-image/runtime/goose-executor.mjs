@@ -126,6 +126,7 @@ export function gooseExecutor({
           args.push('--params', `${key}=${value}`);
         }
       let output;
+      let stderr;
       try {
         output = await subprocess(executable, args, {
           cwd: workingDirectory,
@@ -136,6 +137,9 @@ export function gooseExecutor({
             (() => {
               /* No observer was supplied. */
             }),
+          onStderr: (tail) => {
+            stderr = tail;
+          },
         });
       } catch (error) {
         if (
@@ -153,12 +157,18 @@ export function gooseExecutor({
       }
       // Goose's machine output wraps the conversation; --quiet alone still
       // renders tool activity. Only the final assistant response is a result.
-      if (resultFile) {
-        completedConversation(output);
-        signal.throwIfAborted();
-        return await readGooseResultFile(resultFile);
+      try {
+        if (resultFile) {
+          completedConversation(output);
+          signal.throwIfAborted();
+          return await readGooseResultFile(resultFile);
+        }
+        return parseGooseResult(output);
+      } catch (error) {
+        // Goose exited 0, but its private transcript still needs the tail.
+        if (error instanceof Error) error.stderr = stderr;
+        throw error;
       }
-      return parseGooseResult(output);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -387,7 +397,7 @@ function keepTail(text) {
 export async function subprocess(
   executable,
   args,
-  { cwd, signal, environment, onSpawn, label = 'Goose' },
+  { cwd, signal, environment, onSpawn, onStderr, label = 'Goose' },
 ) {
   if (signal.aborted) throw new Error('cancelled before process start');
   return new Promise((resolve, reject) => {
@@ -454,6 +464,7 @@ export async function subprocess(
       clearTimeout(killTimer);
       // Also terminate any descendants retaining a detached process group.
       kill('SIGKILL');
+      onStderr?.(stderr);
       if (failure) fail(failure);
       else if (signal.aborted) fail(new Error(`${label} cancelled`));
       else if (code !== 0) {

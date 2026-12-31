@@ -717,3 +717,45 @@ test('an old warning in the longer transcript tail does not name the cause', asy
     },
   );
 });
+
+test('a zero exit with an invalid result keeps the stderr tail', async () => {
+  const directory = await mkdtemp('/tmp/goose-zero-exit-');
+  try {
+    const executable = join(directory, 'goose');
+    await writeFile(
+      executable,
+      `#!${process.execPath}
+if (process.argv[2] === 'run') {
+  console.error('tool warning');
+  console.log('not json');
+}
+`,
+      { mode: 0o700 },
+    );
+    const execute = gooseExecutor({
+      executable,
+      assertAllocation: async () => {},
+      environment: { HOME: directory, GOOSE_PATH_ROOT: directory },
+      workingDirectory: directory,
+    });
+    await assert.rejects(
+      execute({
+        run: {
+          definition: {
+            recipeText: '',
+            job: { execution: { resources: {} }, inputs: {} },
+          },
+        },
+        baseline: null,
+        signal: new AbortController().signal,
+      }),
+      (error) => {
+        assert.equal(error.stderr, 'tool warning\n');
+        assert.ok(!error.message.includes('tool warning'));
+        return true;
+      },
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

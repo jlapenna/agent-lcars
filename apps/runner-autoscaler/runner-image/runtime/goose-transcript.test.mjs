@@ -40,6 +40,8 @@ async function fixture(t, sessions = ['20261231_1', '20261231_2']) {
     `#!${process.execPath}
 const id = process.argv[process.argv.indexOf('--session-id') + 1];
 if (id === 'broken') process.exit(1);
+if (id.startsWith('stalled')) { require('node:fs').writeFileSync(process.env.GOOSE_PATH_ROOT + '/' + id, String(process.pid)); process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); }
+else
 console.log(JSON.stringify({
   id, name: 'demo', working_dir: '/w', created_at: '2026-12-31T00:00:01Z',
   parent_session_id: id === '20261231_1' ? null : '20261231_1',
@@ -111,6 +113,54 @@ test('one unreadable session does not lose the others', async (t) => {
   const { root, options } = await fixture(t, ['broken', '20261231_1']);
   await writeGooseTranscripts({ ...options, directory: root });
   assert.deepEqual(Object.keys(await transcripts(root)), [MAIN]);
+});
+
+test('a failed main export still carries the failure, above its subagent', async (t) => {
+  const { root, options } = await fixture(t, ['broken', '20261231_2']);
+  await writeGooseTranscripts({
+    ...options,
+    directory: root,
+    failure: { message: 'Goose exited 1', stderr: 'Error: boom' },
+  });
+  const files = await transcripts(root);
+  assert.deepEqual(
+    files[MAIN].map((line) => line.type),
+    ['goose_session', 'failure'],
+  );
+  assert.equal(
+    files['goose-work-01ABC-r1-20261231_2'][0].parentSessionId,
+    MAIN,
+  );
+});
+
+test('stalled exports and a stalled uploader share one deadline', async (t) => {
+  const { root, options } = await fixture(t, [
+    'stalled',
+    'stalled-2',
+    '20261231_1',
+  ]);
+  const lifecycle = join(root, 'lifecycle');
+  await writeFile(
+    lifecycle,
+    `#!/bin/sh
+trap '' TERM
+sh -c 'trap "" TERM; echo $$ > "${root}/uploader"; while :; do sleep 0.1; done' &
+wait
+`,
+    { mode: 0o700 },
+  );
+  const started = Date.now();
+  await archiveGooseTranscripts({
+    ...options,
+    lifecycle,
+    timeoutMs: 1500,
+    failure: { message: 'Goose timed out' },
+  });
+  assert.ok(Date.now() - started < 6000);
+  for (const name of ['stalled', 'uploader']) {
+    const pid = Number(await readFile(join(root, name), 'utf8'));
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  }
 });
 
 test('hands the transcripts and every secret file to finalize, then removes them', async (t) => {

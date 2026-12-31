@@ -5,10 +5,13 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 
+import { subprocess } from './goose-executor.mjs';
+
 const run = promisify(execFile);
 const EXPORT_TIMEOUT_MS = 20_000;
 // The Pod outlives the longest recipe by five minutes, settlement included.
-const FINALIZE_TIMEOUT_MS = 90_000;
+// All exports share the first part, so the upload always gets the rest.
+const ARCHIVE_TIMEOUT_MS = 120_000;
 const EXPORT_MAX_BYTES = 128 * 1024 * 1024;
 
 /** Every session in Goose's store, a parent before the subagents it started.
@@ -47,9 +50,19 @@ export async function writeGooseTranscripts({
   startedAt,
   failure,
   executable = 'goose',
+  exportBudgetMs = ARCHIVE_TIMEOUT_MS / 2,
 }) {
+  const exportsEnd = Date.now() + exportBudgetMs;
   const sessions = [];
-  for (const id of sessionIds(environment.GOOSE_PATH_ROOT)) {
+  const ids = sessionIds(environment.GOOSE_PATH_ROOT);
+  for (const id of ids) {
+    const remaining = exportsEnd - Date.now();
+    if (remaining <= 0) {
+      console.error(
+        'Goose session exports timed out; the rest is not archived',
+      );
+      break;
+    }
     try {
       const { stdout } = await run(
         executable,
@@ -57,7 +70,9 @@ export async function writeGooseTranscripts({
         {
           cwd: workingDirectory,
           env: environment,
-          timeout: EXPORT_TIMEOUT_MS,
+          // Not an abort signal, which would not send the kill signal.
+          timeout: Math.min(EXPORT_TIMEOUT_MS, remaining),
+          killSignal: 'SIGKILL',
           maxBuffer: EXPORT_MAX_BYTES,
         },
       );
@@ -66,11 +81,21 @@ export async function writeGooseTranscripts({
       console.error('Goose session export failed; it is not archived');
     }
   }
-  if (!sessions.length) {
-    if (!failure) return;
-    sessions.push({ id: 'startup', working_dir: workingDirectory });
+  if (!sessions.length && !failure) return;
+  let main = sessions.find((session) => !session.parent_session_id);
+  if (failure && !main) {
+    // The main session was never created or could not be exported: a header
+    // under its ID still carries the failure.
+    const exported = new Set(sessions.map((session) => session.id));
+    const orphan = sessions.find(
+      (session) => !exported.has(session.parent_session_id),
+    );
+    main = {
+      id: orphan?.parent_session_id ?? ids[0] ?? 'startup',
+      working_dir: workingDirectory,
+    };
+    sessions.unshift(main);
   }
-  const main = sessions.find((session) => !session.parent_session_id);
   const folder = join(directory, 'sessions');
   await mkdir(folder, { mode: 0o700 });
   for (const { conversation = [], ...session } of sessions) {
@@ -117,8 +142,10 @@ export async function archiveGooseTranscripts({
   secretFiles = [],
   secretValues = { held: [], delivered: [] },
   lifecycle,
+  timeoutMs = ARCHIVE_TIMEOUT_MS,
   ...options
 }) {
+  const deadline = AbortSignal.timeout(timeoutMs);
   let directory;
   let secrets;
   try {
@@ -126,9 +153,17 @@ export async function archiveGooseTranscripts({
     const valuesFile = join(secrets, 'values.json');
     await writeFile(valuesFile, JSON.stringify(secretValues), { mode: 0o600 });
     directory = await mkdtemp(join(tmpdir(), 'lcars-goose-transcripts-'));
-    await writeGooseTranscripts({ ...options, directory });
-    const { stdout, stderr } = await run(lifecycle, ['finalize'], {
-      env: {
+    await writeGooseTranscripts({
+      ...options,
+      directory,
+      exportBudgetMs: timeoutMs / 2,
+    });
+    // The deadline stops the whole process group, uploader included.
+    const stdout = await subprocess(lifecycle, ['finalize'], {
+      label: 'Transcript finalize',
+      signal: deadline,
+      onStderr: (tail) => process.stderr.write(tail),
+      environment: {
         ...process.env,
         RUN_ID: options.runId,
         GOOSE_TRANSCRIPTS_DIR: directory,
@@ -138,14 +173,11 @@ export async function archiveGooseTranscripts({
           ...secretFiles,
         ].join('\n'),
       },
-      timeout: FINALIZE_TIMEOUT_MS,
-      killSignal: 'SIGKILL',
     });
     process.stdout.write(stdout);
-    process.stderr.write(stderr);
   } catch (error) {
     console.error(
-      `Goose transcript was not archived (${error?.killed ? 'timed out' : (error?.code ?? 'error')})`,
+      `Goose transcript was not archived (${deadline.aborted ? 'timed out' : (error?.code ?? 'error')})`,
     );
   } finally {
     for (const path of [directory, secrets])
