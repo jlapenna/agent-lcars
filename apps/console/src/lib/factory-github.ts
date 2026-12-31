@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { acceptanceHistory, assessAcceptance } from './acceptance';
 import { REPO_HEADER } from './github-app-tokens';
 import { getGithubClient, parseRepoFilterParam } from './github-client';
+import { assessRegressionCoverage } from './regression-coverage';
 
 export async function reviewSnapshot(
   repo: string,
@@ -64,6 +65,13 @@ export async function reviewSnapshot(
       ? await loadChecks()
       : [];
   const current = history[0];
+  const assessed = assessAcceptance(history.slice(0, 10), head, checks);
+  const regressionCoverage = assessRegressionCoverage({
+    reviews,
+    head,
+    checks,
+    current: assessed[0],
+  });
   const fingerprint = createHash('sha256')
     .update(JSON.stringify(current ?? null))
     .digest('hex');
@@ -71,7 +79,8 @@ export async function reviewSnapshot(
     pr,
     head,
     fingerprint,
-    history: assessAcceptance(history.slice(0, 10), head, checks),
+    history: assessed,
+    regressionCoverage,
     approved: reviews.some(
       (r) => r.id === current?.id && r.state === 'APPROVED',
     ),

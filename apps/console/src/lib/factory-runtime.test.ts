@@ -114,6 +114,78 @@ it('waits for named checks without minting paid reports', async () => {
   expect(await store.listRecentRuns(10)).toEqual([]);
 });
 
+it('records verified existing regression coverage without a Work admission or budget reservation', async () => {
+  const { row, tick, store } = setup();
+  const snapshot = await data.review();
+  snapshot.history[0].rows = [{ status: 'passed' }];
+  snapshot.regressionCoverage = {
+    reason: 'all-findings-proven',
+    receipt: {
+      head: row.head,
+      review: 123,
+      findings: ['finding:1'],
+      checks: [33],
+      assertions: 1,
+    },
+  };
+  await tick();
+  await tick();
+  expect(row.regressionCoverage).toMatchObject({
+    head: row.head,
+    review: 123,
+    findings: ['finding:1'],
+    checks: [33],
+  });
+  expect(row.regressionCoverage?.checkedAt).toEqual(expect.any(String));
+  expect(row.regression).toBeUndefined();
+  expect(data.budget).not.toHaveBeenCalled();
+  expect(await store.listRecentRuns(10)).toEqual([]);
+});
+
+it('invalidates stale coverage and falls back to one ordinary regression admission', async () => {
+  const { row, tick, store } = setup();
+  const snapshot = await data.review();
+  snapshot.regressionCoverage = {
+    reason: 'all-findings-proven',
+    receipt: {
+      head: row.head,
+      review: 123,
+      findings: ['finding:1'],
+      checks: [33],
+      assertions: 1,
+    },
+  };
+  await tick();
+  expect(row.regressionCoverage).toBeDefined();
+  snapshot.regressionCoverage = { corrected: true, reason: 'unproven-check' };
+  await tick();
+  await tick();
+  expect(row.regressionCoverage).toBeUndefined();
+  expect(row.regression).toEqual(expect.any(String));
+  expect(await store.listRecentRuns(10)).toHaveLength(1);
+});
+
+it('leaves an existing regression run in place when coverage becomes available', async () => {
+  const { row, tick, store } = setup();
+  await tick();
+  const existing = row.regression;
+  const snapshot = await data.review();
+  snapshot.regressionCoverage = {
+    reason: 'all-findings-proven',
+    receipt: {
+      head: row.head,
+      review: 123,
+      findings: ['finding:1'],
+      checks: [33],
+      assertions: 1,
+    },
+  };
+  await tick();
+  expect(row.regression).toBe(existing);
+  expect(row.regressionCoverage).toBeUndefined();
+  expect(await store.listRecentRuns(10)).toHaveLength(1);
+});
+
 function omittedRequirement(head: string, body: string) {
   const block = (rows: unknown) =>
     '```lcars-acceptance\n' + JSON.stringify(rows) + '\n```';

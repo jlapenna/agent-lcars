@@ -112,6 +112,7 @@ class Factory {
   async delivery(d: Delivery) {
     const { repo, number, head } = d;
     const data = await reviewSnapshot(repo, number, this.deadline);
+    delete d.regressionCoverage;
     const current = data.history[0];
     if (
       !current ||
@@ -139,14 +140,32 @@ class Factory {
     d.passed = current.rows.filter((r) => r.status === 'passed').length;
     const source = repo + '#' + number + '@' + head;
     if (data.corrected && !d.regression) {
-      const id = await this.start(
-        d,
-        'regression',
-        'regression:' + source,
-        regressionSpec(repo, number, head),
+      const coverage = data.regressionCoverage?.receipt;
+      if (coverage) {
+        d.regressionCoverage = {
+          ...coverage,
+          checkedAt: new Date().toISOString(),
+        };
+      } else {
+        const id = await this.start(
+          d,
+          'regression',
+          'regression:' + source,
+          regressionSpec(repo, number, head),
+        );
+        if (!id) return;
+        d.regression = id;
+      }
+      logger.structured(
+        'info',
+        'LCARS regression preflight',
+        {
+          component: 'lcars-regression-preflight',
+          outcome: coverage ? 'verified-existing' : 'ordinary-admission',
+          reason: data.regressionCoverage?.reason ?? 'legacy-evidence',
+        },
+        { enrich: false },
       );
-      if (!id) return;
-      d.regression = id;
     }
     if (d.passed === d.total) d.state = 'verified';
     else if (

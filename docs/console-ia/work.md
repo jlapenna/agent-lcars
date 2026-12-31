@@ -41,7 +41,9 @@ merge status. Retain prior reviews as history. A missing review, failed
 lookup or check without a result cannot establish success.
 
 Save as regression case previews the repository and source revision. Manual capture requires
-confirmation by an operator with Codex access. Automatic capture shares its identity after a corrected failed criterion. Both start normal Work to propose a fixture through a
+confirmation by an operator with Codex access. Automatic capture shares its identity after a corrected failed criterion on a different approved merged revision.
+Coverage preflight may avoid that eligible start; missing or unknown coverage
+cannot create new eligibility. Both use normal Work to propose a fixture through a
 protected PR. Use one deterministic Work id per repository, PR, head and merge time. Carry identifiers only across this boundary. For skill errors,
 use the repository's existing eval suite and format. For product defects,
 use the owning test suite. Keep raw sessions, private inputs, infrastructure

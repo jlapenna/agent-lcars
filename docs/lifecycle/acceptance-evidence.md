@@ -78,7 +78,12 @@ The receipt feeds Factory Performance and regression capture.
 
 A prior marked change request with a failed criterion followed by a
 different approved merged revision qualifies for automatic regression
-capture. Reuse the manual case identity and spec. Before setting up a
+capture. Coverage preflight cannot widen this eligibility: an old or dismissed
+approval, a finding alone, same-head review history or unknown history does not
+establish a corrected failed criterion on a different revision. After existing
+eligibility is established, incomplete trusted finding history prevents a
+coverage skip and retains ordinary regression admission. Reuse the manual case
+identity and spec. Before setting up a
 reproduction, match each correction to existing and pending tests or skill
 evaluations. When merged assertions cover every correction and passing
 evidence applies to those cases at the reviewed head, cite the revision,
