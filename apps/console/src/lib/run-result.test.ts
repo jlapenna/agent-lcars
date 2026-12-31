@@ -359,9 +359,10 @@ describe('toClawRunResult', () => {
 it.each([
   ['Done.\n\nPARK Release hold. Resume when approved.', true],
   ['PARK Release hold', true],
-  ['PARK Hold cleared earlier.\n\nPR is ready.', false],
+  ['Tests pass.\nPARK Resume after approval.', true],
+  ['PARK Hold cleared earlier.\nPR is ready.', false],
   ['The PR is a draft.', false],
   [undefined, false],
-])('reads a closing PARK paragraph from %j', (message, parked) => {
+])('reads a closing PARK line from %j', (message, parked) => {
   expect(endsWithPark(message)).toBe(parked);
 });

@@ -9031,7 +9031,7 @@ describe('merged delivery corrections cross the authenticated PR gate', () => {
     const run = (await f.store.readRun(f.runId))!;
     expect(run.result).toMatchObject({
       ok: true,
-      summary: 'no-op',
+      summary: 'pull-request',
       ref: 'https://github.com/jlapenna/agent-lcars/pull/99',
     });
     const settled = (await f.store.readTask(task))!.task;

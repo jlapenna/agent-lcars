@@ -59,15 +59,9 @@ function artifactUrl(
 }
 
 /** Whether a worker's final message ends with the protocol's
- * `PARK <blocker and resume trigger>` paragraph. */
+ * `PARK <blocker and resume trigger>` line. */
 export function endsWithPark(message: string | undefined): boolean {
-  return /^PARK\s+\S/u.test(
-    message
-      ?.trim()
-      .split(/\n\s*\n/u)
-      .at(-1)
-      ?.trim() ?? '',
-  );
+  return /^PARK\s+\S/u.test(message?.trim().split('\n').at(-1)?.trim() ?? '');
 }
 
 /** Converts the QueueExecutor's Work API completion report into the run

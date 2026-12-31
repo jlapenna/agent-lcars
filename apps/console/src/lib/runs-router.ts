@@ -2252,9 +2252,12 @@ export const runsRouter = os.router({
           error,
         );
       }
+      // The task delivered a PR; only the correction had nothing to do. A
+      // `no-op` here would release workflow steps that wait for the merge.
       if (delivery !== undefined)
         result = {
           ...result,
+          summary: 'pull-request',
           ref: `https://github.com/${delivery.repo}/pull/${delivery.number}`,
         };
     }

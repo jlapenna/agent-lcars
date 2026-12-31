@@ -44,7 +44,9 @@ merges, or another run fixes it, while the correction waits in the queue. The
 server reads the bound PR again before it accepts that answer. If the PR merged,
 the delivery completes with its merge commit. If it is open and needs no
 correction, the correction run takes over the binding and the monitor keeps
-watching; `claimRunId` keeps naming the run whose attempt marker the PR carries.
+watching. Either way the run is recorded as a pull request, not a `no-op`, so a
+later withdrawal cannot release workflow steps that wait for the merge.
+`claimRunId` keeps naming the run whose attempt marker the PR carries.
 If the PR still needs a correction, was closed without merging, or is a draft or
 not armed to land (its feedback is then unread), the `no-op` is refused.
 
