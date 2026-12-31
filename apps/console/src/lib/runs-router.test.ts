@@ -5445,10 +5445,11 @@ describe('brokered review publication (#3595)', () => {
         expect(pages).toEqual(
           scenario.prior && !('unavailable' in scenario) ? ['1', '2'] : ['1'],
         );
+        const missingMessage = {
+          message: expect.stringContaining(original.id),
+        };
         expect(scenario.missing ? result.json : {}).toMatchObject(
-          scenario.missing
-            ? { message: expect.stringContaining(original.id) }
-            : {},
+          scenario.missing ? missingMessage : {},
         );
       } finally {
         vi.unstubAllGlobals();
