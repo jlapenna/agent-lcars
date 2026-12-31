@@ -258,6 +258,16 @@ attempt and deadline.
   infer that outcome from a generic conflict or a claim in task content.
   The [review lifecycle](../../docs/lifecycle-systems.md) owns settlement.
 
+A fresh briefing names the task on one line, `Task title (untrusted): <title>`,
+taken from the brief's `anchor.title` with control characters and repeated
+spaces collapsed. Hindsight searches a run's first prompt, and the rest of a
+briefing is the same for every run, so without that line each run recalled
+notes about dispatch procedure instead of its task. `hindsight-bootstrap.sh`
+sets the client's `injectQueryStrip` to drop every other line of a prompt that
+has a title line, so memory is searched with the title alone. A resumed turn
+has no title line and is searched as written. The line changes neither the
+deliverable nor what the session saves.
+
 Run `bash apps/runner-autoscaler/runner-image/dispatch-prompts.test.sh` for
 offline cases covering initial dispatch, resumption and correction. These
 checks evaluate the instructions passed to a provider. The direct-runner
