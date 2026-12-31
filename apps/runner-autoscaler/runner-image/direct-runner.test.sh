@@ -332,6 +332,7 @@ done
 BAKED_RUNTIME_HELPERS_DIR="$baked/runtime"
 BAKED_PREPARE_DISPATCH="$baked/runtime/prepare-dispatch.sh"
 BAKED_VERIFY_OUTCOME="$baked/runtime/verify-outcome.sh"
+BAKED_GH_COMMAND_GUARD="$baked/runtime/gh-command-guard.sh"
 # Sourced helpers do not pass through the fake external bash path mapper.
 export DISPATCH_PROMPT_HELPER="$baked/runtime/dispatch-prompts.sh"
 export WORKER_COMPLETION_HELPER="$baked/runtime/worker-completion.sh"
@@ -645,7 +646,7 @@ if [[ "$*" == *"--slurp"* ]]; then
   elif [[ "$*" == *"issues/42/comments"* ]]; then
     if [ "${FAKE_GH_MARKER_COMMENT:-}" = 1 ]; then
       body="<!-- attempt-claim:${ATTEMPT_ID} -->"
-      [ "${FAKE_GH_MARKER_PARK:-}" != 1 ] || body="$body <!-- agent-result:v1:park -->"
+      [ "${FAKE_GH_MARKER_PARK:-}" != 1 ] || body=$'Human ask: Approve the staged rollout.\n\n'"$body"$'\n<!-- agent-result:v1:park -->'
       [ "${FAKE_GH_MARKER_NO_OP:-}" != 1 ] || body="$body <!-- agent-result:v1:no-op -->"
       jq -cn --arg body "$body" '[[{id:99,user:{type:"Bot"},body:$body,html_url:"https://github.com/octo/example/issues/42#issuecomment-99"}]]'
     else echo '[[]]'; fi
@@ -1344,14 +1345,15 @@ FAKE
 runtime_root='/usr/local/lib/agent-lcars/runtime'
 if [ "${FAKE_PRODUCTION_RUNTIME_DEFAULT:-}" = 1 ] && {
   [ "${1:-}" = "$runtime_root/prepare-dispatch.sh" ] ||
-    [ "${1:-}" = "$runtime_root/verify-outcome.sh" ]
+    [ "${1:-}" = "$runtime_root/verify-outcome.sh" ] ||
+    [ "${1:-}" = "$runtime_root/gh-command-guard.sh" ]
 }; then
   [ "${RUNTIME_HELPERS_DIR:-}" = "$runtime_root" ] || {
     echo "fake bash: direct runner did not export production RUNTIME_HELPERS_DIR" >&2
     exit 1
   }
   printf '%s\n' "$1" >> "$RUNTIME_HELPERS_DEFAULT_LOG"
-  RUNTIME_HELPERS_DIR="$FAKE_BAKED_RUNTIME_HELPERS_DIR" exec /bin/bash "$FAKE_BAKED_RUNTIME_HELPERS_DIR/${1##*/}"
+  RUNTIME_HELPERS_DIR="$FAKE_BAKED_RUNTIME_HELPERS_DIR" exec /bin/bash "$FAKE_BAKED_RUNTIME_HELPERS_DIR/${1##*/}" "${@:2}"
 fi
 exec /bin/bash "$@"
 FAKE
@@ -1506,12 +1508,13 @@ PYDB
   # absent and lets the fake `bash` above prove the direct runner exports its
   # literal image default before translating it to this fixture tree.
   if [ "${FAKE_PRODUCTION_RUNTIME_DEFAULT:-}" = 1 ]; then
-    unset RUNTIME_HELPERS_DIR PREPARE_DISPATCH VERIFY_OUTCOME
+    unset RUNTIME_HELPERS_DIR PREPARE_DISPATCH VERIFY_OUTCOME GH_COMMAND_GUARD
     export FAKE_BAKED_RUNTIME_HELPERS_DIR="$BAKED_RUNTIME_HELPERS_DIR"
   else
     export RUNTIME_HELPERS_DIR="$BAKED_RUNTIME_HELPERS_DIR"
     export PREPARE_DISPATCH="$BAKED_PREPARE_DISPATCH"
     export VERIFY_OUTCOME="$BAKED_VERIFY_OUTCOME"
+    export GH_COMMAND_GUARD="$BAKED_GH_COMMAND_GUARD"
   fi
   export SIDECAR_LIFECYCLE="$BAKED_SIDECAR_LIFECYCLE"
 
@@ -4197,6 +4200,7 @@ echo "scenario hindsight-per-repo-bootstrap: OK"
 # Exact-reference verification is part of this required runner contract gate.
 PATH="$real_path" bash "$here/dispatch-prompts.test.sh"
 bash "$(dirname "$0")/runtime/verify-outcome.test.sh"
+bash "$(dirname "$0")/runtime/gh-command-guard.test.sh"
 # Its seeding cases build real repositories and start a real engine process.
 PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 

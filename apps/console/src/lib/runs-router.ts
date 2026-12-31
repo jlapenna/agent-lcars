@@ -82,6 +82,7 @@ import {
 import { formatGithubErrorDetail } from './github-error-detail';
 import { dismissGithubReview } from './github-review-dismissal';
 import { normalizeGraphqlActorLogin } from './graphql-actor';
+import { humanAskFromHandoff } from './human-ask';
 import { issueReferenceForTask, issueTracker } from './issue-trackers';
 import { workAtRun } from './issue-work-brief';
 import { resumedSessionAt } from './item-timeline';
@@ -2821,6 +2822,12 @@ export const runsRouter = os.router({
         await recordReviewSuperseded(context, run, head);
         throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
       }
+    }
+    if (humanAskFromHandoff(input.body) === undefined) {
+      throw errors.CONFLICT({
+        message:
+          'Park body must start with "Human ask: <1-400 characters>" naming the required human decision or action',
+      });
     }
     const client = createGithubClient(token, {
       timeoutMs: 10_000,

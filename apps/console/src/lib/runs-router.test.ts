@@ -5936,11 +5936,13 @@ describe('brokered review publication (#3595)', () => {
     const github = parkGithub('a'.repeat(40));
     vi.stubGlobal('fetch', github);
     try {
+      const askBody =
+        'Human ask: Grant the reviewer maintainer access to the private fork.';
       const result = await call(
         reviewContext,
         'POST',
         runPath(runId, '/review-park'),
-        { body: 'The reviewer needs maintainer access to the private fork.' },
+        { body: askBody },
       );
       expect(result.status).toBe(200);
       expect(github).toHaveBeenCalledWith(
@@ -5951,17 +5953,31 @@ describe('brokered review publication (#3595)', () => {
             authorization: 'Bearer reviewer-write-token',
           }),
           body: JSON.stringify({
-            body: `The reviewer needs maintainer access to the private fork.\n\n<!-- agent-result:v1:park -->\n<!-- attempt-claim:g1:${runId} -->`,
+            body: `${askBody}\n\n<!-- agent-result:v1:park -->\n<!-- attempt-claim:g1:${runId} -->`,
           }),
         }),
       );
       expect(
         (
           await call(reviewContext, 'POST', runPath(runId, '/review-park'), {
-            body: 'x <!-- attempt-claim:g9:other#1/r9 -->',
+            body: 'Human ask: x <!-- attempt-claim:g9:other#1/r9 -->',
           })
         ).status,
       ).toBe(409);
+      for (const badBody of [
+        'The reviewer needs maintainer access to the private fork.',
+        '@/tmp/heal-7799-park-comment.md',
+        'Human ask: @/tmp/heal-7799-park-comment.md',
+      ]) {
+        const refused = await call(
+          reviewContext,
+          'POST',
+          runPath(runId, '/review-park'),
+          { body: badBody },
+        );
+        expect(refused.status).toBe(409);
+        expect(JSON.stringify(refused.json)).toContain('Human ask:');
+      }
     } finally {
       vi.unstubAllGlobals();
     }

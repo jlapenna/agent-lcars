@@ -324,9 +324,11 @@ review and comment-quality guidance applies.
    Use tools available to this provider; upstream's
    `allowed-tools` frontmatter does not configure this dispatch. Preserve real
    tool, access, and verification failures. Follow shared protocol §4: missing
-   access or a required maintainer action can PARK: write the blocker and its
-   resume trigger to a file and run `lcars work review park --body-file <file>`,
-   which posts it with the structured park marker and attempt claim. Provider, setup, timeout, and
+   access or a required maintainer action can PARK: write a `Human ask: <exact
+decision, approval, or access needed>` header line followed by the blocker
+   and its resume trigger to a file and run
+   `lcars work review park --body-file <file>`,
+   which validates the `Human ask:` header and posts it with the structured park marker and attempt claim. Provider, setup, timeout, and
    lookup failures remain execution failures; never manufacture a PARK or
    approval for them. No source edits, commits, PR creation, or unrelated GitHub
    writes (other than resolving fixed `agent-lcars-reviewer[bot]` review threads in step

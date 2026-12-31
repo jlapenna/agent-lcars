@@ -174,13 +174,26 @@ verified=$(jq -cn --argjson prs "$pr_hits" --argjson comments "$comment_hits" \
     elif (.id | type) == "number" and (.html_url | type) == "string" then
       {kind:$kind, number:$number, id:.id, url:.html_url}
     else null end;
+  def has_human_ask:
+    ((. // "")
+      | split("\n")
+      | map(sub("\r$"; ""))
+      | map(select((test("^[ \t]*$") or test("^[ \t]*<!--.*-->[ \t]*$")) | not))
+      | first // "") as $first
+    | ($first | capture("^[ \t]*[Hh]uman ask:[ \t]+(?<ask>.{1,400})$") // null) as $m
+    | ($m != null)
+      and (($m.ask | sub("^[ \t]+"; "") | sub("[ \t]+$"; "")) as $trimmed
+        | ($trimmed | length) > 0
+          and ($trimmed | test("^@(/|\\./|\\.\\./|~/)\\S*$") | not));
   ($comments | map(select((.body // "") | contains("<!-- agent-result:v1:park -->"))) | sort_by(.id) | last) as $park |
   ($comments | map(select((.body // "") | contains("<!-- agent-result:v1:no-op -->"))) | sort_by(.id) | last) as $noop |
   (if ($prs | length) == 1 then ($prs[0] | reference("pull-request"; 0)) else null end) as $pr |
   if $park != null then
-    ($park | reference("comment"; $number)) as $comment |
-    {outcome:"park", outcomeReference:
-      (if $pr != null then $pr + (if $comment != null then {related:[$comment]} else {} end) else $comment end)}
+    if (($park.body // "") | has_human_ask) then
+      ($park | reference("comment"; $number)) as $comment |
+      {outcome:"park", outcomeReference:
+        (if $pr != null then $pr + (if $comment != null then {related:[$comment]} else {} end) else $comment end)}
+    else null end
   elif $review_mode != "" then
     if ($reviews | length) > 0 then {outcome:"review", outcomeReference:($reviews | sort_by(.id) | last | reference("review"; $number))}
     else null end
@@ -217,6 +230,11 @@ fi
 # native work-item run that has none.
 anchor_label="${NUM:+#$NUM}"
 anchor_label="${anchor_label:-this work item}"
+park_without_ask=$(jq -r '[.[] | select((.body // "") | contains("<!-- agent-result:v1:park -->"))] | length' <<< "$comment_hits")
+if [ "${park_without_ask:-0}" -gt 0 ]; then
+  echo "::error::$AGENT posted a park comment on $anchor_label without a valid 'Human ask: <1-400 characters>' header line. Start the park comment with 'Human ask: <exact decision, approval, or access needed>' (and pass file bodies via --body-file, never --body @file) per agent-protocol §4."
+  exit 1
+fi
 if [ -n "$review_mode" ] && [ -z "$review_without_verdict" ] &&
   [ "$(jq length <<< "$comment_hits")" -gt 0 ]; then
   echo "::error::$AGENT posted a pull-request comment on $anchor_label instead of submitting a review. A comment is not a verdict and clears no required review: submit a pull-request review (lcars work review submit, or on an older image POST repos/$REPO/pulls/$NUM/reviews) whose event is APPROVE or REQUEST_CHANGES, carrying this run's exact attempt-claim marker ($ATTEMPT_ID)."

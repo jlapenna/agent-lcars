@@ -8,10 +8,39 @@ export interface HumanChoice {
   label: string;
 }
 
+function isSingleLineMarkerComment(trimmedLine: string): boolean {
+  return (
+    trimmedLine.length >= 7 &&
+    trimmedLine.startsWith('<!--') &&
+    trimmedLine.endsWith('-->') &&
+    !trimmedLine.slice(4, -3).includes('-->')
+  );
+}
+
+function handoffContentLines(handoff: string, maxLines: number): string[] {
+  const lines = handoff.split(/\r?\n/);
+  let index = 0;
+  while (index < lines.length) {
+    const trimmed = lines[index]!.trim();
+    if (trimmed === '' || isSingleLineMarkerComment(trimmed)) {
+      index += 1;
+      continue;
+    }
+    break;
+  }
+  return lines.slice(index, index + maxLines);
+}
+
+function isUnexpandedFileRef(value: string): boolean {
+  return /^@(?:\/|\.\/|\.\.\/|~\/)\S*$/.test(value);
+}
+
 export function humanAskFromHandoff(handoff?: string): string | undefined {
-  const firstLine = handoff?.trimStart().split(/\r?\n/, 1)[0];
+  if (!handoff) return undefined;
+  const firstLine = handoffContentLines(handoff, 1)[0]?.trimStart();
   const ask = firstLine?.match(/^Human ask:[ \t]+(.{1,400})$/i)?.[1]?.trim();
-  return ask || undefined;
+  if (!ask || isUnexpandedFileRef(ask)) return undefined;
+  return ask;
 }
 
 export function humanDecisionFromHandoff(
@@ -20,7 +49,7 @@ export function humanDecisionFromHandoff(
   const ask = humanAskFromHandoff(handoff);
   if (!ask || !handoff) return undefined;
   const choices: HumanDecision['choices'] = [];
-  const lines = handoff.trimStart().split(/\r?\n/, 6).slice(1);
+  const lines = handoffContentLines(handoff, 6).slice(1);
   for (const line of lines) {
     if (!/^Human (option|approval):/i.test(line)) break;
     const match = line.match(/^Human (option|approval):[ \t]+(.{1,120})$/i);
