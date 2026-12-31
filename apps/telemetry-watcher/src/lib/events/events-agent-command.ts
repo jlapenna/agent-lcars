@@ -22,7 +22,10 @@ import {
   DEFAULT_TELEMETRY_PROJECT_ID,
   loadHookClientConfig,
 } from '../hook/hook-config';
-import { readHookSessionState } from '../hook/hook-state';
+import {
+  listHookSessionStates,
+  readHookSessionState,
+} from '../hook/hook-state';
 import { recordPaneChange } from '../hook/pane-event';
 import {
   sessionMessagesAccepted,
@@ -628,12 +631,14 @@ export async function executeEventsAgentCommand(
     const reporterCodex = codexTerminalTargets(socketPath, 1000);
     const readSession = (id: string) =>
       readHookSessionState(config.stateDirectory, id);
+    const listSessions = () => listHookSessionStates(config.stateDirectory);
     const localCodex = path.join(proc.home, '.local', 'bin', 'codex');
     const codex = fs.existsSync(localCodex) ? localCodex : 'codex';
     const checkTarget = (sessionId: string, lookup = findCodex) =>
       checkTerminalTarget(
         {
           readSession,
+          listSessions,
           findCodex: lookup,
           getTerminal: (address) =>
             callHerdrCore(socketPath, 'terminal.get', { terminal: address }),

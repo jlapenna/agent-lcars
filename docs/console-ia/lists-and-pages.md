@@ -361,3 +361,15 @@ principal. It cannot label a held draft landed or verified from execution
 success. An explicit Release draft action supplies the full operator-reviewed
 head of an already ready/armed PR; failures leave the hold and entered head
 visible. Ordinary protected delivery follows release.
+
+### Acceptance requirement history
+
+The Work/PR Acceptance panel identifies new receipt rows by stable requirement
+ID and labels their evidence scope (source, CI or deployment). Legacy rows
+show unspecified scope. Renames preserve identity; split/merge relationships
+remain visible without hiding the original requirement. Requirements omitted
+by a later review remain visible as unreconciled and unknown. Deployment rows
+cannot become verified from a review verdict or a CI result. The verified
+count includes these gaps in its denominator. Historical review evidence stays
+stale after a push. See [Acceptance evidence](../lifecycle/acceptance-evidence.md)
+for the receipt and compatibility contract.

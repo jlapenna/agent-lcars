@@ -13,6 +13,7 @@ import {
   type HerdrTerminalList,
   listHerdrCoreTerminals,
   parentPidFromStat,
+  processNameFromStat,
   processStartIdentity,
   resolveHerdrPane,
   startTicksFromStat,
@@ -108,6 +109,31 @@ describe('resolveHerdrPane', () => {
     ).toEqual({ status: 'found', paneId: 't9' });
   });
 
+  it('gives a run started by a session’s shell tool no terminal of its own', async () => {
+    // hook <- claude -p <- bash <- the session's opencode <- its shell.
+    const parents: Record<number, number> = {
+      900: 800,
+      800: 750,
+      750: 700,
+      700: 600,
+    };
+    const lookup = (names: Record<number, string>) =>
+      resolveHerdrPane(
+        deps([{ address: 't36', pid: 600, foreground: 700 }], {
+          parentPid: (pid) => parents[pid],
+          processStart: () => 'boot/1234',
+          processName: (pid) => names[pid],
+        }),
+      );
+    expect(
+      await lookup({ 900: 'sh', 800: 'claude', 750: 'bash', 700: 'opencode' }),
+    ).toEqual({ status: 'none' });
+    // A wrapper around the session's own process is not another session.
+    expect(
+      await lookup({ 900: 'sh', 800: 'opencode', 750: 'sh', 700: 'node' }),
+    ).toMatchObject({ status: 'found', foreground: { pid: 700 } });
+  });
+
   it('prefers the nearest ancestor when two terminals are in the chain', async () => {
     for (const terminals of [
       [
@@ -194,6 +220,16 @@ describe('resolveHerdrPane', () => {
         deps([{ address: 't36', pid: 700, foreground: 800 }], blind),
       ),
     ).toEqual({ status: 'none' });
+  });
+});
+
+describe('processNameFromStat', () => {
+  it('reads a name containing spaces and parentheses, or nothing', () => {
+    expect(processNameFromStat('800 (claude) S 700')).toBe('claude');
+    expect(processNameFromStat('800 (tmux: server (1)) S 4446')).toBe(
+      'tmux: server (1)',
+    );
+    expect(processNameFromStat('800 claude S 700')).toBeUndefined();
   });
 });
 

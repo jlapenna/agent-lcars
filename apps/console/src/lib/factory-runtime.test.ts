@@ -1,7 +1,9 @@
+import { REVIEWER_BOT_LOGIN } from '@agent-lcars/dispatch-contracts';
 import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { slotItemId } from '@agent-lcars/work';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { acceptanceHistory, assessAcceptance } from './acceptance';
 import type { Delivery, FailureGroup, Outcome } from './factory';
 import { maintainFactory } from './factory-runtime';
 import { jobDigest } from './repository-job-definition';
@@ -110,6 +112,78 @@ it('waits for named checks without minting paid reports', async () => {
   await tick();
   expect(row.state).toBe('awaiting checks');
   expect(await store.listRecentRuns(10)).toEqual([]);
+});
+
+function omittedRequirement(head: string, body: string) {
+  const block = (rows: unknown) =>
+    '```lcars-acceptance\n' + JSON.stringify(rows) + '\n```';
+  const review = {
+    id: 1,
+    commit_id: 'b'.repeat(40),
+    state: 'CHANGES_REQUESTED',
+    user: { login: REVIEWER_BOT_LOGIN },
+  };
+  const marker = '\n<!-- attempt-claim:g1:review -->';
+  return assessAcceptance(
+    acceptanceHistory([
+      {
+        ...review,
+        body:
+          block([
+            {
+              id: 'report.opens',
+              scope: 'ci',
+              criterion: 'Report opens',
+              status: 'failed',
+              evidence: 'Blank page',
+              check: 'E2E',
+            },
+          ]) + marker,
+      },
+      {
+        ...review,
+        id: 2,
+        commit_id: head,
+        state: 'APPROVED',
+        body: body + marker,
+      },
+    ]),
+    head,
+    [],
+  );
+}
+
+it.each(['Approved', '```lcars-acceptance\n[]\n```'])(
+  'does not admit regression Work from synthetic rows after %s',
+  async (body) => {
+    const { tick, row, store } = setup();
+    const snapshot = await data.review();
+    snapshot.history = omittedRequirement(row.head, body);
+    data.review.mockResolvedValue(snapshot);
+    await tick();
+    expect(row.state).toBe('no matching approval');
+    expect(row.total).toBeUndefined();
+    expect(row.regression).toBeUndefined();
+    expect(data.budget).not.toHaveBeenCalled();
+    expect(await store.listRecentRuns(10)).toEqual([]);
+  },
+);
+
+it('keeps gaps in the denominator without scheduling retries of their inherited checks', async () => {
+  const { tick, row, store } = setup();
+  const snapshot = await data.review();
+  snapshot.history = omittedRequirement(
+    row.head,
+    '```lcars-acceptance\n[{"criterion":"Source inspected","status":"passed","evidence":"Checked assertions"}]\n```',
+  );
+  data.review.mockResolvedValue(snapshot);
+  await tick();
+  await tick();
+  expect(row.state).toBe('incomplete');
+  expect(row.total).toBe(2);
+  expect(row.passed).toBe(1);
+  expect(row.due).toBeUndefined();
+  expect(await store.listRecentRuns(10)).toHaveLength(1);
 });
 
 it('withholds admissions on exhausted budget or revoked grant', async () => {
