@@ -472,12 +472,13 @@ test.describe('populated dashboard', () => {
 
   test('a session link opens on its preview on a phone', async ({ page }) => {
     await page.goto('/');
-    const href = await page
+    const link = page
       .getByTestId('preview-list')
       .getByTestId('cli-session-link')
-      .first()
-      .getAttribute('href');
-    expect(href).toMatch(/\bsel=session%3A/);
+      .first();
+    // The link opens the session page until hydration knows the pane fits.
+    await expect(link).toHaveAttribute('href', /\bsel=session%3A/);
+    const href = await link.getAttribute('href');
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(href!);
