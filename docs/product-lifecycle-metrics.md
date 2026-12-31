@@ -388,3 +388,58 @@ cost access. Homelab owns periodic collection, dashboards, and alerts.
 
 The observer reads only the newest 1,001 run records and marks the window
 incomplete if the returned records cannot prove it fits within the bound.
+
+## Execution trajectories and executor exit observations
+
+Work → Performance and its existing protected Console API include a separate
+fourteen-day admission cohort. Read `listRecentRuns` to exhaustion in cursor
+pages bounded below by admission-window start, then select `createdAt` in
+`(from, until]`; retries are distinct Run IDs. Deduplicate newest Run revisions.
+Read tasks by their exact stored IDs and join runner sessions by recorded Run
+ID, retaining parent-session IDs. A child is not another attempt. Missing task,
+session or parent evidence stays explicitly unknown. A failed run-page read
+makes this cohort unavailable; failed telemetry leaves run totals visible with
+session coverage incomplete. Page/list limits never change the denominators.
+The queries are independent observations, not an atomic snapshot or an invoice.
+
+Roles use immutable admission metadata: review mode, internal regression,
+correction or summary origin, explicit report intent, or implementation mode.
+Other roles stay unknown. Outcomes keep live, reported success/failure, lost,
+pre-start cancellation, cancellation after start, superseded and planned draft
+hold distinct. Missing spawn evidence means start unknown, not proof of a
+pre-start cancellation. Requested pipeline/model and observed session model and
+resolved backend remain separate. Do not infer PR ownership from titles,
+messages, transcript references, branch names or session PR links.
+
+Join PR heads only through recorded review admission head, a Run-owned delivery
+binding, or the Factory receipt's deterministic regression Work ID. Native
+correction predecessor Run IDs are explicit lineage only, not proof of a PR.
+A per-head Factory receipt is labelled as that head's receipt, never proof that
+every joined Run published its approval. Missing exact-head or finding evidence
+stays unknown. Preserve stable acceptance/finding IDs in their owning linked
+receipts. Display unjoined runner-session and unpriced session counts with the
+complete observed-session denominator. Session costs remain the existing cost
+ledger's cumulative estimates; do not charge reused-session totals to an attempt.
+
+`Run.executorExitObservedAt` is the first server observation of an authenticated
+claiming executor's worker-exit report. It is independent of terminal settlement,
+GitHub merge and delivery update clocks, and duplicate reports retain it.
+Never infer or backfill it from `updatedAt`, telemetry liveness, claim retirement,
+expiry or provider result. Wrong subject/runner/generation and unresolved live
+credential operations retain existing refusals. A valid exit observation on a
+settled Codex run records only this fact, retaining its credential-cleanup claim.
+It grants no new callback, cleanup, retry or delivery authority. An executor can
+also report a worker that never launched; without positive worker/provider-start
+evidence the observation cannot prove an execution interval. All older records
+remain unknown. Item/summary projections expose this optional observation beside
+`settledAt`.
+
+The protected lifecycle export adds `executor_exit_observed_window{pipeline}`:
+within the existing terminal-hour cohort, count runs with valid ordered claim,
+positive provider-start and executor-exit observations no later than export time.
+This is observation coverage, not a CPU duration or precise process termination
+clock. Its complement is
+`measurement_unknown_window{measurement="executor_exit",pipeline}`. These are
+rolling gauges; retain completeness gating and the existing fixed pipeline
+vocabulary. Homelab owns actual dashboard queries and loaded alert rules; source
+changes alone do not prove deployment or signal completeness.

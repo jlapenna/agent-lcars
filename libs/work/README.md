@@ -35,6 +35,11 @@ order. The projection uses the item's existing records, so it can only show
 retained observations. It omits raw run parameters, credentials, notices and
 transcripts. Ordinary reads, lists and mutations omit the array.
 
+Every item/summary run projection may also include `executorExitObservedAt`,
+the first authenticated executor-exit observation. It is independent of
+settlement and delivery. Missing/legacy evidence remains unknown; no process
+end or CPU duration is inferred. See the [measurement contract](../../docs/product-lifecycle-metrics.md#execution-trajectories-and-executor-exit-observations).
+
 Every item/summary run projection may include `settledAt`: the last durable
 event into that run's current terminal state (`finished`, `canceled` or `lost`).
 Live runs and legacy terminal records without the event omit it. Never use
