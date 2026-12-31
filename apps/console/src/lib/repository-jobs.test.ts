@@ -1836,7 +1836,7 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     expect(verify).toMatchObject({
       repositories: ['supersprinklesracing/sprinkles'],
       providerAuth: 'claude',
-      credentialSet: { name: 'sprinkles-verify', revision: 1 },
+      credentialSet: { name: 'sprinkles-verify', revision: 2 },
       allocation: { cpu: 2, memory: '6Gi', storage: '24Gi' },
     });
     expect(verify?.principals.toSorted()).toEqual([

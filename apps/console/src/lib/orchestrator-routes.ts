@@ -62,6 +62,7 @@ import { attemptTaggedReplyResume } from '@/lib/tagged-reply-resume';
 import { workPayloadFromGithub } from '@/lib/work-from-github';
 
 import { admitIssueProfile } from './github-issue-profile';
+import type { readyDeliveryBinding } from './ready-delivery';
 import type { AgentStore } from './repository-agent-store';
 import type { WorkEventResumeDeps } from './work-event-resume';
 
@@ -83,6 +84,10 @@ export interface OrchestratorRouteDeps {
   executeFactory?: (deadline: number) => Promise<void>;
   reconcileWorkflows?: (deadline: number) => Promise<void>;
   store: OrchestratorStore;
+  /** Exact ready read bound to the owning App and fixture boundary. */
+  observeReadyDelivery?: (
+    input: Parameters<typeof readyDeliveryBinding>[1],
+  ) => ReturnType<typeof readyDeliveryBinding>;
   sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
   executeModelWork?: (deadline: number) => Promise<void>;
   reconcileIssueTriage?: (
@@ -539,6 +544,22 @@ export async function handleWebhookDelivery(
     await withdrawFleetApproval(deps, input);
     await recoverStaleApprovalOnDismissal(deps, input);
     let interpreted = interpretDelivery(input);
+    if (
+      input.event === 'pull_request' &&
+      interpreted.kind === 'request' &&
+      !isWorkAnchor(interpreted.taskId) &&
+      interpreted.params['mode'] === 'review' &&
+      interpreted.labelRouting === undefined
+    ) {
+      const owners = await deps.store.readWaitingDeliveryTasks({
+        repo: interpreted.taskId.repo,
+        number: interpreted.taskId.issue,
+      });
+      if (owners.some(({ task }) => task.delivery?.hold)) {
+        await refreshGithubAnchorProjectionAfterAdmission(deps, input);
+        return { status: 200, body: { ignored: 'draft-delivery-held' } };
+      }
+    }
     // Do this before synchronize recovery can return task-busy: that claimed
     // automatic review is exactly the work a newer head makes obsolete.
     if (

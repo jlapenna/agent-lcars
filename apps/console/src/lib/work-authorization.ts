@@ -74,7 +74,10 @@ const repositoryBoundOperations: ReadonlyArray<readonly [string, RegExp]> = [
   ['PATCH', new RegExp(`^/items/${workIdPattern}$`, 'u')],
   [
     'POST',
-    new RegExp(`^/items/${workIdPattern}/(?:cancel|redispatch|reply)$`, 'u'),
+    new RegExp(
+      `^/items/${workIdPattern}/(?:cancel|redispatch|reply|release-draft)$`,
+      'u',
+    ),
   ],
   ['GET', new RegExp(`^/schedules/${workIdPattern}$`, 'u')],
   ['PUT', new RegExp(`^/schedules/${workIdPattern}$`, 'u')],

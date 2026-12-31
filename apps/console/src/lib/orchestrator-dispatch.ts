@@ -344,7 +344,8 @@ async function handleMonitorDelivery(
     run === undefined ||
     task?.closedAt !== undefined ||
     task?.delivery?.runId !== run.runId ||
-    task.delivery.state !== 'waiting'
+    task.delivery.state !== 'waiting' ||
+    task.delivery.hold !== undefined
   ) {
     await settleClaim(deps, entry, 'done');
     return;

@@ -44,6 +44,7 @@ import { WorkSourceEvents } from '../work/event-work-activity';
 import { RelatedWork } from '../work/related-work';
 import { WorkActions } from '../work/work-actions';
 import { AcceptancePanel } from './acceptance-panel';
+import { DraftHandoffPanel } from './draft-handoff-panel';
 import { ItemHandoff, takeoverAnchor } from './item-handoff';
 import {
   ActionItemSummary,
@@ -502,6 +503,17 @@ export function ItemPageContent({
             key={detail.task.work.url + '@' + detail.task.item.headSha}
             repo={detail.task.repo.owner + '/' + detail.task.repo.name}
             number={detail.task.item.number}
+          />
+        )}
+        {detail.item?.delivery?.hold && (
+          <DraftHandoffPanel
+            id={detail.item.id}
+            delivery={detail.item.delivery}
+            canRelease={
+              detail.item.state !== 'running' &&
+              detail.item.state !== 'canceled' &&
+              (canDispatch ?? canOperate ?? false)
+            }
           />
         )}
         {deliveries.map((d) => (

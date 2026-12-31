@@ -249,6 +249,36 @@ work out by default
 A new kind of built-in maintenance adds a value here and sets it in its
 admitter; no reader changes.
 
+## Requested draft deliverable
+
+`WorkSpec.deliverable: 'draft-pull-request'` explicitly requests a draft handoff
+at admission (`lcars work create ... --deliverable draft-pull-request`, or
+Quick Task's Draft pull request outcome). The immutable origin principal owns
+release. The server verifies the exact attempt-marked open draft, stores the
+PR/head and typed hold on the existing delivery binding, and settles execution
+once. The Work stays parked and visibly held/unlanded; it starts no correction
+or automatic review while held. `ItemView.delivery` projects the task's current
+binding; per-run delivery receipts remain history. Hold controls use that
+current projection so an older run cannot appear as the current release target. This intent is available only to native
+repository coding Work; other spec shapes do not accept it. The brief names
+`draftHandoff.releasePrincipal` for an initial or explicitly continued draft
+round. Delivery corrections after release use the ordinary ready-PR contract.
+Before its first heartbeat the runner declares `X-LCARS-Draft-Handoff: v1`;
+an older runner is refused before provider startup, keeping an image mismatch
+out of paid authoring. Deploy the owning Console and runner publication before
+claiming runtime acceptance.
+
+After readying/arming the PR through its normal protected publication workflow,
+the owner (or a properly granted Console administrator) explicitly calls
+`lcars work release-draft <id> --head <full SHA>`. The API observes the exact
+ready artifact and its existing protection gates before transferring logical
+ownership to ordinary delivery. It changes no GitHub state and starts no
+provider. A repeat at the same head is idempotent. Work detail shows the owner,
+PR and hold and offers this explicit release action. See
+[Ready delivery](../../docs/lifecycle/ready-delivery.md) for trust and resource
+retirement boundaries. Old requests and intentional prose parks remain
+compatible; omission never guesses draft intent from the task text.
+
 ## Report deliverable
 
 Read-only work whose result is findings, not a change, opts in at creation

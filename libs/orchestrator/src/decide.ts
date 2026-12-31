@@ -414,6 +414,9 @@ export function requestRun(input: RequestRunInput): Decision | Refusal {
     ...(input.task?.delivery === undefined
       ? {}
       : { delivery: input.task.delivery }),
+    ...(input.task?.draftRelease === undefined
+      ? {}
+      : { draftRelease: input.task.draftRelease }),
     // Written once: only the request that creates the task may set `work`.
     work,
     ...(issue === undefined ? {} : { issue }),
@@ -1146,28 +1149,13 @@ export function reportResult(input: {
     now,
   );
   if (result.ok && run.delivery !== undefined) {
-    const deliveryOutbox: OutboxEntry[] =
-      isWorkAnchor(run.task) && run.delivery.state === 'complete'
-        ? finalDeliveryOutbox(decision.task, settled, run.delivery, now)
-        : [
-            {
-              entryId: `delivery/${run.runId}`,
-              kind: 'monitor-delivery',
-              // Completion drains outcomes; monitoring starts after the worker
-              // can finish credential cleanup and physical retirement.
-              nextAttemptAt: new Date(Date.parse(now) + 60_000).toISOString(),
-              task: run.task,
-              runId: run.runId,
-              state: 'pending',
-              attempts: 0,
-              createdAt: now,
-              updatedAt: now,
-            },
-          ];
     return {
       ...decision,
       task: { ...decision.task, delivery: run.delivery },
-      outbox: [...decision.outbox, ...deliveryOutbox],
+      outbox: [
+        ...decision.outbox,
+        ...deliveryHandoffOutbox(decision.task, settled, run.delivery, now),
+      ],
     };
   }
   return advanceSourceRevision(decision, now);
@@ -1810,6 +1798,31 @@ function outcomeEntry(run: Run, now: string): OutboxEntry {
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/** Shared handoff scheduling; an explicit draft hold owns no monitor. */
+export function deliveryHandoffOutbox(
+  task: Task,
+  run: Run,
+  delivery: DeliveryBinding,
+  now: string,
+): OutboxEntry[] {
+  if (delivery.hold) return [];
+  if (isWorkAnchor(run.task) && delivery.state === 'complete')
+    return finalDeliveryOutbox(task, run, delivery, now);
+  return [
+    {
+      entryId: `delivery/${run.runId}`,
+      kind: 'monitor-delivery',
+      nextAttemptAt: new Date(Date.parse(now) + 60_000).toISOString(),
+      task: run.task,
+      runId: run.runId,
+      state: 'pending',
+      attempts: 0,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
 }
 
 /** The original execution outcome is immutable and already delivered. Native
