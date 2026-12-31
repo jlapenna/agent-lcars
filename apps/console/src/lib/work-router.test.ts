@@ -5,6 +5,7 @@ import {
   MemoryScheduleStore,
   MemoryStore,
   Orchestrator,
+  type Run,
   taskSchema,
   WORK_PARAM_TEXT_MAX_BYTES,
   WORK_PAYLOAD_MAX_BYTES,
@@ -1360,6 +1361,51 @@ describe('items routes', () => {
     ).toMatchObject({ reviewTurnWaitRuns: 1 });
   });
 
+  it('shares one bounded run read and returns passive ordered exit evidence through the maintenance API', async () => {
+    const ctx = context({
+      principal: cronTick,
+      runtime: {
+        ...context().runtime,
+        drain: async () => ({ dispatched: [], reported: [], failed: [] }),
+      },
+    });
+    const now = Date.now();
+    const at = (seconds: number) =>
+      new Date(now - seconds * 1000).toISOString();
+    const run: Run = {
+      runId: 'octo/example#7/r1',
+      task: { repo: 'octo/example', issue: 7 },
+      state: 'finished',
+      pipeline: 'claude',
+      requestId: 'first',
+      requestSource: 'caller',
+      createdAt: at(1800),
+      updatedAt: at(60),
+      leaseExpiresAt: at(0),
+      events: [{ at: at(120), to: 'finished', by: 'report' }],
+      queue: {
+        state: 'retired',
+        claimedAt: at(1700),
+        providerProcessStartedAt: at(1600),
+      },
+      executorExitObservedAt: at(60),
+    };
+    const read = vi
+      .spyOn(ctx.runtime.store, 'listRecentRuns')
+      .mockResolvedValueOnce([run]);
+    const response = await call(ctx, 'POST', '/maintenance/tick', {});
+    expect(response.status).toBe(200);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]?.slice(0, 2)).toEqual([1001, undefined]);
+    expect(response.json).toHaveProperty('sessionReuse');
+    expect(response.json).toHaveProperty(
+      'executionExits.providers',
+      expect.arrayContaining([
+        { pipeline: 'claude', terminal: 1, observed: 1, unknown: 0 },
+      ]),
+    );
+  });
+
   it('omits truncated session counts without disrupting other maintenance observations', async () => {
     const drain = vi
       .fn()
@@ -1374,6 +1420,7 @@ describe('items routes', () => {
     const response = await call(ctx, 'POST', '/maintenance/tick', {});
     expect(response.status).toBe(200);
     expect(response.json).not.toHaveProperty('sessionReuse');
+    expect(response.json).not.toHaveProperty('executionExits');
     expect(response.json).toHaveProperty('queueBacklog');
   });
 
@@ -1448,6 +1495,23 @@ describe('items routes', () => {
         throw new Error('Expected durable maintenance retry');
       expect(response.json).toEqual({
         credentialRecovery: result,
+        executionExits: {
+          observedAt: expect.any(String),
+          windowSeconds: 3600,
+          providers: [
+            'claude',
+            'codex',
+            'opencode',
+            'agy',
+            'pi',
+            'unknown',
+          ].map((pipeline) => ({
+            pipeline,
+            terminal: 0,
+            observed: 0,
+            unknown: 0,
+          })),
+        },
         sessionReuse: {
           observedAt: expect.any(String),
           providers: [

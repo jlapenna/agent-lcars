@@ -450,3 +450,37 @@ clock. Its complement is
 rolling gauges; retain completeness gating and the existing fixed pipeline
 vocabulary. Homelab owns actual dashboard queries and loaded alert rules; source
 changes alone do not prove deployment or signal completeness.
+
+### Executor observation collection
+
+The existing five-minute executor maintenance reply may include `executionExits`:
+`{observedAt,windowSeconds:3600,providers:[{pipeline,terminal,observed,unknown}]}`.
+Use the same bounded recent-Run read as session reuse (at most 1,001 records,
+with an observation only when at most 1,000 match). Read failures, truncation,
+shared deadline expiry or a full 60 KiB reply budget omit the observation,
+without adding queries, starting providers or failing maintenance. Deduplicate
+Run IDs and use the same known terminal-hour cohort and ordered start/exit
+predicate as the full lifecycle export. Each of the six existing pipeline
+labels appears once; `observed + unknown = terminal` and the total terminal
+cohort is at most 1,000. Unknown observations are measurement gaps, not failures.
+
+The native executor validates the optional field independently: a malformed
+observation never fails the maintenance reply or invents an idle zero. It
+atomically replaces one in-memory observation and clears it on read failure;
+no persistent store, new schedule or credential is added. Expose protected
+`lcars_executor_exit_read_available` and
+`lcars_executor_exit_observed_timestamp_seconds`, plus
+`lcars_product_executor_exit_candidates_window{pipeline}`,
+`lcars_product_executor_exit_observed_window{pipeline}` and
+`lcars_product_measurement_unknown_window{pipeline,measurement="executor_exit"}`.
+The full lifecycle export includes the same candidates denominator. These are
+rolling gauges, never counters or invoice/CPU measurements. Collector timestamp
+freshness is independent of exit-receipt completeness; complete idle is zero,
+while unavailable or stale reads cannot establish zero attempts or exits.
+
+Homelab consumes this existing executor scrape in Runner fleet (ARC), gates
+panels on a valid observation less than fifteen minutes old, and alerts only
+on missing/stale collection after the producer series has appeared. It must
+not alert on unknown legacy exit measurements or an empty terminal cohort.
+Verify deployed queries, loaded rules and actual passive samples after the
+owning Console and executor publication paths complete.

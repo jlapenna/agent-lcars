@@ -998,3 +998,13 @@ that repo for operational docs (secrets, fleet topology).
 
 Migrated from `jlapenna/homelab` -- see
 [agent-lcars#52](https://github.com/jlapenna/agent-lcars/issues/52).
+
+### Execution exit observation
+
+The existing maintenance tick receives the optional bounded `executionExits`
+observation described in [product lifecycle metrics](../../docs/product-lifecycle-metrics.md#executor-observation-collection).
+The native metrics endpoint publishes one atomically validated rolling-hour
+sample, availability and freshness. Missing/invalid observations remove counts,
+including on older Console versions; they do not fail maintenance or imply an
+idle executor. No new ticker, credential, provider call or persisted state is
+introduced. Homelab owns freshness-gated panels and collection alerts.

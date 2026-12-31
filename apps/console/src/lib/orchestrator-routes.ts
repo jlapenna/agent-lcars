@@ -13,6 +13,7 @@ import {
   LIFECYCLE_METRICS_WINDOW_SECONDS,
   type Orchestrator,
   type OrchestratorStore,
+  projectExecutorExits,
   projectQueuedBacklog,
   projectSessionReuse,
   type ReviewQueueHolds,
@@ -1017,7 +1018,7 @@ function githubWorkAdmissionResponse(
   }
 }
 
-async function observeSessionReuse(store: OrchestratorStore) {
+async function observeExecutionOutcomes(store: OrchestratorStore) {
   const now = Date.now();
   const since = new Date(
     now - LIFECYCLE_METRICS_WINDOW_SECONDS * 1000,
@@ -1025,11 +1026,15 @@ async function observeSessionReuse(store: OrchestratorStore) {
   const runs = await store.listRecentRuns(1001, undefined, since);
   if (runs.length > 1000) {
     logger.warn(
-      'Session reuse observation omitted: rolling hour exceeds 1000 runs',
+      'Execution observations omitted: rolling hour exceeds 1000 runs',
     );
     return undefined;
   }
-  return projectSessionReuse(runs, new Date(now).toISOString());
+  const observedAt = new Date(now).toISOString();
+  return {
+    sessionReuse: projectSessionReuse(runs, observedAt),
+    executionExits: projectExecutorExits(runs, observedAt),
+  };
 }
 
 /** The executor reads at most 64 KiB of the maintenance reply. */
@@ -1153,10 +1158,10 @@ export async function handleReconcile(
       modelDeadline,
       'Repository agent',
     );
-    const sessionReuseObservation = withinDeadline(
-      observeSessionReuse(deps.store),
+    const executionObservation = withinDeadline(
+      observeExecutionOutcomes(deps.store),
       modelDeadline,
-      'Session reuse',
+      'Execution outcomes',
     );
     const queueBacklogObservation = withinDeadline(
       Promise.all([
@@ -1190,10 +1195,10 @@ export async function handleReconcile(
     ]);
     for (const result of maintenance)
       if (result.status === 'rejected') throw result.reason;
-    const [observed, queueBacklog, reuse, dreamRows] = await Promise.all([
+    const [observed, queueBacklog, execution, dreamRows] = await Promise.all([
       repositoryAgentObservation,
       queueBacklogObservation,
-      sessionReuseObservation,
+      executionObservation,
       dreams,
     ]);
     const outboxProcessed =
@@ -1231,19 +1236,38 @@ export async function handleReconcile(
         ? {}
         : { outboxDrainFailed: drained.failed }),
     };
+    const reuse = execution?.sessionReuse;
     const sessionReuse =
       reuse &&
       Buffer.byteLength(JSON.stringify({ ...body, sessionReuse: reuse })) <=
         MAINTENANCE_REPLY_BUDGET_BYTES
         ? reuse
         : undefined;
+    const parsedExits =
+      maintenanceTickOutputSchema.shape.executionExits.safeParse(
+        execution?.executionExits,
+      );
+    const exitObservation = parsedExits.success ? parsedExits.data : undefined;
+    const executionExits =
+      exitObservation &&
+      Buffer.byteLength(
+        JSON.stringify({
+          ...body,
+          sessionReuse,
+          executionExits: exitObservation,
+        }),
+      ) <= MAINTENANCE_REPLY_BUDGET_BYTES
+        ? exitObservation
+        : undefined;
     const repositoryAgents = fitObservation(observed, {
       ...body,
       sessionReuse,
+      executionExits,
     });
     const response = {
       ...body,
       ...(sessionReuse && { sessionReuse }),
+      ...(executionExits && { executionExits }),
       ...(repositoryAgents === undefined ? {} : { repositoryAgents }),
     };
     if (dreamSuccesses !== undefined) {
