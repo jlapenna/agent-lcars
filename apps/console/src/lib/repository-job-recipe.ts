@@ -6,6 +6,8 @@ import {
   isSeq,
   type Node,
   parseDocument,
+  Scalar,
+  visit,
   type YAMLMap,
 } from 'yaml';
 
@@ -18,8 +20,10 @@ import {
  * per-argument limit.
  *
  * Goose renders the raw recipe text as a template before it parses YAML, so
- * the rewrite splices only the declaration scalars it changes into the
- * original text; prompts, instructions and quoting are left byte-for-byte.
+ * the rewrite splices only what it changes into the original text: the
+ * declaration scalars, and an `indent` filter on each bare parameter
+ * reference in a block scalar (see `indentParameters`). Everything else is
+ * left byte-for-byte.
  * Goose refuses defaults on file parameters and defaults on optional ones, so
  * every parameter becomes `required` without a default; admission has already
  * resolved every value the worker passes.
@@ -33,6 +37,60 @@ function templateReferences(text: string): Set<string> {
     for (const [name] of region.matchAll(/[A-Za-z_][A-Za-z0-9_]*/gu))
       names.add(name);
   return names;
+}
+
+// Same line only: a reference YAML could fold apart is left alone.
+const BARE_REFERENCE = /\{\{(-?)[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*(-?)\}\}/gu;
+
+/**
+ * Goose substitutes a value into the recipe text and only then parses the
+ * YAML, so the second line of a multi-line value lands at column 0, ends the
+ * block scalar and makes the recipe invalid (or adds recipe keys). Indenting
+ * the value's later lines to the block's own indentation keeps them inside
+ * it, and YAML removes that indentation again, so the prompt still receives
+ * the value unchanged. References that already use a filter are the recipe
+ * author's own choice and stay as written.
+ */
+function indentParameters(text: string, keys: ReadonlySet<string>): string {
+  const document = parseDocument(text, { uniqueKeys: true });
+  const edits: { start: number; end: number; text: string }[] = [];
+  visit(document, {
+    Scalar(_key, node) {
+      if (
+        (node.type !== Scalar.BLOCK_LITERAL &&
+          node.type !== Scalar.BLOCK_FOLDED) ||
+        !node.range ||
+        typeof node.value !== 'string'
+      )
+        return;
+      const [start, end] = node.range;
+      const source = text.slice(start, end);
+      const block = /^[|>][+-]?[^\S\n]*(?:#[^\n]*)?\n(?:[ \t]*\n)*( +)\S/u.exec(
+        source,
+      );
+      if (!block) return;
+      const indent = (value: string) =>
+        value.replace(BARE_REFERENCE, (reference, open, name, close) =>
+          keys.has(name)
+            ? `{{${open} ${name} | indent(${block[1].length}) ${close}}}`
+            : reference,
+        );
+      edits.push({ start, end, text: indent(source) });
+      node.value = indent(node.value);
+    },
+  });
+  const expected = document.toJS({ maxAliasCount: 0 });
+  let indented = text;
+  for (const edit of edits.sort((left, right) => right.start - left.start))
+    indented =
+      indented.slice(0, edit.start) + edit.text + indented.slice(edit.end);
+  const rewritten = parseDocument(indented, { uniqueKeys: true });
+  if (
+    rewritten.errors.length ||
+    !isDeepStrictEqual(rewritten.toJS({ maxAliasCount: 0 }), expected)
+  )
+    throw new Error('Recipe parameters cannot be passed as files');
+  return indented;
 }
 
 export function fileParameterRecipe(recipeText: string): string {
@@ -128,7 +186,12 @@ export function fileParameterRecipe(recipeText: string): string {
     !isDeepStrictEqual(rewritten.toJS({ maxAliasCount: 0 }), expected)
   )
     throw new Error('Recipe parameters cannot be passed as files');
-  return text;
+  const keys = new Set<string>();
+  for (const item of parameters.items) {
+    const key = isMap(item) ? item.get('key') : undefined;
+    if (typeof key === 'string') keys.add(key);
+  }
+  return indentParameters(text, keys);
 }
 
 /** Appends LCARS-managed instructions (such as provisioned Outline/Garage

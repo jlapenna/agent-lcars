@@ -443,7 +443,7 @@ export async function subprocess(
         // container logs. Goose exits 1 once its provider retries are spent.
         const causes =
           stderr.match(
-            /No space left on device|Cannot allocate memory|Operation not permitted|Permission denied|Read-only file system|No such file or directory|out of memory|Network error|Could not connect|Request timed out|Rate limit exceeded|ResourceExhausted|RESOURCE_EXHAUSTED|insufficient_quota|exceeded your current quota|usage_limit_reached|service_spend_limit_reached|org_spend_cap_reached|Credit balance is too low|monthly spend limit|model is at capacity|Server error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection error|APIConnectionError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/giu,
+            /Invalid recipe|No space left on device|Cannot allocate memory|Operation not permitted|Permission denied|Read-only file system|No such file or directory|out of memory|Network error|Could not connect|Request timed out|Rate limit exceeded|ResourceExhausted|RESOURCE_EXHAUSTED|insufficient_quota|exceeded your current quota|usage_limit_reached|service_spend_limit_reached|org_spend_cap_reached|Credit balance is too low|monthly spend limit|model is at capacity|Server error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection error|APIConnectionError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/giu,
           ) ?? [];
         reject(
           new Error(

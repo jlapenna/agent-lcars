@@ -55,6 +55,23 @@ test('subprocess preserves resource causes without exposing stderr secrets', asy
       !error.message.includes('private-token'),
   );
 });
+test('subprocess names an invalid recipe without its contents', async () => {
+  await assert.rejects(
+    subprocess(
+      process.execPath,
+      [
+        '-e',
+        'console.error("Error: Invalid recipe: private detail");process.exit(1)',
+      ],
+      {
+        cwd: '/tmp',
+        signal: new AbortController().signal,
+        environment: {},
+      },
+    ),
+    { message: 'Goose exited 1: Invalid recipe' },
+  );
+});
 test('subprocess names an unreachable provider without its message', async () => {
   await assert.rejects(
     subprocess(
