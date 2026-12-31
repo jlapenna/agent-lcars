@@ -1583,8 +1583,8 @@ async function interactiveSessionOnPullRequest(
   );
 }
 
-/** The waiting deliveries that own a pull request's corrections: the task has
- * a live run, or its monitor may start one. */
+/** Deliveries that retain intentional ownership: a held draft, a live run,
+ * or a monitor that may start a correction. */
 async function correctingDeliveries(
   deps: PrRemediationDeps,
   waiting: readonly VersionedTask[],
@@ -1592,6 +1592,10 @@ async function correctingDeliveries(
   const owners: VersionedTask[] = [];
   for (const entry of waiting) {
     const { task } = entry;
+    if (task.delivery?.hold) {
+      owners.push(entry);
+      continue;
+    }
     const run =
       task.activeRunId === undefined && task.delivery !== undefined
         ? await deps.store.readRun(task.delivery.runId)

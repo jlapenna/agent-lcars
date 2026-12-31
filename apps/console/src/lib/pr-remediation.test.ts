@@ -4163,8 +4163,11 @@ describe('review recovery gaps', () => {
       await readPullRequestReviewState(f.remediationDeps, anchor),
     ).toMatchObject({ lcarsVerdict: 'none' });
   });
-  it('does not approve or recover a held draft during the model pause', async () => {
+  it('retains a held draft during the model pause and census after its grant is revoked', async () => {
     const f = createFixture();
+    const structured = vi
+      .spyOn(logger, 'structured')
+      .mockImplementation(() => undefined);
     const workId = '01MARDZX8A0RAWT8HPPZ4GW7ED';
     const anchor = { repo: REPO, issue: 4771 };
     const requested = await f.orchestrator.request({
@@ -4173,7 +4176,7 @@ describe('review recovery gaps', () => {
       pipeline: 'claude',
       params: { mode: 'implement' },
       work: {
-        origin: { principal: 'user:jlapenna', channel: 'api' },
+        origin: { principal: 'user:revoked', channel: 'api' },
         spec: {
           title: 'Draft',
           description: 'Prepare it',
@@ -4199,7 +4202,7 @@ describe('review recovery gaps', () => {
         head: HEAD_1,
         state: 'waiting',
         observedAt: T0,
-        hold: { kind: 'draft', releasePrincipal: 'user:jlapenna' },
+        hold: { kind: 'draft', releasePrincipal: 'user:revoked' },
       },
     );
     f.setPr(REPO, anchor.issue, { reviewDecision: 'REVIEW_REQUIRED' });
@@ -4213,5 +4216,45 @@ describe('review recovery gaps', () => {
     ).toEqual({ action: 'ignored', reason: 'delivery-owned' });
     expect(f.fetchImpl).not.toHaveBeenCalled();
     expect(await f.store.listRuns(anchor)).toEqual([]);
+    const generation = await f.store.beginGithubAnchorProjectionRefresh(anchor);
+    await f.store.applyGithubAnchorProjectionRefresh({
+      anchor,
+      generation,
+      projection: {
+        anchor,
+        kind: 'pr',
+        state: 'open',
+        draft: false,
+        mergedAt: null,
+        title: 'Readied but still held',
+        body: '',
+        url: `https://github.com/${REPO}/pull/${anchor.issue}`,
+        author: 'jlapenna',
+        labels: [],
+        assigneeLogins: [],
+        sourceUpdatedAt: T0,
+        observedAt: T0,
+        mergeableState: 'dirty',
+        unresolvedReviewThreadCount: 1,
+      },
+    });
+    f.advanceMinutes(180);
+    await reconcileOpenPullRequestRemediations(
+      f.remediationDeps,
+      Date.now() + 60_000,
+    );
+    expect(structured).toHaveBeenCalledWith(
+      'info',
+      'LCARS PR remediation census',
+      expect.objectContaining({
+        complete: true,
+        blocked: 1,
+        deliveryOwned: 1,
+        stalled: 0,
+      }),
+      { enrich: false },
+    );
+    expect(await f.store.listRuns(anchor)).toEqual([]);
+    structured.mockRestore();
   });
 });
