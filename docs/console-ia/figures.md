@@ -207,3 +207,36 @@ Reading never starts Work.
   in the sample. Recovery counts fully recovered groups over observed groups.
 - Empty denominators and missing data stay unavailable. List incomplete,
   stopped and pending automation separately from successful outcomes.
+
+### Regression coverage before provider admission
+
+For a corrected merged head, Factory can record verified existing coverage
+instead of starting regression Work. The final trusted marked reviewer approval
+must attest to the inspected assertions in one fenced `lcars-coverage` object:
+`{"head":"<full SHA>","cases":[{"findingId":"finding:1","requirementId":"requirement-1","test":"path and test name","assertion":"the inspected behavior it proves","check":"exact Actions check name","checkId":123}]}`.
+The body is ordinary review evidence; authors cannot supply a trusted manifest.
+There are 1–64 cases, text limits are 240 for test, 500 for assertion and 120
+for check name, and all IDs must match their owning receipts.
+
+Only skip when complete trusted prior change-request history identifies every
+corrected finding, the current finding receipt explicitly resolves every one,
+and every corrected ID has assertion coverage in the manifest. The manifest
+must bind to this exact reviewed/merged head and the final approval. Its
+requirement IDs must exist and pass in the current identified acceptance
+receipt; deployment requirements cannot be proven by this source/test shortcut.
+Every case must reference one unambiguous, completed, successful GitHub Actions
+check at that same head by exact name and numeric ID. A CI-scoped requirement
+must name that same check. A generic green check, filename match, author prose,
+or missing/legacy/stale/ambiguous evidence cannot establish semantic coverage.
+
+Persist the verified head, approval ID, finding/check IDs, assertion count and
+observation time on the existing delivery receipt before admission. Replays
+reuse it only after re-reading and revalidating current evidence; invalidate a
+stale receipt before deciding. This receipt starts no Work, reserves no paid
+budget and cancels no existing Work. Show `Regression covered` with the finding
+count and a link to the trusted review. It is separate from delivery acceptance.
+Log a bounded preflight outcome/reason through the owning application's logs.
+Pending, missing, stale, ambiguous or incomplete coverage follows ordinary
+regression admission and its existing per-head idempotency. Preserve the
+worker's early coverage check for those cases and investigate uncovered cases;
+never skip by inferring assertion coverage from check success alone.

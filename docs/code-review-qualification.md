@@ -282,3 +282,15 @@ default model family (for example `gemini-4-neon-low`); the session's `model`
 field is the observable that confirms it. Other Antigravity modes keep the
 account default. Claude print mode
 keeps awaiting background reviewers under that bounded outer deadline.
+
+## Trusted regression coverage attestation
+
+After independently inspecting an existing test's actual assertions, a reviewer
+may include the `lcars-coverage` evidence defined in
+[Factory Performance](console-ia/figures.md#regression-coverage-before-provider-admission).
+Bind every corrected finding ID and its stable acceptance requirement ID to the
+exact reviewed head, assertion and exact Actions check ID/name. An approval or
+generic green suite alone is insufficient. Omit an attestation when coverage is
+unknown; preserve real gaps and unknown evidence. This adds no provider pass,
+mandatory test run or change to materiality. Factory revalidates the attestation
+against trusted history and current exact-head checks before avoiding a start.
