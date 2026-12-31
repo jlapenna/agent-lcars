@@ -490,3 +490,10 @@ Console rejects malformed receipts, approvals containing blockers, and omission
 of IDs from any prior trusted marked review. Full history is read before the
 existing last ownership/head/policy checks. Older runners without receipts
 remain compatible; receipt absence proves no findings or repairs.
+
+Maintenance replies may include the bounded optional `executionExits` observation
+from the existing recent-run read. Its six fixed pipeline rows partition known
+terminal-hour attempts into observed/unknown executor-exit evidence, with a
+1,000-run ceiling, a 3,600-second window and a server observation clock.
+Missing, truncated or unavailable reads omit it. See the
+[collection contract](../../docs/product-lifecycle-metrics.md#executor-observation-collection).
