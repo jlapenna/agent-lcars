@@ -26,38 +26,96 @@ const GITHUB_TOKEN_PATTERN = /(?:gh[opsur]_|github_pat_)[A-Za-z0-9_]{16,}/gu;
 
 export const REDACTED = '[REDACTED]';
 
-function jsonStringLeaves(
-  value: unknown,
-  out: string[],
-  minimum: number,
-): void {
+function jsonStringLeaves(value: unknown, out: string[]): void {
   if (typeof value === 'string') {
-    if (value.length >= minimum) out.push(value);
+    if (value.length >= MIN_JSON_LEAF_LENGTH) out.push(value);
   } else if (Array.isArray(value)) {
-    for (const item of value) jsonStringLeaves(item, out, minimum);
+    for (const item of value) jsonStringLeaves(item, out);
   } else if (value !== null && typeof value === 'object') {
-    for (const item of Object.values(value))
-      jsonStringLeaves(item, out, minimum);
+    for (const item of Object.values(value)) jsonStringLeaves(item, out);
   }
 }
 
 /** The values in one credential file: its longer JSON strings, or all of it. */
-export function secretsInFile(
-  contents: string,
-  minimum = MIN_JSON_LEAF_LENGTH,
-): string[] {
+export function secretsInFile(contents: string): string[] {
   const trimmed = contents.trim();
   try {
     const parsed: unknown = JSON.parse(trimmed);
     if (parsed !== null && typeof parsed === 'object') {
       const leaves: string[] = [];
-      jsonStringLeaves(parsed, leaves, minimum);
+      jsonStringLeaves(parsed, leaves);
       return leaves;
     }
   } catch {
     // Not JSON: the whole file is one credential.
   }
   return [trimmed];
+}
+
+/** Fields of a credential file that name a service, not a secret. */
+const PLAIN_FIELDS = new Set(['type', 'provider', 'region']);
+
+/** The named fields of a JSON, rclone or dotenv file, or nothing when the
+ * value is not made of fields. */
+function credentialFields(value: string): [string, string][] | undefined {
+  const fields: [string, string][] = [];
+  const walk = (name: string, item: unknown): void => {
+    if (typeof item === 'string' || typeof item === 'number')
+      fields.push([name, String(item)]);
+    else if (Array.isArray(item)) for (const entry of item) walk(name, entry);
+    else if (item !== null && typeof item === 'object')
+      for (const [key, entry] of Object.entries(item)) walk(key, entry);
+  };
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (parsed === null || typeof parsed !== 'object') return undefined;
+    walk('', parsed);
+    return fields;
+  } catch {
+    // Not JSON.
+  }
+  const lines = value
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !/^[#;]|^\[.*\]$/u.test(line));
+  if (lines.length < 2) return undefined;
+  for (const line of lines) {
+    const field = /^(?:export\s+)?([\w.-]+)\s*[=:](.*)$/u.exec(line);
+    if (!field) return undefined;
+    fields.push([
+      field[1] ?? '',
+      (field[2] ?? '').trim().replace(/^(["'])(.*)\1$/u, '$2'),
+    ]);
+  }
+  return fields;
+}
+
+/** A value known to be a secret: whole, and each field or line a tool could
+ * print alone. Throws when a part is too short to replace safely, such as a
+ * six-digit PIN: the caller must then archive nothing. */
+function deliveredSecrets(value: string): string[] {
+  const whole = value.trim();
+  if (whole === '') return [];
+  const fields = credentialFields(whole);
+  const parts = fields
+    ? fields
+        .filter(
+          ([name, part]) =>
+            part.trim() !== '' &&
+            !/^(?:true|false)$/iu.test(part) &&
+            !PLAIN_FIELDS.has(name.toLowerCase()),
+        )
+        .map(([, part]) => part)
+    : [];
+  if ([whole, ...parts].some((part) => part.trim().length < MIN_SECRET_LENGTH))
+    throw new Error('A delivered secret is too short to remove safely');
+  const lines = fields
+    ? []
+    : whole
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length >= MIN_JSON_LEAF_LENGTH);
+  return [value, ...parts, ...lines];
 }
 
 /**
@@ -67,10 +125,10 @@ export function secretsInFile(
  * unreadable listed file is skipped: the runner lists only files it can read,
  * and a file that vanished since holds nothing left to leak from this run.
  *
- * `LCARS_REDACT_VALUES_FILE` is a JSON array of delivered values. Each one is
- * known to be a secret, so it is taken whole as well as by its contents, and
- * a file that cannot be read fails the pass: nothing may be archived without
- * it. So does a value too short to replace safely, such as a six-digit PIN.
+ * `LCARS_REDACT_VALUES_FILE` holds what a Goose job kept in memory: `held`,
+ * the listed files as they were when the job started, and `delivered`, the
+ * job's own secrets. A file that cannot be read, or a delivered secret too
+ * short to remove, fails the pass: nothing may be archived without it.
  */
 export function loadRunnerSecrets(
   env: NodeJS.ProcessEnv = process.env,
@@ -93,20 +151,21 @@ export function loadRunnerSecrets(
   }
   const valuesFile = env['LCARS_REDACT_VALUES_FILE'];
   if (valuesFile) {
-    let values: unknown;
+    let values: { held?: unknown; delivered?: unknown } = {};
     try {
       values = JSON.parse(readFile(valuesFile));
     } catch {
       // Not the parser's own message, which can quote the contents.
     }
-    if (!Array.isArray(values))
+    const { held, delivered } = values;
+    const strings = (list: unknown): list is string[] =>
+      Array.isArray(list) && list.every((item) => typeof item === 'string');
+    if (!strings(held) || !strings(delivered))
       throw new Error('Delivered secret values are unreadable');
-    for (const value of values) {
-      if (typeof value !== 'string' || value.trim() === '') continue;
-      if (value.trim().length < MIN_SECRET_LENGTH)
-        throw new Error('A delivered secret is too short to remove safely');
-      secrets.push(value, ...secretsInFile(value, MIN_SECRET_LENGTH));
-    }
+    secrets.push(
+      ...held.flatMap(secretsInFile),
+      ...delivered.flatMap(deliveredSecrets),
+    );
   }
   return [...new Set(secrets)].filter(
     (secret) => secret.length >= MIN_SECRET_LENGTH,

@@ -115,7 +115,7 @@ export async function writeGooseTranscripts({
  * the Pod may be deleted right after. It never fails the job. */
 export async function archiveGooseTranscripts({
   secretFiles = [],
-  secretValues = [],
+  secretValues = { held: [], delivered: [] },
   lifecycle,
   ...options
 }) {

@@ -51,27 +51,59 @@ describe('loadRunnerSecrets', () => {
     expect(secrets).not.toContain('not-a-secret-value');
   });
 
-  it('takes every delivered value whole and by its contents, and requires them', () => {
-    const delivered = [
-      'twelve-chars',
-      JSON.stringify({ password: 'json-secret1' }),
-    ];
-    const load = (contents: string) =>
-      loadRunnerSecrets(
-        { LCARS_REDACT_VALUES_FILE: '/values' },
-        () => contents,
+  describe('values a Goose job kept in memory', () => {
+    const load = (contents: unknown) =>
+      loadRunnerSecrets({ LCARS_REDACT_VALUES_FILE: '/values' }, () =>
+        typeof contents === 'string' ? contents : JSON.stringify(contents),
       );
-    expect(load(JSON.stringify(delivered))).toEqual([
-      'twelve-chars',
-      delivered[1],
-      'json-secret1',
-    ]);
-    expect(() => load('["123456"]')).toThrow(
-      'A delivered secret is too short to remove safely',
-    );
-    expect(() => load('["cut-off-secret')).toThrow(
-      'Delivered secret values are unreadable',
-    );
+    const delivered = (...values: string[]) =>
+      load({ held: [], delivered: values });
+
+    it('takes a delivered value whole, and each field and line of it', () => {
+      const json = JSON.stringify({ password: 'json-secret1', type: 's3' });
+      const rclone =
+        '[garage]\ntype = s3\nprovider = Other\nenv_auth = false\nsecret_access_key = garage-key-1\n';
+      const pem =
+        '-----BEGIN KEY-----\nMIIBase64LineOfTheKey==\n-----END KEY-----\n';
+      expect(delivered('twelve-chars', json, rclone, pem)).toEqual(
+        expect.arrayContaining([
+          'twelve-chars',
+          json,
+          'json-secret1',
+          rclone,
+          'garage-key-1',
+          pem,
+          'MIIBase64LineOfTheKey==',
+        ]),
+      );
+    });
+
+    it.each([
+      '123456',
+      '{"password":"s3cr3t"}',
+      '{"nested":[{"pin":123456}]}',
+      'user = somebody\npassword = "s3cr3t"\n',
+    ])('refuses %s, which it could not remove safely', (value) => {
+      expect(() => delivered(value)).toThrow(
+        'A delivered secret is too short to remove safely',
+      );
+    });
+
+    it('reads a held file as any other credential file', () => {
+      expect(
+        load({
+          held: ['{"KEY":"sk-the-original-key","MODE":"short"}', 'old-token'],
+          delivered: [],
+        }),
+      ).toEqual(['sk-the-original-key', 'old-token']);
+    });
+
+    it('requires the file, and never quotes it', () => {
+      for (const contents of ['["cut-off-secret', '["a-list"]', '{"held":[]}'])
+        expect(() => load(contents)).toThrow(
+          'Delivered secret values are unreadable',
+        );
+    });
   });
 
   it('holds nothing when the runner lists no files and sets no secret env', () => {

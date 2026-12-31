@@ -67,14 +67,16 @@ let timedOut = false;
 let codexAuth;
 let claudeAuth;
 let agyAuth;
-// Every credential as it was delivered, for the transcript's redaction. A tool
-// can replace or delete the files; it cannot reach these.
-const secretValues = [];
+// Every credential as this job got it, for the transcript's redaction. A tool
+// can replace or delete a file, and an operator can rotate a mounted one.
+const secretValues = { held: [], delivered: [] };
 let failure;
 let archive = async () => {
   /* Goose has not started: there is nothing to archive. */
 };
 try {
+  for (const file of (process.env.LCARS_REDACT_SECRET_FILES ?? '').split('\n'))
+    if (file) secretValues.held.push(await readFile(file, 'utf8'));
   brief = await call('recipe');
   await cgroupAllocation(brief.definition.job.execution.resources);
   // Job-specific credentials arrive below from the profile's credential set.
@@ -102,7 +104,7 @@ try {
     secretHome = await mkdtemp(join('/dev/shm', 'lcars-job-secrets-'));
     const delivery = await call('job-secrets');
     await applyJobSecrets(delivery, environment, join(secretHome, 'files'));
-    secretValues.push(
+    secretValues.delivered.push(
       ...Object.values(delivery.environment),
       ...Object.values(delivery.files),
     );
@@ -148,7 +150,7 @@ try {
           redirect: 'error',
         }),
     });
-    secretValues.push(
+    secretValues.held.push(
       await readFile(join(environment.CODEX_HOME, 'auth.json'), 'utf8'),
     );
   }
@@ -159,7 +161,7 @@ try {
       environment,
       model: brief.profile.providerModel,
     });
-    secretValues.push(
+    secretValues.held.push(
       await readFile(
         join(
           environment.REPO_EVAL_ANTIGRAVITY_AUTH_DIR,

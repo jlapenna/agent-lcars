@@ -127,13 +127,15 @@ test('hands the transcripts and every secret file to finalize, then removes them
     ...options,
     lifecycle,
     secretFiles: ['/dev/shm/a', '/dev/shm/b'],
-    secretValues: ['twelve-chars'],
+    secretValues: { held: ['old-token'], delivered: ['twelve-chars'] },
   });
   const seen = (await readFile(join(root, 'seen'), 'utf8')).trim().split('\n');
   assert.equal(seen[0], `finalize ${RUN_ID}`);
   assert.ok(seen.includes('/dev/shm/a') && seen.includes('/dev/shm/b'));
   assert.ok(seen.includes(`${MAIN}.jsonl`));
-  assert.ok(seen.includes('values ["twelve-chars"]'));
+  assert.ok(
+    seen.includes('values {"held":["old-token"],"delivered":["twelve-chars"]}'),
+  );
   await assert.rejects(readFile(seen.at(-2)), { code: 'ENOENT' });
   await assert.rejects(readdir(seen.at(-1)), { code: 'ENOENT' });
 });

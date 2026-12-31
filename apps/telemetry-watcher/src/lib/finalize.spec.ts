@@ -183,7 +183,13 @@ describe('finalizeSidecar', () => {
           .replace('"contents"', '"contents twelve-chars"'),
       );
       // The real loader reads what the job runner hands over.
-      fs.writeFileSync(path.join(dir, 'values.json'), '["twelve-chars"]');
+      fs.writeFileSync(
+        path.join(dir, 'values.json'),
+        JSON.stringify({
+          held: [],
+          delivered: ['{"password":"twelve-chars"}'],
+        }),
+      );
       vi.stubEnv('LCARS_REDACT_VALUES_FILE', path.join(dir, 'values.json'));
       // Another harness the recipe started.
       fs.mkdirSync(path.join(dir, 'claude/project'), { recursive: true });
@@ -228,9 +234,15 @@ describe('finalizeSidecar', () => {
       fs.mkdirSync(path.join(dir, 'sessions'));
       fs.writeFileSync(
         path.join(dir, 'sessions/session-1.jsonl'),
-        '{"type":"goose_session","version":1,"sessionId":"session-1","timestamp":"2026-12-31T00:00:00Z"}\n{"type":"failure","timestamp":"2026-12-31T00:00:01Z","message":"pin 123456"}\n',
+        '{"type":"goose_session","version":1,"sessionId":"session-1","timestamp":"2026-12-31T00:00:00Z"}\n{"type":"failure","timestamp":"2026-12-31T00:00:01Z","message":"password s3cr3t"}\n',
       );
-      fs.writeFileSync(path.join(dir, 'values.json'), '["123456"]');
+      fs.writeFileSync(
+        path.join(dir, 'values.json'),
+        JSON.stringify({
+          held: [],
+          delivered: ['{"password":"s3cr3t"}'],
+        }),
+      );
       vi.stubEnv('LCARS_REDACT_VALUES_FILE', path.join(dir, 'values.json'));
       await expect(
         finalizeSidecar({

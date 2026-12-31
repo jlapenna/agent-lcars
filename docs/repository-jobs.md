@@ -536,9 +536,12 @@ succeeds, fails, times out or is canceled. Before the adapter settles the run,
 it exports each session in the private `GOOSE_PATH_ROOT`, subagent sessions
 included, and hands them to the shared finalize pass
 ([`libs/telemetry`](../libs/telemetry/README.md)). That pass removes the Pod's
-credentials, the job's own delivered secrets included. A delivered value shorter
-than eight characters cannot be removed safely, so a job that has one archives
-no transcript. The order matters: a settled run's Pod may be deleted at once.
+credentials, the job's own delivered secrets included. It uses the values the
+job started with, so a rotated or deleted credential file changes nothing. A
+delivered value, or a field inside one, shorter than eight characters cannot be
+removed safely, so a job that has one archives no transcript; only the fields
+`type`, `provider` and `region` may be shorter. The order matters: a settled
+run's Pod may be deleted at once.
 
 The main session of a failed run ends with a `failure` record: the reason and
 the end
