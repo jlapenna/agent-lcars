@@ -59,7 +59,11 @@ describe('priority inside provider-fair selection', () => {
         {},
         { deferScheduledDreams: true },
       ).find((row) => row.pipeline === 'opencode'),
-    ).toMatchObject({ providerWaitRuns: 1, oldestQueuedSeconds: 3597 });
+    ).toMatchObject({
+      providerWaitRuns: 1,
+      oldestQueuedSeconds: 0,
+      oldestQueuedBackgroundSeconds: 3597,
+    });
     expect(
       projectQueuedBacklog(
         [manual],
@@ -67,7 +71,7 @@ describe('priority inside provider-fair selection', () => {
         {},
         { agentDispatch: { off: ['opencode'], onSince: {} } },
       ).find((row) => row.pipeline === 'opencode'),
-    ).toMatchObject({ providerWaitRuns: 1, oldestQueuedSeconds: 0 });
+    ).toMatchObject({ providerWaitRuns: 1, oldestQueuedBackgroundSeconds: 0 });
     // Turned on again, its runs age from that moment, not from admission.
     expect(
       projectQueuedBacklog(
@@ -81,7 +85,10 @@ describe('priority inside provider-fair selection', () => {
           },
         },
       ).find((row) => row.pipeline === 'opencode'),
-    ).toMatchObject({ providerWaitRuns: 0, oldestQueuedSeconds: 300 });
+    ).toMatchObject({
+      providerWaitRuns: 0,
+      oldestQueuedBackgroundSeconds: 300,
+    });
     expect(select([dream, review])).toBe(review);
     expect(select([dream, manual])).toBe(manual);
     expect(select([dream], false)).toBe(dream);
@@ -272,6 +279,16 @@ describe('priority inside provider-fair selection', () => {
         '2026-10-10T00:10:00.000Z',
       ).find(({ pipeline }) => pipeline === 'agy'),
     ).toMatchObject({ reviewTurnWaitRuns: 1 });
+    // An older coding run does not count as a review's wait.
+    expect(
+      projectQueuedBacklog(
+        [queued(1, 'normal', 'agy'), waiting],
+        '2026-10-10T00:10:00.000Z',
+      ).find(({ pipeline }) => pipeline === 'agy'),
+    ).toMatchObject({
+      oldestQueuedSeconds: 599,
+      oldestQueuedReviewSeconds: 595,
+    });
     const implementation = {
       ...queued(6, 'normal', 'agy'),
       params: { mode: 'implement' },
