@@ -405,9 +405,9 @@ The queries are independent observations, not an atomic snapshot or an invoice.
 Roles use immutable admission metadata: review mode, internal regression,
 correction or summary origin, explicit report intent, or implementation mode.
 Other roles stay unknown. Outcomes keep live, reported success/failure, lost,
-pre-start cancellation, cancellation after start, superseded and planned draft
+cancellation with known spawn, cancellation with unknown start, superseded and planned draft
 hold distinct. Missing spawn evidence means start unknown, not proof of a
-pre-start cancellation. Requested pipeline/model and observed session model and
+pre-start cancellation; claim release can erase retained startup fields. Requested pipeline/model and observed session model and
 resolved backend remain separate. Do not infer PR ownership from titles,
 messages, transcript references, branch names or session PR links.
 
