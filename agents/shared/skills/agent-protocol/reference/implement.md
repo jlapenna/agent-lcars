@@ -2,13 +2,10 @@
 
 The parts of [`agent-protocol.md`](agent-protocol.md) that only
 implementation, reply and event dispatches use. Those dispatches read this file
-once, right after the main protocol; review dispatches do not read it. The
-main file keeps every section heading, its rules for all modes, and a pointer
-to each part that moved here.
+once, right after the main protocol; review dispatches do not read it.
 
-Section numbers match the main file exactly, so `§4`-`§7` cross-references from
-any repo still resolve: read each numbered section here as the continuation of
-the same-numbered section there.
+Section numbers match the main file: read each numbered section here as the
+continuation of the same-numbered section there.
 
 For a code change, derive a short list of observable acceptance criteria
 from the request and owning spec before editing. Preserve the original
@@ -19,10 +16,9 @@ Keep private request details out of the PR.
 ## 4. Parking — blocked on a human
 
 End your response with `PARK <blocker and resume trigger>`. A park is a
-real outcome, not silence: it must leave the same kind of durable,
-marker-stamped evidence any other outcome does (§5), or it is
-indistinguishable — to the gate, and to the human it is meant to reach —
-from a run that reasoned to nothing and produced nothing.
+real outcome: it must leave the same durable, marker-stamped evidence as any
+other (§5), or the gate and the human cannot tell it from a run that produced
+nothing.
 
 ### Questions for a person
 
@@ -169,11 +165,9 @@ The answer carries `action`, the name of the button the person pressed, with
 
   Put the blocker and its resume trigger in that same comment, in plain
   language a human can act on without opening this run's log or its
-  session status — the markers are what make the comment your
-  deliverable (§5); the words are what make it useful. This is the one
-  case where posting a comment is the deliverable even in `implement`
-  mode. The console still applies the `status:needs-human` label for you
-  from this marker; you do not add it yourself.
+  session status. Here the comment is the deliverable even in `implement`
+  mode. The console applies the `status:needs-human` label from this
+  marker; do not add it yourself.
 
 - **Work anchor**: there is no issue to comment on. Post nothing to GitHub;
   the orchestrator's own `parked` state is the durable record. End the
@@ -195,12 +189,11 @@ Before parking with the same blocker a prior run on this anchor already
 reported, check the anchor's comments for a response first — see "The
 anchor's comments carry newer information than its body" in agent-protocol.md §0.
 
-When you leave an issue idle because it is waiting on an elapsed time
-window — a scheduled job, a systemd timer, some other event that will post
-its own result later — rather than on a §4 blocker, that is not this
-section's blocker (do not PARK on a timeout alone; see agent-protocol.md §4).
-Instead, leave this exact marker in the issue body or a comment so the console reads
-the anchor as an open observation window instead of a stale claim:
+When an issue is only waiting on an elapsed time window (a scheduled job, a
+systemd timer, some other event that will post its own result later), do not
+PARK on that timeout alone (see agent-protocol.md §4). Instead, leave this
+exact marker in the issue body or a comment so the console reads the anchor as
+an open observation window instead of a stale claim:
 
 ```text
 <!-- agent-lcars:observe-until YYYY-MM-DDTHH:MM:SSZ -->
@@ -364,19 +357,18 @@ automatic review-comment or merge-conflict remediation):
    every addressed thread** via the GraphQL `resolveReviewThread` mutation
    (`input: {threadId: <PRRT_...>}`). Replying alone leaves `isResolved: false`
    and blocks protected merge.
-   Before editing, assemble the full trusted blocking batch, retaining each
-   `lcars-findings` ID, affected invariant and reachable reproducer (use the
-   existing thread URL for a legacy finding). Map each ID to the failure
-   transition being repaired and an existing assertion that proves the
-   invariant. On changed stateful paths, inspect relevant success, retry,
-   timeout/cancel, duplicate callback, permission and stale-observation
-   transitions; include only reachable cases. Reuse sufficient coverage and
-   add a focused assertion only for an actual gap. In the existing repair
-   summary or thread replies, record that map with assertion location, exact
-   repaired commit and observed result; label unavailable evidence unknown.
-   Fix the whole batch before one push. Author evidence does not resolve an
-   independent review or supply approval, and this adds no model pass or
-   blanket test suite.
+   Before editing, assemble the full trusted blocking batch, keeping each
+   `lcars-findings` ID, invariant and reachable reproducer (for a legacy
+   finding, its thread URL). Map each ID to the failure transition being
+   repaired and an existing assertion that proves the invariant. On changed
+   stateful paths, inspect the reachable success, retry, timeout/cancel,
+   duplicate callback, permission and stale-observation transitions. Reuse
+   sufficient coverage; add a focused assertion only for an actual gap. Record
+   that map in the existing repair summary or thread replies with assertion
+   location, exact repaired commit and observed result; label unavailable
+   evidence unknown. Fix the whole batch before one push. Author evidence does
+   not resolve an independent review or supply approval, and this adds no
+   model pass or blanket test suite.
    For each blocking finding, find and fix every other site of the same
    defect in this PR's change, not only the cited line. Before pushing, run
    the repository's focused test, typecheck and lint targets for the files you
@@ -440,15 +432,14 @@ missed. An authorized maintainer can still comment `/review` to ask again.
 Explicit human review requests and approvals reserved for a human still apply.
 
 **Requested draft handoff:** when the trusted native brief includes
-`draftHandoff.releasePrincipal`, the immutable Work explicitly requests a
-draft artifact and names its release owner. Publish and verify the exact
-attempt-marked draft, keep it unarmed, and end with its PR URL. Console
-records a typed hold and releases execution; no prose PARK is required and
-a NO-OP cannot substitute for the requested artifact. The owner releases it
-later through Work after normal protected publication. The ready/arming
-steps below do not apply to this initial handoff. Released delivery
-corrections have no `draftHandoff` and follow the normal ready-PR path.
-Without this typed brief, preserve the existing deliberate-park behavior.
+`draftHandoff.releasePrincipal`, the Work explicitly requests a draft and
+names its release owner. Publish and verify the exact attempt-marked draft,
+keep it unarmed, and end with its PR URL. Console records a typed hold and
+releases execution: no prose PARK is required, and a NO-OP cannot replace the
+draft. The owner releases it later through Work after normal protected
+publication. Skip the ready/arming steps below for this initial handoff.
+Released delivery corrections have no `draftHandoff` and follow the normal
+ready-PR path. Without this typed brief, keep the deliberate-park behavior.
 
 Publish new PRs as drafts: this lets you check interpreted links before a
 ready-PR auto-merge backstop can arm them. Once the closing-reference check and any required local independent
