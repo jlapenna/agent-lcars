@@ -334,7 +334,29 @@ const withBearer = <T extends object>(current: T) => ({
 
 const base = oc.meta(openapi({ tags: ['items'], spec: withBearer }));
 
+export const executorExitObservationSchema = z.strictObject({
+  observedAt: z.iso.datetime(),
+  windowSeconds: z.literal(3600),
+  providers: z
+    .array(
+      z.strictObject({
+        pipeline: z.enum([...DISPATCH_PIPELINES, 'unknown']),
+        terminal: z.number().int().min(0).max(1000),
+        observed: z.number().int().min(0).max(1000),
+        unknown: z.number().int().min(0).max(1000),
+      }),
+    )
+    .length(DISPATCH_PIPELINES.length + 1)
+    .refine(
+      (rows) =>
+        new Set(rows.map((row) => row.pipeline)).size === rows.length &&
+        rows.every((row) => row.observed + row.unknown === row.terminal) &&
+        rows.reduce((sum, row) => sum + row.terminal, 0) <= 1000,
+    ),
+});
+
 export const maintenanceTickOutputSchema = z.strictObject({
+  executionExits: executorExitObservationSchema.optional(),
   jobCredentials: jobCredentialObservationSchema.optional(),
   repositoryAgents: repositoryAgentObservationSchema.optional(),
   dreamSuccesses: z

@@ -2188,10 +2188,12 @@ describe('handleReconcile', () => {
     const valid = await observe(1);
     expect(valid.status).toBe(200);
     expect(valid.body).toHaveProperty('sessionReuse');
+    expect(valid.body).toHaveProperty('executionExits');
     expect(valid.body).toHaveProperty('dreamSuccesses', [row]);
     const oversized = await observe(33);
     expect(oversized.status).toBe(200);
     expect(oversized.body).toHaveProperty('sessionReuse');
+    expect(oversized.body).toHaveProperty('executionExits');
     expect(oversized.body).not.toHaveProperty('dreamSuccesses');
   });
 

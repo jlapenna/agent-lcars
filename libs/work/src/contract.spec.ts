@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   agentEventsContract,
   dispatchesContract,
+  executorExitObservationSchema,
   GITHUB_DISPATCH_DESCRIPTION_MAX,
   itemsContract,
   runBriefSchema,
@@ -1079,4 +1080,40 @@ describe('generateWorkOpenApi resume additions', () => {
       ).sort(),
     ).toEqual(['200', '400', '403', '404', '409']);
   });
+});
+
+it('validates bounded complete executor-exit partitions without accepting ambiguous or inflated cohorts', () => {
+  const observation = {
+    observedAt: '2026-12-31T10:00:00.000Z',
+    windowSeconds: 3600,
+    providers: ['claude', 'codex', 'opencode', 'agy', 'pi', 'unknown'].map(
+      (pipeline) => ({ pipeline, terminal: 7, observed: 3, unknown: 4 }),
+    ),
+  };
+  expect(executorExitObservationSchema.safeParse(observation).success).toBe(
+    true,
+  );
+  for (const change of [
+    { windowSeconds: 7200 },
+    { providers: observation.providers.slice(1) },
+    {
+      providers: observation.providers.map((row) => ({
+        ...row,
+        pipeline: 'claude',
+      })),
+    },
+    { providers: observation.providers.map((row) => ({ ...row, unknown: 5 })) },
+    {
+      providers: observation.providers.map((row) => ({
+        ...row,
+        terminal: 1000,
+        observed: 1000,
+        unknown: 0,
+      })),
+    },
+  ])
+    expect(
+      executorExitObservationSchema.safeParse({ ...observation, ...change })
+        .success,
+    ).toBe(false);
 });

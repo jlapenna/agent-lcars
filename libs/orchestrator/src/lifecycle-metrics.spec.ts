@@ -5,6 +5,7 @@ import { advanceDelivery } from './delivery';
 import {
   type LifecycleMetricRecords,
   lifecycleMetricSnapshot,
+  projectExecutorExits,
 } from './lifecycle-metrics';
 import {
   type DeliveryBinding,
@@ -1629,4 +1630,61 @@ describe('unique task operational intervention cohort', () => {
       expect(text).not.toContain(`lcars_product_${metric}`);
     }
   });
+});
+
+it('partitions the deduplicated terminal-hour cohort identically for maintenance and the full export', async () => {
+  const measured = run({
+    state: 'finished',
+    events: [{ at: finishedAt, to: 'finished', by: 'report' }],
+    updatedAt: deliveryAt,
+    executorExitObservedAt: deliveryAt,
+    queue: {
+      state: 'retired',
+      claimedAt: createdAt,
+      providerProcessStartedAt: '2026-10-10T11:41:00.000Z',
+    },
+  });
+  const rows = [
+    { ...measured, updatedAt: createdAt, executorExitObservedAt: undefined },
+    measured,
+    { ...measured, runId: 'unknown', executorExitObservedAt: undefined },
+    {
+      ...measured,
+      runId: 'other-provider',
+      pipeline: 'unsupported',
+      executorExitObservedAt: undefined,
+    },
+    {
+      ...measured,
+      runId: 'old',
+      events: [
+        {
+          at: '2026-10-10T10:59:00.000Z',
+          to: 'finished' as const,
+          by: 'report' as const,
+        },
+      ],
+    },
+    { ...measured, runId: 'missing-clock', events: [] },
+  ];
+  const observed = projectExecutorExits(rows, NOW);
+  expect(observed.providers.find((p) => p.pipeline === 'claude')).toMatchObject(
+    { terminal: 2, observed: 1, unknown: 1 },
+  );
+  expect(
+    observed.providers.find((p) => p.pipeline === 'unknown'),
+  ).toMatchObject({ terminal: 1, observed: 0, unknown: 1 });
+  const text = await snapshot(rows);
+  for (const row of observed.providers) {
+    expect(row.observed + row.unknown).toBe(row.terminal);
+    expect(text).toContain(
+      `lcars_product_executor_exit_candidates_window{pipeline="${row.pipeline}"} ${row.terminal}\n`,
+    );
+    expect(text).toContain(
+      `lcars_product_executor_exit_observed_window{pipeline="${row.pipeline}"} ${row.observed}\n`,
+    );
+    expect(text).toContain(
+      `lcars_product_measurement_unknown_window{pipeline="${row.pipeline}",measurement="executor_exit"} ${row.unknown}\n`,
+    );
+  }
 });

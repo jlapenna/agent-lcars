@@ -198,6 +198,8 @@ const HELP = {
     'Admitted rolling-hour run identities with a typed authorized native Work API redispatch, not unique tasks or human identity.',
   operational_interventions_window:
     'Settled rolling-hour run identities with a typed server-recorded authorized API intervention, not a human-touch or unique-task rate.',
+  executor_exit_candidates_window:
+    'Run identities in the known terminal-hour cohort used for executor-exit observation coverage.',
   executor_exit_observed_window:
     'Terminal-hour run identities with ordered authenticated provider-start and executor-exit observations; not CPU time or exact process end.',
   terminal_clock_unknown_window:
@@ -395,6 +397,42 @@ export function validateLifecycleMetricRead(input: LifecycleMetricRead): void {
     throw new Error('Invalid lifecycle metric read bounds');
 }
 
+/** Bounded maintenance and the full lifecycle export use the same terminal
+ * clock and positive execution-exit predicate. Child sessions never enter it. */
+export function projectExecutorExits(runs: readonly Run[], observedAt: string) {
+  const now = Date.parse(observedAt);
+  if (!Number.isFinite(now)) throw Error('Invalid observation clock');
+  const since = now - LIFECYCLE_METRICS_WINDOW_SECONDS * 1000;
+  const byId = new Map<string, Run>();
+  for (const run of runs) {
+    const prior = byId.get(run.runId);
+    if (!prior || run.updatedAt >= prior.updatedAt) byId.set(run.runId, run);
+  }
+  const cohort = [...byId.values()].filter((run) => {
+    const terminal = Date.parse(runTerminalAt(run) ?? '');
+    return !isLive(run.state) && terminal >= since && terminal <= now;
+  });
+  return {
+    observedAt,
+    windowSeconds: LIFECYCLE_METRICS_WINDOW_SECONDS as 3600,
+    providers: PIPELINES.map((pipeline) => {
+      const terminal = cohort.filter(
+        (run) =>
+          (PIPELINES.find((p) => p === run.pipeline) ?? 'unknown') === pipeline,
+      );
+      const observed = terminal.filter((run) =>
+        hasObservedExecutionExit(run, observedAt),
+      ).length;
+      return {
+        pipeline,
+        terminal: terminal.length,
+        observed,
+        unknown: terminal.length - observed,
+      };
+    }),
+  };
+}
+
 /** Rolling-window GAUGES derived from durable identities, never process-local
  * counters. Repeated exports and HTTP/idempotency retries do not add events.
  * Completeness means untruncated reads, not a cross-query atomic snapshot. */
@@ -581,6 +619,7 @@ export async function lifecycleMetricSnapshot(
         hasObservedExecutionExit(run, observedAt),
       );
       gauge('executor_exit_observed_window', exited.length, { pipeline });
+      gauge('executor_exit_candidates_window', terminal.length, { pipeline });
       gauge(
         'terminal_clock_unknown_window',
         runs.filter(

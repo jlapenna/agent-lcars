@@ -4443,6 +4443,65 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "executionExits": {
+                      "type": "object",
+                      "properties": {
+                        "observedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "windowSeconds": {
+                          "type": "number",
+                          "const": 3600
+                        },
+                        "providers": {
+                          "minItems": 6,
+                          "maxItems": 6,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "pipeline": {
+                                "type": "string",
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi",
+                                  "unknown"
+                                ]
+                              },
+                              "terminal": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000
+                              },
+                              "observed": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000
+                              },
+                              "unknown": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000
+                              }
+                            },
+                            "required": [
+                              "pipeline",
+                              "terminal",
+                              "observed",
+                              "unknown"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["observedAt", "windowSeconds", "providers"],
+                      "additionalProperties": false
+                    },
                     "jobCredentials": {
                       "type": "object",
                       "properties": {
