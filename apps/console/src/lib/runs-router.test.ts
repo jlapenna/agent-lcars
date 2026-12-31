@@ -4720,6 +4720,103 @@ describe('complete', () => {
     expect(task.activeRunId).toBeUndefined();
     expect(deriveItemState(task, [run])).toBe('parked');
   });
+  it.each(['waiting', 'complete'] as const)(
+    'uses ordinary reply delivery after a draft is released (%s)',
+    async (state) => {
+      const f = await claimedForCompletion(
+        'draft-released-reply-' + state,
+        'draft-pull-request',
+      );
+      const held = {
+        runId: f.runId,
+        repo: 'jlapenna/agent-lcars',
+        number: 4,
+        baseRef: 'main',
+        head: 'a'.repeat(40),
+        state: 'waiting' as const,
+        observedAt: NOW,
+        hold: { kind: 'draft' as const, releasePrincipal: 'user:jlapenna' },
+      };
+      await f.orchestrator.report(
+        f.runId,
+        { ok: true, summary: 'pull-request' },
+        undefined,
+        undefined,
+        held,
+      );
+      const { hold: _hold, ...unheld } = held;
+      const released = {
+        ...unheld,
+        state,
+        ...(state === 'complete' ? { mergeCommit: 'b'.repeat(40) } : {}),
+      };
+      expect(
+        await f.orchestrator.releaseDraftDelivery(f.runId, {
+          delivery: released,
+          heldHead: held.head,
+          principal: 'user:jlapenna',
+          administrator: false,
+        }),
+      ).not.toHaveProperty('refused');
+      const requested = await f.orchestrator.request({
+        taskId: { workId: wid('draft-released-reply-' + state) },
+        requestId: 'reply-after-release',
+        pipeline: 'claude',
+        params: {
+          mode: 'reply',
+          reply: 'Check the final result',
+          replyPrincipal: 'user:jlapenna',
+        },
+      });
+      if (!('run' in requested) || !requested.run)
+        throw new Error('Reply was refused');
+      const runId = requested.run.runId;
+      await f.store.enqueueRun({ runId, now: NOW });
+      await f.orchestrator.confirmDispatch(runId);
+      const bearerToken = mintRunToken();
+      await f.store.claimQueuedRun({
+        pipelines: ['claude'],
+        now: NOW,
+        claimedBy: 'runner-2',
+        claimedBySubject: 'google:autoscaler@example.iam.gserviceaccount.com',
+        tokenHash: hashRunToken(bearerToken),
+      });
+      const loadDraftDeliveryBinding = vi.fn();
+      const loadReadyDeliveryBinding = vi.fn(async () => ({
+        ...released,
+        runId,
+      }));
+      const ctx = {
+        ...f,
+        ...context,
+        bearerToken,
+        loadDraftDeliveryBinding,
+        loadReadyDeliveryBinding,
+      };
+      const brief = await call(ctx, 'GET', runPath(runId, '/brief'));
+      expect(brief.status).toBe(200);
+      expect(brief.json).not.toHaveProperty('draftHandoff');
+      expect(
+        (await call(ctx, 'POST', runPath(runId, '/heartbeat'))).status,
+      ).toBe(200);
+      const result =
+        state === 'complete'
+          ? { outcome: 'no-op', message: 'Verified the merged result' }
+          : {
+              outcome: 'pull-request',
+              outcomeReference: { kind: 'pull-request', number: 4 },
+            };
+      expect(
+        (await call(ctx, 'POST', runPath(runId, '/complete'), result)).status,
+      ).toBe(200);
+      expect(loadDraftDeliveryBinding).not.toHaveBeenCalled();
+      expect(loadReadyDeliveryBinding).toHaveBeenCalledTimes(
+        state === 'complete' ? 0 : 1,
+      );
+      expect((await f.store.readRun(runId))?.result?.ok).toBe(true);
+    },
+  );
+
   it('refuses an old runner before provider startup for a typed draft', async () => {
     const f = await claimedForCompletion(
       'draft-capability',
