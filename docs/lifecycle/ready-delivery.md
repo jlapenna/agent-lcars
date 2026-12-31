@@ -89,6 +89,13 @@ Re-read the exact PR and require the supplied head, original attempt claim,
 same repository and target, and every existing ready-delivery policy and
 protection gate. A still-draft, unarmed, mismatched or unreadable artifact
 cannot release. Recheck owner, binding and stopped Work in the transaction.
+The first authorized release also records `Task.draftRelease` with the run,
+released head, actor and server observation time. This durable fact survives
+a later withdrawal that clears the PR binding. Initial runs and replies while
+held retain draft behavior; after release, replies and redispatches follow
+ordinary delivery even when the released PR closed without merging. Repeated
+release callbacks retain the original record and never rewrite run outcomes.
+
 Transfer to ordinary waiting delivery, or record its verified merge, with
 idempotent repeated release at the same head. Later delivery updates do not
 rewrite the original execution result or settlement clock. Only actual
