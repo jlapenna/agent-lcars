@@ -203,3 +203,28 @@ export async function archiveGooseTranscripts({
       if (path) await rm(path, { recursive: true, force: true });
   }
 }
+
+/** Archives a run once, before it settles. The exception is a run archived
+ * with a result that the Work API then refused (an error with `httpStatus`):
+ * it is archived again with that reason, in what is left of the same time. */
+export function transcriptArchiver(options, write = archiveGooseTranscripts) {
+  let last;
+  let timeoutMs = ARCHIVE_TIMEOUT_MS;
+  return async (failure) => {
+    const refused = last && !last.failure && failure?.httpStatus !== undefined;
+    if ((last && !refused) || timeoutMs <= 0) return;
+    last = { failure };
+    const started = Date.now();
+    await write({
+      ...options(),
+      failure: refused
+        ? {
+            message: `LCARS refused the result: ${failure.message}`,
+            stderr: options().stderr,
+          }
+        : failure,
+      timeoutMs,
+    });
+    timeoutMs -= Date.now() - started;
+  };
+}

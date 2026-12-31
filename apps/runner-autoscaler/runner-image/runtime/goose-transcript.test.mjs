@@ -16,6 +16,7 @@ import test from 'node:test';
 import {
   archiveGooseTranscripts,
   incompleteResult,
+  transcriptArchiver,
   writeGooseTranscripts,
 } from './goose-transcript.mjs';
 
@@ -206,6 +207,36 @@ test('hands the transcripts and every secret file to finalize, then removes them
   );
   await assert.rejects(readFile(seen.at(-2)), { code: 'ENOENT' });
   await assert.rejects(readdir(seen.at(-1)), { code: 'ENOENT' });
+});
+
+test('archives once, and again only when LCARS refused the result', async () => {
+  const refusal = Object.assign(new Error('Work API HTTP 500'), {
+    httpStatus: 500,
+  });
+  const run = async (...failures) => {
+    const written = [];
+    const archive = transcriptArchiver(
+      () => ({ stderr: 'warn' }),
+      async (options) => written.push(options),
+    );
+    for (const failure of failures) await archive(failure);
+    return written;
+  };
+  const [first, second, ...more] = await run(undefined, refusal, refusal);
+  assert.equal(first.failure, undefined);
+  assert.deepEqual(second.failure, {
+    message: 'LCARS refused the result: Work API HTTP 500',
+    stderr: 'warn',
+  });
+  assert.ok(second.timeoutMs <= first.timeoutMs);
+  assert.deepEqual(more, []);
+  // A lost reply does not say that the run failed.
+  assert.equal((await run(undefined, new Error('timed out'))).length, 1);
+  const failed = { message: 'Goose exited 1' };
+  assert.deepEqual(
+    (await run(failed, refusal)).map((options) => options.failure),
+    [failed],
+  );
 });
 
 test('a failed archive never fails the job', async (t) => {

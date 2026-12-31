@@ -12,10 +12,7 @@ import {
   settleGooseFailure,
   subprocess,
 } from './goose-executor.mjs';
-import {
-  archiveGooseTranscripts,
-  incompleteResult,
-} from './goose-transcript.mjs';
+import { incompleteResult, transcriptArchiver } from './goose-transcript.mjs';
 import { applyJobSecrets } from './job-secret-environment.mjs';
 
 // Invoked by direct-runner after activation, heartbeat and shared checkout/tool bootstrap.
@@ -46,7 +43,10 @@ async function call(path, body) {
     signal: AbortSignal.any([activeSignal, AbortSignal.timeout(10000)]),
     redirect: 'error',
   });
-  if (!response.ok) throw new Error(`Work API HTTP ${response.status}`);
+  if (!response.ok)
+    throw Object.assign(new Error(`Work API HTTP ${response.status}`), {
+      httpStatus: response.status,
+    });
   // The Work API refuses a recipe brief above REPOSITORY_JOB_BRIEF_MAX_BYTES
   // (8 MiB); credential delivery is at most 16 Secret Manager payloads of
   // 64 KiB, even fully JSON-escaped.
@@ -187,33 +187,27 @@ try {
       call('heartbeat', { providerProcessStarted: true }),
   });
   const startedAt = new Date();
-  let archived = false;
-  archive = async (failure) => {
-    if (archived) return;
-    archived = true;
-    await archiveGooseTranscripts({
-      runId: required('LCARS_RUN_ID'),
-      lifecycle: required('SIDECAR_LIFECYCLE'),
-      environment,
-      workingDirectory,
-      startedAt,
-      failure,
-      stderr,
-      secretValues,
-      secretFiles: [
-        // A login may be renewed during the run; both versions are secrets.
-        ...(codexAuth ? [join(environment.CODEX_HOME, 'auth.json')] : []),
-        ...(agyAuth
-          ? [
-              join(
-                environment.REPO_EVAL_ANTIGRAVITY_AUTH_DIR,
-                'antigravity-oauth-token',
-              ),
-            ]
-          : []),
-      ],
-    });
-  };
+  archive = transcriptArchiver(() => ({
+    runId: required('LCARS_RUN_ID'),
+    lifecycle: required('SIDECAR_LIFECYCLE'),
+    environment,
+    workingDirectory,
+    startedAt,
+    stderr,
+    secretValues,
+    secretFiles: [
+      // A login may be renewed during the run; both versions are secrets.
+      ...(codexAuth ? [join(environment.CODEX_HOME, 'auth.json')] : []),
+      ...(agyAuth
+        ? [
+            join(
+              environment.REPO_EVAL_ANTIGRAVITY_AUTH_DIR,
+              'antigravity-oauth-token',
+            ),
+          ]
+        : []),
+    ],
+  }));
   let result;
   try {
     result = await execute({
@@ -231,7 +225,7 @@ try {
   runSignal.throwIfAborted();
   if (codexAuth) await codexAuth.persist();
   // Before every settlement, because the Pod may be deleted right after it.
-  // LCARS may still refuse the result, so stderr is kept in any case.
+  // If LCARS refuses the result, the run is archived again with that reason.
   const incomplete = incompleteResult(result);
   await archive(incomplete && { message: incomplete, stderr });
   await call('recipe', { result });
@@ -262,7 +256,7 @@ try {
       process.exitCode = 1;
     }
   }
-  // A canceled or unsettled run, once its login is safe.
+  // A canceled or unsettled run or a refused result, once its login is safe.
   if (failure) await archive(failure);
   await codexAuth?.close();
   await agyAuth?.close();
