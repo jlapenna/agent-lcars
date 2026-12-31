@@ -179,7 +179,15 @@ Recorded exceptions:
 ## Factory Performance
 
 Work → Performance is an admin-only read of recent automation receipts.
-Compare this and the preceding seven-day interval, disclosing sample limits.
+Compare this and the preceding seven-day interval from the complete receipt
+feed, read in cursor pages through exhaustion. Bound the read by the requested
+14-day interval and observation time. A failed or incomplete page read makes
+the period unavailable, never a partial total or a zero for the preceding week.
+The independent pages are not an atomic cross-page snapshot.
+Keep the displayed recent receipt list at 500; its limit never limits metrics.
+Both the page and Console API disclose the requested start/end, completeness,
+total receipt count and displayed count. A recent-list limit is labelled as
+such, not as an incomplete metric sample.
 On phones, place each metric above two equally wide columns. Label both
 periods in every row and wrap the supporting figures without sideways scrolling.
 Show links to source PRs, regression Work, diagnoses and retry progress.
@@ -188,9 +196,13 @@ Reading never starts Work.
 - Verified deliveries have all criteria passed. Divide attributed session
   spend for priced verified PRs by those PRs, with price coverage and
   estimated shares disclosed. Use the existing cost ledger.
-- First-attempt success means a verified PR whose first marked review
-  approved that revision. Coverage counts passed criteria over all criteria.
-- Human interventions count formal human change requests per delivery.
+- First-review verified deliveries count fully verified PRs with one marked
+  review over deliveries with acceptance criteria. Show that numerator and
+  denominator; it is not a source-defect rate. Coverage counts passed criteria
+  over all criteria.
+- Formal human change requests per delivery count only human-authored GitHub
+  change requests. The label and detail must not imply that operator messages,
+  replies, approvals or other interventions were counted.
 - Recurrence counts diagnosed failure signatures seen on a previous day
   in the sample. Recovery counts fully recovered groups over observed groups.
 - Empty denominators and missing data stay unavailable. List incomplete,
