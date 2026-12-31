@@ -51,10 +51,11 @@ import { executeHandoffCommand } from './work-handoff-command';
 export type { WorkCommandDeps } from './work-command-deps';
 
 export const WORK_CLI_USAGE =
-  'usage: work create --repo <owner/name> --pipeline <claude|codex|opencode|agy|pi> [--priority <urgent|normal|background>] --title "<text>" (--description "<text>" | --description-file <path>) [--fallback-pipelines <ordered,csv|none>] [--deliverable report] [--start-at <ISO time with Z or offset>]\n' +
+  'usage: work create --repo <owner/name> --pipeline <claude|codex|opencode|agy|pi> [--priority <urgent|normal|background>] --title "<text>" (--description "<text>" | --description-file <path>) [--fallback-pipelines <ordered,csv|none>] [--deliverable report|draft-pull-request] [--start-at <ISO time with Z or offset>]\n' +
   '       work status <id> [--watch] | work list [--state <running|done|parked|failed|canceled>] [--repo <owner/name>] | work cancel <id> | work redispatch <id> [--fallback-pipelines <ordered,csv|none>]\n' +
   '       work redispatch <owner/repo>#<n> --mode <implement|review> --request-id <key> [--fallback-pipelines <ordered,csv|none>] (another run of an admitted GitHub issue or PR)\n' +
   '       work cancel <owner/repo>#<n> [--run <run-id>] (cancel its active run only while no executor has claimed it; the anchor stays open)\n' +
+  '       work release-draft <id> --head <full SHA> (observe an already ready/armed PR; no GitHub mutation)\n' +
   '       work reply <id> (--text "<text>" | --text-file <path>) [--pipeline <claude|codex|opencode|agy|pi>] [--request-id <key>] [--fresh]\n' +
   '       work workflow create <id> <plan.json> | work workflow list | work workflow get <id> | work workflow cancel <id>\n' +
   '       work job invoke --repo <owner/name> --name <recipe> --request-id <key> [--parameters <JSON>] [--profile <name>] | work job get <occurrence-id>\n' +
@@ -176,6 +177,10 @@ const SETTLED = new Set(['done', 'parked', 'failed', 'canceled']);
 interface ItemSummary {
   id: string;
   state: string;
+  delivery?: {
+    state: string;
+    hold?: { kind: 'draft'; releasePrincipal: string };
+  };
   runs?: { startAt?: string; delivery?: { state: string } }[];
   spec: {
     title: string;
@@ -206,12 +211,14 @@ function line(item: ItemSummary, now: Date): string {
       ? run.startAt
       : undefined;
   const state =
-    item.state === 'running' && run?.delivery?.state === 'waiting'
-      ? 'delivery:waiting'
-      : startAt === undefined
-        ? item.state
-        : 'scheduled';
-  return `${item.id}  ${state.padEnd(8)}  ${item.spec.pipeline.padEnd(8)}  ${workRepository(item.spec)}  ${item.spec.title}${startAt === undefined ? '' : `  (starts ${formatStart(startAt)})`}`;
+    item.state === 'parked' && item.delivery?.hold
+      ? 'draft:held'
+      : item.state === 'running' && run?.delivery?.state === 'waiting'
+        ? 'delivery:waiting'
+        : startAt === undefined
+          ? item.state
+          : 'scheduled';
+  return `${item.id}  ${state.padEnd(8)}  ${item.spec.pipeline.padEnd(8)}  ${workRepository(item.spec)}  ${item.spec.title}${startAt === undefined ? '' : `  (starts ${formatStart(startAt)})`}${item.delivery?.hold ? `  (unlanded; release owner ${item.delivery.hold.releasePrincipal})` : ''}`;
 }
 
 function readDescription(rest: string[]): string | undefined {
@@ -969,6 +976,20 @@ export async function executeWorkCommand(
         );
         return { ok: true };
       }
+      case 'release-draft': {
+        const id = rest[0];
+        const head = flag(rest, '--head');
+        if (
+          !id ||
+          !workIdSchema.safeParse(id).success ||
+          !head ||
+          !/^[a-f0-9]{40}$/u.test(head)
+        )
+          return usageFailure(deps);
+        const item = await c.releaseDraft({ id, head });
+        deps.stdout(line(item, deps.now()));
+        return { ok: true };
+      }
       case 'create': {
         const repo = flag(rest, '--repo');
         const pipeline = flag(rest, '--pipeline');
@@ -980,9 +1001,16 @@ export async function executeWorkCommand(
         ) {
           return usageFailure(deps);
         }
-        const deliverable = flag(rest, '--deliverable');
-        if (rest.includes('--deliverable') && deliverable !== 'report')
+        const deliverableFlag = flag(rest, '--deliverable');
+        const parsedDeliverable =
+          workSpecSchema.shape.deliverable.safeParse(deliverableFlag);
+        if (
+          !parsedDeliverable.success ||
+          (rest.includes('--deliverable') && deliverableFlag === undefined) ||
+          rest.some((arg) => arg.startsWith('--deliverable='))
+        )
           return usageFailure(deps);
+        const deliverable = parsedDeliverable.data;
         const startAt = flag(rest, '--start-at');
         if (
           // Ignoring `--start-at=<time>` would start the work now.
@@ -1014,11 +1042,13 @@ export async function executeWorkCommand(
             pipeline: pipeline as AgentPipeline,
             priority: (priority ?? 'normal') as QueuePriority,
             ...(fallbackPipelines === undefined ? {} : { fallbackPipelines }),
-            ...(deliverable === undefined ? {} : { deliverable: 'report' }),
+            ...(deliverable === undefined ? {} : { deliverable }),
             target: { repo },
           },
         });
         deps.stdout(line(created, deps.now()));
+        if (deliverable === 'draft-pull-request')
+          deps.stdout(`Draft release owner: ${created.origin.principal}`);
         return { ok: true };
       }
       case 'status': {

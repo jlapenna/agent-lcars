@@ -1,13 +1,19 @@
 import {
   decidedRun,
   type Decision,
+  deliveryHandoffOutbox,
   finalDeliveryOutbox,
   isRefusal,
   type Refusal,
   refused,
   requestRun,
 } from './decide';
-import { type DeliveryBinding, type Run, type Task } from './model';
+import {
+  type DeliveryBinding,
+  isWorkAnchor,
+  type Run,
+  type Task,
+} from './model';
 
 /** Exact server observation; partial GitHub/projection data has no authority. */
 export type DeliveryObservation =
@@ -43,7 +49,11 @@ export function advanceDelivery(input: {
     !run.result?.ok
   )
     return refused('stale-lease');
-  if (binding.state !== 'waiting' || observation.kind === 'waiting')
+  if (
+    binding.hold ||
+    binding.state !== 'waiting' ||
+    observation.kind === 'waiting'
+  )
     return { task, run, outbox: [] };
   if (observation.kind === 'revision') {
     const delivery = { ...binding, head: observation.newHead, observedAt: now };
@@ -117,5 +127,47 @@ export function advanceDelivery(input: {
     },
     run,
     additionalRuns: [correction],
+  };
+}
+
+/** Only explicit authenticated release transfers an initial draft hold. */
+export function releaseDraftDelivery(input: {
+  now: string;
+  task: Task;
+  run: Run;
+  delivery: DeliveryBinding;
+  heldHead: string;
+  principal: string;
+  administrator: boolean;
+}): Decision | Refusal {
+  const { now, task, run, delivery } = input;
+  if (task.closedAt) return refused('task-closed');
+  const held = task.delivery;
+  if (
+    !isWorkAnchor(task.task) ||
+    !held ||
+    held.runId !== run.runId ||
+    task.activeRunId ||
+    run.state !== 'finished' ||
+    !run.result?.ok ||
+    run.delivery?.head !== held.head ||
+    delivery.runId !== run.runId ||
+    delivery.repo !== held.repo ||
+    delivery.number !== held.number ||
+    delivery.baseRef !== held.baseRef ||
+    delivery.hold
+  )
+    return refused('stale-lease');
+  if (!held.hold)
+    return held.head === delivery.head
+      ? { task, run, outbox: [] }
+      : refused('stale-lease');
+  if (held.head !== input.heldHead) return refused('stale-lease');
+  if (held.hold.releasePrincipal !== input.principal && !input.administrator)
+    return refused('not-claimant');
+  return {
+    task: { ...task, delivery, updatedAt: now },
+    run: { ...run, delivery, updatedAt: now },
+    outbox: deliveryHandoffOutbox(task, run, delivery, now),
   };
 }

@@ -83,7 +83,7 @@ interface QuickTaskSubmission {
   pipeline: AgentPipeline;
   priority: QueuePriority;
   fallbackPipelines?: AgentPipeline[];
-  deliverable?: 'report';
+  deliverable?: 'report' | 'draft-pull-request';
   /** Canonical UTC; omitted starts now. */
   startAt?: string;
   description: string;
@@ -180,6 +180,9 @@ export function QuickTaskDialog({
   );
   const [readOnlyReport, setReadOnlyReport] = useState(
     original?.deliverable === 'report',
+  );
+  const [draftPullRequest, setDraftPullRequest] = useState(
+    original?.deliverable === 'draft-pull-request',
   );
   /** `datetime-local` value in the browser's time zone; empty starts now. */
   const [startAt, setStartAt] = useState(recovery?.localStart ?? '');
@@ -546,6 +549,7 @@ export function QuickTaskDialog({
     setPriority('normal');
     setFallbackPipelines([]);
     setReadOnlyReport(false);
+    setDraftPullRequest(false);
     setStartAt('');
     setFresh(false);
     setSeparateTask(!followUp?.continueTask);
@@ -621,7 +625,11 @@ export function QuickTaskDialog({
                 supportedPipelines.includes(candidate),
             ),
           }),
-      ...(readOnlyReport ? { deliverable: 'report' } : {}),
+      ...(readOnlyReport
+        ? { deliverable: 'report' }
+        : draftPullRequest
+          ? { deliverable: 'draft-pull-request' }
+          : {}),
       ...(start ? { startAt: start.toISOString() } : {}),
       description: requestDescription,
       source,
@@ -815,9 +823,16 @@ export function QuickTaskDialog({
             />
             <Radio.Group
               aria-label="Outcome"
-              value={readOnlyReport ? 'report' : 'change'}
+              value={
+                readOnlyReport
+                  ? 'report'
+                  : draftPullRequest
+                    ? 'draft-pull-request'
+                    : 'change'
+              }
               onChange={(value) => {
                 setReadOnlyReport(value === 'report');
+                setDraftPullRequest(value === 'draft-pull-request');
                 if (value === 'report') setFileGithubIssue(false);
               }}
             >
@@ -826,6 +841,11 @@ export function QuickTaskDialog({
                   value="change"
                   label="Make a change"
                   description="Implement and verify the change."
+                />
+                <Radio
+                  value="draft-pull-request"
+                  label="Draft pull request"
+                  description="Leave a draft held for you to release."
                 />
                 <Radio
                   value="report"

@@ -50,6 +50,7 @@ import {
   reconcilePullRequestRemediation,
 } from './pr-remediation';
 import { labelStoreReads } from './read-accounting';
+import { readyDeliveryBinding } from './ready-delivery';
 import { observeRepositoryAgents } from './repository-agents-runtime';
 import {
   maintainRepositoryJobs,
@@ -291,6 +292,8 @@ export function createOrchestratorRuntime(): OrchestratorRuntime {
 
   cached = {
     store,
+    observeReadyDelivery: (input) =>
+      readyDeliveryBinding(orchestratorGithubRuntimeDeps(process.env), input),
     watchRun: (...args) => store.watchRun(...args),
     orchestrator,
     sessionDocsForRuns,

@@ -291,6 +291,7 @@ async function handle(request: Request): Promise<Response> {
     prefix: PREFIX,
     context: {
       deferScheduledDreams,
+      draftHandoffV1: request.headers.get('x-lcars-draft-handoff') === 'v1',
       reviewerCheckoutV2:
         request.headers.get('x-lcars-reviewer-checkout') === 'v2',
       ...(bearerToken === undefined ? {} : { bearerToken }),

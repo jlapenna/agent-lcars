@@ -15,6 +15,7 @@ import type {
   Run,
   Task,
 } from '@agent-lcars/orchestrator';
+import { isWorkAnchor } from '@agent-lcars/orchestrator';
 import { workPayloadSchema } from '@agent-lcars/work';
 import { z } from 'zod';
 
@@ -72,7 +73,10 @@ const prSchema = z.object({
   body: z.string().nullable(),
   state: z.enum(['open', 'closed']),
   draft: z.boolean(),
-  head: z.object({ sha }),
+  head: z.object({
+    sha,
+    repo: z.object({ full_name: z.string() }).nullable().optional(),
+  }),
   base: z.object({
     ref: z.string(),
     repo: z.object({ default_branch: z.string() }).optional(),
@@ -385,10 +389,18 @@ export async function readyDeliveryBinding(
     repo: string;
     number: number;
     now: string;
+    expectedHead?: string;
+    requireSameRepositoryHead?: boolean;
   },
 ): Promise<DeliveryBinding> {
   const { run, task, repo, number, now } = input;
   const pr = prSchema.parse(await github(deps, repo, `pulls/${number}`));
+  if (
+    (input.expectedHead !== undefined && input.expectedHead !== pr.head.sha) ||
+    (input.requireSameRepositoryHead &&
+      pr.head.repo?.full_name.toLowerCase() !== repo.toLowerCase())
+  )
+    throw new ReadyDeliveryRefusal('invalid-pr-claim');
   const generation = parseRunGeneration(run.runId);
   if (generation === undefined) throw new Error('Delivery generation invalid');
   const attempt = formatAttemptId({ generation, intentId: run.runId });
@@ -445,6 +457,67 @@ export async function readyDeliveryBinding(
     };
   }
   return binding;
+}
+
+/** A typed draft is a held artifact, never inferred from a final PARK line. */
+export function draftDeliveryRequested(
+  run: Run,
+  task: Task | undefined,
+): boolean {
+  return (
+    isWorkAnchor(run.task) &&
+    run.params?.['mode'] !== 'review' &&
+    !run.params?.['deliveryPredecessor'] &&
+    workPayloadSchema.safeParse(task?.work).data?.spec.deliverable ===
+      'draft-pull-request'
+  );
+}
+
+export async function draftDeliveryBinding(
+  deps: DeliveryGithubDeps,
+  input: { run: Run; task: Task; repo: string; number: number; now: string },
+): Promise<DeliveryBinding> {
+  const { run, task, repo, number, now } = input;
+  const payload = workPayloadSchema.parse(task.work);
+  if (
+    !isWorkAnchor(run.task) ||
+    payload.spec.deliverable !== 'draft-pull-request' ||
+    payload.spec.target.repo !== repo
+  )
+    throw new ReadyDeliveryRefusal('invalid-pr-claim');
+  const generation = parseRunGeneration(run.runId);
+  if (generation === undefined)
+    throw new ReadyDeliveryRefusal('invalid-pr-claim');
+  const pr = prSchema.parse(await github(deps, repo, `pulls/${number}`));
+  const marker = formatClaimMarker(
+    formatAttemptId({ generation, intentId: run.runId }),
+  );
+  if (
+    pr.number !== number ||
+    !hasReviewLineMarker(pr.body, marker) ||
+    pr.head.repo?.full_name.toLowerCase() !== repo.toLowerCase()
+  )
+    throw new ReadyDeliveryRefusal('invalid-pr-claim');
+  if (
+    !AGENT_BOT_LOGINS.some(
+      (login) => login.toLowerCase() === pr.user.login.toLowerCase(),
+    )
+  )
+    throw new ReadyDeliveryRefusal('invalid-pr-claim');
+  if (pr.state !== 'open' || pr.merged)
+    throw new ReadyDeliveryRefusal('pr-closed');
+  if (!pr.draft || pr.auto_merge !== null)
+    throw new Error('Requested draft is already ready or armed');
+  return {
+    runId: run.runId,
+    repo,
+    number,
+    baseRef: pr.base.ref,
+    head: pr.head.sha,
+    state: 'waiting',
+    observedAt: now,
+    hold: { kind: 'draft', releasePrincipal: payload.origin.principal },
+  };
 }
 
 /** The binding a correction takes over when it reports that nothing is left to

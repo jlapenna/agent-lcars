@@ -1323,13 +1323,15 @@ function readTimelineOutput(event, link) {
 }
 function workDetailPanel() {
   const runs = [['03:14:', 1, 42], ['03:15:', 2, 12], ['03:16:', 5, 17]];
-  return `<section class="panel" data-od-id="panel-work-deliverables"><div>
-    <div class="panel-head"><h2>Draft handoff</h2>
-              <p>Draft held · Release owner: requesting principal · Unlanded</p>
-              <p>Ready and arm the PR through normal protected publication, then release its exact head from Work.</p>
-              <label>Reviewed head <input aria-label="Reviewed head" placeholder="Full commit SHA"></label>
-              <button class="btn" type="button">Release draft</button>
-              <h2>Acceptance</h2></div>
+  return `<section class="panel" data-od-id="panel-draft-handoff"><div>
+    <div class="panel-head"><h2>Draft handoff</h2></div>
+    <p>Draft held · Unlanded</p><p>Release owner · requesting principal</p>
+    <p>Ready and arm the PR through its normal publication workflow, then release the reviewed head here.</p>
+    <label>Reviewed head <input class="field" aria-label="Reviewed head" placeholder="Full commit SHA" oninput="this.parentElement.nextElementSibling.disabled=!/^[a-f0-9]{40}$/.test(this.value)"></label>
+    <button class="btn" type="button" disabled onclick="this.nextElementSibling.textContent='Release preview only. The backend requires this ready, armed head.'">Release draft</button>
+    <p role="status"></p>
+  </div></section><section class="panel" data-od-id="panel-work-deliverables"><div>
+    <div class="panel-head"><h2>Acceptance</h2></div>
     <p>1 of 2 verified · <a href="#work">Review at 51bd731</a></p>
     <p>Passed · Opens the report · Browser check</p>
     <p>Unknown · Mobile navigation · Awaiting E2E</p>

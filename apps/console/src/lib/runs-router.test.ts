@@ -4527,11 +4527,25 @@ describe('complete', () => {
   // fifteen seconds after the executor's completion, so the handoff was not
   // yet qualified. That must not turn a published deliverable into a 409 and
   // runner-failed; it settles without durable delivery ownership.
-  async function claimedForCompletion(name: string) {
+  async function claimedForCompletion(
+    name: string,
+    deliverable?: 'draft-pull-request',
+  ) {
     const { store, orchestrator, now } = fixture();
     const runId = await seedQueuedRun(store, orchestrator, {
       workId: wid(name),
       now: NOW,
+      ...(deliverable
+        ? {
+            spec: {
+              title: 'Draft',
+              description: 'Prepare a draft',
+              pipeline: 'claude',
+              target: { repo: 'jlapenna/agent-lcars' },
+              deliverable,
+            },
+          }
+        : {}),
     });
     const token = mintRunToken();
     await store.claimQueuedRun({
@@ -4651,6 +4665,86 @@ describe('complete', () => {
       expect((await f.store.readTask(run.task))!.task.delivery).toBeUndefined();
     },
   );
+
+  it('hands off a typed draft without prose PARK and accepts the same completion once', async () => {
+    const f = await claimedForCompletion('typed-draft', 'draft-pull-request');
+    const held = {
+      runId: f.runId,
+      repo: 'jlapenna/agent-lcars',
+      number: 4,
+      baseRef: 'main',
+      head: 'a'.repeat(40),
+      state: 'waiting' as const,
+      observedAt: NOW,
+      hold: { kind: 'draft' as const, releasePrincipal: 'user:jlapenna' },
+    };
+    const loadDraftDeliveryBinding = vi.fn(async () => held);
+    const loadReadyDeliveryBinding = vi.fn();
+    const ctx = {
+      ...f,
+      ...context,
+      bearerToken: f.token,
+      draftHandoffV1: true,
+      loadDraftDeliveryBinding,
+      loadReadyDeliveryBinding,
+    };
+    const brief = await call(ctx, 'GET', runPath(f.runId, '/brief'));
+    expect(brief.json).toMatchObject({
+      draftHandoff: { releasePrincipal: 'user:jlapenna' },
+    });
+    expect(
+      (await call(ctx, 'POST', runPath(f.runId, '/heartbeat'))).status,
+    ).toBe(200);
+    for (let i = 0; i < 1; i++) {
+      expect(
+        await call(ctx, 'POST', runPath(f.runId, '/complete'), {
+          outcome: 'pull-request',
+          outcomeReference: { kind: 'pull-request', number: 4 },
+          message: 'Draft ready for its owner.',
+        }),
+      ).toEqual({ status: 200, json: { runId: f.runId, state: 'finished' } });
+    }
+    expect(
+      (
+        await call(ctx, 'POST', runPath(f.runId, '/complete'), {
+          outcome: 'pull-request',
+          outcomeReference: { kind: 'pull-request', number: 4 },
+        })
+      ).status,
+    ).toBe(401);
+    expect(loadDraftDeliveryBinding).toHaveBeenCalledOnce();
+    expect(loadReadyDeliveryBinding).not.toHaveBeenCalled();
+    const task = (await f.store.readTask({ workId: wid('typed-draft') }))!.task;
+    const run = (await f.store.readRun(f.runId))!;
+    expect(task.delivery).toEqual(held);
+    expect(task.activeRunId).toBeUndefined();
+    expect(deriveItemState(task, [run])).toBe('parked');
+  });
+  it('refuses an old runner before provider startup for a typed draft', async () => {
+    const f = await claimedForCompletion(
+      'draft-capability',
+      'draft-pull-request',
+    );
+    const ctx = { ...f, ...context, bearerToken: f.token };
+    expect(
+      (await call(ctx, 'POST', runPath(f.runId, '/heartbeat'))).status,
+    ).toBe(409);
+    expect(
+      (await f.store.readRun(f.runId))?.queue?.providerProcessStartedAt,
+    ).toBeUndefined();
+    expect(
+      (
+        await call(
+          { ...ctx, draftHandoffV1: true },
+          'POST',
+          runPath(f.runId, '/heartbeat'),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await call(ctx, 'POST', runPath(f.runId, '/heartbeat'))).status,
+    ).toBe(200);
+  });
 
   it('settles a deliberately parked draft as a park that links its PR', async () => {
     const f = await claimedForCompletion('work-complete-parked-draft');

@@ -56,6 +56,7 @@ const evidenceIntentSchema = z.strictObject({
 const functionable = createServerFunctionable({ context });
 
 const createItemFn = functionable(workRouter.create);
+const releaseDraftFn = functionable(workRouter.releaseDraft);
 const redispatchItemFn = functionable(workRouter.redispatch);
 const replyItemFn = functionable(workRouter.reply);
 const getItemFn = functionable(workRouter.get);
@@ -243,6 +244,12 @@ async function createItemWithEvidenceUnsafe(form: FormData) {
   // spec conflict, so native evidence is retained for retry/reconciliation.
   return result;
 }
+export async function releaseDraftItem(
+  input: ServerFunctionInput<typeof releaseDraftFn>,
+) {
+  return inPlainWords(await releaseDraftFn(input));
+}
+
 export async function cancelItem({
   id,
   runId,

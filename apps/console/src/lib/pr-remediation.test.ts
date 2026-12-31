@@ -4130,4 +4130,55 @@ describe('review recovery gaps', () => {
       await readPullRequestReviewState(f.remediationDeps, anchor),
     ).toMatchObject({ lcarsVerdict: 'none' });
   });
+  it('does not approve or recover a held draft during the model pause', async () => {
+    const f = createFixture();
+    const workId = '01MARDZX8A0RAWT8HPPZ4GW7ED';
+    const anchor = { repo: REPO, issue: 4771 };
+    const requested = await f.orchestrator.request({
+      taskId: { workId },
+      requestId: 'held-draft',
+      pipeline: 'claude',
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'user:jlapenna', channel: 'api' },
+        spec: {
+          title: 'Draft',
+          description: 'Prepare it',
+          pipeline: 'claude',
+          target: { repo: REPO },
+          deliverable: 'draft-pull-request',
+        },
+      },
+    });
+    if (!('run' in requested) || !requested.run)
+      throw Error('Missing author run');
+    const { runId } = requested.run;
+    await f.orchestrator.report(
+      runId,
+      { ok: true, summary: 'pull-request' },
+      undefined,
+      undefined,
+      {
+        runId,
+        repo: REPO,
+        number: anchor.issue,
+        baseRef: 'main',
+        head: HEAD_1,
+        state: 'waiting',
+        observedAt: T0,
+        hold: { kind: 'draft', releasePrincipal: 'user:jlapenna' },
+      },
+    );
+    f.setPr(REPO, anchor.issue, { reviewDecision: 'REVIEW_REQUIRED' });
+    f.remediationDeps.readReviewPolicy.mockResolvedValue({
+      ...initialReviewPolicy(),
+      automaticModelReviewsEnabled: false,
+      automaticApprovalEnabled: true,
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toEqual({ action: 'ignored', reason: 'delivery-owned' });
+    expect(f.fetchImpl).not.toHaveBeenCalled();
+    expect(await f.store.listRuns(anchor)).toEqual([]);
+  });
 });

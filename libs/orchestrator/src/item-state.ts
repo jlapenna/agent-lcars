@@ -2,6 +2,7 @@ import type { z } from 'zod';
 
 import { isEffectfulRun, maxAutoRetries } from './decide';
 import {
+  deliveryHeld,
   deliveryWaiting,
   isLive,
   isWorkAnchor,
@@ -47,6 +48,8 @@ export function deriveItemState(
   const latest = latestRun(runs);
   if (task.closedAt !== undefined || latest?.state === 'canceled')
     return 'canceled';
+  if (deliveryHeld(task) && latest?.state === 'finished' && latest.result?.ok)
+    return 'parked';
   if (deliveryWaiting(task) && latest?.state !== 'lost') {
     if (latest?.state === 'finished' && latest.result?.ok === false)
       return 'failed';

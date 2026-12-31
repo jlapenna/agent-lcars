@@ -73,7 +73,8 @@ review, or missing-review recovery. A wake or changed PR leaves the hold in
 place, including if someone marks the PR ready. Explicit replies may request
 more authoring, but an unchanged hold creates no provider run. Preserve
 physical claim retirement and credential cleanup. Duplicate completion for
-the same claim and PR retains its original binding and execution outcome.
+the same claim and PR retains its original binding and execution outcome;
+the normal terminal-token refusal prevents a second handoff.
 
 The release owner, or a Console administrator with the ordinary Work and
 repository grants, may explicitly release the hold using

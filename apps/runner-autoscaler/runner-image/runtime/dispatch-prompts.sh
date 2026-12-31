@@ -97,7 +97,28 @@ pull-request comment summarizing the change and containing that exact line."
     fi
   fi
 
-  if [ "$ANCHOR_TYPE" = work ]; then
+  if [ "${DRAFT_DELIVERABLE:-}" = 1 ]; then
+    AGENT_PROMPT="$AGENT_PROMPT
+
+This native Work explicitly requests a draft pull request. Publish the tested
+PR as a draft with this attempt's exact claim marker. Do not mark it ready or
+arm auto-merge. The requester owns release; Console records a typed held
+handoff and releases this execution. End with the PR URL. The draft itself is
+the requested artifact, so do not substitute a NO-OP or a prose PARK. The
+normal ready/arming requirements apply only after explicit release."
+    WORKER_COMPLETION_PROMPT="$WORKER_COMPLETION_PROMPT This Work requests a draft PR. Keep the exact attempt-marked artifact draft and unarmed; its requester owns release."
+  fi
+  if [ "$ANCHOR_TYPE" = work ] && [ "${DRAFT_DELIVERABLE:-}" = 1 ]; then
+    AGENT_PROMPT="$AGENT_PROMPT
+
+Only for a genuine human blocker, write these two lines to \$NATIVE_WORK_OUTCOME_FILE:
+
+<!-- agent-result:v1:park:$ATTEMPT_ID -->
+$claim
+
+End that blocker with PARK <blocker and resume trigger>. Otherwise finish the
+requested draft and end with PR <url>; no NO-OP substitutes for that artifact."
+  elif [ "$ANCHOR_TYPE" = work ]; then
     AGENT_PROMPT="$AGENT_PROMPT
 
 Only for a PARK or NO-OP, write exactly two lines to \$NATIVE_WORK_OUTCOME_FILE

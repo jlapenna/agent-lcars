@@ -165,6 +165,23 @@
         },
         "required": ["defined", "code", "message", "data"]
       },
+      "ServiceUnavailable": {
+        "title": "SERVICE_UNAVAILABLE",
+        "type": "object",
+        "properties": {
+          "defined": {
+            "const": true
+          },
+          "code": {
+            "const": "SERVICE_UNAVAILABLE"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        },
+        "required": ["defined", "code", "message"]
+      },
       "Unauthorized": {
         "title": "UNAUTHORIZED",
         "type": "object",
@@ -225,23 +242,6 @@
           },
           "code": {
             "const": "INTERNAL_SERVER_ERROR"
-          },
-          "message": {
-            "type": "string"
-          },
-          "data": {}
-        },
-        "required": ["defined", "code", "message"]
-      },
-      "ServiceUnavailable": {
-        "title": "SERVICE_UNAVAILABLE",
-        "type": "object",
-        "properties": {
-          "defined": {
-            "const": true
-          },
-          "code": {
-            "const": "SERVICE_UNAVAILABLE"
           },
           "message": {
             "type": "string"
@@ -721,6 +721,22 @@
                                 "state": {
                                   "type": "string",
                                   "enum": ["waiting", "complete"]
+                                },
+                                "hold": {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "draft"
+                                    },
+                                    "releasePrincipal": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 256
+                                    }
+                                  },
+                                  "required": ["kind", "releasePrincipal"],
+                                  "additionalProperties": false
                                 },
                                 "correctionRunId": {
                                   "type": "string"
@@ -3358,6 +3374,22 @@
                                   "type": "string",
                                   "enum": ["waiting", "complete"]
                                 },
+                                "hold": {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "draft"
+                                    },
+                                    "releasePrincipal": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 256
+                                    }
+                                  },
+                                  "required": ["kind", "releasePrincipal"],
+                                  "additionalProperties": false
+                                },
                                 "correctionRunId": {
                                   "type": "string"
                                 },
@@ -4936,7 +4968,7 @@
                       },
                       "deliverable": {
                         "type": "string",
-                        "enum": ["report"]
+                        "enum": ["report", "draft-pull-request"]
                       },
                       "target": {
                         "type": "object",
@@ -4991,6 +5023,71 @@
                         "canceled"
                       ]
                     },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "repo": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "baseRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "head": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["waiting", "complete"]
+                        },
+                        "hold": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "draft"
+                            },
+                            "releasePrincipal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": ["kind", "releasePrincipal"],
+                          "additionalProperties": false
+                        },
+                        "correctionRunId": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "mergeCommit": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "repo",
+                        "number",
+                        "baseRef",
+                        "head",
+                        "state",
+                        "observedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "spec": {
                       "anyOf": [
                         {
@@ -5040,7 +5137,7 @@
                             },
                             "deliverable": {
                               "type": "string",
-                              "enum": ["report"]
+                              "enum": ["report", "draft-pull-request"]
                             },
                             "target": {
                               "type": "object",
@@ -5759,6 +5856,22 @@
                               "state": {
                                 "type": "string",
                                 "enum": ["waiting", "complete"]
+                              },
+                              "hold": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "draft"
+                                  },
+                                  "releasePrincipal": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
+                                "required": ["kind", "releasePrincipal"],
+                                "additionalProperties": false
                               },
                               "correctionRunId": {
                                 "type": "string"
@@ -6506,6 +6619,71 @@
                         "canceled"
                       ]
                     },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "repo": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "baseRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "head": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["waiting", "complete"]
+                        },
+                        "hold": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "draft"
+                            },
+                            "releasePrincipal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": ["kind", "releasePrincipal"],
+                          "additionalProperties": false
+                        },
+                        "correctionRunId": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "mergeCommit": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "repo",
+                        "number",
+                        "baseRef",
+                        "head",
+                        "state",
+                        "observedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "spec": {
                       "anyOf": [
                         {
@@ -6555,7 +6733,7 @@
                             },
                             "deliverable": {
                               "type": "string",
-                              "enum": ["report"]
+                              "enum": ["report", "draft-pull-request"]
                             },
                             "target": {
                               "type": "object",
@@ -7274,6 +7452,22 @@
                               "state": {
                                 "type": "string",
                                 "enum": ["waiting", "complete"]
+                              },
+                              "hold": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "draft"
+                                  },
+                                  "releasePrincipal": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
+                                "required": ["kind", "releasePrincipal"],
+                                "additionalProperties": false
                               },
                               "correctionRunId": {
                                 "type": "string"
@@ -8025,6 +8219,71 @@
                         "canceled"
                       ]
                     },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "repo": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "baseRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "head": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["waiting", "complete"]
+                        },
+                        "hold": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "draft"
+                            },
+                            "releasePrincipal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": ["kind", "releasePrincipal"],
+                          "additionalProperties": false
+                        },
+                        "correctionRunId": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "mergeCommit": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "repo",
+                        "number",
+                        "baseRef",
+                        "head",
+                        "state",
+                        "observedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "spec": {
                       "anyOf": [
                         {
@@ -8074,7 +8333,7 @@
                             },
                             "deliverable": {
                               "type": "string",
-                              "enum": ["report"]
+                              "enum": ["report", "draft-pull-request"]
                             },
                             "target": {
                               "type": "object",
@@ -8793,6 +9052,22 @@
                               "state": {
                                 "type": "string",
                                 "enum": ["waiting", "complete"]
+                              },
+                              "hold": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "draft"
+                                  },
+                                  "releasePrincipal": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
+                                "required": ["kind", "releasePrincipal"],
+                                "additionalProperties": false
                               },
                               "correctionRunId": {
                                 "type": "string"
@@ -9558,6 +9833,71 @@
                         "canceled"
                       ]
                     },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "repo": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "baseRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "head": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["waiting", "complete"]
+                        },
+                        "hold": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "draft"
+                            },
+                            "releasePrincipal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": ["kind", "releasePrincipal"],
+                          "additionalProperties": false
+                        },
+                        "correctionRunId": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "mergeCommit": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "repo",
+                        "number",
+                        "baseRef",
+                        "head",
+                        "state",
+                        "observedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "spec": {
                       "anyOf": [
                         {
@@ -9607,7 +9947,7 @@
                             },
                             "deliverable": {
                               "type": "string",
-                              "enum": ["report"]
+                              "enum": ["report", "draft-pull-request"]
                             },
                             "target": {
                               "type": "object",
@@ -10326,6 +10666,22 @@
                               "state": {
                                 "type": "string",
                                 "enum": ["waiting", "complete"]
+                              },
+                              "hold": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "draft"
+                                  },
+                                  "releasePrincipal": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
+                                "required": ["kind", "releasePrincipal"],
+                                "additionalProperties": false
                               },
                               "correctionRunId": {
                                 "type": "string"
@@ -11112,6 +11468,71 @@
                               "canceled"
                             ]
                           },
+                          "delivery": {
+                            "type": "object",
+                            "properties": {
+                              "runId": {
+                                "type": "string"
+                              },
+                              "repo": {
+                                "type": "string"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "baseRef": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 255
+                              },
+                              "head": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{40}$"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": ["waiting", "complete"]
+                              },
+                              "hold": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "draft"
+                                  },
+                                  "releasePrincipal": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
+                                "required": ["kind", "releasePrincipal"],
+                                "additionalProperties": false
+                              },
+                              "correctionRunId": {
+                                "type": "string"
+                              },
+                              "observedAt": {
+                                "type": "string"
+                              },
+                              "mergeCommit": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{40}$"
+                              }
+                            },
+                            "required": [
+                              "runId",
+                              "repo",
+                              "number",
+                              "baseRef",
+                              "head",
+                              "state",
+                              "observedAt"
+                            ],
+                            "additionalProperties": false
+                          },
                           "spec": {
                             "anyOf": [
                               {
@@ -11161,7 +11582,7 @@
                                   },
                                   "deliverable": {
                                     "type": "string",
-                                    "enum": ["report"]
+                                    "enum": ["report", "draft-pull-request"]
                                   },
                                   "target": {
                                     "type": "object",
@@ -11810,6 +12231,22 @@
                                     "state": {
                                       "type": "string",
                                       "enum": ["waiting", "complete"]
+                                    },
+                                    "hold": {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "draft"
+                                        },
+                                        "releasePrincipal": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 256
+                                        }
+                                      },
+                                      "required": ["kind", "releasePrincipal"],
+                                      "additionalProperties": false
                                     },
                                     "correctionRunId": {
                                       "type": "string"
@@ -12482,11 +12919,10 @@
         ]
       }
     },
-    "/items/{id}/cancel": {
+    "/items/{id}/release-draft": {
       "post": {
-        "operationId": "cancelItem",
-        "summary": "Cancel a work item",
-        "description": "Requires `work.operator`, except claw work, which only its admitting principal, holding `work.claw.admit` for its pipeline, may cancel. A caller holding only `work.claw.admit` receives 404 for every item it may not cancel.",
+        "operationId": "releaseDraftItem",
+        "summary": "Explicitly release a requested draft after protected publication",
         "tags": ["items"],
         "parameters": [
           {
@@ -12499,6 +12935,24 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "head": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{40}$"
+                  }
+                },
+                "required": ["head"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -12520,6 +12974,71 @@
                         "failed",
                         "canceled"
                       ]
+                    },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "repo": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "baseRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "head": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["waiting", "complete"]
+                        },
+                        "hold": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "draft"
+                            },
+                            "releasePrincipal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": ["kind", "releasePrincipal"],
+                          "additionalProperties": false
+                        },
+                        "correctionRunId": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "mergeCommit": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "repo",
+                        "number",
+                        "baseRef",
+                        "head",
+                        "state",
+                        "observedAt"
+                      ],
+                      "additionalProperties": false
                     },
                     "spec": {
                       "anyOf": [
@@ -12570,7 +13089,7 @@
                             },
                             "deliverable": {
                               "type": "string",
-                              "enum": ["report"]
+                              "enum": ["report", "draft-pull-request"]
                             },
                             "target": {
                               "type": "object",
@@ -13289,6 +13808,1626 @@
                               "state": {
                                 "type": "string",
                                 "enum": ["waiting", "complete"]
+                              },
+                              "hold": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "draft"
+                                  },
+                                  "releasePrincipal": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
+                                "required": ["kind", "releasePrincipal"],
+                                "additionalProperties": false
+                              },
+                              "correctionRunId": {
+                                "type": "string"
+                              },
+                              "observedAt": {
+                                "type": "string"
+                              },
+                              "mergeCommit": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{40}$"
+                              }
+                            },
+                            "required": [
+                              "runId",
+                              "repo",
+                              "number",
+                              "baseRef",
+                              "head",
+                              "state",
+                              "observedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "runId": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "running",
+                              "finished",
+                              "canceled",
+                              "lost"
+                            ]
+                          },
+                          "pipeline": {
+                            "type": "string"
+                          },
+                          "priority": {
+                            "default": "normal",
+                            "type": "string",
+                            "enum": ["urgent", "normal", "background"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          },
+                          "startAt": {
+                            "type": "string"
+                          },
+                          "result": {
+                            "type": "object",
+                            "properties": {
+                              "ok": {
+                                "type": "boolean"
+                              },
+                              "dependencyWorkId": {
+                                "type": "string",
+                                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                              },
+                              "summary": {
+                                "type": "string",
+                                "maxLength": 4096
+                              },
+                              "recoveredAfterProviderExit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
+                              },
+                              "ref": {
+                                "type": "string",
+                                "maxLength": 1024
+                              },
+                              "relatedRefs": {
+                                "maxItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 1024
+                                }
+                              },
+                              "message": {
+                                "type": "string",
+                                "description": "The run message, including the saved report body for a report (final provider reply for legacy two-line reports). Single-item reads return it whole. Listings return its first 16,384 characters when messageOverflow is present."
+                              },
+                              "messageOverflow": {
+                                "type": "object",
+                                "properties": {
+                                  "sha256": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  },
+                                  "chars": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "bytes": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "chunks": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "sha256",
+                                  "chars",
+                                  "bytes",
+                                  "chunks"
+                                ],
+                                "additionalProperties": false,
+                                "description": "Present only when message is a preview; GET /items/{id} returns the whole message."
+                              },
+                              "humanNeededActions": {
+                                "minItems": 2,
+                                "maxItems": 3,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "text": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 400
+                                    },
+                                    "command": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 2000
+                                    }
+                                  },
+                                  "required": ["text"],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": ["ok"],
+                            "additionalProperties": false
+                          },
+                          "sourceRevision": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string"
+                              },
+                              "input": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              "observedAt": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                }
+                              }
+                            },
+                            "required": ["key", "input"],
+                            "additionalProperties": false
+                          },
+                          "revisionAttempt": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "providerFallback": {
+                            "type": "object",
+                            "properties": {
+                              "allowedPipelines": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "attemptedPipelines": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "originalRunId": {
+                                "type": "string"
+                              },
+                              "fromRunId": {
+                                "type": "string"
+                              },
+                              "trigger": {
+                                "type": "object",
+                                "properties": {
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "provider-limit",
+                                      "provider-cooldown",
+                                      "agent-timeout",
+                                      "agent-failed",
+                                      "queue-stall"
+                                    ]
+                                  },
+                                  "failureRunId": {
+                                    "type": "string"
+                                  },
+                                  "limitedPipeline": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "reason",
+                                  "failureRunId",
+                                  "limitedPipeline"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "allowedPipelines",
+                              "attemptedPipelines",
+                              "originalRunId"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "reply": {
+                            "type": "string"
+                          },
+                          "replyChannel": {
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "replyPrincipal": {
+                            "type": "string",
+                            "maxLength": 256
+                          },
+                          "queue": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": ["queued", "claimed", "retired"]
+                              },
+                              "claimedBy": {
+                                "type": "string"
+                              },
+                              "claimedAt": {
+                                "type": "string"
+                              },
+                              "firstHeartbeatAt": {
+                                "type": "string"
+                              },
+                              "providerProcessStartedAt": {
+                                "type": "string"
+                              },
+                              "drive": {
+                                "type": "string",
+                                "enum": ["driver", "cli"]
+                              },
+                              "startDeadlineAt": {
+                                "type": "string"
+                              },
+                              "placement": {
+                                "type": "object",
+                                "properties": {
+                                  "phase": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting-for-placement",
+                                      "bootstrapping",
+                                      "unavailable"
+                                    ]
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pending",
+                                      "unschedulable",
+                                      "scheduled",
+                                      "inventory-unavailable",
+                                      "launch-pending"
+                                    ]
+                                  },
+                                  "observedAt": {
+                                    "type": "string",
+                                    "maxLength": 32,
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  },
+                                  "jobCreatedAt": {
+                                    "type": "string",
+                                    "maxLength": 32,
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  }
+                                },
+                                "required": ["phase", "reason", "observedAt"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["state"],
+                            "additionalProperties": false
+                          },
+                          "evidence": {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "type": "string",
+                                "const": "acp"
+                              },
+                              "harness": {
+                                "default": "other",
+                                "type": "string",
+                                "enum": ["openclaw", "claude", "codex", "other"]
+                              },
+                              "stopReason": {
+                                "default": "other",
+                                "type": "string",
+                                "enum": [
+                                  "end_turn",
+                                  "max_tokens",
+                                  "max_turn_requests",
+                                  "refusal",
+                                  "cancelled",
+                                  "other"
+                                ]
+                              },
+                              "toolCallCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "toolCalls": {
+                                "maxItems": 200,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "default": "other",
+                                      "type": "string",
+                                      "enum": [
+                                        "read",
+                                        "edit",
+                                        "delete",
+                                        "move",
+                                        "search",
+                                        "execute",
+                                        "think",
+                                        "fetch",
+                                        "switch_mode",
+                                        "other"
+                                      ]
+                                    },
+                                    "status": {
+                                      "default": "other",
+                                      "type": "string",
+                                      "enum": [
+                                        "pending",
+                                        "in_progress",
+                                        "completed",
+                                        "failed",
+                                        "other"
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "status"],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "usage": {
+                                "type": "object",
+                                "properties": {
+                                  "inputTokens": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "outputTokens": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "totalTokens": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "thoughtTokens": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cachedReadTokens": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cachedWriteTokens": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "contextTokens": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "contextWindow": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cost": {
+                                    "type": "object",
+                                    "properties": {
+                                      "amount": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1000000
+                                      },
+                                      "currency": {
+                                        "type": "string",
+                                        "enum": [
+                                          "USD",
+                                          "EUR",
+                                          "GBP",
+                                          "JPY",
+                                          "CNY",
+                                          "CAD",
+                                          "AUD",
+                                          "CHF"
+                                        ]
+                                      }
+                                    },
+                                    "required": ["amount", "currency"],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "durationMs": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "recordedAt": {
+                                "type": "string",
+                                "maxLength": 32,
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "harness",
+                              "toolCallCount",
+                              "toolCalls",
+                              "recordedAt"
+                            ],
+                            "additionalProperties": false,
+                            "description": "What the run's worker saw its agent do; present on single-item reads of a run that reported it."
+                          }
+                        },
+                        "required": [
+                          "runId",
+                          "state",
+                          "pipeline",
+                          "priority",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sessionId": {
+                            "type": "string"
+                          },
+                          "runId": {
+                            "type": "string"
+                          },
+                          "startedAt": {
+                            "type": "string"
+                          },
+                          "lastActivityAt": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "transcriptGcsUri": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "sessionId",
+                          "runId",
+                          "startedAt",
+                          "lastActivityAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "handoff": {
+                      "type": "object",
+                      "properties": {
+                        "anchor": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "work"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["kind", "repo", "issue"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": ["fleet", "session"]
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "host": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "agent": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*@\\{)[^\\s~^:?*[\\\\\\p{Cc}]+(?<![/.])$"
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "liveness": {
+                          "type": "string",
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "standing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "anchor",
+                        "to",
+                        "sessionId",
+                        "agent",
+                        "by",
+                        "at",
+                        "standing"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state",
+                    "spec",
+                    "origin",
+                    "createdAt",
+                    "updatedAt",
+                    "runs",
+                    "sessions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the release owner or a granted administrator may release this draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Draft or reviewed head cannot be released",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Delivery evidence unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailable"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/items/{id}/cancel": {
+      "post": {
+        "operationId": "cancelItem",
+        "summary": "Cancel a work item",
+        "description": "Requires `work.operator`, except claw work, which only its admitting principal, holding `work.claw.admit` for its pipeline, may cancel. A caller holding only `work.claw.admit` receives 404 for every item it may not cancel.",
+        "tags": ["items"],
+        "parameters": [
+          {
+            "in": "path",
+            "required": true,
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "done",
+                        "parked",
+                        "failed",
+                        "canceled"
+                      ]
+                    },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "repo": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "baseRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "head": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["waiting", "complete"]
+                        },
+                        "hold": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "draft"
+                            },
+                            "releasePrincipal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": ["kind", "releasePrincipal"],
+                          "additionalProperties": false
+                        },
+                        "correctionRunId": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "mergeCommit": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "repo",
+                        "number",
+                        "baseRef",
+                        "head",
+                        "state",
+                        "observedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "spec": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "description": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "pipeline": {
+                              "type": "string",
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "agy",
+                                "pi"
+                              ]
+                            },
+                            "priority": {
+                              "default": "normal",
+                              "type": "string",
+                              "enum": ["urgent", "normal", "background"]
+                            },
+                            "fallbackPipelines": {
+                              "maxItems": 4,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi"
+                                ]
+                              }
+                            },
+                            "deliveryRuntime": {
+                              "type": "string",
+                              "enum": ["none", "required"]
+                            },
+                            "deliverable": {
+                              "type": "string",
+                              "enum": ["report", "draft-pull-request"]
+                            },
+                            "target": {
+                              "type": "object",
+                              "properties": {
+                                "repo": {
+                                  "type": "string",
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                }
+                              },
+                              "required": ["repo"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "description",
+                            "pipeline",
+                            "priority",
+                            "target"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "description": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "pipeline": {
+                              "type": "string",
+                              "enum": ["inbox-summary", "handoff-summary"]
+                            },
+                            "priority": {
+                              "type": "string",
+                              "const": "background"
+                            },
+                            "sourceKey": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "description",
+                            "pipeline",
+                            "priority",
+                            "sourceKey"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "description": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "pipeline": {
+                              "type": "string",
+                              "const": "goose"
+                            },
+                            "priority": {
+                              "type": "string",
+                              "enum": ["normal", "background"]
+                            },
+                            "target": {
+                              "type": "object",
+                              "properties": {
+                                "repo": {
+                                  "type": "string",
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                }
+                              },
+                              "required": ["repo"],
+                              "additionalProperties": false
+                            },
+                            "jobOccurrence": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "description",
+                            "pipeline",
+                            "priority",
+                            "target",
+                            "jobOccurrence"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "description": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "priority": {
+                              "type": "string",
+                              "const": "background"
+                            },
+                            "pipeline": {},
+                            "agent": {
+                              "type": "string",
+                              "pattern": "^[\\w.-]+\\/[\\w.-]+\\/[a-z][a-z0-9-]*$"
+                            },
+                            "sourceKey": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "description",
+                            "priority",
+                            "pipeline",
+                            "agent",
+                            "sourceKey"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "origin": {
+                      "type": "object",
+                      "properties": {
+                        "principal": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "channel": {
+                          "type": "string",
+                          "enum": [
+                            "api",
+                            "cron",
+                            "console",
+                            "github",
+                            "linear",
+                            "slack"
+                          ]
+                        },
+                        "thread": {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        "internal": {
+                          "type": "string",
+                          "enum": [
+                            "summary",
+                            "triage",
+                            "verification",
+                            "regression",
+                            "correction",
+                            "investigation"
+                          ]
+                        }
+                      },
+                      "required": ["principal", "channel"],
+                      "additionalProperties": false
+                    },
+                    "issue": {
+                      "type": "object",
+                      "properties": {
+                        "reference": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tracker": {
+                                  "type": "string",
+                                  "const": "github"
+                                },
+                                "repo": {
+                                  "type": "string",
+                                  "maxLength": 140,
+                                  "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                },
+                                "issue": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["tracker", "repo", "issue"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tracker": {
+                                  "type": "string",
+                                  "const": "linear"
+                                },
+                                "organizationId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "issueId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "required": [
+                                "tracker",
+                                "organizationId",
+                                "issueId"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "identifier": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "url": {
+                          "type": "string",
+                          "maxLength": 2048,
+                          "format": "uri"
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 65536
+                        },
+                        "oversized": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["open", "closed"]
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "teamId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "status": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "name": {
+                              "type": "string",
+                              "maxLength": 256
+                            },
+                            "type": {
+                              "type": "string",
+                              "maxLength": 128
+                            }
+                          },
+                          "required": ["id", "name", "type"],
+                          "additionalProperties": false
+                        },
+                        "labels": {
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256
+                              },
+                              "name": {
+                                "type": "string",
+                                "maxLength": 256
+                              }
+                            },
+                            "required": ["id", "name"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "assignees": {
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256
+                              },
+                              "name": {
+                                "type": "string",
+                                "maxLength": 256
+                              }
+                            },
+                            "required": ["id", "name"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "reference",
+                        "identifier",
+                        "url",
+                        "title",
+                        "description",
+                        "state",
+                        "updatedAt",
+                        "labels",
+                        "assignees"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "closedAt": {
+                      "type": "string"
+                    },
+                    "providerRouting": {
+                      "type": "object",
+                      "properties": {
+                        "requestId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        },
+                        "requestedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "actor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "requestedPipeline": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "effectivePipeline": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": ["accepted", "refused"]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "fromRunId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        },
+                        "acceptedGeneration": {
+                          "type": "object",
+                          "properties": {
+                            "runId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1024
+                            },
+                            "requestedAt": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "pipeline": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            }
+                          },
+                          "required": ["runId", "requestedAt", "pipeline"],
+                          "additionalProperties": false
+                        },
+                        "successorRunId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        }
+                      },
+                      "required": [
+                        "requestId",
+                        "requestedAt",
+                        "actor",
+                        "requestedPipeline",
+                        "effectivePipeline",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "takesReplies": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "retryBlocked": {
+                      "type": "string",
+                      "enum": ["job", "delivery"]
+                    },
+                    "runs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "issue": {
+                            "type": "object",
+                            "properties": {
+                              "reference": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "tracker": {
+                                        "type": "string",
+                                        "const": "github"
+                                      },
+                                      "repo": {
+                                        "type": "string",
+                                        "maxLength": 140,
+                                        "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                      },
+                                      "issue": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": ["tracker", "repo", "issue"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "tracker": {
+                                        "type": "string",
+                                        "const": "linear"
+                                      },
+                                      "organizationId": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "issueId": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      }
+                                    },
+                                    "required": [
+                                      "tracker",
+                                      "organizationId",
+                                      "issueId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "identifier": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256
+                              },
+                              "url": {
+                                "type": "string",
+                                "maxLength": 2048,
+                                "format": "uri"
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256
+                              },
+                              "description": {
+                                "type": "string",
+                                "maxLength": 65536
+                              },
+                              "oversized": {
+                                "type": "boolean",
+                                "const": true
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": ["open", "closed"]
+                              },
+                              "updatedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "teamId": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "status": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "maxLength": 256
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "maxLength": 128
+                                  }
+                                },
+                                "required": ["id", "name", "type"],
+                                "additionalProperties": false
+                              },
+                              "labels": {
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 256
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "maxLength": 256
+                                    }
+                                  },
+                                  "required": ["id", "name"],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "assignees": {
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 256
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "maxLength": 256
+                                    }
+                                  },
+                                  "required": ["id", "name"],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "reference",
+                              "identifier",
+                              "url",
+                              "title",
+                              "description",
+                              "state",
+                              "updatedAt",
+                              "labels",
+                              "assignees"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "triagePublication": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "complete",
+                                  "superseded",
+                                  "failed"
+                                ]
+                              },
+                              "commentBody": {
+                                "type": "string",
+                                "maxLength": 65536
+                              },
+                              "commentId": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  }
+                                ]
+                              },
+                              "sourceComment": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      }
+                                    ]
+                                  },
+                                  "body": {
+                                    "type": "string",
+                                    "maxLength": 65536
+                                  },
+                                  "updatedAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  }
+                                },
+                                "required": ["id", "body", "updatedAt"],
+                                "additionalProperties": false
+                              },
+                              "addedLabels": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "dispatchRequested": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "dispatchObserved": {
+                                "type": "boolean"
+                              },
+                              "error": {
+                                "type": "string",
+                                "maxLength": 400
+                              }
+                            },
+                            "required": ["state"],
+                            "additionalProperties": false
+                          },
+                          "delivery": {
+                            "type": "object",
+                            "properties": {
+                              "runId": {
+                                "type": "string"
+                              },
+                              "repo": {
+                                "type": "string"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "baseRef": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 255
+                              },
+                              "head": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{40}$"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": ["waiting", "complete"]
+                              },
+                              "hold": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "draft"
+                                  },
+                                  "releasePrincipal": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
+                                "required": ["kind", "releasePrincipal"],
+                                "additionalProperties": false
                               },
                               "correctionRunId": {
                                 "type": "string"
@@ -14054,6 +16193,71 @@
                         "canceled"
                       ]
                     },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "repo": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "baseRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "head": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["waiting", "complete"]
+                        },
+                        "hold": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "draft"
+                            },
+                            "releasePrincipal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": ["kind", "releasePrincipal"],
+                          "additionalProperties": false
+                        },
+                        "correctionRunId": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "mergeCommit": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "repo",
+                        "number",
+                        "baseRef",
+                        "head",
+                        "state",
+                        "observedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "spec": {
                       "anyOf": [
                         {
@@ -14103,7 +16307,7 @@
                             },
                             "deliverable": {
                               "type": "string",
-                              "enum": ["report"]
+                              "enum": ["report", "draft-pull-request"]
                             },
                             "target": {
                               "type": "object",
@@ -14822,6 +17026,22 @@
                               "state": {
                                 "type": "string",
                                 "enum": ["waiting", "complete"]
+                              },
+                              "hold": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "draft"
+                                  },
+                                  "releasePrincipal": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
+                                "required": ["kind", "releasePrincipal"],
+                                "additionalProperties": false
                               },
                               "correctionRunId": {
                                 "type": "string"
@@ -15620,6 +17840,71 @@
                         "canceled"
                       ]
                     },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "repo": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "baseRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "head": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["waiting", "complete"]
+                        },
+                        "hold": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "draft"
+                            },
+                            "releasePrincipal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": ["kind", "releasePrincipal"],
+                          "additionalProperties": false
+                        },
+                        "correctionRunId": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "mergeCommit": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40}$"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "repo",
+                        "number",
+                        "baseRef",
+                        "head",
+                        "state",
+                        "observedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "spec": {
                       "anyOf": [
                         {
@@ -15669,7 +17954,7 @@
                             },
                             "deliverable": {
                               "type": "string",
-                              "enum": ["report"]
+                              "enum": ["report", "draft-pull-request"]
                             },
                             "target": {
                               "type": "object",
@@ -16388,6 +18673,22 @@
                               "state": {
                                 "type": "string",
                                 "enum": ["waiting", "complete"]
+                              },
+                              "hold": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "draft"
+                                  },
+                                  "releasePrincipal": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  }
+                                },
+                                "required": ["kind", "releasePrincipal"],
+                                "additionalProperties": false
                               },
                               "correctionRunId": {
                                 "type": "string"
@@ -19897,7 +22198,7 @@
                       },
                       "deliverable": {
                         "type": "string",
-                        "enum": ["report"]
+                        "enum": ["report", "draft-pull-request"]
                       },
                       "target": {
                         "type": "object",
@@ -19974,7 +22275,7 @@
                         },
                         "deliverable": {
                           "type": "string",
-                          "enum": ["report"]
+                          "enum": ["report", "draft-pull-request"]
                         },
                         "target": {
                           "type": "object",
@@ -20179,7 +22480,7 @@
                       },
                       "deliverable": {
                         "type": "string",
-                        "enum": ["report"]
+                        "enum": ["report", "draft-pull-request"]
                       },
                       "target": {
                         "type": "object",
@@ -20256,7 +22557,7 @@
                         },
                         "deliverable": {
                           "type": "string",
-                          "enum": ["report"]
+                          "enum": ["report", "draft-pull-request"]
                         },
                         "target": {
                           "type": "object",
@@ -20595,7 +22896,7 @@
                         },
                         "deliverable": {
                           "type": "string",
-                          "enum": ["report"]
+                          "enum": ["report", "draft-pull-request"]
                         },
                         "target": {
                           "type": "object",
@@ -20786,7 +23087,7 @@
                               },
                               "deliverable": {
                                 "type": "string",
-                                "enum": ["report"]
+                                "enum": ["report", "draft-pull-request"]
                               },
                               "target": {
                                 "type": "object",
@@ -20964,7 +23265,7 @@
                         },
                         "deliverable": {
                           "type": "string",
-                          "enum": ["report"]
+                          "enum": ["report", "draft-pull-request"]
                         },
                         "target": {
                           "type": "object",
@@ -21205,7 +23506,7 @@
                         },
                         "deliverable": {
                           "type": "string",
-                          "enum": ["report"]
+                          "enum": ["report", "draft-pull-request"]
                         },
                         "target": {
                           "type": "object",
@@ -21591,7 +23892,7 @@
                                 },
                                 "deliverable": {
                                   "type": "string",
-                                  "enum": ["report"]
+                                  "enum": ["report", "draft-pull-request"]
                                 },
                                 "target": {
                                   "type": "object",
@@ -21777,7 +24078,7 @@
                                   },
                                   "deliverable": {
                                     "type": "string",
-                                    "enum": ["report"]
+                                    "enum": ["report", "draft-pull-request"]
                                   },
                                   "target": {
                                     "type": "object",
@@ -22183,7 +24484,7 @@
                                   },
                                   "deliverable": {
                                     "type": "string",
-                                    "enum": ["report"]
+                                    "enum": ["report", "draft-pull-request"]
                                   },
                                   "target": {
                                     "type": "object",
@@ -22593,7 +24894,10 @@
                                         },
                                         "deliverable": {
                                           "type": "string",
-                                          "enum": ["report"]
+                                          "enum": [
+                                            "report",
+                                            "draft-pull-request"
+                                          ]
                                         },
                                         "target": {
                                           "type": "object",
@@ -23011,7 +25315,7 @@
                                   },
                                   "deliverable": {
                                     "type": "string",
-                                    "enum": ["report"]
+                                    "enum": ["report", "draft-pull-request"]
                                   },
                                   "target": {
                                     "type": "object",
@@ -25040,7 +27344,7 @@
                                 },
                                 "deliverable": {
                                   "type": "string",
-                                  "enum": ["report"]
+                                  "enum": ["report", "draft-pull-request"]
                                 },
                                 "target": {
                                   "type": "object",
@@ -25181,6 +27485,18 @@
                               "additionalProperties": false
                             }
                           ]
+                        },
+                        "draftHandoff": {
+                          "type": "object",
+                          "properties": {
+                            "releasePrincipal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            }
+                          },
+                          "required": ["releasePrincipal"],
+                          "additionalProperties": false
                         },
                         "anchor": {
                           "type": "object",
@@ -25581,7 +27897,7 @@
                                 },
                                 "deliverable": {
                                   "type": "string",
-                                  "enum": ["report"]
+                                  "enum": ["report", "draft-pull-request"]
                                 },
                                 "target": {
                                   "type": "object",

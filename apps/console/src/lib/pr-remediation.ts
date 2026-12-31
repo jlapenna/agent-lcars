@@ -1955,6 +1955,10 @@ async function reconcilePullRequestRemediationOnce(
   const taskBusy = activeRun !== undefined && isLive(activeRun.state);
 
   const deliveryBinding = { repo: anchor.repo, number: anchor.issue };
+  const waitingDeliveries =
+    await deps.store.readWaitingDeliveryTasks(deliveryBinding);
+  if (waitingDeliveries.some(({ task }) => task.delivery?.hold))
+    return { action: 'ignored', reason: 'delivery-owned' };
   const policy = await (deps.readReviewPolicy ?? readEffectiveReviewPolicy)();
   let snapshot: PullRequestSnapshot | null = null;
   if (
@@ -1995,8 +1999,6 @@ async function reconcilePullRequestRemediationOnce(
   }
   if (taskBusy && synchronizeHead === undefined)
     return { action: 'ignored', reason: 'task-busy' };
-  const waitingDeliveries =
-    await deps.store.readWaitingDeliveryTasks(deliveryBinding);
   const deliveryOwned = waitingDeliveries.length > 0;
   if (!deliveryOwned && synchronizeHead !== undefined) {
     return { action: 'ignored', reason: 'ordinary-synchronize' };

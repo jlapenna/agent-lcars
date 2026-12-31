@@ -49,6 +49,7 @@ import { issueReferenceForTask } from './issue-trackers';
 import { readLifecycleCostMetrics } from './lifecycle-cost-metrics';
 import { linearConfig } from './linear-config';
 import { handleReconcile } from './orchestrator-routes';
+import { DeliveryReadUnavailable } from './ready-delivery';
 import {
   admitAgentRun,
   AgentAdmissionError,
@@ -506,6 +507,65 @@ export const workRouter = os.router({
         throw errors.FORBIDDEN();
       }
       return readAnchorOwner(context, { repo, issue: input.issue });
+    },
+  ),
+
+  releaseDraft: operator.releaseDraft.handler(
+    async ({ input, context, errors }) => {
+      const stored = await readWorkTask(context, input.id);
+      if (!stored) throw errors.NOT_FOUND();
+      const payload = workPayloadSchema.safeParse(stored.task.work);
+      if (
+        !payload.success ||
+        payload.data.spec.deliverable !== 'draft-pull-request'
+      )
+        throw errors.CONFLICT();
+      const administrator = context.principal.scopes.has('console.admin');
+      if (
+        (context.principal.principal !== payload.data.origin.principal &&
+          !administrator) ||
+        forbiddenReason(context.principal, payload.data.spec)
+      )
+        throw errors.FORBIDDEN();
+      const held = stored.task.delivery;
+      if (!held || stored.task.closedAt || stored.task.activeRunId)
+        throw errors.CONFLICT();
+      const run = await context.runtime.store.readRun(held.runId);
+      if (!run || run.state !== 'finished' || !run.result?.ok)
+        throw errors.CONFLICT();
+      let delivery;
+      try {
+        const observe = context.runtime.observeReadyDelivery;
+        if (!observe) throw new DeliveryReadUnavailable(503);
+        delivery = await observe({
+          run,
+          task: stored.task,
+          repo: held.repo,
+          number: held.number,
+          now: context.now().toISOString(),
+          expectedHead: input.head,
+          requireSameRepositoryHead: true,
+        });
+      } catch (error) {
+        if (error instanceof DeliveryReadUnavailable)
+          throw errors.SERVICE_UNAVAILABLE();
+        throw errors.CONFLICT();
+      }
+      const decision = await context.runtime.orchestrator.releaseDraftDelivery(
+        run.runId,
+        {
+          delivery,
+          heldHead: held.head,
+          principal: context.principal.principal,
+          administrator,
+        },
+      );
+      if (isRefusal(decision)) {
+        if (decision.reason === 'not-claimant') throw errors.FORBIDDEN();
+        throw errors.CONFLICT();
+      }
+      await context.runtime.drain();
+      return view(context, input.id, decision.task);
     },
   ),
 

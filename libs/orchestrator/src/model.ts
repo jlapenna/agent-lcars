@@ -562,24 +562,39 @@ export interface ProviderFallbackRequest {
  * exact-head GitHub reads may advance this binding; it is not capacity state.
  * Not strict: bindings stored before the runtime gate was retired still carry
  * `runtimeGate`/`runtimeEvidence`, which parsing drops. */
-export const deliveryBindingSchema = z.object({
-  runId: z.string().min(1).max(RUN_ID_MAX_LENGTH),
-  /** The run whose attempt marker the PR carries, when it is not `runId`: a
-   * correction that needed no change owns the binding without republishing. */
-  claimRunId: z.string().min(1).max(RUN_ID_MAX_LENGTH).optional(),
-  repo: githubAnchorSchema.shape.repo,
-  number: githubAnchorSchema.shape.issue,
-  baseRef: z.string().min(1).max(255),
-  head: z.string().regex(/^[a-f0-9]{40}$/u),
-  state: z.enum(['waiting', 'complete']),
-  correctionRunId: z.string().min(1).max(RUN_ID_MAX_LENGTH).optional(),
-  observedAt: isoUtc,
-  mergeCommit: z
-    .string()
-    .regex(/^[a-f0-9]{40}$/u)
-    .optional(),
-});
+export const deliveryBindingSchema = z
+  .object({
+    runId: z.string().min(1).max(RUN_ID_MAX_LENGTH),
+    /** The run whose attempt marker the PR carries, when it is not `runId`: a
+     * correction that needed no change owns the binding without republishing. */
+    claimRunId: z.string().min(1).max(RUN_ID_MAX_LENGTH).optional(),
+    repo: githubAnchorSchema.shape.repo,
+    number: githubAnchorSchema.shape.issue,
+    baseRef: z.string().min(1).max(255),
+    head: z.string().regex(/^[a-f0-9]{40}$/u),
+    state: z.enum(['waiting', 'complete']),
+    /** Explicit native draft handoff; immutable intake names its release owner. */
+    hold: z
+      .object({
+        kind: z.literal('draft'),
+        releasePrincipal: z.string().min(1).max(256),
+      })
+      .optional(),
+    correctionRunId: z.string().min(1).max(RUN_ID_MAX_LENGTH).optional(),
+    observedAt: isoUtc,
+    mergeCommit: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/u)
+      .optional(),
+  })
+  .refine((binding) => !binding.hold || binding.state === 'waiting', {
+    message: 'A draft hold cannot be complete',
+  });
 export type DeliveryBinding = z.infer<typeof deliveryBindingSchema>;
+
+export function deliveryHeld(task: { delivery?: DeliveryBinding }): boolean {
+  return task.delivery?.hold?.kind === 'draft';
+}
 
 /**
  * A native work item's payload -- who asked and what for. The orchestrator

@@ -2758,3 +2758,68 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
     });
   });
 });
+
+it('does not automatically review a held requested draft that someone marks ready', async () => {
+  const { deps, store, orchestrator } = fixture();
+  const workId = '01MARDZX8A0RAWT8HPPZ4GW7ED';
+  const head = 'a'.repeat(40);
+  const requested = await orchestrator.request({
+    taskId: { workId },
+    requestId: 'draft',
+    pipeline: 'claude',
+    params: { mode: 'implement' },
+    work: {
+      origin: { principal: 'user:jlapenna', channel: 'api' },
+      spec: {
+        title: 'Draft',
+        description: 'Prepare it',
+        pipeline: 'claude',
+        target: { repo: REPO },
+        deliverable: 'draft-pull-request',
+      },
+    },
+  });
+  if (isRefusal(requested)) throw Error(requested.reason);
+  const run = decidedRun(requested);
+  await orchestrator.report(
+    run.runId,
+    { ok: true, summary: 'pull-request' },
+    undefined,
+    undefined,
+    {
+      runId: run.runId,
+      repo: REPO,
+      number: 7,
+      baseRef: 'main',
+      head,
+      state: 'waiting',
+      observedAt: T0,
+      hold: { kind: 'draft', releasePrincipal: 'user:jlapenna' },
+    },
+  );
+  const result = await handleWebhookDelivery(deps, {
+    event: 'pull_request',
+    deliveryId: 'ready-held-draft',
+    payload: {
+      action: 'ready_for_review',
+      repository: { full_name: REPO },
+      sender: { login: 'jlapenna' },
+      pull_request: {
+        state: 'open',
+        draft: false,
+        number: 7,
+        title: 'Draft',
+        body: 'Prepare it',
+        user: { login: 'agent-lcars[bot]' },
+        head: { sha: head, ref: 'draft', repo: { full_name: REPO } },
+        labels: [],
+        updated_at: T0,
+      },
+    },
+  });
+  expect(result).toEqual({
+    status: 200,
+    body: { ignored: 'draft-delivery-held' },
+  });
+  expect(await store.listRuns({ repo: REPO, issue: 7 })).toEqual([]);
+});

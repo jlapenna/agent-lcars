@@ -94,6 +94,10 @@ esac
 # Console completion boundary re-checks it. Temporary bridge to #2810's
 # `intent: report`: phase 2 removes this field and the marker path together.
 REPORT_DELIVERABLE=''
+DRAFT_DELIVERABLE=''
+if [ "$ANCHOR_TYPE" = work ] && jq -e '.draftHandoff.releasePrincipal | type == "string"' <<<"$brief" >/dev/null; then
+  DRAFT_DELIVERABLE=1
+fi
 if [ "$ANCHOR_TYPE" = work ] && jq -e '.spec.deliverable == "report"' <<<"$WORK" >/dev/null; then
   REPORT_DELIVERABLE=1
 fi
@@ -102,7 +106,7 @@ fi
 # prepare-dispatch.sh as a private file rather than an exported variable.
 WORK_FILE="$RUNNER_TEMP/agent-work.json"
 (umask 077; printf '%s' "$WORK" > "$WORK_FILE")
-export WORK_FILE ISSUE REPORT_DELIVERABLE
+export WORK_FILE ISSUE REPORT_DELIVERABLE DRAFT_DELIVERABLE
 case "$PIPELINE" in
   claude) AGENT_NAME=Claude ;;
   codex) AGENT_NAME=Codex ;;
@@ -312,6 +316,7 @@ url = "$RUNS_API/heartbeat"
 request = "POST"
 header = "$AUTH_HEADER"
 header = "X-LCARS-Reviewer-Checkout: $reviewer_checkout"
+header = "X-LCARS-Draft-Handoff: v1"
 $CURL_TIMEOUT_CONFIG
 write-out = "\n%{http_code}"
 CURLCFG

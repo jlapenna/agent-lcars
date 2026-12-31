@@ -29,6 +29,7 @@ vi.mock('./lifecycle-cost-metrics', () => ({
 import { controlPlaneRepository } from './deployment';
 import { MemoryHandoffStore } from './handoff-store';
 import { drainOutbox } from './orchestrator-dispatch';
+import { readyDeliveryBinding } from './ready-delivery';
 import { applyControl, type SlackControl } from './slack-control';
 import { createWorkHandler, type WorkContext } from './work-router';
 
@@ -4750,4 +4751,136 @@ it('applies Slack controls through native admission and fences a late cancellati
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+describe('explicit requested-draft release', () => {
+  it.each([
+    { name: 'owner', status: 200 },
+    { name: 'administrator', administrator: true, status: 200 },
+    { name: 'another operator', other: true, status: 403 },
+    {
+      name: 'administrator without pipeline grant',
+      administrator: true,
+      noPipeline: true,
+      status: 403,
+    },
+    { name: 'still draft', draft: true, status: 409 },
+    { name: 'unarmed', unarmed: true, status: 409 },
+    { name: 'changed head', changed: true, status: 409 },
+    { name: 'foreign head', foreign: true, status: 409 },
+    { name: 'unprotected target', unprotected: true, status: 409 },
+  ])('handles $name without starting provider work', async (scenario) => {
+    const ctx = context();
+    const created = await call(ctx, 'PUT', `/items/${ID}`, {
+      spec: { ...spec, deliverable: 'draft-pull-request' },
+    });
+    expect(created.status).toBe(201);
+    const [run] = await ctx.runtime.store.listRuns({ workId: ID });
+    if (!run) throw Error('No run');
+    const head = 'a'.repeat(40);
+    const held = {
+      runId: run.runId,
+      repo: spec.target.repo,
+      number: 7,
+      baseRef: 'main',
+      head,
+      state: 'waiting' as const,
+      observedAt: ctx.now().toISOString(),
+      hold: { kind: 'draft' as const, releasePrincipal: operator.principal },
+    };
+    await ctx.runtime.orchestrator.report(
+      run.runId,
+      {
+        ok: true,
+        summary: 'pull-request',
+        ref: `https://github.com/${spec.target.repo}/pull/7`,
+      },
+      undefined,
+      undefined,
+      held,
+    );
+    const original = await ctx.runtime.store.readRun(run.runId);
+    const observed = await call(ctx, 'GET', `/items/${ID}`);
+    expect(observed.json).toMatchObject({ delivery: held, state: 'parked' });
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/rules/branches/'))
+        return Response.json(
+          'unprotected' in scenario
+            ? []
+            : [
+                { type: 'pull_request' },
+                {
+                  type: 'required_status_checks',
+                  parameters: {
+                    required_status_checks: [{ context: 'Verify' }],
+                  },
+                },
+              ],
+        );
+      return Response.json({
+        number: 7,
+        body: `<!-- attempt-claim:g1:${run.runId} -->`,
+        state: 'open',
+        draft: 'draft' in scenario,
+        head: {
+          sha: 'changed' in scenario ? 'b'.repeat(40) : head,
+          repo: {
+            full_name:
+              'foreign' in scenario ? 'foreign/repo' : spec.target.repo,
+          },
+        },
+        base: { ref: 'main' },
+        user: { login: 'agent-lcars[bot]' },
+        merged: false,
+        merge_commit_sha: null,
+        auto_merge: 'unarmed' in scenario ? null : { merge_method: 'squash' },
+      });
+    });
+    ctx.runtime.observeReadyDelivery = (input) =>
+      readyDeliveryBinding(
+        {
+          tokens: { tokenFor: async () => 'fixture-token' },
+          fetchImpl: fetchImpl as typeof fetch,
+        },
+        input,
+      );
+    const principal =
+      'administrator' in scenario
+        ? {
+            ...operator,
+            principal: 'admin',
+            scopes: new Set(['work.operator', 'console.admin'] as const),
+            ...('noPipeline' in scenario ? { pipelines: [] } : {}),
+          }
+        : 'other' in scenario
+          ? { ...operator, principal: 'other' }
+          : operator;
+    const released = await call(
+      { ...ctx, principal },
+      'POST',
+      `/items/${ID}/release-draft`,
+      { head },
+    );
+    expect(released.status).toBe(scenario.status);
+    const current = (await ctx.runtime.store.readTask({ workId: ID }))!.task;
+    expect(Boolean(current.delivery?.hold)).toBe(scenario.status !== 200);
+    expect(await ctx.runtime.store.listRuns({ workId: ID })).toHaveLength(1);
+    expect((await ctx.runtime.store.readRun(run.runId))?.result).toEqual(
+      original?.result,
+    );
+    expect((await ctx.runtime.store.readRun(run.runId))?.events).toEqual(
+      original?.events,
+    );
+    const repeated =
+      scenario.status === 200
+        ? await call(
+            { ...ctx, principal },
+            'POST',
+            `/items/${ID}/release-draft`,
+            { head },
+          )
+        : undefined;
+    expect(repeated?.status).toBe(scenario.status === 200 ? 200 : undefined);
+  });
 });
