@@ -37,6 +37,7 @@ max-time = 60'
 export RUNTIME_HELPERS_DIR="${RUNTIME_HELPERS_DIR:-/usr/local/lib/agent-lcars/runtime}"
 PREPARE_DISPATCH="${PREPARE_DISPATCH:-$RUNTIME_HELPERS_DIR/prepare-dispatch.sh}"
 VERIFY_OUTCOME="${VERIFY_OUTCOME:-$RUNTIME_HELPERS_DIR/verify-outcome.sh}"
+GH_COMMAND_GUARD="${GH_COMMAND_GUARD:-$RUNTIME_HELPERS_DIR/gh-command-guard.sh}"
 SIDECAR_LIFECYCLE="${SIDECAR_LIFECYCLE:-/usr/local/lib/agent-lcars/sidecar-lifecycle.sh}"
 # shellcheck source=runtime/worker-completion.sh
 # shellcheck source-path=SCRIPTDIR
@@ -605,6 +606,8 @@ if [ -n "\$owner" ] && [ -f "$CHECKOUT_OWNERS_DIR/\$owner/token" ]; then
 fi
 token="\$(cat "\$token_file")"
 unset GITHUB_TOKEN
+REAL_GH_BIN='$REAL_GH_BIN' TARGET_REPO='$TARGET_REPO' GH_TOKEN="\$token" \
+  bash "\${GH_COMMAND_GUARD:-\${RUNTIME_HELPERS_DIR:-$RUNTIME_HELPERS_DIR}/gh-command-guard.sh}" "\$@"
 GH_TOKEN="\$token" exec '$REAL_GH_BIN' "\$@"
 EOF
 cat >"$CREDENTIAL_BIN/git-credential-lcars" <<EOF

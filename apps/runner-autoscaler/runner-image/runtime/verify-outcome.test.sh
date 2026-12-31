@@ -52,14 +52,35 @@ assert_json '.outcome == "comment" and .outcomeReference == {kind:"comment",numb
 # A structured outcome carries the exact structured comment's own permalink.
 for kind in park no-op; do
   reset_fixture
-  jq -cn --arg marker "$marker" --arg kind "$kind" '[[{id:99,user:{type:"Bot"},body:$marker,html_url:"https://github.com/octo/example/issues/42#issuecomment-99"},{id:101,user:{type:"Bot"},body:($marker+" <!-- agent-result:v1:"+$kind+" -->"),html_url:"https://github.com/octo/example/issues/42#issuecomment-101"}]]' > "$fixture_dir/comments.json"
+  body_prefix=''
+  [ "$kind" != park ] || body_prefix=$'Human ask: Approve the staged cutover.\n\n'
+  jq -cn --arg marker "$marker" --arg kind "$kind" --arg prefix "$body_prefix" '[[{id:99,user:{type:"Bot"},body:$marker,html_url:"https://github.com/octo/example/issues/42#issuecomment-99"},{id:101,user:{type:"Bot"},body:($prefix+$marker+"\n<!-- agent-result:v1:"+$kind+" -->"),html_url:"https://github.com/octo/example/issues/42#issuecomment-101"}]]' > "$fixture_dir/comments.json"
   verify
   assert_json ".outcome == \"$kind\" and .outcomeReference.id == 101 and .outcomeReference.url == \"https://github.com/octo/example/issues/42#issuecomment-101\""
+done
+# A park comment with markers above Human ask: also settles as park.
+reset_fixture
+jq -cn --arg marker "$marker" '[[{id:105,user:{type:"Bot"},body:($marker+"\n<!-- agent-result:v1:park -->\nHuman ask: Approve the staged cutover.\n\nContext"),html_url:"https://github.com/octo/example/issues/42#issuecomment-105"}]]' > "$fixture_dir/comments.json"
+verify
+assert_json '.outcome == "park" and .outcomeReference.id == 105'
+# A park comment without a readable Human ask: (or with an unexpanded @file path)
+# fails closed as NO_DELIVERABLE=1 rather than settling as park or plain comment.
+for bad_park in \
+  "$marker <!-- agent-result:v1:park -->" \
+  "@/tmp/heal-7799-park-comment.md"$'\n'"$marker"$'\n<!-- agent-result:v1:park -->' \
+  "Human ask: @/tmp/heal-7799-park-comment.md"$'\n'"$marker"$'\n<!-- agent-result:v1:park -->' \
+  "Blocked on main."$'\n'"$marker"$'\n<!-- agent-result:v1:park -->'; do
+  reset_fixture
+  jq -cn --arg body "$bad_park" '[[{id:106,user:{type:"Bot"},body:$body,html_url:"https://github.com/octo/example/issues/42#issuecomment-106"}]]' > "$fixture_dir/comments.json"
+  if verify; then echo "accepted invalid park body: $bad_park" >&2; exit 1; fi
+  [ ! -e "$VERIFIED_OUTCOME_FILE" ]
+  grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
+  grep -Fq 'Human ask:' "$fixture_dir/output"
 done
 # Partial implementation plus a blocker retains both exact artifact links.
 reset_fixture
 jq -cn --arg marker "$marker" '[[{number:12,user:{type:"Bot"},body:$marker}]]' > "$fixture_dir/prs.json"
-jq -cn --arg marker "$marker" '[[{id:99,user:{type:"Bot"},body:($marker+" <!-- agent-result:v1:park -->"),html_url:"https://github.com/octo/example/issues/42#issuecomment-99"}]]' > "$fixture_dir/comments.json"
+jq -cn --arg marker "$marker" '[[{id:99,user:{type:"Bot"},body:("Human ask: Grant prod access.\n\n"+$marker+" <!-- agent-result:v1:park -->"),html_url:"https://github.com/octo/example/issues/42#issuecomment-99"}]]' > "$fixture_dir/comments.json"
 verify
 assert_json '.outcome == "park" and .outcomeReference.number == 12 and .outcomeReference.related[0].id == 99'
 # #3706: the marker on a human-authored PR's description is not evidence,
@@ -146,10 +167,17 @@ review_fixture CHANGES_REQUESTED
 : > "$RUNTIME_ENV"
 verify
 assert_json '.outcome == "review" and .outcomeReference.id == 100'
-# A structured park still ends a review dispatch.
+# A structured park still ends a review dispatch, and one without Human ask: is refused.
 reset_fixture
 MODE=review
 jq -cn --arg marker "$marker" '[[{id:101,user:{type:"Bot"},body:($marker+" <!-- agent-result:v1:park -->"),html_url:"https://github.com/octo/example/pull/42#issuecomment-101"}]]' > "$fixture_dir/comments.json"
+if verify; then echo 'accepted review park without Human ask' >&2; exit 1; fi
+[ ! -e "$VERIFIED_OUTCOME_FILE" ]
+grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
+grep -Fq 'Human ask:' "$fixture_dir/output"
+reset_fixture
+MODE=review
+jq -cn --arg marker "$marker" '[[{id:101,user:{type:"Bot"},body:("Human ask: Grant private fork access.\n\n"+$marker+" <!-- agent-result:v1:park -->"),html_url:"https://github.com/octo/example/pull/42#issuecomment-101"}]]' > "$fixture_dir/comments.json"
 verify
 assert_json '.outcome == "park" and .outcomeReference.id == 101'
 # A structured no-op comment is not a review verdict either.

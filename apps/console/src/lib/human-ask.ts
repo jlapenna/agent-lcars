@@ -8,10 +8,26 @@ export interface HumanChoice {
   label: string;
 }
 
+function stripLeadingHtmlComments(handoff: string): string {
+  let rest = handoff.trimStart();
+  while (rest.startsWith('<!--')) {
+    const match = rest.match(/^<!--[^\r\n]*-->[ \t]*(?:\r?\n|$)/);
+    if (!match) break;
+    rest = rest.slice(match[0].length).trimStart();
+  }
+  return rest;
+}
+
+function isUnexpandedFileRef(value: string): boolean {
+  return /^@(?:\/|\.\/|\.\.\/|~\/)\S*$/.test(value);
+}
+
 export function humanAskFromHandoff(handoff?: string): string | undefined {
-  const firstLine = handoff?.trimStart().split(/\r?\n/, 1)[0];
+  if (!handoff) return undefined;
+  const firstLine = stripLeadingHtmlComments(handoff).split(/\r?\n/, 1)[0];
   const ask = firstLine?.match(/^Human ask:[ \t]+(.{1,400})$/i)?.[1]?.trim();
-  return ask || undefined;
+  if (!ask || isUnexpandedFileRef(ask)) return undefined;
+  return ask;
 }
 
 export function humanDecisionFromHandoff(
@@ -20,7 +36,7 @@ export function humanDecisionFromHandoff(
   const ask = humanAskFromHandoff(handoff);
   if (!ask || !handoff) return undefined;
   const choices: HumanDecision['choices'] = [];
-  const lines = handoff.trimStart().split(/\r?\n/, 6).slice(1);
+  const lines = stripLeadingHtmlComments(handoff).split(/\r?\n/, 6).slice(1);
   for (const line of lines) {
     if (!/^Human (option|approval):/i.test(line)) break;
     const match = line.match(/^Human (option|approval):[ \t]+(.{1,120})$/i);
