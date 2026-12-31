@@ -272,6 +272,16 @@ describe('priority inside provider-fair selection', () => {
         '2026-10-10T00:10:00.000Z',
       ).find(({ pipeline }) => pipeline === 'agy'),
     ).toMatchObject({ reviewTurnWaitRuns: 1 });
+    // An older coding run does not count as a review's wait.
+    expect(
+      projectQueuedBacklog(
+        [queued(1, 'normal', 'agy'), waiting],
+        '2026-10-10T00:10:00.000Z',
+      ).find(({ pipeline }) => pipeline === 'agy'),
+    ).toMatchObject({
+      oldestQueuedSeconds: 599,
+      oldestQueuedReviewSeconds: 595,
+    });
     const implementation = {
       ...queued(6, 'normal', 'agy'),
       params: { mode: 'implement' },

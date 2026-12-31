@@ -64,6 +64,7 @@ export function projectQueuedBacklog(
   const atReviewLimit = reviewLimitReached(runs);
   return PIPELINES.map((pipeline) => {
     let oldestQueuedSeconds = 0;
+    let oldestQueuedReviewSeconds = 0;
     let providerWaitRuns = 0;
     let reviewTurnWaitRuns = 0;
     const cooldownEndsAt =
@@ -122,12 +123,15 @@ export function projectQueuedBacklog(
       );
       const age =
         (now - Math.max(queuedAt, retryAt, cooldownEndsAt, onSince)) / 1_000;
-      if (Number.isFinite(age))
-        oldestQueuedSeconds = Math.max(oldestQueuedSeconds, age);
+      if (!Number.isFinite(age)) continue;
+      oldestQueuedSeconds = Math.max(oldestQueuedSeconds, age);
+      if (run.params?.['mode'] === 'review')
+        oldestQueuedReviewSeconds = Math.max(oldestQueuedReviewSeconds, age);
     }
     return {
       pipeline,
       oldestQueuedSeconds,
+      oldestQueuedReviewSeconds,
       providerWaitRuns,
       reviewTurnWaitRuns,
     };
@@ -198,6 +202,8 @@ const HELP = {
     'Queued reviews waiting for an active review to finish, on their provider or in total.',
   oldest_queued_seconds:
     'Oldest queued run age in seconds, excluding provider and review-budget waits and automatic reviews held by the code-review policy.',
+  oldest_queued_review_seconds:
+    'Oldest queued code review age in seconds, by the rules of oldest_queued_seconds.',
   latency_window_samples:
     'Known rolling-hour latency samples at or below upper_bound_seconds; a gauge, not a histogram.',
   latency_window_observations:
@@ -432,6 +438,11 @@ export async function lifecycleMetricSnapshot(
       gauge('provider_wait_runs', entry.providerWaitRuns, labels);
       gauge('review_turn_wait_runs', entry.reviewTurnWaitRuns, labels);
       gauge('oldest_queued_seconds', entry.oldestQueuedSeconds, labels);
+      gauge(
+        'oldest_queued_review_seconds',
+        entry.oldestQueuedReviewSeconds,
+        labels,
+      );
     }
     const inWindow = (at: string | undefined) =>
       at !== undefined && Date.parse(at) >= since && Date.parse(at) <= now;

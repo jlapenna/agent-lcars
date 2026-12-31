@@ -185,7 +185,7 @@ func TestQueueBacklogMetricsFromMaintenanceReply(t *testing.T) {
 	now := time.Date(2026, 12, 2, 22, 0, 0, 0, time.UTC)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprint(w, `{"queueBacklog":{"observedAt":"2026-12-02T22:00:00Z","providers":[
-			{"pipeline":"claude","oldestQueuedSeconds":0,"providerWaitRuns":1,"reviewTurnWaitRuns":3},
+			{"pipeline":"claude","oldestQueuedSeconds":0,"providerWaitRuns":1,"reviewTurnWaitRuns":3,"oldestQueuedReviewSeconds":120},
 			{"pipeline":"codex","oldestQueuedSeconds":2400,"providerWaitRuns":0},
 			{"pipeline":"opencode","oldestQueuedSeconds":0,"providerWaitRuns":0},
 			{"pipeline":"agy","oldestQueuedSeconds":0,"providerWaitRuns":0},
@@ -226,6 +226,15 @@ lcars_product_oldest_queued_seconds{pipeline="unknown"} 0
 lcars_product_review_turn_wait_runs{pipeline="claude"} 3
 `
 	if err := testutil.GatherAndCompare(registry, strings.NewReader(wantTurns), turnMetric); err != nil {
+		t.Fatal(err)
+	}
+	const reviewMetric = "lcars_product_oldest_queued_review_seconds"
+	wantReviews := `
+# HELP lcars_product_oldest_queued_review_seconds Oldest queued code review age in seconds, by the rules of lcars_product_oldest_queued_seconds.
+# TYPE lcars_product_oldest_queued_review_seconds gauge
+lcars_product_oldest_queued_review_seconds{pipeline="claude"} 120
+`
+	if err := testutil.GatherAndCompare(registry, strings.NewReader(wantReviews), reviewMetric); err != nil {
 		t.Fatal(err)
 	}
 	collector.record(nil, now)

@@ -18,6 +18,8 @@ type queuePipelineBacklog struct {
 	ProviderWaitRuns    *uint64  `json:"providerWaitRuns"`
 	// Absent from a Console that predates it (#4443).
 	ReviewTurnWaitRuns *uint64 `json:"reviewTurnWaitRuns"`
+	// Absent from a Console that predates it (#4533).
+	OldestQueuedReviewSeconds *float64 `json:"oldestQueuedReviewSeconds"`
 }
 
 // A single observation is published atomically. Missing data drops the
@@ -27,12 +29,13 @@ type queueBacklogCollector struct {
 }
 
 var (
-	queueBacklogMetrics   queueBacklogCollector
-	queueBacklogAvailable = prometheus.NewDesc("lcars_queue_backlog_read_available", "One when the executor has a valid backlog observation, zero when unavailable.", nil, nil)
-	queueBacklogTimestamp = prometheus.NewDesc("lcars_queue_backlog_observed_timestamp_seconds", "Console time of the durable queue backlog observation.", nil, nil)
-	queueOldestSeconds    = prometheus.NewDesc("lcars_product_oldest_queued_seconds", "Oldest queued run age in seconds, excluding time in provider waits.", []string{"pipeline"}, nil)
-	queueProviderWaitRuns = prometheus.NewDesc("lcars_product_provider_wait_runs", "Queued reviews deferred while every authorized provider is unavailable.", []string{"pipeline"}, nil)
-	queueReviewTurnWaits  = prometheus.NewDesc("lcars_product_review_turn_wait_runs", "Queued reviews waiting for an active review to finish, on their provider or in total.", []string{"pipeline"}, nil)
+	queueBacklogMetrics      queueBacklogCollector
+	queueBacklogAvailable    = prometheus.NewDesc("lcars_queue_backlog_read_available", "One when the executor has a valid backlog observation, zero when unavailable.", nil, nil)
+	queueBacklogTimestamp    = prometheus.NewDesc("lcars_queue_backlog_observed_timestamp_seconds", "Console time of the durable queue backlog observation.", nil, nil)
+	queueOldestSeconds       = prometheus.NewDesc("lcars_product_oldest_queued_seconds", "Oldest queued run age in seconds, excluding time in provider waits.", []string{"pipeline"}, nil)
+	queueOldestReviewSeconds = prometheus.NewDesc("lcars_product_oldest_queued_review_seconds", "Oldest queued code review age in seconds, by the rules of lcars_product_oldest_queued_seconds.", []string{"pipeline"}, nil)
+	queueProviderWaitRuns    = prometheus.NewDesc("lcars_product_provider_wait_runs", "Queued reviews deferred while every authorized provider is unavailable.", []string{"pipeline"}, nil)
+	queueReviewTurnWaits     = prometheus.NewDesc("lcars_product_review_turn_wait_runs", "Queued reviews waiting for an active review to finish, on their provider or in total.", []string{"pipeline"}, nil)
 )
 
 func (m *queueBacklogCollector) record(snapshot *queueBacklogObservation, now time.Time) bool {
@@ -71,6 +74,7 @@ func (m *queueBacklogCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- queueBacklogAvailable
 	ch <- queueBacklogTimestamp
 	ch <- queueOldestSeconds
+	ch <- queueOldestReviewSeconds
 	ch <- queueProviderWaitRuns
 	ch <- queueReviewTurnWaits
 }
@@ -87,6 +91,9 @@ func (m *queueBacklogCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, provider := range snapshot.Providers {
 		ch <- prometheus.MustNewConstMetric(queueOldestSeconds, prometheus.GaugeValue, *provider.OldestQueuedSeconds, provider.Pipeline)
 		ch <- prometheus.MustNewConstMetric(queueProviderWaitRuns, prometheus.GaugeValue, float64(*provider.ProviderWaitRuns), provider.Pipeline)
+		if provider.OldestQueuedReviewSeconds != nil {
+			ch <- prometheus.MustNewConstMetric(queueOldestReviewSeconds, prometheus.GaugeValue, *provider.OldestQueuedReviewSeconds, provider.Pipeline)
+		}
 		if provider.ReviewTurnWaitRuns != nil {
 			ch <- prometheus.MustNewConstMetric(queueReviewTurnWaits, prometheus.GaugeValue, float64(*provider.ReviewTurnWaitRuns), provider.Pipeline)
 		}
