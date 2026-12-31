@@ -59,7 +59,11 @@ describe('priority inside provider-fair selection', () => {
         {},
         { deferScheduledDreams: true },
       ).find((row) => row.pipeline === 'opencode'),
-    ).toMatchObject({ providerWaitRuns: 1, oldestQueuedSeconds: 3597 });
+    ).toMatchObject({
+      providerWaitRuns: 1,
+      oldestQueuedSeconds: 0,
+      oldestQueuedBackgroundSeconds: 3597,
+    });
     expect(
       projectQueuedBacklog(
         [manual],
@@ -67,7 +71,7 @@ describe('priority inside provider-fair selection', () => {
         {},
         { agentDispatch: { off: ['opencode'], onSince: {} } },
       ).find((row) => row.pipeline === 'opencode'),
-    ).toMatchObject({ providerWaitRuns: 1, oldestQueuedSeconds: 0 });
+    ).toMatchObject({ providerWaitRuns: 1, oldestQueuedBackgroundSeconds: 0 });
     // Turned on again, its runs age from that moment, not from admission.
     expect(
       projectQueuedBacklog(
@@ -81,7 +85,10 @@ describe('priority inside provider-fair selection', () => {
           },
         },
       ).find((row) => row.pipeline === 'opencode'),
-    ).toMatchObject({ providerWaitRuns: 0, oldestQueuedSeconds: 300 });
+    ).toMatchObject({
+      providerWaitRuns: 0,
+      oldestQueuedBackgroundSeconds: 300,
+    });
     expect(select([dream, review])).toBe(review);
     expect(select([dream, manual])).toBe(manual);
     expect(select([dream], false)).toBe(dream);

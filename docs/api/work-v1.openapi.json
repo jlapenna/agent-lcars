@@ -4753,6 +4753,10 @@
                                 "type": "number",
                                 "minimum": 0
                               },
+                              "oldestQueuedBackgroundSeconds": {
+                                "type": "number",
+                                "minimum": 0
+                              },
                               "providerWaitRuns": {
                                 "type": "integer",
                                 "minimum": 0,
@@ -4768,6 +4772,7 @@
                               "pipeline",
                               "oldestQueuedSeconds",
                               "oldestQueuedReviewSeconds",
+                              "oldestQueuedBackgroundSeconds",
                               "providerWaitRuns",
                               "reviewTurnWaitRuns"
                             ],

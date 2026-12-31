@@ -1283,6 +1283,7 @@ describe('items routes', () => {
       pipeline: 'claude',
       oldestQueuedSeconds: 0,
       oldestQueuedReviewSeconds: 0,
+      oldestQueuedBackgroundSeconds: 0,
       providerWaitRuns: 1,
       reviewTurnWaitRuns: 0,
     });
@@ -1471,6 +1472,7 @@ describe('items routes', () => {
             pipeline,
             oldestQueuedSeconds: 0,
             oldestQueuedReviewSeconds: 0,
+            oldestQueuedBackgroundSeconds: 0,
             providerWaitRuns: 0,
             reviewTurnWaitRuns: 0,
           })),

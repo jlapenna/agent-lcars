@@ -185,7 +185,7 @@ func TestQueueBacklogMetricsFromMaintenanceReply(t *testing.T) {
 	now := time.Date(2026, 12, 2, 22, 0, 0, 0, time.UTC)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprint(w, `{"queueBacklog":{"observedAt":"2026-12-02T22:00:00Z","providers":[
-			{"pipeline":"claude","oldestQueuedSeconds":0,"providerWaitRuns":1,"reviewTurnWaitRuns":3,"oldestQueuedReviewSeconds":120},
+			{"pipeline":"claude","oldestQueuedSeconds":0,"providerWaitRuns":1,"reviewTurnWaitRuns":3,"oldestQueuedReviewSeconds":120,"oldestQueuedBackgroundSeconds":7200},
 			{"pipeline":"codex","oldestQueuedSeconds":2400,"providerWaitRuns":0},
 			{"pipeline":"opencode","oldestQueuedSeconds":0,"providerWaitRuns":0},
 			{"pipeline":"agy","oldestQueuedSeconds":0,"providerWaitRuns":0},
@@ -207,7 +207,7 @@ func TestQueueBacklogMetricsFromMaintenanceReply(t *testing.T) {
 	registry.MustRegister(&collector)
 	const metric = "lcars_product_oldest_queued_seconds"
 	want := `
-# HELP lcars_product_oldest_queued_seconds Oldest queued run age in seconds, excluding time in provider waits.
+# HELP lcars_product_oldest_queued_seconds Oldest queued urgent or normal run age in seconds, excluding time in provider waits.
 # TYPE lcars_product_oldest_queued_seconds gauge
 lcars_product_oldest_queued_seconds{pipeline="agy"} 0
 lcars_product_oldest_queued_seconds{pipeline="claude"} 0
@@ -235,6 +235,15 @@ lcars_product_review_turn_wait_runs{pipeline="claude"} 3
 lcars_product_oldest_queued_review_seconds{pipeline="claude"} 120
 `
 	if err := testutil.GatherAndCompare(registry, strings.NewReader(wantReviews), reviewMetric); err != nil {
+		t.Fatal(err)
+	}
+	const backgroundMetric = "lcars_product_oldest_queued_background_seconds"
+	wantBackground := `
+# HELP lcars_product_oldest_queued_background_seconds Oldest queued background run age in seconds. These wait behind ordinary CI by design.
+# TYPE lcars_product_oldest_queued_background_seconds gauge
+lcars_product_oldest_queued_background_seconds{pipeline="claude"} 7200
+`
+	if err := testutil.GatherAndCompare(registry, strings.NewReader(wantBackground), backgroundMetric); err != nil {
 		t.Fatal(err)
 	}
 	collector.record(nil, now)

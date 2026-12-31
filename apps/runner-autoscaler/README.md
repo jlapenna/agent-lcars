@@ -782,7 +782,9 @@ The metrics endpoint exposes the queue worker's own health:
   `lcars_product_review_turn_wait_runs{pipeline}` counts the reviews that wait
   for an active review to finish, on their provider or in total, and
   `lcars_product_oldest_queued_review_seconds{pipeline}` is the oldest queued
-  run age among reviews only; each is absent until the
+  run age among reviews only. `lcars_product_oldest_queued_background_seconds{pipeline}`
+  is that of `background` runs, which `lcars_product_oldest_queued_seconds`
+  leaves out because they wait behind ordinary CI by design. Each is absent until the
   Console reports it. A missing
   or invalid observation drops the `lcars_product_*` series rather than
   reporting an idle queue.
