@@ -65,3 +65,14 @@ it('keeps missing prices and empty denominators unknown', () => {
   expect(metrics([], [], now).coverage).toBeUndefined();
   expect(metrics([], [], now).recovery).toBeUndefined();
 });
+
+it('counts recurrence only from an earlier day with multiple failures', () => {
+  const sameDay = { ...group, at: '2026-12-23T12:00:00.000Z' };
+  expect(metrics([sameDay, group], [], now).recurrence).toBe(50);
+  expect(
+    metrics([group, { ...sameDay, members: ['single'] }], [], now).recurrence,
+  ).toBe(0);
+  expect(
+    metrics([group, { ...group, signature: 'other' }], [], now).recurrence,
+  ).toBe(0);
+});

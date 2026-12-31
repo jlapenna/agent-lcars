@@ -117,6 +117,12 @@ The bucket/count/sum distribution describes qualified attempts only, while its
 unknown count includes all other finished cohort members. It is diagnostic:
 no new SLO target or success claim follows from adding this duration.
 
+The Work item and summary projections expose this terminal event as optional
+`settledAt`, independently of the later `updatedAt` and delivery observation.
+It is execution settlement, not physical retirement. Missing legacy event
+clocks stay absent. Analysts must use the exact Run identity rather than
+counting its provider child sessions as additional attempts.
+
 Protected landing can already be established before execution settlement, so
 the observation need not follow the finished event. Duplicate feeds/exports
 credit one Run using its newest observed revision; retries remain separate Run

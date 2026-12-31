@@ -3,7 +3,11 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 
 import { required } from '@agent-lcars/util-server';
-import { Firestore, type Transaction } from '@google-cloud/firestore';
+import {
+  Firestore,
+  type QueryDocumentSnapshot,
+  type Transaction,
+} from '@google-cloud/firestore';
 
 import { isControlPlaneRepository } from './deployment';
 import {
@@ -118,16 +122,26 @@ export async function reserve(key: string, now: number) {
 }
 
 export async function recentFactory(now: number) {
-  const docs = await database()
+  const from = new Date(now - 14 * day).toISOString();
+  const until = new Date(now).toISOString();
+  const query = database()
     .collection(collection)
-    .where('at', '>=', new Date(now - 14 * day).toISOString())
-    .orderBy('at', 'desc')
-    .limit(501)
-    .get();
-  return {
-    limited: docs.size > 500,
-    rows: docs.docs.slice(0, 500).map((d) => factorySchema.parse(d.data())),
-  };
+    .where('at', '>', from)
+    .where('at', '<=', until)
+    .orderBy('at', 'desc');
+  const rows: Outcome[] = [];
+  let cursor: QueryDocumentSnapshot | undefined;
+  // The receipt list is bounded in the view, after both period metrics are
+  // calculated. A page failure rejects the whole read, never a partial week.
+  for (;;) {
+    const page = await (cursor ? query.startAfter(cursor) : query)
+      .limit(500)
+      .get();
+    rows.push(...page.docs.map((doc) => factorySchema.parse(doc.data())));
+    if (page.size < 500) break;
+    cursor = page.docs.at(-1);
+  }
+  return { rows, from, until };
 }
 
 export async function processDue(
