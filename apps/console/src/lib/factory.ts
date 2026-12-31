@@ -106,6 +106,16 @@ export const deliverySchema = z.object({
   passed: z.number().optional(),
   total: z.number().optional(),
   regression: z.string().optional(),
+  regressionCoverage: z
+    .strictObject({
+      head: sha,
+      review: id,
+      checkedAt: z.iso.datetime(),
+      findings: z.array(z.string()).min(1).max(64),
+      checks: z.array(id).min(1).max(64),
+      assertions: id.max(64),
+    })
+    .optional(),
 });
 export const groupSchema = z.object({
   ...base,

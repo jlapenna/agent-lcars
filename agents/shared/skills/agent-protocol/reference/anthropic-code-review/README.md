@@ -296,6 +296,25 @@ review and comment-quality guidance applies.
    [{"id":"finding:1","invariant":"Only the active owner publishes","reproducer":"Cancel the run, then deliver its delayed completion","disposition":"blocking","classification":"initial","evidence":"Publication omits the current-owner fence"}]
    ```
 
+   **Optional existing regression coverage.** In this same review, when
+   actual inspected assertions already cover every corrected finding, you may
+   include one column-one fenced `lcars-coverage` object in the review body.
+   Use `head` with the full reviewed SHA and `cases` (1–64 rows), each with
+   `findingId`, stable acceptance `requirementId`, `test` (path and test name,
+   up to 240 characters), `assertion` (the inspected invariant it proves,
+   up to 500), `check` (exact Actions check name, 120), and numeric `checkId`.
+   Keep the finding's original identity and mark it resolved only after
+   independent validation. Source/CI requirement evidence and the actual
+   assertions must establish coverage; filenames, author claims and a generic
+   green check do not. Independently verify that the named check/checkId
+   executes the cited test/assertion at this head; an unrelated green job
+   cannot provide execution proof. Deployment proof is outside this shortcut.
+   Omit the manifest for unknown coverage. Do not run another model pass or
+   add a mandatory test run to produce it. Factory re-reads this trusted
+   attestation and exact-head completed/passing check instances before it can
+   avoid a regression provider start; pending or ambiguous proof still falls
+   back to ordinary regression investigation.
+
 5. **Tools and failures.** The dedicated reviewer App has Actions read
    access. If an infrastructure check needs a rerun that the review credential
    cannot perform, record the check and the limitation in the review body and
