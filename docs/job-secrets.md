@@ -120,7 +120,7 @@ auditing, operator and uploader identities, protected secret containers, and
 individual-secret IAM. Add each new logical name to `job_secret_names` and
 apply through the owning reviewed infrastructure workflow before registering it.
 The default containers in `job_secret_names` are `github-jlapenna`,
-`job-artifacts-garage-rclone`, `outline-agent-api-key`,
+`job-artifacts-garage-rclone`, `outline-agent-api-key`, `primes-corpus-read`,
 `skill-evals-claude-token`, `skill-evals-garage-rclone`, and `weekly-duty-ssh`;
 none contain an initial value.
 
