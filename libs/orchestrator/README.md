@@ -197,6 +197,18 @@ A claw round's `provider-capacity` attempt is not replayed either
 (`isClawCapacityStop`): its model backend did not answer, and the capacity hold
 it opened gates the lane until a later round finds the backend answering.
 
+For runs without a `sourceRevision` (native Work items and GitHub-anchored
+runs), a claimed worker that reports `runner-failed` before its provider
+process starts (`queue.state === 'claimed'` and
+`queue.providerProcessStartedAt === undefined`) has performed no model or tool
+execution. Unless the task is closed, the review is superseded, a requested
+session restore failed (`queue.sessionRestore.status === 'failed'`), or a
+review's dispatched head commit could not be fetched (left for current-head
+review recovery), `reportResult` charges `consecutiveLost` and mints the same
+deterministic `retry:<runId>` (`requestSource: 'auto-retry'`) successor within
+`maxAutoRetries(run)` in the settlement transaction. A later post-provider
+completion or cancellation resets `consecutiveLost`.
+
 ## The store contract
 
 `src/store.ts`'s `OrchestratorStore` interface is the durability boundary:
