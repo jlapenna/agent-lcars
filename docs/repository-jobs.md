@@ -573,7 +573,8 @@ renewable cross-repository checkout credentials. Omitted or false keeps the
 credential scoped to the job's repository. Recipe inputs and invocation
 parameters cannot select this option. It grants normal installation-token
 permissions, including writes, across **all currently watched repositories**;
-it is not a read-only or findings-repository-only grant. The profile's
+it is not a read-only or findings-repository-only grant unless the profile also
+sets `githubAccess: "read"`. The profile's
 `repositories` field still controls which repositories may submit jobs, not the
 credential scope. Use this opt-in only for trusted jobs whose operator accepts
 that existing authority. The job repository itself is always covered by its
@@ -600,7 +601,8 @@ On every request LCARS checks that the token matches the live, unexpired run,
 that the run belongs to its job occurrence, and that the occurrence's profile is
 unchanged and still authorized. It then looks up the subject
 `job-profile:<profile name>` in `AGENT_LCARS_WORK_GRANTS`. A profile without a
-grant gives its runs no API access, which is every profile except `lcars-admin`.
+grant gives its runs no API access, which is every profile except `lcars-admin`
+and `lcars-review`.
 There is no stored credential. Access ends with the run, so cancel the run to
 stop it at once. Removing the grant or changing the profile stops it only when
 the Console deployment carrying that change is serving.
@@ -619,6 +621,23 @@ GitHub tokens can write to every watched repository.
 - An answer to an Inbox question is still the maintainer's. A job never chooses one.
 - The profile admits only the repositories it lists, and `svc:lcars-admin-job`
   is not among its principals, so an administrative job cannot start another.
+
+#### Review jobs
+
+A job on the `lcars-review` profile reads what an administrative job reads and
+can change nothing. Use it for reviews and audits, whose untrusted input could
+otherwise steer a run that holds operator access.
+
+- `svc:lcars-review-job` holds only `console.admin`: every Console view with its
+  transcripts and spend, the Inbox, Work items, issue sources and jobs. Without
+  `work.operator`, every Work, job and Inbox change is refused.
+- The profile sets `githubAccess: "read"`, so its GitHub tokens cannot push,
+  comment, label or merge in any repository. Any profile may set it. It cannot
+  be combined with a credential set, which chooses its own GitHub identity.
+
+Its result is its report, which waits in the maintainer's Inbox. Like every
+run it can still ask the maintainer a question and publish artifacts with its
+own run token.
 
 Profile changes fence unminted reservations and recipe execution checks; they do
 not revoke already minted run authority or issued credentials. Stop an admitted

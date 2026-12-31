@@ -247,3 +247,36 @@ it('accepts invoke bodies sized by the parameter budget, far above 16 KiB', asyn
   });
   invoke.mockRestore();
 });
+
+it('lets console.admin alone read jobs and occurrences and start nothing', async () => {
+  const base = mocks.jobs() as RepositoryJobs;
+  // What the deployed grant lookup answers for a principal without
+  // work.operator.
+  vi.spyOn(base.deps, 'granted').mockReturnValue(false);
+  const occurrence = { id: 'c'.repeat(64), definition, profile: { name: 'x' } };
+  vi.spyOn(store, 'readOccurrence').mockResolvedValue(occurrence as never);
+  const viewer: WorkPrincipal = {
+    ...source,
+    via: 'job',
+    sourceRepository: undefined,
+    principal: 'svc:lcars-review-job',
+    scopes: new Set(['console.admin']),
+  };
+  const get = (path: string) =>
+    repositoryJobsHttp(
+      new Request(`https://console.example/api/work/v1/jobs${path}`),
+      viewer,
+    );
+  expect(await (await get('')).json()).toHaveLength(1);
+  expect((await get(`/occurrences/${occurrence.id}`)).status).toBe(200);
+  for (const [path, body] of [
+    ['/invoke', { repository: 'octo/other', name: 'audit', requestId: 'x' }],
+    [`/${catalog.id}/enable`, { digest: definition.digest, enabled: false }],
+    ['/refresh', { repository: 'octo/other' }],
+  ] as const)
+    expect((await repositoryJobsHttp(request(path, body), viewer)).status).toBe(
+      403,
+    );
+  expect(catalog.enabled).toBe(true);
+  expect(mocks.refresh).not.toHaveBeenCalled();
+});

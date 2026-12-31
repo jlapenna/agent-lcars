@@ -120,6 +120,15 @@ export const ORCHESTRATOR_GITHUB_PERMISSIONS: Record<string, string> = {
   contents: 'read',
 };
 
+/** A job profile's `githubAccess: "read"`. */
+export const READ_ONLY_RUNNER_PERMISSIONS: Record<string, string> = {
+  actions: 'read',
+  contents: 'read',
+  pull_requests: 'read',
+  issues: 'read',
+  checks: 'read',
+};
+
 /** Permission set for a direct-mode checkout/push token -- broader than
  *  the drain's `DEFAULT_PERMISSIONS` because there is no separate
  *  `claude[bot]`-vending Action in direct mode: this one token both

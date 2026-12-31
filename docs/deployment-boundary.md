@@ -175,7 +175,9 @@ account may impersonate it; see
 `svc:lcars-admin-job` holds the same scopes and pipelines for the runs of an
 [administrative job](repository-jobs.md#administrative-jobs). Its subject,
 `job-profile:lcars-admin`, names a job profile, not an external identity: only a
-live run of a job on that profile resolves to it.
+live run of a job on that profile resolves to it. `svc:lcars-review-job` does
+the same for `job-profile:lcars-review` with `console.admin` alone, for a
+[review job](repository-jobs.md#review-jobs).
 
 #### Queue executor routing
 

@@ -150,6 +150,24 @@ const metricsReader = os.use(async ({ context, next }) => {
   return next({ context });
 });
 
+/** Reads what the Work pages show. `console.admin` alone changes nothing. */
+function readsAllWork(principal: WorkPrincipal): boolean {
+  return (
+    principal.scopes.has('work.operator') ||
+    principal.scopes.has('console.admin')
+  );
+}
+
+const workViewer = os.use(async ({ context, next }) => {
+  const { principal } = context;
+  if (principal === undefined || !readsAllWork(principal)) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'work.operator or console.admin scope required',
+    });
+  }
+  return next({ context: { principal } });
+});
+
 /** Issue reads additionally accept `work.reaper` (a
  *  read-only caller) -- mutations stay `operator`-only; a
  *  reaper-scoped principal must never mint or settle a run. */
@@ -157,11 +175,10 @@ const reader = os.use(async ({ context, next }) => {
   const { principal } = context;
   if (
     principal === undefined ||
-    (!principal.scopes.has('work.operator') &&
-      !principal.scopes.has('work.reaper'))
+    (!readsAllWork(principal) && !principal.scopes.has('work.reaper'))
   ) {
     throw new ORPCError('UNAUTHORIZED', {
-      message: 'work.operator or work.reaper scope required',
+      message: 'work.operator, console.admin or work.reaper scope required',
     });
   }
   return next({ context: { principal } });
@@ -258,12 +275,13 @@ const getter = os.use(async ({ context, next }) => {
   const { principal } = context;
   if (
     principal === undefined ||
-    (!principal.scopes.has('work.operator') &&
+    (!readsAllWork(principal) &&
       !principal.scopes.has('work.reaper') &&
       !principal.scopes.has('work.claw.admit'))
   ) {
     throw new ORPCError('UNAUTHORIZED', {
-      message: 'work.operator, work.reaper or work.claw.admit scope required',
+      message:
+        'work.operator, console.admin, work.reaper or work.claw.admit scope required',
     });
   }
   return next({ context: { principal } });
@@ -511,10 +529,7 @@ export const workRouter = os.router({
 
   get: getter.get.handler(async ({ input, context, errors }) => {
     const { principal } = context;
-    if (
-      !principal.scopes.has('work.operator') &&
-      !principal.scopes.has('work.reaper')
-    ) {
+    if (!readsAllWork(principal) && !principal.scopes.has('work.reaper')) {
       // A claw admitter reads only its own claw work. Every other item --
       // missing, not claw, owned by another principal, or outside its
       // repository binding -- answers the same 404, as cancel does.
@@ -531,9 +546,9 @@ export const workRouter = os.router({
     }
     const task = await readWorkTask(context, input.id);
     if (task === undefined) throw errors.NOT_FOUND();
-    // The handoff names a session and who recorded it: for the scope that
-    // records handoffs, not for the reaper's maintenance reads.
-    if (!principal.scopes.has('work.operator'))
+    // The handoff names a session and who recorded it: for a reader of the
+    // Console, not for the reaper's maintenance reads.
+    if (!readsAllWork(principal))
       return viewWithEvidence(context, input.id, task.task, input.timeline);
     const [view, handoff] = await Promise.all([
       viewWithEvidence(context, input.id, task.task, input.timeline),
@@ -592,7 +607,7 @@ export const workRouter = os.router({
     },
   ),
 
-  list: operator.list.handler(async ({ input, context }) => {
+  list: workViewer.list.handler(async ({ input, context }) => {
     const tasks = await context.runtime.store.listNativeTasks(
       input.limit,
       input.cursor,

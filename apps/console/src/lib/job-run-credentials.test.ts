@@ -355,3 +355,19 @@ it('appends Outline artifact instructions to served Goose recipe briefs when pro
     'lcars artifact publish outline',
   );
 });
+
+it('gives a githubAccess read profile only the read-only App token', async () => {
+  authorize.mockReturnValue({ githubAccess: 'read' });
+  const readToken = vi.fn(async () => ({
+    token: 'fixture-read-token',
+    expiresAt: '2026-11-04T01:00:00Z',
+  }));
+  // Without the read-only provider the run gets no token, never a writer.
+  expect((await request()).status).toBe(409);
+  context.readOnlyCheckoutTokens = {
+    expiringTokenFor: readToken,
+  } as unknown as NonNullable<RunsContext['readOnlyCheckoutTokens']>;
+  expect((await request()).body).toMatchObject({ token: 'fixture-read-token' });
+  expect(readToken).toHaveBeenCalledExactlyOnceWith('jlapenna/dev');
+  expect(appToken).not.toHaveBeenCalled();
+});
