@@ -470,6 +470,31 @@ test.describe('populated dashboard', () => {
     ).toBeVisible();
   });
 
+  test('a session link opens on its preview on a phone', async ({ page }) => {
+    await page.goto('/');
+    const href = await page
+      .getByTestId('preview-list')
+      .getByTestId('cli-session-link')
+      .first()
+      .getAttribute('href');
+    expect(href).toMatch(/\bsel=session%3A/);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(href!);
+    const summaries = page.getByRole('region', {
+      name: 'Destination summaries',
+    });
+    const detail = page.getByTestId('preview-detail');
+    await expect(
+      detail.getByRole('link', { name: 'E2E fixture: live CLI session' }),
+    ).toBeInViewport();
+    await expect(summaries).toBeHidden();
+
+    await detail.getByRole('link', { name: 'All activity' }).click();
+    await expect(summaries).toBeVisible();
+    await expect(page.getByTestId('preview-list')).toBeVisible();
+  });
+
   test('the primary Open task action keeps its canonical navigation on mobile (#306)', async ({
     page,
   }) => {

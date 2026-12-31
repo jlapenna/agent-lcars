@@ -64,7 +64,7 @@ const FEEDBACK_LABEL: Record<ArtifactListing['feedback'], string> = {
 };
 
 const LISTENING_LABEL: Record<ArtifactListing['listening'], string> = {
-  watching: 'Listening',
+  watching: 'Yes',
   pending: 'Pending',
   none: 'No',
 };
@@ -75,7 +75,7 @@ function FeedbackValue({
   feedback: ArtifactListing['feedback'];
 }) {
   return feedback === 'new' ? (
-    <Badge size="xs" variant="filled">
+    <Badge component="span" size="xs" variant="filled">
       {FEEDBACK_LABEL.new}
     </Badge>
   ) : (
@@ -87,14 +87,10 @@ function FeedbackValue({
 
 function ArtifactState({ artifact }: { artifact: ArtifactListing }) {
   return (
-    <>
-      <Text size="xs" c="dimmed">
-        Feedback: <FeedbackValue feedback={artifact.feedback} />
-      </Text>
-      <Text size="xs" c="dimmed">
-        Listening: {LISTENING_LABEL[artifact.listening]}
-      </Text>
-    </>
+    <Text size="xs" c="dimmed">
+      Feedback: <FeedbackValue feedback={artifact.feedback} /> · Listening:{' '}
+      {LISTENING_LABEL[artifact.listening]}
+    </Text>
   );
 }
 

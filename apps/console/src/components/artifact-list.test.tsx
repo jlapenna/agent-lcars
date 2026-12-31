@@ -42,7 +42,7 @@ describe('ArtifactList', () => {
       );
       expect(screen.getByRole('link', { name: 'Plan ↗' })).toBeVisible();
       expect(screen.getByText('New feedback')).toBeVisible();
-      expect(screen.getByText('Listening: Listening')).toBeVisible();
+      expect(screen.getByText(/· Listening: Yes$/)).toBeVisible();
     },
   );
 });
