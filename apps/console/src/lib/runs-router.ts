@@ -62,6 +62,7 @@ import {
   restoreCodexCredential,
 } from './codex-credential-operations';
 import { consoleUrl, isAdminGithubLogin } from './deployment';
+import { missingFindingIds, readFindingReceipt } from './finding-receipt';
 import {
   parseTriageReport,
   TRIAGE_DESCRIPTION,
@@ -2526,6 +2527,17 @@ export const runsRouter = os.router({
           'Use one valid lcars-acceptance array. A failed criterion requires REQUEST_CHANGES.',
       });
     }
+    const findings = readFindingReceipt(reviewBody);
+    if (
+      findings === null ||
+      (event === 'APPROVE' &&
+        findings?.some((row) => row.disposition === 'blocking'))
+    ) {
+      throw errors.UNPROCESSABLE_CONTENT({
+        message:
+          'Use one valid lcars-findings array. A blocking finding requires REQUEST_CHANGES.',
+      });
+    }
     const verdict = `${reviewBody}\n\n${marker}`;
     let token: string;
     try {
@@ -2544,6 +2556,28 @@ export const runsRouter = os.router({
       fetchInit: { redirect: 'error' },
     });
     const readHead = () => readPullRequestHead(repo, issue, token);
+
+    if (findings !== undefined) {
+      let missing: string[];
+      try {
+        const reviews = await client.paginate(client.rest.pulls.listReviews, {
+          owner,
+          repo: name,
+          pull_number: issue,
+          per_page: 100,
+        });
+        missing = missingFindingIds(reviews, findings);
+      } catch (error) {
+        logGithubReadFailure('finding history', runId, error);
+        throw errors.BAD_GATEWAY({
+          message: 'GitHub finding history unavailable or invalid',
+        });
+      }
+      if (missing.length)
+        throw errors.UNPROCESSABLE_CONTENT({
+          message: `Retain prior finding IDs, including resolved findings: ${missing.join(', ')}`,
+        });
+    }
 
     if (criteria?.some((row) => row.id)) {
       const reviews = await client

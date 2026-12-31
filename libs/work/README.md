@@ -445,3 +445,13 @@ undo an operator edit. Revoked retries first reconcile already-created work.
 
 The console displays the next occurrence in UTC and the browser's explicitly
 labeled local time zone. Local display never changes cron evaluation.
+
+### Review finding receipts
+
+The review publication body can carry one fenced `lcars-findings` JSON array.
+Its stable PR-local finding IDs and repair-batch contract are defined in
+[`code-review-qualification.md`](../../docs/code-review-qualification.md#finding-identity-and-repair-batches).
+Console rejects malformed receipts, approvals containing blockers, and omission
+of IDs from any prior trusted marked review. Full history is read before the
+existing last ownership/head/policy checks. Older runners without receipts
+remain compatible; receipt absence proves no findings or repairs.
