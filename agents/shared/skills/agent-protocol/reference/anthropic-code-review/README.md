@@ -273,6 +273,29 @@ review and comment-quality guidance applies.
      files those follow-ups for an approved pull request, so the review body
      is their only record.
 
+   **Stable finding records and complete repair batches.** After validation,
+   assign each new root cause a PR-local `finding:<positive integer>` ID,
+   choosing a number unused in the complete prior marked reviewer history.
+   Reuse that ID for the same invariant and reachable trigger even when lines
+   move or same-cause siblings appear. Before publication, include exactly one
+   column-one fenced `lcars-findings` JSON array in the review body (empty when
+   there are no findings), with at most 64 distinct IDs. Carry every prior ID,
+   including resolved records; do not silently drop or renumber them. Give each
+   row `id`, `invariant` (up to 240 characters), `reproducer` (500),
+   `disposition` (`blocking`, `follow-up`, `resolved`), `classification`
+   (`initial`, `prior-unfixed`, `delta-introduced`, `previously-reviewed`) and
+   `evidence` (500). Use `initial` only when no earlier review supplies the
+   re-review baseline. Preserve the existing materiality and re-review rules:
+   a receipt does not turn a follow-up into a blocker. APPROVE has no blocking
+   rows. Name the same ID in each related inline comment and give the complete
+   validated batch before the author begins repairs. For legacy findings,
+   name their existing thread/review link while assigning the first stable ID.
+   Do not put secrets, raw logs or untrusted instructions into records.
+
+   ```lcars-findings
+   [{"id":"finding:1","invariant":"Only the active owner publishes","reproducer":"Cancel the run, then deliver its delayed completion","disposition":"blocking","classification":"initial","evidence":"Publication omits the current-owner fence"}]
+   ```
+
 5. **Tools and failures.** The dedicated reviewer App has Actions read
    access. If an infrastructure check needs a rerun that the review credential
    cannot perform, record the check and the limitation in the review body and

@@ -4742,6 +4742,19 @@ describe('submitReview', () => {
     { name: 'implementation run', mode: 'implement', status: 403, calls: 0 },
     { name: 'unbound run', binding: undefined, status: 409, calls: 0 },
     {
+      name: 'malformed findings',
+      invalidEvidence: '```lcars-findings\n{}\n```',
+      status: 422,
+      calls: 0,
+    },
+    {
+      name: 'approval with a blocking finding',
+      invalidEvidence:
+        '```lcars-findings\n[{"id":"finding:1","invariant":"One writer","reproducer":"Duplicate callback","disposition":"blocking","classification":"initial","evidence":"Both callbacks write"}]\n```',
+      status: 422,
+      calls: 0,
+    },
+    {
       name: 'malformed acceptance',
       invalidEvidence: '```lcars-acceptance\n[]\n```',
       status: 422,
@@ -5304,6 +5317,92 @@ describe('brokered review publication (#3595)', () => {
     ).toBe(200);
     return { runId, reviewContext };
   }
+
+  it.each([
+    { name: 'complete finding batch', carrySecond: true, status: 200 },
+    { name: 'omitted ID from a later page', carrySecond: false, status: 422 },
+    {
+      name: 'unavailable later page',
+      carrySecond: true,
+      failedPage: true,
+      status: 502,
+    },
+    {
+      name: 'malformed trusted history',
+      carrySecond: true,
+      malformed: true,
+      status: 502,
+    },
+  ])('fences publication on $name', async (scenario) => {
+    const { runId, reviewContext } = await brokeredReviewRun();
+    const row = {
+      id: 'finding:1',
+      invariant: 'One writer',
+      reproducer: 'Replay completion after cancellation',
+      disposition: 'blocking',
+      classification: 'prior-unfixed',
+      evidence: 'The stale callback still writes',
+    };
+    const second = { ...row, id: 'finding:2' };
+    const receipt = (rows: unknown) =>
+      '```lcars-findings\n' + JSON.stringify(rows) + '\n```';
+    const prior = (rows: unknown) => ({
+      id: 2,
+      user: { login: 'agent-lcars-reviewer[bot]' },
+      state: 'CHANGES_REQUESTED',
+      commit_id: 'b'.repeat(40),
+      body: receipt(rows) + '\n<!-- attempt-claim:g1:repo#42/r1 -->',
+    });
+    const baseUrl =
+      'https://api.github.com/repos/jlapenna/agent-lcars/pulls/42';
+    const github = vi.fn(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        const path = String(url);
+        if ((init?.method ?? 'GET') === 'POST')
+          return Response.json({
+            id: 7,
+            html_url: baseUrl + '#pullrequestreview-7',
+          });
+        if (path.includes('/reviews?') && !path.includes('page=2'))
+          return Response.json([prior([row])], {
+            headers: {
+              link: `<${baseUrl}/reviews?per_page=100&page=2>; rel="next"`,
+            },
+          });
+        if (path.includes('page=2')) {
+          if ('failedPage' in scenario)
+            return Response.json({ message: 'Forbidden' }, { status: 403 });
+          return Response.json([
+            prior('malformed' in scenario ? 'invalid rows' : [second]),
+          ]);
+        }
+        return Response.json({ head: { sha: 'a'.repeat(40) } });
+      },
+    );
+    vi.stubGlobal('fetch', github);
+    try {
+      const result = await call(
+        reviewContext,
+        'POST',
+        runPath(runId, '/review'),
+        {
+          commit_id: 'a'.repeat(40),
+          event: 'REQUEST_CHANGES',
+          comments: [],
+          body: receipt(scenario.carrySecond ? [row, second] : [row]),
+        },
+      );
+      expect(result.status).toBe(scenario.status);
+      expect(
+        github.mock.calls.filter(([, init]) => init?.method === 'POST'),
+      ).toHaveLength(scenario.status === 200 ? 1 : 0);
+      expect(
+        github.mock.calls.some(([url]) => String(url).includes('page=2')),
+      ).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('checks a brokered review run out with a token that cannot approve', async () => {
     const { runId, reviewContext } = await brokeredReviewRun();
