@@ -63,6 +63,7 @@ interface MockPrSnapshot {
   reviewDecision?: string | null;
   author?: { __typename?: string | null; login: string } | null;
   labels?: string[];
+  unlabeledEvents?: { createdAt: string; label: string | null }[];
   commits?: {
     oid: string;
     author: string | null;
@@ -127,6 +128,17 @@ function makeGraphqlPr(overrides: MockPrSnapshot = {}) {
       pageInfo: { hasNextPage: false },
       nodes: (overrides.labels ?? []).map((name) => ({ name })),
     },
+    ...(overrides.unlabeledEvents === undefined
+      ? {}
+      : {
+          unlabeledEvents: {
+            nodes: overrides.unlabeledEvents.map((event) => ({
+              __typename: 'UnlabeledEvent',
+              createdAt: event.createdAt,
+              label: event.label === null ? null : { name: event.label },
+            })),
+          },
+        }),
     ...(overrides.checks === undefined &&
     overrides.headCommittedDate === undefined
       ? {}
@@ -3592,6 +3604,113 @@ describe('automatic pull-request review & conflict remediation', () => {
     expect(r3).toMatchObject({
       pipeline: 'codex',
       priority: 'urgent',
+    });
+  });
+
+  it('repairs conflicts and recovers reviews once status:needs-human is cleared after a park run', async () => {
+    const f = createFixture();
+    const anchor: TaskId = { repo: REPO, issue: 4031 };
+
+    const seeded = await f.orchestrator.request({
+      taskId: anchor,
+      requestId: 'seed-outage-park',
+      pipeline: 'claude',
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'user:jlapenna', channel: 'api' },
+        spec: {
+          title: 'Outage-parked PR',
+          description: 'Initial description',
+          pipeline: 'claude',
+          target: { repo: REPO },
+        },
+      },
+    });
+    expect('refused' in seeded).toBe(false);
+    await f.orchestrator.report(`${REPO}#4031/r1`, {
+      ok: true,
+      summary: 'park',
+    });
+
+    // While held with status:needs-human, conflict repair stays deferred.
+    f.setPr(REPO, 4031, {
+      headRefOid: HEAD_1,
+      labels: ['status:needs-human'],
+      mergeable: 'CONFLICTING',
+      mergeStateStatus: 'DIRTY',
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toEqual({ action: 'ignored', reason: 'parked-or-excluded-label' });
+
+    // An older UnlabeledEvent before r1 settled, or an unrelated label removal,
+    // does not lift r1's park fence before its status:needs-human label lands.
+    f.setPr(REPO, 4031, {
+      headRefOid: HEAD_1,
+      labels: [],
+      mergeable: 'CONFLICTING',
+      mergeStateStatus: 'DIRTY',
+      unlabeledEvents: [
+        { createdAt: '2026-11-23T01:55:00Z', label: 'status:needs-human' },
+        { createdAt: '2026-11-23T02:05:00Z', label: 'type:bug' },
+      ],
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toEqual({ action: 'ignored', reason: 'parked' });
+
+    // Clearing status:needs-human at or after r1 settled (e.g. Inbox Resolve
+    // or gh pr edit --remove-label) releases r1's park fence and repairs the conflict.
+    f.setPr(REPO, 4031, {
+      headRefOid: HEAD_1,
+      labels: [],
+      mergeable: 'CONFLICTING',
+      mergeStateStatus: 'DIRTY',
+      unlabeledEvents: [
+        { createdAt: '2026-11-23T02:05:00Z', label: 'status:needs-human' },
+      ],
+    });
+    const repaired = await reconcilePullRequestRemediation(
+      f.remediationDeps,
+      anchor,
+    );
+    expect(repaired).toMatchObject({
+      action: 'remediated',
+      outcome: { kind: 'accepted', runId: `${REPO}#4031/r2` },
+    });
+
+    // If r2 itself later parks, the earlier 02:05 UnlabeledEvent does not release r2.
+    f.advanceMinutes(10);
+    await f.orchestrator.report(`${REPO}#4031/r2`, {
+      ok: true,
+      summary: 'park',
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toEqual({ action: 'ignored', reason: 'parked' });
+
+    // Clearing status:needs-human again after r2 settled on a clean, unreviewed
+    // head recovers the missing current-head review via the open-PR sweep trigger.
+    f.setPr(REPO, 4031, {
+      headRefOid: HEAD_2,
+      labels: [],
+      mergeable: 'MERGEABLE',
+      mergeStateStatus: 'BLOCKED',
+      reviewDecision: 'REVIEW_REQUIRED',
+      headCommittedDate: '2026-11-23T02:11:00Z',
+      unlabeledEvents: [
+        { createdAt: '2026-11-23T02:05:00Z', label: 'status:needs-human' },
+        { createdAt: '2026-11-23T02:12:00Z', label: 'status:needs-human' },
+      ],
+    });
+    const rereviewed = await reconcilePullRequestRemediation(
+      f.remediationDeps,
+      anchor,
+      { trigger: 'open-sweep' },
+    );
+    expect(rereviewed).toMatchObject({
+      action: 'rereviewed',
+      outcome: { kind: 'accepted', runId: `${REPO}#4031/r3` },
     });
   });
 

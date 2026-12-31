@@ -308,6 +308,21 @@ const pullRequestSnapshotSchema = z.object({
         .nullable(),
     ),
   }),
+  unlabeledEvents: z
+    .object({
+      nodes: z.array(
+        z
+          .object({
+            __typename: z.string().optional(),
+            createdAt: z.string().optional(),
+            label: z.object({ name: z.string() }).loose().nullable().optional(),
+          })
+          .loose()
+          .nullable(),
+      ),
+    })
+    .nullable()
+    .optional(),
 });
 
 type PullRequestSnapshot = z.infer<typeof pullRequestSnapshotSchema>;
@@ -613,6 +628,15 @@ const PR_SNAPSHOT_QUERY = `
             isResolved
             comments(first: 1) {
               nodes { authorAssociation author { __typename login } }
+            }
+          }
+        }
+        unlabeledEvents: timelineItems(last: 20, itemTypes: [UNLABELED_EVENT]) {
+          nodes {
+            __typename
+            ... on UnlabeledEvent {
+              createdAt
+              label { name }
             }
           }
         }
@@ -1117,6 +1141,38 @@ function isSuccessfulPrRemediation(run: Run | undefined): boolean {
   );
 }
 
+/** True when the newest non-review run settled as an explicit agent `park`
+ * whose `status:needs-human` hold has not been cleared since settlement.
+ * Before the outcome outbox applies the label (or if best-effort labeling
+ * failed), the run outcome itself still holds remediation; once the label is
+ * absent and GitHub records an `UnlabeledEvent` for `status:needs-human` at
+ * or after settlement (for example via Inbox Resolve or removing the label on
+ * GitHub), the hold is released so conflict repair and review recovery resume. */
+function hasUnresolvedParkRun(
+  runs: readonly Run[],
+  snapshot: PullRequestSnapshot,
+): boolean {
+  const newest = newestNonReviewRun(runs);
+  if (newest?.result?.summary !== 'park') return false;
+  if (
+    snapshot.labels.nodes.some((node) => node?.name === 'status:needs-human')
+  ) {
+    return true;
+  }
+  const finishedEvent = [...newest.events]
+    .reverse()
+    .find((event) => event.to === 'finished');
+  const settledMs = Date.parse(finishedEvent?.at ?? newest.updatedAt);
+  if (!Number.isFinite(settledMs)) return true;
+  return !(snapshot.unlabeledEvents?.nodes ?? []).some((event) => {
+    if (event?.label?.name !== 'status:needs-human' || !event.createdAt) {
+      return false;
+    }
+    const unlabeledMs = Date.parse(event.createdAt);
+    return Number.isFinite(unlabeledMs) && unlabeledMs >= settledMs;
+  });
+}
+
 /** True when the newest non-review run is an automatic remediation round for
  * this exact head that finished `no-op`: the agent judged no change warranted
  * (for example, the PR is superseded) while the PR stays blocked. Dedupe would
@@ -1311,7 +1367,7 @@ async function qualifyDependencyUpdate(
     }
     return { action: 'ignored', reason: 'unverified-dependency-head' };
   }
-  if (newestNonReviewRun(runs)?.result?.summary === 'park') {
+  if (hasUnresolvedParkRun(runs, snapshot)) {
     return { action: 'ignored', reason: 'parked' };
   }
   const rounds = new Set(
@@ -1909,7 +1965,7 @@ async function approveWhilePaused(
     if (
       deliveries.some(({ task }) => task.activeRunId) ||
       (await linkedIssueRunIsLive(deps, anchor, pr)) ||
-      newestNonReviewRun(runs)?.result?.summary === 'park' ||
+      hasUnresolvedParkRun(runs, pr) ||
       runs.some(
         (run) =>
           isLive(run.state) &&
@@ -2322,7 +2378,7 @@ async function reconcilePullRequestRemediationOnce(
   ) {
     return { action: 'ignored', reason: 'parked-or-excluded-label' };
   }
-  if (newestNonReviewRun(runs)?.result?.summary === 'park') {
+  if (hasUnresolvedParkRun(runs, snapshot)) {
     return { action: 'ignored', reason: 'parked' };
   }
 

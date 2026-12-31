@@ -60,4 +60,18 @@ describe('published protocol CI label contract', () => {
       repositoriesDeclaring('review:claude'),
     );
   });
+
+  it('forbids parking or hold labels on queued self-hosted CI runs and /actions/runners 403s', () => {
+    const indexRef = readFileSync(
+      path.join(
+        repoRoot,
+        'agents/shared/skills/agent-protocol/reference/index.md',
+      ),
+      'utf8',
+    );
+    expect(indexRef).toMatch(/\/actions\/runners/);
+    expect(indexRef).toMatch(
+      /never park.*status:needs-human.*status:blocked|status:needs-human.*status:blocked.*disarm/is,
+    );
+  });
 });
