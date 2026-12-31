@@ -12,6 +12,7 @@ import {
   callEventsAgent,
   eventsSocketPath,
   type LocalResponse,
+  MAX_LOCAL_LINE_BYTES,
 } from './local-protocol';
 import {
   type EventsSocketServer,
@@ -415,6 +416,21 @@ describe('serveEventsSocket and callEventsAgent', () => {
       ok: false,
       reason: 'unsafe-socket',
     });
+  });
+
+  it('reads a watch list longer than a request may be', async () => {
+    const subscriptions = Array.from({ length: 400 }, () => VIEW);
+    expect(JSON.stringify(subscriptions).length).toBeGreaterThan(
+      MAX_LOCAL_LINE_BYTES,
+    );
+    server = await serveEventsSocket(
+      socketPath,
+      async () => ({ ok: true, subscriptions }),
+      log,
+    );
+    expect(
+      await callEventsAgent(socketPath, { version: 1, op: 'list' }),
+    ).toEqual({ ok: true, response: { ok: true, subscriptions } });
   });
 
   it.each([

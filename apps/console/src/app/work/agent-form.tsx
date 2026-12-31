@@ -105,7 +105,17 @@ export function useAgentQuestion(id: string, runId?: string) {
     ) : unknown ? (
       <Text aria-live="polite">Loading question…</Text>
     ) : null;
-  return { view: read.view, asked: openQuestion(read.view), unknown, notice };
+  return {
+    view: read.view,
+    asked: openQuestion(read.view),
+    /** No current read: nothing may be submitted. */
+    unknown,
+    /** No read of this round at all: there is nothing to show yet. A later
+     * refresh keeps the controls mounted, so focus and dialogs survive it. */
+    unread: unknown && read.view === undefined,
+    failed: read.status === 'error',
+    notice,
+  };
 }
 
 /** The question while it still waits for its answer. An answered one stays on

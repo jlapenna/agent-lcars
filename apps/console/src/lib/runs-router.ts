@@ -193,6 +193,8 @@ export interface RunsContext {
   orchestrator: Orchestrator;
   tokens: DispatchTokenProvider;
   checkoutTokens: ExpiringDispatchTokenProvider;
+  /** For runs whose job profile sets `readOnly: true`. */
+  readOnlyCheckoutTokens?: ExpiringDispatchTokenProvider;
   reviewerTokens?: ExpiringDispatchTokenProvider;
   /** Read-only reviewer App tokens a brokered review run checks out with. */
   reviewerRunTokens?: ExpiringDispatchTokenProvider;
@@ -1127,10 +1129,12 @@ async function mintCheckoutToken(
   // verdict, bound to its run, head and pull request.
   const checkoutTokens = review
     ? context.reviewerRunTokens
-    : context.checkoutTokens;
+    : profile?.readOnly
+      ? context.readOnlyCheckoutTokens
+      : context.checkoutTokens;
   if (!checkoutTokens)
     throw new ORPCError('CONFLICT', {
-      message: 'Reviewer credentials unavailable',
+      message: `${review ? 'Reviewer' : 'Read-only GitHub'} credentials unavailable`,
     });
   const reviewIdentity = review ? { reviewerLogin: REVIEWER_BOT_LOGIN } : {};
   if (run.params?.['crossRepo'] !== 'true') {
@@ -1211,6 +1215,16 @@ async function mintCheckoutToken(
 export const runsRouter = os.router({
   invokeAgent: os.invokeAgent.handler(async ({ input, context, errors }) => {
     const caller = await requireRunToken(context, input.runId);
+    if (caller.params?.['jobOccurrence']) {
+      const { jobs, occurrence } = await requireRecipeOccurrence(
+        context,
+        caller,
+      );
+      if (authorizedRecipeProfile(jobs, occurrence, caller.pipeline).readOnly)
+        throw errors.FORBIDDEN({
+          message: 'A read-only job may not start an agent',
+        });
+    }
     // Agents never invoke agents: a claw run's own token cannot start another
     // round, so no chain of agent Jobs can feed itself.
     if (CLAW_RUNTIME_PIPELINE.test(caller.pipeline))

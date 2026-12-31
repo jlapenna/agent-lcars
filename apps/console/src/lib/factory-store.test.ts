@@ -93,6 +93,52 @@ describe.skipIf(!emulator)('factory transaction boundary', () => {
       expect(await reserve('overflow', now)).toBe(false);
       expect((await ledger.get()).get('keys')).toEqual([...keys, 'last']);
       expect(await reserve('overflow', now + 1)).toBe(true);
+
+      // More than one page, including equal timestamps and a previous-week
+      // receipt. The old newest-500 read silently lost the prior period.
+      const observed = Date.now();
+      const receipt = {
+        kind: 'delivery',
+        repo: 'octo/repo',
+        head: 'b'.repeat(40),
+        state: 'verified',
+        first: true,
+        total: 1,
+        passed: 1,
+      };
+      for (let offset = 0; offset < 1001; offset += 400) {
+        const batch = database.batch();
+        for (let n = offset; n < Math.min(offset + 400, 1001); n++)
+          batch.set(
+            database.collection('orchestrator-factory').doc('page-' + n),
+            {
+              ...receipt,
+              number: n + 100,
+              at: new Date(observed - 1000).toISOString(),
+            },
+          );
+        await batch.commit();
+      }
+      await database.doc('orchestrator-factory/prior-period').set({
+        ...receipt,
+        number: 9999,
+        at: new Date(observed - 8 * 86400000).toISOString(),
+      });
+      await database.doc('orchestrator-factory/future').set({
+        ...receipt,
+        number: 10000,
+        at: new Date(observed + 86400000).toISOString(),
+      });
+      const period = await recentFactory(observed);
+      expect(period.rows.filter((r) => r.kind === 'delivery')).toHaveLength(
+        1003,
+      );
+      expect(period.rows).toContainEqual(
+        expect.objectContaining({ number: 9999 }),
+      );
+      expect(period.rows).not.toContainEqual(
+        expect.objectContaining({ number: 10000 }),
+      );
     } finally {
       vi.unstubAllEnvs();
       await database.terminate();

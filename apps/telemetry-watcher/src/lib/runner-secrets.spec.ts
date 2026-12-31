@@ -51,6 +51,117 @@ describe('loadRunnerSecrets', () => {
     expect(secrets).not.toContain('not-a-secret-value');
   });
 
+  describe('values a Goose job kept in memory', () => {
+    const load = (contents: unknown) =>
+      loadRunnerSecrets({ LCARS_REDACT_VALUES_FILE: '/values' }, () =>
+        typeof contents === 'string' ? contents : JSON.stringify(contents),
+      );
+    const delivered = (...values: string[]) =>
+      load({ held: [], delivered: values });
+
+    it('takes a delivered value whole, and each field and line of it', () => {
+      const json = JSON.stringify({ password: 'json-secret1', type: 's3' });
+      const rclone =
+        '[garage]\ntype = s3\nprovider = Other\nenv_auth = false\nsecret_access_key = garage-key-1\n';
+      const pem =
+        '-----BEGIN KEY-----\nMIIBase64LineOfTheKey==\n-----END KEY-----\n';
+      expect(delivered('twelve-chars', json, rclone, pem)).toEqual(
+        expect.arrayContaining([
+          'twelve-chars',
+          json,
+          'json-secret1',
+          rclone,
+          'garage-key-1',
+          pem,
+          'MIIBase64LineOfTheKey==',
+        ]),
+      );
+    });
+
+    it.each([
+      ['a single field', 'PASSWORD=dotenv-secret', 'dotenv-secret'],
+      ['a quoted value', "export A='quoted-secret'", 'quoted-secret'],
+      [
+        'a key inside JSON',
+        '{"key":"-----BEGIN KEY-----\\nMIIBase64Line\\nab==\\n-----END KEY-----"}',
+        'MIIBase64Line',
+      ],
+      [
+        'JSON inside JSON',
+        '{"a":"{\\"b\\":\\"inner-secret\\"}"}',
+        'inner-secret',
+      ],
+    ])('takes %s alone', (_, value, secret) => {
+      expect(delivered(value)).toContain(secret);
+    });
+
+    it.each(['dG9rZW4tdmFsdWU=', 'sk-a_plain/token.1'])(
+      'takes the plain token %s whole',
+      (value) => {
+        expect(delivered(value)).toEqual([value]);
+      },
+    );
+
+    it('ignores empty and boolean fields', () => {
+      const file = '[s3]\nA=""\nB="true"\nenv_auth = false\nKEY=long-secret\n';
+      expect(delivered(file)).toEqual([file, 'long-secret']);
+    });
+
+    it.each([
+      '123456',
+      '{"password":"s3cr3t"}',
+      '{"nested":[{"pin":123456}]}',
+      'PASSWORD=s3cr3t',
+      'user = somebody\npassword = "s3cr3t"\n',
+    ])('refuses %s, which it could not remove safely', (value) => {
+      expect(() => delivered(value)).toThrow(
+        'A delivered secret is too short to remove safely',
+      );
+    });
+
+    // A reader could take another value from each of these than we would.
+    it.each([
+      'PASSWORD=s3cr3t#production',
+      'PASSWORD=long-secret # shared',
+      'PASSWORD="""long-secret"""',
+      `PASSWORD='long-one'"-secret"`,
+      'PASSWORD="long\\u002dsecret"',
+      '# PASSWORD=old-secret\nPASSWORD=long-secret',
+      '[drive]\ntype = drive\ntoken = {"refresh_token":"example-refresh-token"}',
+      '{"recoveryCode":1234567890123456789}',
+      '{"ratio":12345678.25}',
+      'some words\nlong-secret',
+      '//registry.example/:_authToken=long-secret',
+      'machine host login someone password long-secret',
+      '"long-secret"',
+      '[box-secret]',
+      '# long-secret',
+      '{"cut":"off-secret"\n}}',
+      'postgres://someone:s3cr3t@database/name',
+      '{"url":"https://someone:s3cr3t@host.example"}',
+    ])('refuses the unsupported form %s', (value) => {
+      expect(() => delivered(value)).toThrow(
+        'A delivered secret has an unsupported format',
+      );
+    });
+
+    it('reads a held file as any other credential file', () => {
+      expect(
+        load({
+          held: ['{"KEY":"sk-the-original-key","MODE":"short"}', 'old-token'],
+          delivered: [],
+        }),
+      ).toEqual(['sk-the-original-key', 'old-token']);
+    });
+
+    it('requires the file, and never quotes it', () => {
+      for (const contents of ['["cut-off-secret', '["a-list"]', '{"held":[]}'])
+        expect(() => load(contents)).toThrow(
+          'Delivered secret values are unreadable',
+        );
+    });
+  });
+
   it('holds nothing when the runner lists no files and sets no secret env', () => {
     expect(loadRunnerSecrets({}, read)).toEqual([]);
   });

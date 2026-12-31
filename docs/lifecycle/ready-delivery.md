@@ -32,6 +32,10 @@ failure or unresolved review requests one deterministic same-provider successor
 only while the original intake principal still holds the applicable operator,
 repository and provider authority. Accepted label intent, rather than the immutable
 initial provider or incidental execution, determines correction authority.
+Without that authority the monitor corrects nothing and only watches for the
+merge; [automatic PR remediation](#automatic-pr-remediation) then corrects the
+PR like one no binding owns, and the push advances the binding. Scheduled
+regression Work and issues the App itself requested are delivered this way.
 A correction starts a new provider session. It keeps the corrected run's
 harness, model, target and other parameters, but not a reply's text or the
 session that reply resumed: that archive predates the work being corrected.
@@ -87,7 +91,7 @@ request correction.
 ### Automatic PR remediation
 
 `lib/pr-remediation.ts` corrects open same-repository PRs that no delivery
-binding owns: merge conflicts, unresolved review threads from trusted
+monitor may correct: merge conflicts, unresolved review threads from trusted
 (`OWNER`, `MEMBER`, `COLLABORATOR` or fleet/review bot) authors, and
 current-head blocking reviews. It admits an `implement` run on the PR anchor
 under `svc:github-pr-remediation`, picking a provider from the authoring
@@ -98,8 +102,8 @@ on its base. It defers to a live run on the PR anchor or on any linked closing
 issue, to a live or idle interactive CLI session working the PR (the session
 that wrote it, as `lcars work owner` reports, or one whose checkout is on the
 PR's head branch; a fleet push would race the author's commits, #3804,
-#3906), to a waiting delivery binding (which keeps its same-provider correction
-above), to an agent `PARK`, and to `status:needs-human`, `status:blocked`, and
+#3906), to a waiting delivery binding whose monitor may correct the PR (its
+same-provider correction above) or whose task has a live run, to an agent `PARK`, and to `status:needs-human`, `status:blocked`, and
 ready green dependency-bot (e.g. Renovate) PRs; draft or failing-check
 dependency-bot PRs enter `qualifyDependencyUpdate` first and then ordinary
 remediation. Fork PRs are never remediated. After
@@ -299,7 +303,8 @@ Every check logs one `lcars-pr-remediation` event (`trigger`, `outcome`
 number). GitHub GraphQL `errors` envelopes report `reason=graphql-error` with
 GitHub's error types. Each five-minute maintenance sweep logs one
 `lcars-pr-remediation-census` event: blocked PRs (merge conflict or unresolved
-review threads), those with a live run or a waiting delivery owner, and
+review threads), those with a live run or a delivery monitor that may correct
+them, and
 `stalled` PRs with neither and no PR or run activity for two hours, plus
 `complete=false` when the census could not read everything. Homelab turns
 both into `node_lcars_pr_remediation_*` gauges and alerts.

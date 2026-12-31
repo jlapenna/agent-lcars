@@ -4,7 +4,9 @@ import * as path from 'node:path';
 
 export const EVENTS_SOCKET_DIRECTORY = 'agent-lcars';
 export const EVENTS_SOCKET_FILE = 'events.sock';
-/** Far more than any request; bounds what a peer can make either side hold. */
+/** Far more than any request; bounds what a client can make the agent hold.
+ * An answer has no such bound: a host's watch list grows with its sessions,
+ * and it comes from the user's own agent. */
 export const MAX_LOCAL_LINE_BYTES = 64 * 1024;
 
 /**
@@ -56,6 +58,7 @@ export function callEventsSocket<T>(
   parse: (raw: unknown) => T | undefined,
   options: {
     readonly timeoutMs?: number;
+    /** Refuses a longer answer; absent, any length is read. */
     readonly maxResponseBytes?: number;
     readonly uid?: number | null;
     readonly lstat?: (filePath: string) => fs.Stats;
@@ -97,8 +100,9 @@ export function callEventsSocket<T>(
       answer += chunk;
       const end = answer.indexOf('\n');
       if (
+        options.maxResponseBytes !== undefined &&
         Buffer.byteLength(end < 0 ? answer : answer.slice(0, end)) >
-        (options.maxResponseBytes ?? MAX_LOCAL_LINE_BYTES)
+          options.maxResponseBytes
       ) {
         settle({ ok: false, reason: 'bad-response' });
         return;

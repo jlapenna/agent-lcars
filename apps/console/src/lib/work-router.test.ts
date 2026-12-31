@@ -1172,6 +1172,13 @@ describe('items routes', () => {
       expect(await ctx.runtime.store.listLiveRuns()).toEqual([]);
     }
   });
+  it('returns the whole metrics text however large it grows', async () => {
+    const cost = `lcars_product_session_cost_usd 1\n`.repeat(3_000);
+    vi.mocked(readLifecycleCostMetrics).mockResolvedValueOnce(cost);
+    const response = await call(context(), 'GET', '/metrics/lifecycle');
+    expect(response.status).toBe(200);
+    expect(response.json.prometheus).toContain(cost);
+  });
   it('returns explicit incompleteness without health series and sanitizes store failures', async () => {
     const ctx = context();
     vi.spyOn(ctx.runtime.store, 'readLifecycleMetricRecords').mockResolvedValue(
@@ -1591,6 +1598,28 @@ describe('items routes', () => {
       expect((await call(reaperCtx, 'GET', '/items')).status).toBe(401);
       expect((await call(reaperCtx, 'GET', `/items/${ID}`)).status).toBe(200);
     });
+  });
+
+  it('lets console.admin alone read items and change none', async () => {
+    const ctx = context();
+    await call(ctx, 'PUT', `/items/${ID}`, { spec });
+    const viewer = {
+      ...ctx,
+      principal: { ...reaperOnly, scopes: new Set(['console.admin'] as const) },
+    };
+    const listed = await call(viewer, 'GET', '/items');
+    expect(listed.status).toBe(200);
+    expect(listed.json.items).toHaveLength(1);
+    expect((await call(viewer, 'GET', `/items/${ID}`)).status).toBe(200);
+    for (const [m, p, b] of [
+      ['PUT', `/items/${ID}`, { spec }],
+      ['PATCH', `/items/${ID}`, { spec }],
+      ['POST', `/items/${ID}/cancel`],
+      ['POST', `/items/${ID}/redispatch`],
+      ['POST', `/items/${ID}/reply`, { text: 'go' }],
+      ['GET', '/schedules'],
+    ] as const)
+      expect((await call(viewer, m, p, b)).status, `${m} ${p}`).toBe(401);
   });
 
   it('creates an item, replays it idempotently, and derives running', async () => {

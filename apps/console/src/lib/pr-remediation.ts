@@ -74,6 +74,7 @@ import {
   selectCrossModelReviewer,
   selectPullRequestRemediation,
 } from './pr-review-routing';
+import { deliveryMonitorMayCorrect } from './ready-delivery';
 import {
   type EffectiveReviewPolicy,
   readEffectiveReviewPolicy,
@@ -1583,6 +1584,25 @@ async function interactiveSessionOnPullRequest(
   );
 }
 
+/** The waiting deliveries that own a pull request's corrections: the task has
+ * a live run, or its monitor may start one. */
+async function correctingDeliveries(
+  deps: PrRemediationDeps,
+  waiting: readonly VersionedTask[],
+): Promise<VersionedTask[]> {
+  const owners: VersionedTask[] = [];
+  for (const entry of waiting) {
+    const { task } = entry;
+    const run =
+      task.activeRunId === undefined && task.delivery !== undefined
+        ? await deps.store.readRun(task.delivery.runId)
+        : undefined;
+    if (run === undefined || (await deliveryMonitorMayCorrect(deps, task, run)))
+      owners.push(entry);
+  }
+  return owners;
+}
+
 async function staleApprovalRefreshForSnapshot(
   deps: PrRemediationDeps,
   anchor: GithubAnchor,
@@ -1996,20 +2016,25 @@ async function reconcilePullRequestRemediationOnce(
   }
   if (taskBusy && synchronizeHead === undefined)
     return { action: 'ignored', reason: 'task-busy' };
-  const waitingDeliveries =
+  const boundDeliveries =
     await deps.store.readWaitingDeliveryTasks(deliveryBinding);
+  const waitingDeliveries = await correctingDeliveries(deps, boundDeliveries);
   const deliveryOwned = waitingDeliveries.length > 0;
   if (!deliveryOwned && synchronizeHead !== undefined) {
     return { action: 'ignored', reason: 'ordinary-synchronize' };
   }
+  if (
+    boundDeliveries.length > 0 &&
+    options?.wakeDelivery !== false &&
+    synchronizeHead === undefined
+  ) {
+    const woken = await wakeDeliveryMonitor(deps, deliveryBinding);
+    if (woken.length > 0) {
+      await deps.drain(Math.max(10, woken.length * 2));
+    }
+  }
   let deliveryOwnedRuns: Run[] | undefined;
   if (deliveryOwned) {
-    if (options?.wakeDelivery !== false && synchronizeHead === undefined) {
-      const woken = await wakeDeliveryMonitor(deps, deliveryBinding);
-      if (woken.length > 0) {
-        await deps.drain(Math.max(10, woken.length * 2));
-      }
-    }
     // The delivery monitor owns corrections and completion. Only recover a
     // missing independent review after the PR's own remediation has settled.
     // Persisted history lets a later sweep retry a missed settlement read.
@@ -2918,10 +2943,13 @@ export async function reconcileOpenPullRequestRemediations(
           !(pausedCandidate(projection) && queuedAutomaticReview(active))
         )
           continue;
-        const waiting = await deps.store.readWaitingDeliveryTasks({
-          repo: projection.anchor.repo,
-          number: projection.anchor.issue,
-        });
+        const waiting = await correctingDeliveries(
+          deps,
+          await deps.store.readWaitingDeliveryTasks({
+            repo: projection.anchor.repo,
+            number: projection.anchor.issue,
+          }),
+        );
         // Ordinary waiting deliveries should not consume the budget reserved
         // for remediation and for recovery after a completed PR-anchor run.
         // An unresolved thread may be one the monitor cannot act on, so that
@@ -2986,8 +3014,9 @@ const CENSUS_MAX_BLOCKED = 50;
 
 /**
  * Counts blocked PRs (merge conflict or unresolved review threads) and which
- * of them nothing is working: no live run on the PR, no waiting delivery
- * binding, and no PR or run activity within `PR_REMEDIATION_STALL_AFTER_MS`.
+ * of them nothing is working: no live run on the PR, no delivery monitor that
+ * may correct it, and no PR or run activity within
+ * `PR_REMEDIATION_STALL_AFTER_MS`.
  * Read-only; it never admits work.
  */
 async function recordBlockedPullRequestCensus(
@@ -3012,10 +3041,13 @@ async function recordBlockedPullRequestCensus(
         running += 1;
         continue;
       }
-      const waiting = await deps.store.readWaitingDeliveryTasks({
-        repo: projection.anchor.repo,
-        number: projection.anchor.issue,
-      });
+      const waiting = await correctingDeliveries(
+        deps,
+        await deps.store.readWaitingDeliveryTasks({
+          repo: projection.anchor.repo,
+          number: projection.anchor.issue,
+        }),
+      );
       if (waiting.length > 0) {
         deliveryOwned += 1;
         continue;

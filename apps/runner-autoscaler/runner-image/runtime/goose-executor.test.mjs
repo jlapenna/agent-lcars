@@ -697,3 +697,115 @@ test('declared result rejects unsafe paths, links, nonfiles, invalid JSON and ov
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('a failure keeps whole stderr lines for the private transcript', async () => {
+  const lines = 'x'.repeat(100) + '\\n';
+  await assert.rejects(
+    subprocess(
+      process.execPath,
+      [
+        '-e',
+        `process.stderr.write('${lines}'.repeat(2000) + 'last'); process.exitCode = 1;`,
+      ],
+      {
+        cwd: '/tmp',
+        environment: { PATH: '/usr/bin:/bin' },
+        signal: new AbortController().signal,
+      },
+    ),
+    (error) => {
+      const kept = error.stderr.split('\n');
+      assert.equal(kept.pop(), 'last');
+      assert.ok(kept.length > 600 && kept.length < 660);
+      assert.ok(kept.every((line) => line === 'x'.repeat(100)));
+      assert.ok(!error.message.includes('x'.repeat(100)));
+      return true;
+    },
+  );
+});
+
+test('an old warning in the longer transcript tail does not name the cause', async () => {
+  const script = `
+    process.stderr.write('Rate limit exceeded\\n' + '漢'.repeat(99).concat('\\n').repeat(400) + 'Permission denied\\n');
+    process.exitCode = 1;`;
+  await assert.rejects(
+    subprocess(process.execPath, ['-e', script], {
+      cwd: '/tmp',
+      environment: { PATH: '/usr/bin:/bin' },
+      signal: new AbortController().signal,
+    }),
+    (error) => {
+      assert.equal(error.message, 'Goose exited 1: Permission denied');
+      assert.ok(Buffer.byteLength(error.stderr) <= 64 * 1024);
+      assert.ok(Buffer.byteLength(error.stderr) > 60 * 1024);
+      return true;
+    },
+  );
+});
+
+test('a zero exit with an invalid result keeps the stderr tail', async () => {
+  const directory = await mkdtemp('/tmp/goose-zero-exit-');
+  try {
+    const executable = join(directory, 'goose');
+    await writeFile(
+      executable,
+      `#!${process.execPath}
+if (process.argv[2] === 'run') {
+  console.error('tool warning');
+  console.log('not json');
+}
+`,
+      { mode: 0o700 },
+    );
+    const execute = gooseExecutor({
+      executable,
+      assertAllocation: async () => true,
+      environment: { HOME: directory, GOOSE_PATH_ROOT: directory },
+      workingDirectory: directory,
+    });
+    await assert.rejects(
+      execute({
+        run: {
+          definition: {
+            recipeText: '',
+            job: { execution: { resources: {} }, inputs: {} },
+          },
+        },
+        baseline: null,
+        signal: new AbortController().signal,
+      }),
+      (error) => {
+        assert.equal(error.stderr, 'tool warning\n');
+        assert.ok(!error.message.includes('tool warning'));
+        return true;
+      },
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('an oversized stderr line is dropped to its end, across reads', async () => {
+  const script = `
+    const write = (text) => new Promise((done) => process.stderr.write(text, done));
+    const pause = () => new Promise((done) => setTimeout(done, 100));
+    (async () => {
+      await write('x'.repeat(70 * 1024) + 'secret-pre');
+      await pause();
+      await write('fix-value');
+      await pause();
+      await write(' end\\nnext line\\n');
+      process.exitCode = 1;
+    })();`;
+  await assert.rejects(
+    subprocess(process.execPath, ['-e', script], {
+      cwd: '/tmp',
+      environment: { PATH: '/usr/bin:/bin' },
+      signal: new AbortController().signal,
+    }),
+    (error) => {
+      assert.equal(error.stderr, 'next line\n');
+      return true;
+    },
+  );
+});

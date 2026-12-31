@@ -33,6 +33,9 @@ export interface RunnerConfig extends Pick<
   /** Scratch root holding bounded `opencode export` materializations. */
   opencodeExportsDir: string;
   piAgentDir?: string;
+  /** Set only by a Goose job (`goose-transcript.mjs`): the sessions it
+   * exported. Nothing else is then searched. */
+  gooseTranscriptsDir?: string;
   /** Root to discover Antigravity transcripts under, defaulting to
    * `~/.gemini/antigravity-cli/brain`. */
   antigravityBrainDir?: string;
@@ -186,6 +189,9 @@ export function loadRunnerConfig(argv: string[]): RunnerConfig {
     antigravityBrainDir:
       flags.antigravityBrainDir ?? defaultAntigravityBrainDir(),
     piAgentDir: process.env['PI_CODING_AGENT_DIR'],
+    ...(process.env['GOOSE_TRANSCRIPTS_DIR'] && {
+      gooseTranscriptsDir: process.env['GOOSE_TRANSCRIPTS_DIR'],
+    }),
     opencodeExportsDir: path.join(os.tmpdir(), 'agent-lcars-opencode-exports'),
     opencodeWorkspaceDir: process.env['GITHUB_WORKSPACE'] ?? process.cwd(),
     sessionStateDir: defaultSessionStateDir(),

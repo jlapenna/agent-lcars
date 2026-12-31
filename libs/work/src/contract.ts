@@ -199,6 +199,7 @@ export const itemRunViewSchema = z.strictObject({
   priority: workSpecSchema.shape.priority,
   createdAt: z.string(),
   updatedAt: z.string(),
+  settledAt: z.iso.datetime().optional(),
   /** The run's earliest start, when its creator set one. */
   startAt: z.string().optional(),
   result: runResultSchema.optional(),
@@ -736,7 +737,7 @@ export const itemsContract = {
         observedAt: z.iso.datetime(),
         windowSeconds: z.literal(3600),
         complete: z.boolean(),
-        prometheus: z.string().max(65_536),
+        prometheus: z.string(),
       }),
     ),
   outboxList: base
@@ -894,7 +895,7 @@ export const itemsContract = {
         operationId: 'getItem',
         summary: 'Read a work item',
         description:
-          'Requires `work.operator` or `work.reaper`, except claw work, which its admitting principal, holding `work.claw.admit` for its pipeline, may also read. A caller holding only `work.claw.admit` receives 404 for every item it may not read.',
+          'Requires `work.operator`, `console.admin` or `work.reaper`, except claw work, which its admitting principal, holding `work.claw.admit` for its pipeline, may also read. A caller holding only `work.claw.admit` receives 404 for every item it may not read.',
       }),
     )
     .errors({ NOT_FOUND: { message: 'No such item' } })

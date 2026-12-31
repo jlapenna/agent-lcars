@@ -19,6 +19,7 @@ const clips = {
   opencode: 'timeline-opencode.json',
   pi: 'pi-session.jsonl',
   openclaw: 'timeline-openclaw.jsonl',
+  goose: 'timeline-goose.jsonl',
 };
 function clip(agent: keyof typeof clips) {
   return readFileSync(join(__dirname, 'fixtures', clips[agent]), 'utf8');
@@ -36,6 +37,7 @@ describe('native transcript corpus', () => {
     'antigravity',
     'opencode',
     'openclaw',
+    'goose',
   ] as const)('preserves the %s conversation and tool pairing', (agent) => {
     const { events, hadUnparseableLines } = parseTranscriptTimeline(
       clip(agent),

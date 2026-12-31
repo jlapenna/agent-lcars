@@ -27,7 +27,7 @@ export function sessionIdFromTranscriptPath(
     id =
       parseClaudeSubagentPath(file)?.sessionId ??
       (name.startsWith('agent-') ? undefined : path.basename(name, '.jsonl'));
-  } else if (agent === 'opencode') {
+  } else if (agent === 'opencode' || agent === 'goose') {
     id = path.basename(name, '.jsonl');
   } else if (agent === 'codex') {
     id = CODEX_FILE_RE.exec(name)?.[1];

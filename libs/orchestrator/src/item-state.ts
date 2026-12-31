@@ -14,6 +14,13 @@ import {
 
 export type ItemState = z.infer<typeof itemStateSchema>;
 
+/** A terminal transition's durable clock, independent of later delivery
+ * updates. Legacy records without an event stay unknown. */
+export function runTerminalAt(run: Pick<Run, 'state' | 'events'>) {
+  if (isLive(run.state)) return undefined;
+  return [...run.events].reverse().find((event) => event.to === run.state)?.at;
+}
+
 type RunOrder = Pick<Run, 'runId' | 'createdAt'>;
 
 export function compareRunOrder(a: RunOrder, b: RunOrder): number {

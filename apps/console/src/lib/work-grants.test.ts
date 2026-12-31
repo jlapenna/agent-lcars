@@ -198,7 +198,18 @@ describe('grant scopes', () => {
       grants
         .flatMap((grant) => grant.subjects)
         .filter((subject) => subject.startsWith('job-profile:')),
-    ).toEqual(['job-profile:lcars-admin', 'job-profile:oncall-retro']);
+    ).toEqual([
+      'job-profile:lcars-admin',
+      'job-profile:lcars-review',
+      'job-profile:oncall-retro',
+    ]);
+    // A review run reads the Console and can change nothing.
+    expect(resolvePrincipal('job-profile:lcars-review', grants)).toEqual({
+      principal: 'svc:lcars-review-job',
+      subjects: ['job-profile:lcars-review'],
+      pipelines: ['goose'],
+      scopes: ['console.admin'],
+    });
     // An administrative run cannot start another one.
     const profiles = jobProfileSchema
       .array()
@@ -207,8 +218,13 @@ describe('grant scopes', () => {
       profiles.find((profile) => profile.name === 'lcars-admin')?.principals,
     ).toEqual(['user:jlapenna', 'svc:work-reader', 'svc:job-scheduler']);
     expect(
-      profiles.filter((p) => p.principals.includes('svc:lcars-admin-job')),
+      profiles.filter((p) =>
+        p.principals.some((principal) => /^svc:lcars-.*-job$/u.test(principal)),
+      ),
     ).toEqual([]);
+    expect(
+      profiles.find((profile) => profile.name === 'lcars-review'),
+    ).toMatchObject({ crossRepo: true, readOnly: true });
   });
 
   it('lets the oncall retro read evidence and publish without operating Work or widening GitHub access', () => {

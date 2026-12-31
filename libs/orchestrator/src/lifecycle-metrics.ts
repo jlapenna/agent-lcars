@@ -1,6 +1,7 @@
 import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import { Gauge, Registry } from 'prom-client';
 
+import { runTerminalAt } from './item-state';
 import {
   type AgentDispatchHolds,
   awaitsStartTime,
@@ -218,10 +219,6 @@ const HELP = {
     'Persisted delivery failures summed over outstanding outbox entries; a stock gauge.',
 } as const;
 
-function terminalAt(run: Run): string | undefined {
-  return [...run.events].reverse().find((event) => event.to === run.state)?.at;
-}
-
 // Both callers pass one revision per durable run. Use admission evidence,
 // never today's session lookup or the result of the work itself.
 export function projectSessionReuse(runs: readonly Run[], observedAt: string) {
@@ -244,7 +241,7 @@ export function projectSessionReuse(runs: readonly Run[], observedAt: string) {
       (run.requestSource !== 'caller' && run.requestSource !== 'event')
     )
       continue;
-    const end = Date.parse(terminalAt(run) ?? '');
+    const end = Date.parse(runTerminalAt(run) ?? '');
     if (!(end >= since && end <= now)) continue;
     const row =
       providers.find((p) => p.pipeline === run.pipeline) ??
@@ -335,7 +332,7 @@ function completedPullRequestDelivery(run: Run, now: number): boolean {
     return false;
   const binding = parsed.data;
   const admission = Date.parse(run.createdAt);
-  const settlement = Date.parse(terminalAt(run) ?? '');
+  const settlement = Date.parse(runTerminalAt(run) ?? '');
   const observation = Date.parse(binding.observedAt);
   const updated = Date.parse(run.updatedAt);
   if (
@@ -520,7 +517,7 @@ export async function lifecycleMetricSnapshot(
       });
       const claimed = runs.filter((run) => inWindow(run.queue?.claimedAt));
       const terminal = runs.filter(
-        (run) => !isLive(run.state) && inWindow(terminalAt(run)),
+        (run) => !isLive(run.state) && inWindow(runTerminalAt(run)),
       );
       // by=operator also covers automated anchor closure and provider switches.
       // Only the authenticated ingress's typed durable fact earns credit.
@@ -555,7 +552,7 @@ export async function lifecycleMetricSnapshot(
           (run) =>
             !isLive(run.state) &&
             inWindow(run.updatedAt) &&
-            !Number.isFinite(Date.parse(terminalAt(run) ?? '')),
+            !Number.isFinite(Date.parse(runTerminalAt(run) ?? '')),
         ).length,
         { pipeline },
       );

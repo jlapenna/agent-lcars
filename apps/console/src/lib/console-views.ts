@@ -141,8 +141,14 @@ export async function loadPerformance(now: number) {
     : undefined;
   const spend = archive?.spend?.deliverables ?? [];
   return {
-    rows,
-    limited: sample.limited,
+    rows: rows.slice(0, 500),
+    receiptWindow: {
+      from: sample.from,
+      until: sample.until,
+      complete: true,
+      records: rows.length,
+      listed: Math.min(rows.length, 500),
+    },
     costIncomplete:
       rows.length > 0 &&
       (!archive?.spend ||
@@ -447,10 +453,10 @@ export async function performanceView() {
       'SERVICE_UNAVAILABLE',
       'Factory records could not be read',
     );
-  const { limited, costIncomplete, ...data } = performance;
+  const { costIncomplete, ...data } = performance;
   return answer('performance', data, [
-    ...(limited
-      ? ['Partial sample: the latest 500 records, including single failures.']
+    ...(data.receiptWindow.listed < data.receiptWindow.records
+      ? ['Recent receipt list limited to 500; period totals are complete.']
       : []),
     ...(costIncomplete ? ['Cost data is incomplete.'] : []),
   ]);

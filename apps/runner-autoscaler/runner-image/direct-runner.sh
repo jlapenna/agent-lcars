@@ -734,7 +734,13 @@ export WORKSPACE="$workspace"
 export REPO_DISPOSABLE_CHECKOUT="$workspace"
 export REPOSITORY="$TARGET_REPO"
 if [ "$PIPELINE" = goose ]; then
-  "$PROVIDER_PROCESS_NODE" "$RUNTIME_HELPERS_DIR/goose-job.mjs" &
+  # The job archives its own transcript before it settles the run.
+  WRITER_CREDENTIALS_FILE="/run/secrets/telemetry-writer.json" \
+    LCARS_REDACT_SECRET_FILES="$(runner_secret_files)" \
+    SIDECAR_LIFECYCLE="$SIDECAR_LIFECYCLE" \
+    INTENT_ID="$INTENT_ID" \
+    REPO="$TARGET_REPO" \
+    "$PROVIDER_PROCESS_NODE" "$RUNTIME_HELPERS_DIR/goose-job.mjs" &
   GOOSE_JOB_PID=$!
   trap 'kill -TERM "$GOOSE_JOB_PID" 2>/dev/null || true; wait "$GOOSE_JOB_PID" 2>/dev/null || true; exit 143' TERM INT
   wait "$GOOSE_JOB_PID"

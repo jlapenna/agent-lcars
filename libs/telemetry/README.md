@@ -27,7 +27,7 @@ const summaries = reduceTranscripts([part1Content, part2Content]);
 ## Agent identity & the transcript-adapter seam
 
 Every `SessionDoc` carries an explicit `agent` field (`SessionAgent`:
-`'claude-code' | 'codex' | 'gemini' | 'antigravity' | 'opencode' | 'pi' | 'openclaw'`) naming
+`'claude-code' | 'codex' | 'gemini' | 'antigravity' | 'opencode' | 'pi' | 'openclaw' | 'goose'`) naming
 which coding agent produced it. A `SessionSummary` can be incomplete while an
 adapter is producing it, but the persisted writer rejects a missing value;
 readers never infer one from a stored document.
@@ -179,6 +179,16 @@ defined once in `runner-capture.ts` (`runnerWatchRoots`,
 `RUNNER_CAPTURE_AGENTS`, `transcriptObjectPath`) and imported by
 `apps/telemetry-watcher`'s `finalize.ts` (`finalizeSidecar`, while `discover.ts`
 imports `WatchRootConfig`) rather than hand-copied.
+
+A Goose job is the exception to searching every root: `goose-transcript.mjs` in
+the runner image exports its sessions and sets `GOOSE_TRANSCRIPTS_DIR`, and the
+pass then reads only that folder. Each file is JSONL: a `goose_session` header
+(Goose's session export without its conversation), one `message` line for each
+exported message, unchanged, and a last line in the main session: `failure`
+when the run failed or its result was incomplete, or `stderr` with Goose's error
+output otherwise. The timeline shows only `failure`. Goose
+numbers sessions per store, so the archived session ID is
+`goose-<run ID>-<Goose's ID>`.
 
 ## Codex publication qualification
 
