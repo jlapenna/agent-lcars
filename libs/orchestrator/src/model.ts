@@ -796,6 +796,8 @@ export const runSchema = z.strictObject({
   providerFallback: providerFallbackSchema.optional(),
   /** Queue claim state -- see `runQueueSchema`. */
   queue: runQueueSchema.optional(),
+  /** First authenticated executor-exit report, independent of settlement. */
+  executorExitObservedAt: isoUtc.optional(),
   delivery: deliveryBindingSchema.optional(),
   triagePublication: triagePublicationSchema.optional(),
   credentialOperation: credentialOperationSchema.optional(),

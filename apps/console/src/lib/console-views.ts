@@ -29,6 +29,7 @@ import {
 import { readAgentDispatchSetting } from './agent-dispatch';
 import { getCliSessions } from './cli-sessions';
 import { getCachedAgentActivity } from './dashboard-data';
+import { loadExecutionTrajectories } from './execution-trajectories-store';
 import { recentFactory } from './factory-store';
 import { parseRepoFilterParam, repoKey } from './github-client';
 import { inboxItem } from './inbox-item';
@@ -134,13 +135,19 @@ export async function loadPerformance(now: number) {
   const rows = sample.rows.filter(
     (row) => row.kind === 'delivery' || row.members.length > 1,
   );
-  const archive = rows.length
-    ? await getSessionArchive({ days: 14 }, { includeSpend: true }).catch(
-        () => undefined,
-      )
-    : undefined;
+  const archive = await getSessionArchive(
+    { days: 14 },
+    { includeSpend: true },
+  ).catch(() => undefined);
+  const trajectories = await loadExecutionTrajectories({
+    from: sample.from,
+    until: sample.until,
+    receipts: sample.rows,
+    archive,
+  }).catch(() => undefined);
   const spend = archive?.spend?.deliverables ?? [];
   return {
+    trajectories,
     rows: rows.slice(0, 500),
     receiptWindow: {
       from: sample.from,
@@ -459,6 +466,13 @@ export async function performanceView() {
       ? ['Recent receipt list limited to 500; period totals are complete.']
       : []),
     ...(costIncomplete ? ['Cost data is incomplete.'] : []),
+    ...(!data.trajectories
+      ? ['Execution trajectories could not be read.']
+      : !data.trajectories.sessions.available
+        ? ['Execution session telemetry unavailable.']
+        : !data.trajectories.sessions.complete
+          ? ['Execution session joins are incomplete.']
+          : []),
   ]);
 }
 

@@ -1577,14 +1577,25 @@ export function executorExitedAndRetry(input: {
   claimant: ExitClaimant;
 }): Decision | Refusal {
   const loss = executorLoss(input);
-  // `run-not-live` is only reached after the claimant checks passed.
-  if (
+  // `run-not-live` is reached only after subject/runner/generation checks.
+  // A settled Codex claim remains reserved for credential cleanup; observing
+  // its exit must not retire that claim or re-settle the run.
+  const outcome =
     lossRefused(loss) &&
     loss.reason === 'run-not-live' &&
     input.run.queue?.state === 'claimed'
-  )
-    return retireSettledClaim(input);
-  return settleLostAndRetry(input, loss);
+      ? retiresOnExit(input.run)
+        ? retireSettledClaim(input)
+        : { task: input.task, run: input.run, outbox: [] }
+      : settleLostAndRetry(input, loss);
+  if (isRefusal(outcome) || outcome.run === undefined) return outcome;
+  return {
+    ...outcome,
+    run: {
+      ...outcome.run,
+      executorExitObservedAt: input.run.executorExitObservedAt ?? input.now,
+    },
+  };
 }
 
 /** Codex keeps its claim after settlement: server credential cleanup is

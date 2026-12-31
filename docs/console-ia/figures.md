@@ -249,3 +249,19 @@ Unknown finding history only refuses the skip. It never establishes correction
 eligibility or starts Work for a clean head, including a dismissed legacy
 approval. Coverage evaluation preserves the existing different-head failed
 criterion admission rule.
+
+### Admitted execution trajectories
+
+Performance also shows a separate fourteen-day Run admission cohort, with the
+window, total attempts, role/outcome counts, observed session/child coverage,
+unjoined and unpriced sessions, exact-head attribution and missing executor
+exit observations. Counts use complete paginated reads; only the recent detail
+list is capped at 100. Failed reads show unavailable, never zero. Session read
+failure preserves known run counts with an explicit incomplete join. A provider
+child never increments attempts. Link recent entries to the owning task and
+exact-head PR receipt where available, retaining settlement and executor-exit
+observation as separate clocks. Holds and unknown starts are explicit states.
+Requested and observed model identities remain separate in API detail. Preserve
+the existing Costs page for cumulative monetary figures; this view assigns no
+session cost from incidental PR mentions. See the
+[measurement contract](../product-lifecycle-metrics.md#execution-trajectories-and-executor-exit-observations).
