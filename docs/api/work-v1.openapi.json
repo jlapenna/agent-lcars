@@ -4173,8 +4173,7 @@
                       "type": "boolean"
                     },
                     "prometheus": {
-                      "type": "string",
-                      "maxLength": 65536
+                      "type": "string"
                     }
                   },
                   "required": [
