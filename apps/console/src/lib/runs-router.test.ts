@@ -5305,6 +5305,156 @@ describe('brokered review publication (#3595)', () => {
     return { runId, reviewContext };
   }
 
+  it.each([
+    {
+      name: 'new identified receipt',
+      prior: false,
+      missing: false,
+      status: 200,
+    },
+    {
+      name: 'renamed requirement retained',
+      prior: true,
+      missing: false,
+      status: 200,
+    },
+    {
+      name: 'requirement missing after paginated legacy reviews',
+      prior: true,
+      missing: true,
+      status: 422,
+    },
+    {
+      name: 'unreadable acceptance history',
+      prior: true,
+      missing: false,
+      unavailable: true,
+      status: 502,
+    },
+    {
+      name: 'head moved while reading history',
+      prior: true,
+      missing: false,
+      moved: true,
+      status: 409,
+    },
+  ])(
+    'guards $name before publishing an identified approval',
+    async (scenario) => {
+      const { runId, reviewContext } = await brokeredReviewRun();
+      const block = (rows: unknown) =>
+        '```lcars-acceptance\n' + JSON.stringify(rows) + '\n```';
+      const original = {
+        id: 'report.opens',
+        scope: 'source',
+        criterion: 'Report opens',
+        status: 'unknown',
+        evidence: 'Source inspection pending',
+      };
+      const prior = {
+        id: 1,
+        state: 'CHANGES_REQUESTED',
+        commit_id: 'c'.repeat(40),
+        user: { login: 'agent-lcars-reviewer[bot]' },
+        body:
+          block([{ ...original, status: 'failed' }]) +
+          '\n<!-- attempt-claim:g1:prior -->',
+      };
+      const published = vi.fn();
+      const pages: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        async (input: string | URL | Request, init?: RequestInit) => {
+          const url = new URL(String(input));
+          if (url.pathname.endsWith('/graphql'))
+            return Response.json({
+              data: {
+                repository: {
+                  pullRequest: {
+                    reviewThreads: {
+                      nodes: [],
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                    },
+                  },
+                },
+              },
+            });
+          if (url.pathname.endsWith('/reviews') && init?.method !== 'POST') {
+            pages.push(url.searchParams.get('page') ?? '1');
+            if ('unavailable' in scenario)
+              return new Response(null, { status: 403 });
+            if (!scenario.prior) return Response.json([]);
+            if (url.searchParams.get('page') === '2')
+              return Response.json([
+                {
+                  ...prior,
+                  id: 101,
+                  body: 'Reviewed\n<!-- attempt-claim:g2:prior -->',
+                },
+              ]);
+            return Response.json(
+              Array.from({ length: 100 }, (_, i) => ({
+                ...prior,
+                id: i + 1,
+                ...(i
+                  ? { body: 'Reviewed\n<!-- attempt-claim:g2:prior -->' }
+                  : {}),
+              })),
+              {
+                headers: {
+                  link: '<https://api.github.com/repos/jlapenna/agent-lcars/pulls/42/reviews?per_page=100&page=2>; rel="next"',
+                },
+              },
+            );
+          }
+          if (init?.method === 'POST') {
+            published();
+            return Response.json({
+              id: 7,
+              html_url:
+                'https://github.com/jlapenna/agent-lcars/pull/42#pullrequestreview-7',
+            });
+          }
+          return Response.json({
+            head: { sha: ('moved' in scenario ? 'b' : 'a').repeat(40) },
+          });
+        },
+      );
+      try {
+        const result = await call(
+          reviewContext,
+          'POST',
+          runPath(runId, '/review'),
+          {
+            commit_id: 'a'.repeat(40),
+            event: 'APPROVE',
+            body: block([
+              {
+                ...original,
+                id: scenario.missing ? 'report.new' : original.id,
+                criterion: 'Renamed report requirement',
+              },
+            ]),
+            comments: [],
+          },
+        );
+        expect(result.status).toBe(scenario.status);
+        expect(published).toHaveBeenCalledTimes(
+          scenario.status === 200 ? 1 : 0,
+        );
+        expect(pages).toEqual(
+          scenario.prior && !('unavailable' in scenario) ? ['1', '2'] : ['1'],
+        );
+        if (scenario.missing)
+          expect(result.json).toMatchObject({
+            message: expect.stringContaining(original.id),
+          });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it('checks a brokered review run out with a token that cannot approve', async () => {
     const { runId, reviewContext } = await brokeredReviewRun();
     const minted = await call(
