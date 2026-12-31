@@ -264,9 +264,10 @@ spaces collapsed. Hindsight searches a run's first prompt, and the rest of a
 briefing is the same for every run, so without that line each run recalled
 notes about dispatch procedure instead of its task. `hindsight-bootstrap.sh`
 sets the client's `injectQueryStrip` to drop every other line of a prompt that
-has a title line, so memory is searched with the title alone. A resumed turn
-has no title line and is searched as written. The line changes neither the
-deliverable nor what the session saves.
+has a title line, so memory is searched with the title alone. A turn that resumes a
+session with a reply or an event has no title line and is searched as written.
+The setting changes only the search text: the saved session includes the title
+line.
 
 Run `bash apps/runner-autoscaler/runner-image/dispatch-prompts.test.sh` for
 offline cases covering initial dispatch, resumption and correction. These
