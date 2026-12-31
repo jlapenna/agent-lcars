@@ -42,6 +42,7 @@ export interface ItemRunView {
   updatedAt: string;
   /** Durable execution settlement, never a later delivery update. */
   settledAt?: string;
+  executorExitObservedAt?: string;
   /** The run's earliest start, when its creator set one. */
   startAt?: string;
   result?: Run['result'];
@@ -169,6 +170,9 @@ function toItemRunView(r: Run): ItemRunView {
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     ...(settledAt === undefined ? {} : { settledAt }),
+    ...(r.executorExitObservedAt === undefined
+      ? {}
+      : { executorExitObservedAt: r.executorExitObservedAt }),
     ...(r.startAt === undefined ? {} : { startAt: r.startAt }),
     ...(r.result === undefined ? {} : { result: r.result }),
     ...(r.sourceRevision === undefined

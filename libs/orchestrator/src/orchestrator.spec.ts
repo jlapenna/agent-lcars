@@ -734,6 +734,7 @@ describe('executor-reported exit', () => {
     if (isRefusal(retired)) throw new Error(retired.reason);
     expect(await store.readRun(run.runId)).toEqual({
       ...settled,
+      executorExitObservedAt: clock.now(),
       queue: { ...settled!.queue, state: 'retired' },
     });
     expect(await store.readProviderCooldowns(['claude'])).toEqual(cooldowns);

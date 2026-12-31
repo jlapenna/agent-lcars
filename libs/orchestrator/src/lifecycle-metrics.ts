@@ -1,7 +1,7 @@
 import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import { Gauge, Registry } from 'prom-client';
 
-import { runTerminalAt } from './item-state';
+import { hasObservedExecutionExit, runTerminalAt } from './item-state';
 import {
   type AgentDispatchHolds,
   awaitsStartTime,
@@ -198,6 +198,8 @@ const HELP = {
     'Admitted rolling-hour run identities with a typed authorized native Work API redispatch, not unique tasks or human identity.',
   operational_interventions_window:
     'Settled rolling-hour run identities with a typed server-recorded authorized API intervention, not a human-touch or unique-task rate.',
+  executor_exit_observed_window:
+    'Terminal-hour run identities with ordered authenticated provider-start and executor-exit observations; not CPU time or exact process end.',
   terminal_clock_unknown_window:
     'Recently updated terminal runs without a valid terminal event clock.',
   settled_window:
@@ -575,6 +577,10 @@ export async function lifecycleMetricSnapshot(
           (inWindow(run.queue?.claimedAt) && !providerStarted(run)),
       );
       gauge('provider_starts_window', started.length, { pipeline });
+      const exited = terminal.filter((run) =>
+        hasObservedExecutionExit(run, observedAt),
+      );
+      gauge('executor_exit_observed_window', exited.length, { pipeline });
       gauge(
         'terminal_clock_unknown_window',
         runs.filter(
@@ -757,6 +763,7 @@ export async function lifecycleMetricSnapshot(
           'provider_start',
           providerStartCandidates.filter((run) => !providerStarted(run)).length,
         ],
+        ['executor_exit', terminal.length - exited.length],
         ['verified_evidence', finished.length],
         ['useful_outcome', finished.length - completedDeliveries.length],
         ['operational_intervention', terminal.length - interventions.length],

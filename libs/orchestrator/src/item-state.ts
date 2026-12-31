@@ -30,6 +30,24 @@ export function runTerminalAt(run: Pick<Run, 'state' | 'events'>) {
   return at;
 }
 
+/** Positive execution interval evidence; an exit report alone may describe a
+ * worker that never launched. These are server observation clocks. */
+export function hasObservedExecutionExit(
+  run: Run,
+  observedAt: string,
+): boolean {
+  const clocks = [
+    run.createdAt,
+    run.queue?.claimedAt,
+    run.queue?.providerProcessStartedAt,
+    run.executorExitObservedAt,
+    observedAt,
+  ].map((at) => Date.parse(at ?? ''));
+  return clocks.every(
+    (at, i) => Number.isFinite(at) && (i === 0 || at >= clocks[i - 1]!),
+  );
+}
+
 type RunOrder = Pick<Run, 'runId' | 'createdAt'>;
 
 export function compareRunOrder(a: RunOrder, b: RunOrder): number {

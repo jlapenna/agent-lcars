@@ -581,10 +581,12 @@ it('projects the durable settlement clock independently of delivery updates', ()
   const finished = run(1, 'finished', {
     events: [{ at: settledAt, to: 'finished', by: 'report' }],
     updatedAt: '2026-08-27T10:00:00.000Z',
+    executorExitObservedAt: '2026-08-26T10:06:00.000Z',
   });
   const item = toItemView({ workId: WORK_ID, task: task(), runs: [finished] });
   expect(item.runs[0]).toMatchObject({
     settledAt,
+    executorExitObservedAt: finished.executorExitObservedAt,
     updatedAt: finished.updatedAt,
   });
   expect(itemRunViewSchema.parse(item.runs[0]).settledAt).toBe(settledAt);

@@ -56,6 +56,45 @@ async function snapshot(
 
 const finishedAt = '2026-10-10T11:45:00.000Z';
 const deliveryAt = '2026-10-10T11:50:00.000Z';
+
+it('keeps executor-exit evidence independent of settlement, requiring ordered positive spawn evidence', async () => {
+  const base = run({
+    state: 'finished',
+    events: [{ at: finishedAt, to: 'finished', by: 'report' }],
+    queue: {
+      state: 'retired',
+      claimedAt: createdAt,
+      providerProcessStartedAt: '2026-10-10T11:41:00.000Z',
+    },
+    executorExitObservedAt: deliveryAt,
+  });
+  const rows = [
+    base,
+    { ...base, runId: 'missing', executorExitObservedAt: undefined },
+    {
+      ...base,
+      runId: 'prelaunch',
+      queue: { state: 'retired' as const, claimedAt: createdAt },
+    },
+    {
+      ...base,
+      runId: 'future',
+      executorExitObservedAt: '2026-10-10T12:01:00.000Z',
+    },
+    { ...base, runId: 'reversed', executorExitObservedAt: createdAt },
+  ];
+  const text = await snapshot(rows);
+  expect(text).toContain(
+    'lcars_product_executor_exit_observed_window{pipeline="claude"} 1\n',
+  );
+  expect(text).toContain(
+    'lcars_product_measurement_unknown_window{pipeline="claude",measurement="executor_exit"} 4\n',
+  );
+  expect(await snapshot(rows, { complete: false })).not.toContain(
+    'lcars_product_executor_exit_observed_window',
+  );
+});
+
 function delivered(
   over: Partial<DeliveryBinding> = {},
 ): Run & { delivery: DeliveryBinding } {

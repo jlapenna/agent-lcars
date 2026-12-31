@@ -730,3 +730,12 @@ describe('getArchiveTokenTotal', () => {
     await expect(getArchiveTokenTotal(1)).rejects.toThrow('unavailable');
   });
 });
+
+it('retains canonical legacy provider-child parent identity in archive rows', () => {
+  expect(
+    toSessionRow(
+      cliDoc({ sessionId: 'root--subagent--child' }),
+      '2026-07-10T10:06:00.000Z',
+    ).parentSessionId,
+  ).toBe('root');
+});

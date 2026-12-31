@@ -13,6 +13,7 @@ import type {
 } from '@agent-lcars/telemetry';
 import {
   displayLiveness,
+  parentSessionIdOf,
   SESSION_AGENTS,
   totalTokens,
 } from '@agent-lcars/telemetry';
@@ -173,6 +174,7 @@ export function sessionDurationSeconds(
 
 export interface SessionRow {
   sessionId: string;
+  parentSessionId?: string;
   source: SessionSource;
   /** Omitted only for a valid host-scoped CLI session. */
   repo?: WatchedRepo;
@@ -259,9 +261,11 @@ export function toSessionRow(doc: SessionDoc, now: string): SessionRow {
           (doc.host ? `Session on ${doc.host}` : 'Untitled CLI session'))
         : 'Untitled session');
   const repo = doc.repo;
+  const parentSessionId = parentSessionIdOf(doc);
 
   return {
     sessionId: doc.sessionId,
+    ...(parentSessionId && { parentSessionId }),
     source: doc.source,
     ...(repo && { repo }),
     agent: doc.agent,

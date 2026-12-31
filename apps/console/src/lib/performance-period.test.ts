@@ -1,14 +1,22 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { loadPerformance, performanceView } from './console-views';
 import type { Delivery } from './factory';
 
-const reads = vi.hoisted(() => ({ period: vi.fn(), archive: vi.fn() }));
+const reads = vi.hoisted(() => ({
+  period: vi.fn(),
+  archive: vi.fn(),
+  trajectories: vi.fn(),
+}));
 vi.mock('./factory-store', () => ({ recentFactory: reads.period }));
+vi.mock('./execution-trajectories-store', () => ({
+  loadExecutionTrajectories: reads.trajectories,
+}));
 vi.mock('./session-archive', async (original) => ({
   ...(await original<typeof import('./session-archive')>()),
   getSessionArchive: reads.archive,
 }));
+beforeEach(() => reads.trajectories.mockResolvedValue(undefined));
 afterEach(() => vi.resetAllMocks());
 
 it('counts both complete weeks independently of the 500-row receipt list', async () => {
@@ -64,4 +72,24 @@ it('withholds the whole period after a page read fails', async () => {
   await expect(performanceView()).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
   });
+});
+
+it('keeps a failed trajectory read unavailable even when there are no Factory receipts', async () => {
+  reads.period.mockResolvedValue({
+    from: '2026-12-30T10:00:00.000Z',
+    until: '2026-12-31T10:00:00.000Z',
+    rows: [],
+  });
+  reads.archive.mockResolvedValue({
+    rows: [],
+    warnings: [],
+    spend: { deliverables: [] },
+  });
+  reads.trajectories.mockRejectedValue(Error('run page unavailable'));
+  const view = await performanceView();
+  expect(view.warnings).toContain('Execution trajectories could not be read.');
+  expect(view.data).toMatchObject({
+    receiptWindow: { records: 0, complete: true },
+  });
+  expect(view.data.trajectories).toBeUndefined();
 });

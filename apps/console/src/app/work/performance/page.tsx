@@ -150,7 +150,7 @@ async function Performance() {
       </OpsPanel>
     );
   const { rows, receiptWindow } = performance;
-  if (!rows.length)
+  if (!rows.length && performance.trajectories?.attempts === 0)
     return (
       <OpsPanel title="No outcomes yet">
         New merged reviews and recurring scheduled failures appear here after
@@ -216,6 +216,95 @@ async function Performance() {
             window. A dash means insufficient evidence.
           </Text>
         </Stack>
+      </OpsPanel>
+      <OpsPanel title="Admitted execution trajectories" meta="Last 14 days">
+        {performance.trajectories ? (
+          (() => {
+            const t = performance.trajectories;
+            return (
+              <Stack gap="sm">
+                <Text>
+                  {t.attempts} attempts · showing {t.listed} recent.{' '}
+                  <PacificTime value={t.from} /> to{' '}
+                  <PacificTime value={t.until} />.
+                </Text>
+                <Text size="sm">
+                  {Object.entries(t.roles)
+                    .map(([role, count]) => `${role}: ${count}`)
+                    .join(' · ')}
+                </Text>
+                <Text size="sm">
+                  {Object.entries(t.outcomes)
+                    .map(([outcome, count]) => `${outcome}: ${count}`)
+                    .join(' · ')}
+                </Text>
+                <Text size="sm">
+                  {t.exactHeadAttempts} of {t.attempts} attempts have exact
+                  PR-head attribution. {t.missingTasks} task joins unavailable.
+                </Text>
+                <Text size="sm">
+                  {t.sessions.complete
+                    ? 'Session read complete'
+                    : 'Session joins incomplete'}{' '}
+                  · {t.sessions.joined} joined sessions · {t.sessions.children}{' '}
+                  children · {t.sessions.missingParents} missing parents ·{' '}
+                  {t.sessions.missingRunId} without run identity ·{' '}
+                  {t.sessions.outsideCohort} outside this admission cohort.{' '}
+                  {t.sessions.attemptsWithoutSessions} attempts have no observed
+                  session.
+                </Text>
+                <Text size="sm">
+                  Executor exit observed after provider start for{' '}
+                  {t.executionExitObserved} of {t.terminalAttempts} terminal
+                  attempts. Missing observations stay unknown; settlement and
+                  delivery clocks do not prove physical exit.
+                </Text>
+                {t.archivePricing && (
+                  <Text size="sm">
+                    Archive cost coverage, including CLI and carry-over
+                    sessions: {t.archivePricing.unpriced} of{' '}
+                    {t.archivePricing.sessions} unpriced;{' '}
+                    {t.archivePricing.withoutPR} without qualified PR
+                    attribution. Cumulative session costs are not attempt
+                    invoices.
+                  </Text>
+                )}
+                {t.rows.map((row) => (
+                  <Group key={row.runId} gap="xs">
+                    <Link prefetch={false} href={row.href}>
+                      {row.runId}
+                    </Link>
+                    <Text size="sm">
+                      {row.role} · {row.outcome} · {row.sessions.length}{' '}
+                      sessions
+                    </Text>
+                    {row.pr && (
+                      <a
+                        href={`https://github.com/${row.pr.repo}/pull/${row.pr.number}${row.headReceipt?.review ? '#pullrequestreview-' + row.headReceipt.review : ''}`}
+                      >
+                        {row.pr.repo}#{row.pr.number} @{' '}
+                        {row.pr.head.slice(0, 7)}
+                      </a>
+                    )}
+                    {row.settledAt && (
+                      <Text size="sm">
+                        Settled <PacificTime value={row.settledAt} />
+                      </Text>
+                    )}
+                    {row.executorExitObservedAt && (
+                      <Text size="sm">
+                        Exit observed{' '}
+                        <PacificTime value={row.executorExitObservedAt} />
+                      </Text>
+                    )}
+                  </Group>
+                ))}
+              </Stack>
+            );
+          })()
+        ) : (
+          <Text>Execution trajectories unavailable.</Text>
+        )}
       </OpsPanel>
       <Receipts
         title="Unfinished follow-ups"
