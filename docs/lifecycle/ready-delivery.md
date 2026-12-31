@@ -360,13 +360,16 @@ a non-remediation caller run. Removing `status:needs-human` alone fires
 while the same blockers remain; reply on the PR to resume automatic
 remediation after hitting those limits. By contrast, when the newest non-review
 run settled as an agent `PARK` (for example an external prerequisite or outage
-hold that needs no code reply) and `status:needs-human` is later cleared
-(via `POST /inbox/resolve`, the Console action, or removing the label on
-GitHub), the observed `UnlabeledEvent` at or after that run's settlement
-releases its `park` fence so automatic conflict/feedback remediation and
-missing-review recovery resume on the unheld PR. Before that label removal is
-observed, the `park` outcome itself still holds remediation while the outbox
-applies `status:needs-human`. When review threads
+hold that needs no code reply) and `status:needs-human` is later cleared by an
+authorized hand-back (via `POST /inbox/resolve`, the Console action, or
+removing the label on GitHub), the observed `UnlabeledEvent` at or after that
+run's settlement releases its `park` fence so automatic conflict/feedback
+remediation and missing-review recovery resume on the unheld PR. A completed
+`mode=review` run never removes `status:needs-human` (or suppresses a pending
+park label) while the task has an unresolved non-review `park`, so automated
+post-review outcome delivery cannot release an agent `PARK` without a
+hand-back. Before an authorized label removal is observed, the `park` outcome
+itself still holds remediation while the outbox applies `status:needs-human`. When review threads
 or reviews exceed one GraphQL page, remediation stops and parks only a
 conflicting PR.
 

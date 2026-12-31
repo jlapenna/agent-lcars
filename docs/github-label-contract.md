@@ -26,7 +26,11 @@ respective artifact facts.
   to prevent a pull request from merging; branch protection enforces review
   and required checks.
   `status:needs-human` also puts the item in the Decision Inbox and in
-  Work's Needs you, so use it only when a maintainer must act.
+  Work's Needs you, so use it only when a maintainer must act. Automated
+  outcome delivery clears `status:needs-human` only when a later successful
+  non-park run resolves the parked lane: a `mode=review` run never clears
+  `status:needs-human` (or suppresses a pending park label) while the task has
+  an unresolved non-review `park`.
   `status:ledger` marks an anchor kept open on purpose as a durable ledger or
   dashboard (an E2E failure ledger, an observation log); it is never a work
   item, so no surface counts it as pending or stale.
