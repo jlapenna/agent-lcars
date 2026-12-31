@@ -119,7 +119,7 @@ test('hands the transcripts and every secret file to finalize, then removes them
   await writeFile(
     lifecycle,
     `#!/bin/sh
-{ echo "$1 $RUN_ID"; echo "$LCARS_REDACT_SECRET_FILES"; ls "$GOOSE_TRANSCRIPTS_DIR/sessions"; echo "$GOOSE_TRANSCRIPTS_DIR"; } > "${root}/seen"
+{ echo "$1 $RUN_ID"; echo "$LCARS_REDACT_SECRET_FILES"; ls "$GOOSE_TRANSCRIPTS_DIR/sessions"; echo "values $(cat "$LCARS_REDACT_VALUES_FILE")"; echo "$LCARS_REDACT_VALUES_FILE"; echo "$GOOSE_TRANSCRIPTS_DIR"; } > "${root}/seen"
 `,
     { mode: 0o700 },
   );
@@ -127,11 +127,14 @@ test('hands the transcripts and every secret file to finalize, then removes them
     ...options,
     lifecycle,
     secretFiles: ['/dev/shm/a', '/dev/shm/b'],
+    secretValues: ['twelve-chars'],
   });
   const seen = (await readFile(join(root, 'seen'), 'utf8')).trim().split('\n');
   assert.equal(seen[0], `finalize ${RUN_ID}`);
   assert.ok(seen.includes('/dev/shm/a') && seen.includes('/dev/shm/b'));
   assert.ok(seen.includes(`${MAIN}.jsonl`));
+  assert.ok(seen.includes('values ["twelve-chars"]'));
+  await assert.rejects(readFile(seen.at(-2)), { code: 'ENOENT' });
   await assert.rejects(readdir(seen.at(-1)), { code: 'ENOENT' });
 });
 

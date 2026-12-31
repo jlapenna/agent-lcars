@@ -180,8 +180,11 @@ describe('finalizeSidecar', () => {
             ),
             'utf8',
           )
-          .replace('"contents"', '"contents job-secret-value"'),
+          .replace('"contents"', '"contents twelve-chars"'),
       );
+      // The real loader reads what the job runner hands over.
+      fs.writeFileSync(path.join(dir, 'values.json'), '["twelve-chars"]');
+      vi.stubEnv('LCARS_REDACT_VALUES_FILE', path.join(dir, 'values.json'));
       // Another harness the recipe started.
       fs.mkdirSync(path.join(dir, 'claude/project'), { recursive: true });
       fs.writeFileSync(
@@ -198,7 +201,6 @@ describe('finalizeSidecar', () => {
         store,
         uploadTranscript,
         captureOpenCodeExports,
-        secrets: ['job-secret-value'],
         resolveGitBranch: async () => undefined,
         resolveGitRepo: async () => undefined,
       });
@@ -214,6 +216,7 @@ describe('finalizeSidecar', () => {
         transcriptGcsUri: 'gs://bucket/runs/42/goose/session-1.jsonl',
       });
     } finally {
+      vi.unstubAllEnvs();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

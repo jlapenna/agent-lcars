@@ -1,12 +1,4 @@
-import {
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -75,7 +67,9 @@ let timedOut = false;
 let codexAuth;
 let claudeAuth;
 let agyAuth;
-let restoredHome;
+// Every credential as it was delivered, for the transcript's redaction. A tool
+// can replace or delete the files; it cannot reach these.
+const secretValues = [];
 let failure;
 let archive = async () => {
   /* Goose has not started: there is nothing to archive. */
@@ -108,11 +102,9 @@ try {
     secretHome = await mkdtemp(join('/dev/shm', 'lcars-job-secrets-'));
     const delivery = await call('job-secrets');
     await applyJobSecrets(delivery, environment, join(secretHome, 'files'));
-    // Named to the transcript's redaction, never to the recipe.
-    await writeFile(
-      join(secretHome, 'redact-env.json'),
-      JSON.stringify(delivery.environment),
-      { mode: 0o600, flag: 'wx' },
+    secretValues.push(
+      ...Object.values(delivery.environment),
+      ...Object.values(delivery.files),
     );
   }
   timeout = setTimeout(
@@ -156,19 +148,27 @@ try {
           redirect: 'error',
         }),
     });
-    restoredHome = await mkdtemp(join('/dev/shm', 'lcars-restored-login-'));
-    await copyFile(
-      join(environment.CODEX_HOME, 'auth.json'),
-      join(restoredHome, 'codex-auth.json'),
+    secretValues.push(
+      await readFile(join(environment.CODEX_HOME, 'auth.json'), 'utf8'),
     );
   }
   if (brief.profile?.providerAuth === 'claude')
     claudeAuth = await claudeJobAuth({ environment });
-  if (brief.profile?.providerAuth === 'agy')
+  if (brief.profile?.providerAuth === 'agy') {
     agyAuth = await agyJobAuth({
       environment,
       model: brief.profile.providerModel,
     });
+    secretValues.push(
+      await readFile(
+        join(
+          environment.REPO_EVAL_ANTIGRAVITY_AUTH_DIR,
+          'antigravity-oauth-token',
+        ),
+        'utf8',
+      ),
+    );
+  }
   const execute = gooseExecutor({
     workingDirectory,
     environment,
@@ -182,9 +182,6 @@ try {
   archive = async (failure) => {
     if (archived) return;
     archived = true;
-    const files = secretHome
-      ? await readdir(join(secretHome, 'files')).catch(() => [])
-      : [];
     await archiveGooseTranscripts({
       runId: required('LCARS_RUN_ID'),
       lifecycle: required('SIDECAR_LIFECYCLE'),
@@ -192,16 +189,10 @@ try {
       workingDirectory,
       startedAt,
       failure,
+      secretValues,
       secretFiles: [
-        ...(secretHome ? [join(secretHome, 'redact-env.json')] : []),
-        ...files.map((file) => join(secretHome, 'files', file)),
         // A login may be renewed during the run; both versions are secrets.
-        ...(restoredHome
-          ? [
-              join(restoredHome, 'codex-auth.json'),
-              join(environment.CODEX_HOME, 'auth.json'),
-            ]
-          : []),
+        ...(codexAuth ? [join(environment.CODEX_HOME, 'auth.json')] : []),
         ...(agyAuth
           ? [
               join(
@@ -264,6 +255,5 @@ try {
   await codexAuth?.close();
   await agyAuth?.close();
   if (home) await rm(home, { recursive: true, force: true });
-  for (const directory of [secretHome, restoredHome])
-    if (directory) await rm(directory, { recursive: true, force: true });
+  if (secretHome) await rm(secretHome, { recursive: true, force: true });
 }

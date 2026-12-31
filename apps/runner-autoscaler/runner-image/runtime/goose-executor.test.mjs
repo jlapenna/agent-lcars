@@ -698,3 +698,22 @@ test('a failure keeps whole stderr lines for the private transcript', async () =
     },
   );
 });
+
+test('an old warning in the longer transcript tail does not name the cause', async () => {
+  const script = `
+    process.stderr.write('Rate limit exceeded\\n' + '漢'.repeat(99).concat('\\n').repeat(400) + 'Permission denied\\n');
+    process.exitCode = 1;`;
+  await assert.rejects(
+    subprocess(process.execPath, ['-e', script], {
+      cwd: '/tmp',
+      environment: { PATH: '/usr/bin:/bin' },
+      signal: new AbortController().signal,
+    }),
+    (error) => {
+      assert.equal(error.message, 'Goose exited 1: Permission denied');
+      assert.ok(Buffer.byteLength(error.stderr) <= 64 * 1024);
+      assert.ok(Buffer.byteLength(error.stderr) > 60 * 1024);
+      return true;
+    },
+  );
+});

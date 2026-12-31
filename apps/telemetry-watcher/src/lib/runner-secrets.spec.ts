@@ -51,6 +51,27 @@ describe('loadRunnerSecrets', () => {
     expect(secrets).not.toContain('not-a-secret-value');
   });
 
+  it('takes every delivered value whole and by its contents, and requires them', () => {
+    const delivered = [
+      'twelve-chars',
+      JSON.stringify({ password: 'json-secret1' }),
+      'short',
+    ];
+    const load = (contents: string) =>
+      loadRunnerSecrets(
+        { LCARS_REDACT_VALUES_FILE: '/values' },
+        () => contents,
+      );
+    expect(load(JSON.stringify(delivered))).toEqual([
+      'twelve-chars',
+      delivered[1],
+      'json-secret1',
+    ]);
+    expect(() => load('["cut-off-secret')).toThrow(
+      'Delivered secret values are unreadable',
+    );
+  });
+
   it('holds nothing when the runner lists no files and sets no secret env', () => {
     expect(loadRunnerSecrets({}, read)).toEqual([]);
   });

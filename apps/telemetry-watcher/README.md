@@ -155,7 +155,8 @@ publish-then-pin scheme whose pin silently went stale for months (#29).
    passes through `redactSecrets` first: the Pod's own credentials (the files
    `direct-runner.sh`'s `runner_secret_files` lists in
    `LCARS_REDACT_SECRET_FILES`, including the Codex auth restored at run
-   start as well as the one Codex may have refreshed since, the secret
+   start as well as the one Codex may have refreshed since, a Goose job's
+   credentials exactly as delivered (`LCARS_REDACT_VALUES_FILE`), the secret
    environment variables, and GitHub token shapes) become `[REDACTED]` (same-length filler inside an
    Antigravity database) in the archive and the session doc
    (jlapenna/homelab#4683). This keeps the runner's own bearers out of the

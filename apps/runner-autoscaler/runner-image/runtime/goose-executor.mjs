@@ -372,13 +372,16 @@ export async function settleGooseFailure(
   }
 }
 
-const STDERR_MAX_LENGTH = 64 * 1024;
+/** What the run's public message may be matched against. */
+const PUBLIC_STDERR_LENGTH = 4096;
+const STDERR_MAX_BYTES = 64 * 1024;
 /** Drops whole lines, so a credential is never cut into a part that the
  * transcript's redaction cannot recognize. */
 function keepTail(text) {
-  if (text.length <= STDERR_MAX_LENGTH) return text;
-  const newline = text.indexOf('\n', text.length - STDERR_MAX_LENGTH);
-  return newline < 0 ? '' : text.slice(newline + 1);
+  const bytes = Buffer.from(text);
+  if (bytes.length <= STDERR_MAX_BYTES) return text;
+  const newline = bytes.indexOf('\n', bytes.length - STDERR_MAX_BYTES);
+  return newline < 0 ? '' : bytes.subarray(newline + 1).toString('utf8');
 }
 
 export async function subprocess(
@@ -396,6 +399,7 @@ export async function subprocess(
     });
     const stdout = [];
     let stderr = '';
+    let publicStderr = '';
     let spawnAcknowledged = Promise.resolve();
     let providerStarted = false;
     let bytes = 0;
@@ -421,7 +425,11 @@ export async function subprocess(
         failure = new Error(`${label} output exceeds 16 MiB`);
         stop();
       } else if (output) stdout.push(chunk);
-      else stderr = keepTail(stderr + chunk.toString('utf8'));
+      else {
+        const text = chunk.toString('utf8');
+        stderr = keepTail(stderr + text);
+        publicStderr = (publicStderr + text).slice(-PUBLIC_STDERR_LENGTH);
+      }
     };
     child.stdout.on('data', (chunk) => consume(chunk, true));
     child.stderr.on('data', (chunk) => consume(chunk, false));
@@ -453,7 +461,7 @@ export async function subprocess(
         // leaking provider output, tool responses or credentials into shared
         // container logs. Goose exits 1 once its provider retries are spent.
         const causes =
-          stderr.match(
+          publicStderr.match(
             /No space left on device|Cannot allocate memory|Operation not permitted|Permission denied|Read-only file system|No such file or directory|out of memory|Network error|Could not connect|Request timed out|Rate limit exceeded|ResourceExhausted|RESOURCE_EXHAUSTED|insufficient_quota|exceeded your current quota|usage_limit_reached|service_spend_limit_reached|org_spend_cap_reached|Credit balance is too low|monthly spend limit|model is at capacity|Server error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection error|APIConnectionError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/giu,
           ) ?? [];
         fail(

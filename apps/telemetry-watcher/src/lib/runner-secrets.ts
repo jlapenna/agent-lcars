@@ -26,24 +26,32 @@ const GITHUB_TOKEN_PATTERN = /(?:gh[opsur]_|github_pat_)[A-Za-z0-9_]{16,}/gu;
 
 export const REDACTED = '[REDACTED]';
 
-function jsonStringLeaves(value: unknown, out: string[]): void {
+function jsonStringLeaves(
+  value: unknown,
+  out: string[],
+  minimum: number,
+): void {
   if (typeof value === 'string') {
-    if (value.length >= MIN_JSON_LEAF_LENGTH) out.push(value);
+    if (value.length >= minimum) out.push(value);
   } else if (Array.isArray(value)) {
-    for (const item of value) jsonStringLeaves(item, out);
+    for (const item of value) jsonStringLeaves(item, out, minimum);
   } else if (value !== null && typeof value === 'object') {
-    for (const item of Object.values(value)) jsonStringLeaves(item, out);
+    for (const item of Object.values(value))
+      jsonStringLeaves(item, out, minimum);
   }
 }
 
 /** The values in one credential file: its longer JSON strings, or all of it. */
-export function secretsInFile(contents: string): string[] {
+export function secretsInFile(
+  contents: string,
+  minimum = MIN_JSON_LEAF_LENGTH,
+): string[] {
   const trimmed = contents.trim();
   try {
     const parsed: unknown = JSON.parse(trimmed);
     if (parsed !== null && typeof parsed === 'object') {
       const leaves: string[] = [];
-      jsonStringLeaves(parsed, leaves);
+      jsonStringLeaves(parsed, leaves, minimum);
       return leaves;
     }
   } catch {
@@ -58,6 +66,11 @@ export function secretsInFile(contents: string): string[] {
  * Values are returned to the caller only; nothing here logs them. An
  * unreadable listed file is skipped: the runner lists only files it can read,
  * and a file that vanished since holds nothing left to leak from this run.
+ *
+ * `LCARS_REDACT_VALUES_FILE` is a JSON array of delivered values. Each one is
+ * known to be a secret, so it is taken whole as well as by its contents, and
+ * a file that cannot be read fails the pass: nothing may be archived without
+ * it.
  */
 export function loadRunnerSecrets(
   env: NodeJS.ProcessEnv = process.env,
@@ -77,6 +90,20 @@ export function loadRunnerSecrets(
     } catch {
       continue;
     }
+  }
+  const valuesFile = env['LCARS_REDACT_VALUES_FILE'];
+  if (valuesFile) {
+    let values: unknown;
+    try {
+      values = JSON.parse(readFile(valuesFile));
+    } catch {
+      // Not the parser's own message, which can quote the contents.
+    }
+    if (!Array.isArray(values))
+      throw new Error('Delivered secret values are unreadable');
+    for (const value of values)
+      if (typeof value === 'string')
+        secrets.push(value, ...secretsInFile(value, MIN_SECRET_LENGTH));
   }
   return [...new Set(secrets)].filter(
     (secret) => secret.length >= MIN_SECRET_LENGTH,

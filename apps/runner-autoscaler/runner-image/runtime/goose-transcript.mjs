@@ -115,11 +115,16 @@ export async function writeGooseTranscripts({
  * the Pod may be deleted right after. It never fails the job. */
 export async function archiveGooseTranscripts({
   secretFiles = [],
+  secretValues = [],
   lifecycle,
   ...options
 }) {
   let directory;
+  let secrets;
   try {
+    secrets = await mkdtemp('/dev/shm/lcars-redact-');
+    const valuesFile = join(secrets, 'values.json');
+    await writeFile(valuesFile, JSON.stringify(secretValues), { mode: 0o600 });
     directory = await mkdtemp(join(tmpdir(), 'lcars-goose-transcripts-'));
     await writeGooseTranscripts({ ...options, directory });
     const { stdout, stderr } = await run(lifecycle, ['finalize'], {
@@ -127,6 +132,7 @@ export async function archiveGooseTranscripts({
         ...process.env,
         RUN_ID: options.runId,
         GOOSE_TRANSCRIPTS_DIR: directory,
+        LCARS_REDACT_VALUES_FILE: valuesFile,
         LCARS_REDACT_SECRET_FILES: [
           process.env.LCARS_REDACT_SECRET_FILES ?? '',
           ...secretFiles,
@@ -142,6 +148,7 @@ export async function archiveGooseTranscripts({
       `Goose transcript was not archived (${error?.killed ? 'timed out' : (error?.code ?? 'error')})`,
     );
   } finally {
-    if (directory) await rm(directory, { recursive: true, force: true });
+    for (const path of [directory, secrets])
+      if (path) await rm(path, { recursive: true, force: true });
   }
 }
