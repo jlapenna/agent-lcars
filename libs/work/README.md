@@ -35,6 +35,15 @@ order. The projection uses the item's existing records, so it can only show
 retained observations. It omits raw run parameters, credentials, notices and
 transcripts. Ordinary reads, lists and mutations omit the array.
 
+Every item/summary run projection may include `settledAt`: the last durable
+event into that run's current terminal state (`finished`, `canceled` or `lost`).
+Live runs and legacy terminal records without the event omit it. Never use
+`updatedAt` as a substitute: delivery monitoring can update a run long after
+execution settled. A provider-start-to-settlement interval includes tool and
+I/O waits and does not prove CPU time or physical executor retirement. The
+same terminal-event clock owns the lifecycle metrics cohort; no backfill or
+new clock is inferred from provider session text.
+
 ## Read-only lifecycle metrics
 
 `GET /api/work/v1/metrics/lifecycle` returns the full observation and

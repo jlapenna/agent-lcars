@@ -5,6 +5,9 @@
   "projectType": "application",
   "sourceRoot": "apps/console-e2e/src",
   "implicitDependencies": ["@agent-lcars/console"],
+  "namedInputs": {
+    "designPrototype": ["{workspaceRoot}/design/fleet-console.html"]
+  },
   "targets": {
     "dev-test": {
       "executor": "nx:run-commands",
@@ -70,6 +73,7 @@
       }
     },
     "e2e-run": {
+      "inputs": ["default", "designPrototype"],
       "outputs": ["{projectRoot}/test-output"],
       "options": {
         "cwd": ".",

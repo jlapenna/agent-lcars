@@ -1842,10 +1842,10 @@ const VIEWS = {
     <table class="period-comparison" aria-label="Factory outcomes">
       <thead><tr><th>Metric</th><th>Last 7 days</th><th>Previous 7 days</th></tr></thead>
       <tbody>${[
-        ['Cost per verified delivery', '$4.20', '$5.10'],
-        ['First-attempt success', '75%', '68%'],
+        ['Cost per priced verified PR', '$4.20', '$5.10'],
+        ['First-review verified deliveries', '75%', '68%'],
         ['Acceptance coverage', '87%', '79%'],
-        ['Human interventions per delivery', '0.3', '0.5'],
+        ['Formal human change requests per delivery', '0.3', '0.5'],
         ['Recurring defects', '12%', '20%'],
         ['Autonomous recovery', '50%', '33%'],
       ].map(([metric, current, previous]) => `<tr>

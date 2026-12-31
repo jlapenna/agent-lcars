@@ -9,6 +9,7 @@ import {
   deliveryWaiting,
   type ProviderFallback,
   type Run,
+  runTerminalAt,
   takesReply,
   type Task,
   type TaskId,
@@ -39,6 +40,8 @@ export interface ItemRunView {
   priority?: WorkSpec['priority'];
   createdAt: string;
   updatedAt: string;
+  /** Durable execution settlement, never a later delivery update. */
+  settledAt?: string;
   /** The run's earliest start, when its creator set one. */
   startAt?: string;
   result?: Run['result'];
@@ -156,6 +159,7 @@ export function workTitle(work: Pick<WorkSummary, 'spec' | 'issue'>): string {
  *  view's alone (`toItemView`). */
 function toItemRunView(r: Run): ItemRunView {
   const issue = r.issueSnapshot;
+  const settledAt = runTerminalAt(r);
   return {
     ...(issue === undefined ? {} : { issue: trackerIssueDisplay(issue) }),
     runId: r.runId,
@@ -164,6 +168,7 @@ function toItemRunView(r: Run): ItemRunView {
     priority: r.priority ?? 'normal',
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    ...(settledAt === undefined ? {} : { settledAt }),
     ...(r.startAt === undefined ? {} : { startAt: r.startAt }),
     ...(r.result === undefined ? {} : { result: r.result }),
     ...(r.sourceRevision === undefined

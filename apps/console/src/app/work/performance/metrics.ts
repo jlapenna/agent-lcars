@@ -28,20 +28,22 @@ export function metrics(
       p.sessions > 0,
   );
   const estimated = prices.reduce((sum, p) => sum + p.estimatedCostUsd, 0);
+  const firstVerified = verified.filter((d) => d.first).length;
   const total = deliveries.reduce((sum, d) => sum + (d.total ?? 0), 0);
   const passed = deliveries.reduce((sum, d) => sum + (d.passed ?? 0), 0);
   const groups = window
     .filter((r) => r.kind === 'group')
     .filter((g) => g.members.length > 1);
   const diagnosed = groups.filter((g) => g.diagnosis);
-  const repeated = diagnosed.filter((g) =>
-    rows.some(
-      (r) =>
-        r.kind === 'group' &&
-        r.members.length > 1 &&
-        r.signature === g.signature &&
-        r.at.slice(0, 10) < g.at.slice(0, 10),
-    ),
+  const earliestDay = new Map<string, string>();
+  for (const row of rows) {
+    if (row.kind !== 'group' || row.members.length < 2) continue;
+    const day = row.at.slice(0, 10);
+    if (day < (earliestDay.get(row.signature) ?? '\uffff'))
+      earliestDay.set(row.signature, day);
+  }
+  const repeated = diagnosed.filter(
+    (g) => (earliestDay.get(g.signature) ?? '') < g.at.slice(0, 10),
   );
   return {
     deliveries: deliveries.length,
@@ -52,7 +54,8 @@ export function metrics(
       ? (estimated + prices.reduce((sum, p) => sum + p.reportedCostUsd, 0)) /
         prices.length
       : undefined,
-    first: percent(verified.filter((d) => d.first).length, deliveries.length),
+    firstVerified,
+    first: percent(firstVerified, deliveries.length),
     coverage: percent(passed, total),
     passed,
     total,

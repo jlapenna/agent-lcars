@@ -30,6 +30,7 @@ import {
   DIRECT_RUNNER_PERMISSIONS,
   lazyDispatchTokenProvider,
   ORCHESTRATOR_GITHUB_PERMISSIONS,
+  READ_ONLY_RUNNER_PERMISSIONS,
   REVIEWER_RUN_PERMISSIONS,
   REVIEWER_THREAD_PERMISSIONS,
 } from '@/lib/github-app-tokens';
@@ -334,6 +335,9 @@ async function handle(request: Request): Promise<Response> {
       ),
       checkoutTokens: lazyDispatchTokenProvider(() =>
         createDispatchTokenProvider(process.env, DIRECT_RUNNER_PERMISSIONS),
+      ),
+      readOnlyCheckoutTokens: lazyDispatchTokenProvider(() =>
+        createDispatchTokenProvider(process.env, READ_ONLY_RUNNER_PERMISSIONS),
       ),
       reviewerTokens: lazyDispatchTokenProvider(() =>
         createReviewerTokenProvider(process.env),
