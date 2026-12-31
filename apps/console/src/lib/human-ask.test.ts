@@ -25,6 +25,8 @@ describe('the Inbox handoff format', () => {
     '@/tmp/heal-7799-park-comment.md',
     'Human ask: @/tmp/heal-7799-park-comment.md',
     'Human ask: @./park-comment.md',
+    '<!-- marker --> Human ask: Approve the staged cutover. <!-- trailing -->',
+    '<!-- multiline\ncomment -->\nHuman ask: Approve the staged cutover.',
     'Earlier handoff:\nHuman ask: Approve the staged cutover.',
     'Human ask:   ',
     'Human ask: ' + 'a'.repeat(401),

@@ -8,14 +8,27 @@ export interface HumanChoice {
   label: string;
 }
 
-function stripLeadingHtmlComments(handoff: string): string {
-  let rest = handoff.trimStart();
-  while (rest.startsWith('<!--')) {
-    const match = rest.match(/^<!--[^\r\n]*-->[ \t]*(?:\r?\n|$)/);
-    if (!match) break;
-    rest = rest.slice(match[0].length).trimStart();
+function isSingleLineMarkerComment(trimmedLine: string): boolean {
+  return (
+    trimmedLine.length >= 7 &&
+    trimmedLine.startsWith('<!--') &&
+    trimmedLine.endsWith('-->') &&
+    !trimmedLine.slice(4, -3).includes('-->')
+  );
+}
+
+function handoffContentLines(handoff: string, maxLines: number): string[] {
+  const lines = handoff.split(/\r?\n/);
+  let index = 0;
+  while (index < lines.length) {
+    const trimmed = lines[index]!.trim();
+    if (trimmed === '' || isSingleLineMarkerComment(trimmed)) {
+      index += 1;
+      continue;
+    }
+    break;
   }
-  return rest;
+  return lines.slice(index, index + maxLines);
 }
 
 function isUnexpandedFileRef(value: string): boolean {
@@ -24,7 +37,7 @@ function isUnexpandedFileRef(value: string): boolean {
 
 export function humanAskFromHandoff(handoff?: string): string | undefined {
   if (!handoff) return undefined;
-  const firstLine = stripLeadingHtmlComments(handoff).split(/\r?\n/, 1)[0];
+  const firstLine = handoffContentLines(handoff, 1)[0]?.trimStart();
   const ask = firstLine?.match(/^Human ask:[ \t]+(.{1,400})$/i)?.[1]?.trim();
   if (!ask || isUnexpandedFileRef(ask)) return undefined;
   return ask;
@@ -36,7 +49,7 @@ export function humanDecisionFromHandoff(
   const ask = humanAskFromHandoff(handoff);
   if (!ask || !handoff) return undefined;
   const choices: HumanDecision['choices'] = [];
-  const lines = stripLeadingHtmlComments(handoff).split(/\r?\n/, 6).slice(1);
+  const lines = handoffContentLines(handoff, 6).slice(1);
   for (const line of lines) {
     if (!/^Human (option|approval):/i.test(line)) break;
     const match = line.match(/^Human (option|approval):[ \t]+(.{1,120})$/i);
