@@ -104,6 +104,10 @@ export interface QuickTaskFollowUp {
   sourceHref: string;
   /** Reuse the owning reply path; false keeps the draft open on refusal. */
   continueTask?: (text: string, fresh: boolean) => Promise<boolean>;
+  /** Continuing must wait; a separate task need not. */
+  continueBlocked?: boolean;
+  /** Why continuing waits, with any way to recover. */
+  continueNotice?: React.ReactNode;
   /** Owned above a round's dialog so a live round update cannot discard it. */
   draft?: { text: string; onChange: (text: string) => void };
 }
@@ -519,7 +523,8 @@ export function QuickTaskDialog({
       !text ||
       screenshot ||
       continueInFlightRef.current ||
-      !followUp?.continueTask
+      !followUp?.continueTask ||
+      followUp.continueBlocked
     )
       return;
     continueInFlightRef.current = true;
@@ -788,6 +793,7 @@ export function QuickTaskDialog({
         />
         {continuingTask && (
           <>
+            {followUp?.continueNotice}
             {screenshot && (
               <Stack gap="xs">
                 <Text role="alert" size="sm">
@@ -988,7 +994,8 @@ export function QuickTaskDialog({
           <Button
             disabled={
               continuing ||
-              (continuingTask && screenshot !== null) ||
+              (continuingTask &&
+                (screenshot !== null || followUp?.continueBlocked)) ||
               !description.trim() ||
               (!continuingTask &&
                 (!selectedRepo || pipelineOptions.length === 0))

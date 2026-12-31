@@ -2594,7 +2594,11 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
     const firstRun = await store.readRun(`${REPO}#90/r1`);
     expect(firstRun).toMatchObject({
       pipeline: 'claude',
-      params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+      params: {
+        mode: 'review',
+        reviewHead: 'a'.repeat(40),
+        reviewIntent: 'automatic-current-head',
+      },
       providerFallback: {
         principal: 'svc:github-pr-review',
         allowedPipelines: ['agy', 'opencode', 'codex'],
@@ -2610,7 +2614,11 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
         expect.objectContaining({
           runId: `${REPO}#90/r2`,
           pipeline: 'agy',
-          params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+          params: {
+            mode: 'review',
+            reviewHead: 'a'.repeat(40),
+            reviewIntent: 'automatic-current-head',
+          },
         }),
       ],
     });
@@ -2626,7 +2634,11 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
         expect.objectContaining({
           runId: `${REPO}#90/r3`,
           pipeline: 'opencode',
-          params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+          params: {
+            mode: 'review',
+            reviewHead: 'a'.repeat(40),
+            reviewIntent: 'automatic-current-head',
+          },
           providerFallback: expect.objectContaining({
             attemptedPipelines: ['claude', 'agy', 'opencode'],
           }),
@@ -2644,7 +2656,11 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
         expect.objectContaining({
           runId: `${REPO}#90/r4`,
           pipeline: 'codex',
-          params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+          params: {
+            mode: 'review',
+            reviewHead: 'a'.repeat(40),
+            reviewIntent: 'automatic-current-head',
+          },
           providerFallback: expect.objectContaining({
             attemptedPipelines: ['claude', 'agy', 'opencode', 'codex'],
           }),
@@ -2822,4 +2838,101 @@ it('does not automatically review a held requested draft that someone marks read
     body: { ignored: 'draft-delivery-held' },
   });
   expect(await store.listRuns({ repo: REPO, issue: 7 })).toEqual([]);
+});
+
+describe('early automatic review supersession', () => {
+  it.each([
+    { name: 'confirmed new head', marked: true },
+    { name: 'stale event', stale: true, marked: false },
+    { name: 'lagging live head', lagging: true, marked: false },
+    { name: 'unknown live read', unknown: true, marked: false },
+    { name: 'closed PR', closed: true, marked: false },
+    { name: 'fork', fork: true, marked: false },
+    { name: 'manual or legacy intent', manual: true, marked: false },
+    { name: 'missing source clock', missingClock: true, marked: false },
+  ])('handles $name without transferring the claim', async (scenario) => {
+    const { deps, store, orchestrator, clock } = fixture();
+    const OLD = 'a'.repeat(40);
+    const NEW = 'b'.repeat(40);
+    const request = await orchestrator.request({
+      taskId: ISSUE,
+      requestId: 'automatic-old-head',
+      pipeline: 'claude',
+      work: workPayloadFromGithub({
+        title: 'Review',
+        body: 'Original request',
+        pipeline: 'claude',
+        repo: REPO,
+        actor: 'jlapenna',
+      }),
+      params: {
+        mode: 'review',
+        reviewHead: OLD,
+        ...('manual' in scenario
+          ? {}
+          : { reviewIntent: 'automatic-current-head' }),
+      },
+    });
+    if (isRefusal(request)) throw new Error(request.reason);
+    const { runId } = decidedRun(request);
+    await store.enqueueRun({ runId, now: T0 });
+    await orchestrator.confirmDispatch(runId);
+    await store.claimQueuedRun({
+      pipelines: ['claude'],
+      now: T0,
+      claimedBy: 'runner',
+      claimedBySubject: 'executor',
+      tokenHash: 'c'.repeat(64),
+    });
+    clock.advanceMinutes(1);
+    const read = vi.fn(async () => {
+      if ('unknown' in scenario) throw new Error('GitHub unavailable');
+      return {
+        head: 'lagging' in scenario ? OLD : NEW,
+        state: 'closed' in scenario ? 'CLOSED' : 'OPEN',
+        fork: 'fork' in scenario,
+        reviewDecision: 'REVIEW_REQUIRED',
+        lcarsVerdict: 'none' as const,
+        approvedBy: [],
+        complete: true,
+      };
+    });
+    const result = await handleWebhookDelivery(
+      { ...deps, readPullRequestReviewState: read },
+      {
+        event: 'pull_request',
+        deliveryId: 'new-head',
+        payload: {
+          action: 'synchronize',
+          repository: { full_name: REPO },
+          sender: { login: 'jlapenna' },
+          pull_request: {
+            state: 'open',
+            draft: false,
+            number: ISSUE.issue,
+            title: 'Review',
+            body: 'Original request',
+            user: { login: 'jlapenna' },
+            labels: [],
+            head: { ref: 'feature', sha: NEW, repo: { full_name: REPO } },
+            ...('missingClock' in scenario
+              ? {}
+              : {
+                  updated_at:
+                    'stale' in scenario
+                      ? new Date(Date.parse(T0) - 1000).toISOString()
+                      : clock.now(),
+                }),
+          },
+        },
+      },
+    );
+    expect(result.status).toBe(200);
+    const current = (await store.readRun(runId))!;
+    expect(current.reviewSuperseded).toEqual(
+      scenario.marked ? { head: NEW, observedAt: clock.now() } : undefined,
+    );
+    expect((await store.readTask(ISSUE))?.task.activeRunId).toBe(runId);
+    expect(await store.listRuns(ISSUE)).toHaveLength(1);
+  });
 });

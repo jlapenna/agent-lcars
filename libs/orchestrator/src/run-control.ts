@@ -156,6 +156,7 @@ export function runControl(
   if (!isLive(run.state))
     return { interrupt: run.state === 'canceled' ? 'canceled' : 'settled' };
   if (
+    run.reviewSuperseded !== undefined ||
     task === undefined ||
     task.activeRunId !== run.runId ||
     !isClaimant(run, claimFingerprint)

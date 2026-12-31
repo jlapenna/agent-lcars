@@ -357,6 +357,18 @@ EARLY_FAILURE_MESSAGE=''
 # Individual later transport failures remain best effort; the EXIT trap and
 # normal provider tail stop this owned loop. Deadline recovery remains fenced.
 HEARTBEAT_INTERVAL_SECONDS="${HEARTBEAT_INTERVAL_SECONDS:-300}"
+HEARTBEAT_REVIEW_SUPERSEDED=0
+interrupt_superseded_review() {
+  HEARTBEAT_REVIEW_SUPERSEDED=1
+  # Before a driven round exists, the EXIT trap can settle setup. During a
+  # round use its native interrupt/group drain and then publish completion.
+  if declare -F terminate_driven_round >/dev/null; then
+    terminate_driven_round
+  else
+    exit 143
+  fi
+}
+trap interrupt_superseded_review USR1
 
 # For the background loops below. Killing a loop kills only its shell, so the
 # loop must end its own sleep; a checkout refresh sleeps for up to an hour.
@@ -371,12 +383,20 @@ loop_sleep() {
 (
   while true; do
     loop_sleep "$HEARTBEAT_INTERVAL_SECONDS"
-    curl -sf --config - >/dev/null 2>&1 <<CURLCFG || true
+    acknowledgement="$(curl -sf --max-filesize 65536 --config - 2>/dev/null <<CURLCFG
 url = "$RUNS_API/heartbeat"
 request = "POST"
 header = "$AUTH_HEADER"
 $CURL_TIMEOUT_CONFIG
 CURLCFG
+    )" || acknowledgement=''
+    if [ "$MODE" = review ] && jq -e '.reviewSuperseded == true' >/dev/null 2>&1 <<<"$acknowledgement"; then
+      # Distinguish a trusted supersession marker from external worker loss:
+      # the former must complete after the existing driver/group drain.
+      # $$ remains the supervisor PID in this loop's subshell.
+      kill -USR1 "$$" 2>/dev/null || true
+      exit 0
+    fi
   done
 ) &
 HEARTBEAT_PID=$!
@@ -1987,7 +2007,7 @@ jq -cn --arg outcome "$OUTCOME" --argjson ref "$OUTCOME_REFERENCE" \
 # Losing the worker is not the agent's failure. A run terminated mid-work with
 # nothing delivered is archived but reports no outcome, so a live one is
 # recovered as lost and retried, exactly as when the worker simply vanished.
-if [ -n "$PROVIDER_TERMINATED" ] && [[ "$OUTCOME" = no-deliverable || "$OUTCOME" = agent-failed ]]; then
+if [ -n "$PROVIDER_TERMINATED" ] && [ "$HEARTBEAT_REVIEW_SUPERSEDED" != 1 ] && [[ "$OUTCOME" = no-deliverable || "$OUTCOME" = agent-failed ]]; then
   echo 'Worker was terminated before the provider finished; reporting no outcome.' >&2
   COMPLETED=1
   exit 143

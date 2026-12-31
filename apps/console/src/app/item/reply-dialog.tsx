@@ -16,6 +16,7 @@ export function ReplyDialog({
   followUp,
   opened,
   pending,
+  blocked = false,
   text,
   onChange,
   onClose,
@@ -30,6 +31,8 @@ export function ReplyDialog({
   followUp?: boolean;
   opened: boolean;
   pending: boolean;
+  /** Keeps the draft editable while nothing may be sent. */
+  blocked?: boolean;
   text: string;
   onChange: (text: string) => void;
   onClose: () => void;
@@ -71,7 +74,7 @@ export function ReplyDialog({
         {children}
         <Group justify="flex-end">
           <Button
-            disabled={pending || !text.trim()}
+            disabled={pending || blocked || !text.trim()}
             loading={pending}
             onClick={onSend}
           >

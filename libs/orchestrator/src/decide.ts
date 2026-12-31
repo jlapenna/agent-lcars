@@ -1020,6 +1020,44 @@ export function markReviewSuperseded(input: {
   };
 }
 
+/** Trusted control-plane observation after a live GitHub read agrees with a
+ * signed newer-head event. Never infer automatic intent for legacy runs. */
+export function observeAutomaticReviewHead(input: {
+  now: string;
+  task: Task;
+  run: Run;
+  head: string;
+  eventAt: string;
+}): Decision | Refusal {
+  const { now, task, run, head, eventAt } = input;
+  if (!isLive(run.state)) return refused('run-not-live');
+  if (task.activeRunId !== run.runId) return refused('stale-lease');
+  if (
+    isWorkAnchor(run.task) ||
+    run.queue?.state !== 'claimed' ||
+    run.params?.['mode'] !== 'review' ||
+    run.params['reviewIntent'] !== 'automatic-current-head' ||
+    run.operatorReviewRequest ||
+    run.reviewSuperseded ||
+    !/^[0-9a-f]{40}$/u.test(run.params['reviewHead'] ?? '') ||
+    !/^[0-9a-f]{40}$/u.test(head) ||
+    run.params['reviewHead'] === head ||
+    !Number.isFinite(Date.parse(eventAt)) ||
+    Date.parse(eventAt) < Date.parse(run.createdAt) ||
+    Date.parse(eventAt) > Date.parse(now)
+  )
+    return { task, run, outbox: [] };
+  return {
+    task,
+    run: {
+      ...run,
+      reviewSuperseded: { head, observedAt: now },
+      updatedAt: now,
+    },
+    outbox: [],
+  };
+}
+
 /**
  * The run reports its result. The result is recorded verbatim; the lock is
  * released; reporting onward is an outbox effect. A report from a run that
@@ -1461,6 +1499,10 @@ function settleLostAndRetry(
   if (lossRefused(loss)) return loss;
   const lost = loss;
   const lostRun = decidedRun(lost);
+  // The observed head made this attempt obsolete even if its worker died
+  // before /complete. Preserve the real loss, but let head-review recovery
+  // choose new work instead of replaying the obsolete params.
+  if (lostRun.reviewSuperseded !== undefined) return lost;
   const retryBudget = maxAutoRetries(lostRun);
   // Effectful work without an explicit retry allowance may already have
   // performed effects: the lost round itself is never replayed. A newer round

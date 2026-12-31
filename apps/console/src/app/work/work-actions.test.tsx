@@ -12,6 +12,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -811,6 +812,60 @@ describe('parked question reads', () => {
       expect(screen.queryByRole('button', { name: excluded })).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
       assertReads(2);
+    },
+  );
+
+  it.each([
+    ['done', 'Follow up', 'Continue task', ['Check again.']],
+    ['failed', 'Retry', 'Retry work', []],
+  ] as const)(
+    'recovers a failed reread inside the open %s dialog',
+    async (state, open, submit, draft) => {
+      const responses = [
+        Response.json({ ...current, state }),
+        new Response(null, { status: 503 }),
+        Response.json({ ...current, state }),
+      ];
+      vi.stubGlobal('fetch', async () => responses.shift()!);
+      const reply = vi.fn();
+      const redispatch = vi.fn();
+      render(
+        <MantineProvider>
+          <WorkActions
+            id={workId}
+            latestRunId="r1"
+            state={state}
+            issueBacked
+            cancel={vi.fn()}
+            reply={reply}
+            redispatch={redispatch}
+          />
+        </MantineProvider>,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: open }));
+      const dialog = within(await screen.findByRole('dialog'));
+      for (const value of draft)
+        fireEvent.change(dialog.getByRole('textbox'), { target: { value } });
+      const button = dialog.getByRole('button', { name: submit });
+      expect(button).toBeEnabled();
+
+      await act(async () => {
+        window.dispatchEvent(new Event('lcars:work-refresh'));
+      });
+      expect(button).toBeDisabled();
+      for (const text of dialog.queryAllByRole('textbox'))
+        fireEvent.keyDown(text, { key: 'Enter', ctrlKey: true });
+      expect(reply).not.toHaveBeenCalled();
+      expect(redispatch).not.toHaveBeenCalled();
+
+      fireEvent.click(dialog.getByRole('button', { name: 'Reload question' }));
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(
+        dialog
+          .queryAllByRole<HTMLTextAreaElement>('textbox')
+          .map(({ value }) => value),
+      ).toEqual(draft);
+      expect(dialog.queryByRole('alert')).toBeNull();
     },
   );
 
