@@ -161,6 +161,18 @@ describe('sendSessionMessage', () => {
     ['has ended', cliSession({ liveness: 'ended' })],
     ['has gone stale', cliSession({ liveness: 'stale' })],
     ['has no host', cliSession({ host: undefined } as never)],
+    ...(['opencode', 'antigravity', 'pi'] as const).map(
+      (agent) =>
+        [
+          `is a quiet ${agent} one, which may have switched unreported`,
+          cliSession({
+            agent,
+            liveness: 'idle',
+            lastActivityAt: '2026-12-24T12:00:00.000Z',
+            observedAt: '2026-12-24T12:00:00.000Z',
+          }),
+        ] as const,
+    ),
   ])('refuses a session that %s', async (_name, doc) => {
     const t = setup(doc);
     expect(await t.send('hello')).toEqual({
@@ -680,7 +692,7 @@ describe('sessionMessagePanel', () => {
         t.deps,
       ),
     ).toBeUndefined();
-    expect(sessionMessageHost(undefined)).toBeUndefined();
+    expect(sessionMessageHost(undefined, NOW)).toBeUndefined();
   });
 });
 

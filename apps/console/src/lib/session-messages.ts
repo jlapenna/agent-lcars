@@ -1,7 +1,14 @@
 import 'server-only';
 
+import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import { logger } from '@agent-lcars/logging';
-import { type SessionDoc } from '@agent-lcars/telemetry';
+import {
+  displayLiveness,
+  HARNESS_TERMINAL,
+  HARNESS_TRANSCRIPT,
+  isActiveLiveness,
+  type SessionDoc,
+} from '@agent-lcars/telemetry';
 import {
   agentEventSessionIdSchema,
   normalizeSessionMessageText,
@@ -73,22 +80,35 @@ function publicationRejected(error: unknown): boolean {
   return typeof code === 'number' && REJECTED_PUBLICATION.has(code);
 }
 
-/** The host a session can be messaged on: a CLI session whose telemetry has
- * recorded no end. The gate reads the stored liveness, not the decayed
- * display value (docs/lifecycle/operator-messages.md, "Sending"): a session
- * left quiet at its prompt stays messaged, because the host is the final
- * authority and reports what it cannot type into. A recorded end — `ended`,
- * or a stored `stale` as the terminal watch already treats it — closes it;
- * a conversation that switched its pane to another session is refused at
- * the host, never decayed away here. */
+/** Agents whose host can tell that a quiet session still holds its terminal. */
+const MESSAGED_WHILE_QUIET: ReadonlySet<unknown> = new Set(
+  DISPATCH_PIPELINES.filter(
+    (pipeline) => HARNESS_TERMINAL[pipeline].reportsConversationSwitch,
+  ).map((pipeline) => HARNESS_TRANSCRIPT[pipeline].agent),
+);
+
+/** The host a session can be messaged on: a CLI session with no recorded
+ * end. An agent that does not report a conversation switch keeps the
+ * display's hour, because its host would type the message into whichever
+ * conversation the terminal now shows (docs/lifecycle/operator-messages.md,
+ * "Sending"). */
 export function sessionMessageHost(
   doc: SessionDoc | undefined,
+  now: Date,
 ): string | undefined {
   if (doc?.source !== 'cli') return undefined;
-  const host = doc.host?.toLowerCase();
-  if (!host || doc.liveness === 'ended' || doc.liveness === 'stale')
-    return undefined;
-  return host;
+  if (doc.liveness === 'ended' || doc.liveness === 'stale') return undefined;
+  const reachable =
+    MESSAGED_WHILE_QUIET.has(doc.agent) ||
+    isActiveLiveness(
+      displayLiveness(
+        doc.liveness,
+        doc.lastActivityAt,
+        now.toISOString(),
+        doc.observedAt,
+      ),
+    );
+  return reachable ? doc.host?.toLowerCase() || undefined : undefined;
 }
 
 const inputSchema = z.strictObject({
@@ -115,7 +135,7 @@ export async function sendSessionMessage(
     };
   const { sessionId, messageId } = parsed.data;
   const now = deps.now();
-  const host = sessionMessageHost(await deps.getSessionDoc(sessionId));
+  const host = sessionMessageHost(await deps.getSessionDoc(sessionId), now);
   if (!host)
     return {
       ok: false,
@@ -286,7 +306,7 @@ export async function sessionMessagePanel(
   deps: Pick<SessionMessageDeps, 'store'> = defaultSessionMessageDeps,
 ): Promise<SessionMessagePanel | undefined> {
   if (doc.source !== 'cli') return undefined;
-  const host = sessionMessageHost(doc);
+  const host = sessionMessageHost(doc, now);
   let recent: SessionMessageView[] = [];
   try {
     recent = sessionMessageViews(await deps.store.list(doc.sessionId), now);

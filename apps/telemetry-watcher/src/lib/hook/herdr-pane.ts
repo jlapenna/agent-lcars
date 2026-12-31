@@ -5,12 +5,15 @@ import * as path from 'node:path';
 
 import { asRecord, isHerdrPaneId } from '@agent-lcars/telemetry';
 
+import { HOOK_RUNTIMES } from './hook-payload';
+
 /**
  * Which herdr-core terminal a session runs in.
  *
  * - `found`: the session's own terminal, by the address herdr-core gives it.
- * - `none`: the session is not in a herdr-core terminal. Definite: do not
- *   ask again for this session until it starts again.
+ * - `none`: the session is not in a herdr-core terminal, or runs inside
+ *   another session that is. Definite: do not ask again for this session
+ *   until it starts again.
  * - `unknown`: herdr-core could not be asked this time. Keep whatever was
  *   known before and ask again later.
  */
@@ -54,7 +57,12 @@ export interface HerdrPaneDependencies {
   /** {@link processStartIdentity} of `pid`; without it no foreground
    * process is recorded. */
   readonly processStart?: (pid: number) => string | undefined;
+  /** The command name of `pid`; without it no nested run is recognized. */
+  readonly processName?: (pid: number) => string | undefined;
 }
+
+/** Every harness's process is named after its command. */
+const HARNESS_PROCESSES: ReadonlySet<unknown> = new Set(HOOK_RUNTIMES);
 
 /** A terminal's shell can sit several wrappers above the hook process. */
 const MAX_ANCESTORS = 16;
@@ -138,6 +146,16 @@ export async function resolveHerdrPane(
     }
   }
   if (!nearest) return { status: 'none' };
+  // An agent run started by a session's shell tool (`claude -p`,
+  // `codex exec`) has that session's process above its own. The terminal
+  // belongs to the outer session.
+  const { foregroundPid: owner } = nearest;
+  if (owner !== undefined) {
+    const harnesses = ancestors
+      .slice(0, ancestors.indexOf(owner) + 1)
+      .filter((pid) => HARNESS_PROCESSES.has(deps.processName?.(pid)));
+    if (harnesses.length > 1) return { status: 'none' };
+  }
   const start =
     nearest.foregroundPid === undefined
       ? undefined
@@ -160,6 +178,13 @@ export function parentPidFromStat(stat: string): number | undefined {
   if (close < 0) return undefined;
   const parent = Number(stat.slice(close + 2).split(' ')[1]);
   return Number.isSafeInteger(parent) && parent > 0 ? parent : undefined;
+}
+
+/** The command name in one `/proc/<pid>/stat` line, or `undefined`. */
+export function processNameFromStat(stat: string): string | undefined {
+  const open = stat.indexOf('(');
+  const close = stat.lastIndexOf(')');
+  return open >= 0 && close > open ? stat.slice(open + 1, close) : undefined;
 }
 
 /** The start time field (22nd, clock ticks since boot) of a
@@ -193,13 +218,18 @@ export function processStartIdentity(
   }
 }
 
-/** Reads a parent PID from `/proc`. Linux only; anywhere else it is unknown. */
-function procParentPid(pid: number): number | undefined {
-  try {
-    return parentPidFromStat(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'));
-  } catch {
-    return undefined;
-  }
+/** Reads one fact about a process from its `/proc` stat line. Linux only;
+ * anywhere else it is unknown. */
+function fromProcStat<T>(
+  parse: (stat: string) => T | undefined,
+): (pid: number) => T | undefined {
+  return (pid) => {
+    try {
+      return parse(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'));
+    } catch {
+      return undefined;
+    }
+  };
 }
 
 /** A top-level `socket = "..."` in herdr-core's config.toml, when it sets one. */
@@ -384,8 +414,9 @@ export function defaultHerdrPaneDependencies(
 ): HerdrPaneDependencies {
   return {
     startPid: process.ppid,
-    parentPid: procParentPid,
+    parentPid: fromProcStat(parentPidFromStat),
     listTerminals: () => listHerdrCoreTerminals(herdrCoreSocketPath(env)),
     processStart: (pid) => processStartIdentity(pid),
+    processName: fromProcStat(processNameFromStat),
   };
 }
