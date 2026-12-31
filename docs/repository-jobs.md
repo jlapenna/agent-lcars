@@ -535,6 +535,33 @@ their names alone grant no capabilities. One shared Goose runtime environment
 does not provide per-profile tool isolation; operator tools must enforce their
 own repository/owner boundaries.
 
+### Transcripts
+
+Every Goose job archives its transcript like any other run, whether it
+succeeds, fails, times out or is canceled. Before the adapter settles the run,
+it exports each session in the private `GOOSE_PATH_ROOT`, subagent sessions
+included, and hands them to the shared finalize pass
+([`libs/telemetry`](../libs/telemetry/README.md)). That pass removes the Pod's
+credentials, the job's own delivered secrets included. It uses the values the
+job started with, so a rotated or deleted credential file changes nothing.
+Each part of a job's own secret must be removable by itself, so the archive
+supports plain tokens, JSON, PEM keys and plain rclone or dotenv files. A
+job with a secret in any other form (a space, a comment, an inner quote or JSON on a
+line, a password in a URL), or with a part shorter than eight characters,
+archives no transcript. Only the fields `type`, `provider` and `region` may be
+shorter.
+
+The order matters: a settled run's Pod may be deleted at once. The whole archive
+gets at most two minutes, so it cannot keep a run from reporting its result.
+
+The main session of a failed run ends with a `failure` record: the reason and
+the end
+of Goose's stderr (at most 64 KiB). A recipe that Goose refuses at startup has no
+session, so its transcript holds only that record. The run's public message still
+names only known causes. An archive that fails or takes over 90 seconds is logged
+and never changes the job's result. Sessions of other harnesses that a recipe
+starts, such as skill evaluations, are not archived.
+
 ## Operator surface
 
 The authenticated Jobs surface lists definitions, source errors, enabled state,

@@ -15,7 +15,8 @@ export type SessionAgent =
   | 'antigravity'
   | 'opencode'
   | 'pi'
-  | 'openclaw';
+  | 'openclaw'
+  | 'goose';
 
 /** Every {@link SessionAgent} value, for validating config/env input against
  * the union at runtime (TypeScript unions have no runtime representation). */
@@ -27,6 +28,7 @@ export const SESSION_AGENTS: readonly SessionAgent[] = [
   'opencode',
   'pi',
   'openclaw',
+  'goose',
 ];
 
 export function isSessionAgent(value: unknown): value is SessionAgent {

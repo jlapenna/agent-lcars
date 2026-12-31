@@ -12,6 +12,7 @@ import {
   settleGooseFailure,
   subprocess,
 } from './goose-executor.mjs';
+import { incompleteResult, transcriptArchiver } from './goose-transcript.mjs';
 import { applyJobSecrets } from './job-secret-environment.mjs';
 
 // Invoked by direct-runner after activation, heartbeat and shared checkout/tool bootstrap.
@@ -42,7 +43,10 @@ async function call(path, body) {
     signal: AbortSignal.any([activeSignal, AbortSignal.timeout(10000)]),
     redirect: 'error',
   });
-  if (!response.ok) throw new Error(`Work API HTTP ${response.status}`);
+  if (!response.ok)
+    throw Object.assign(new Error(`Work API HTTP ${response.status}`), {
+      httpStatus: response.status,
+    });
   // The Work API refuses a recipe brief above REPOSITORY_JOB_BRIEF_MAX_BYTES
   // (8 MiB); credential delivery is at most 16 Secret Manager payloads of
   // 64 KiB, even fully JSON-escaped.
@@ -66,7 +70,16 @@ let timedOut = false;
 let codexAuth;
 let claudeAuth;
 let agyAuth;
+// Every credential as this job got it, for the transcript's redaction. A tool
+// can replace or delete a file, and an operator can rotate a mounted one.
+const secretValues = { held: [], delivered: [] };
+let failure;
+let archive = async () => {
+  /* Goose has not started: there is nothing to archive. */
+};
 try {
+  for (const file of (process.env.LCARS_REDACT_SECRET_FILES ?? '').split('\n'))
+    if (file) secretValues.held.push(await readFile(file, 'utf8'));
   brief = await call('recipe');
   await cgroupAllocation(brief.definition.job.execution.resources);
   // Job-specific credentials arrive below from the profile's credential set.
@@ -92,10 +105,11 @@ try {
   });
   if (brief.profile?.credentialSet) {
     secretHome = await mkdtemp(join('/dev/shm', 'lcars-job-secrets-'));
-    await applyJobSecrets(
-      await call('job-secrets'),
-      environment,
-      join(secretHome, 'files'),
+    const delivery = await call('job-secrets');
+    await applyJobSecrets(delivery, environment, join(secretHome, 'files'));
+    secretValues.delivered.push(
+      ...Object.values(delivery.environment),
+      ...Object.values(delivery.files),
     );
   }
   timeout = setTimeout(
@@ -139,22 +153,61 @@ try {
           redirect: 'error',
         }),
     });
+    secretValues.held.push(
+      await readFile(join(environment.CODEX_HOME, 'auth.json'), 'utf8'),
+    );
   }
   if (brief.profile?.providerAuth === 'claude')
     claudeAuth = await claudeJobAuth({ environment });
-  if (brief.profile?.providerAuth === 'agy')
+  if (brief.profile?.providerAuth === 'agy') {
     agyAuth = await agyJobAuth({
       environment,
       model: brief.profile.providerModel,
     });
+    secretValues.held.push(
+      await readFile(
+        join(
+          environment.REPO_EVAL_ANTIGRAVITY_AUTH_DIR,
+          'antigravity-oauth-token',
+        ),
+        'utf8',
+      ),
+    );
+  }
+  let stderr;
   const execute = gooseExecutor({
     workingDirectory,
     environment,
     assertAllocation: cgroupAllocation,
     resultFile: brief.profile?.resultFile,
+    onStderr: (tail) => {
+      stderr = tail;
+    },
     onProviderStarted: () =>
       call('heartbeat', { providerProcessStarted: true }),
   });
+  const startedAt = new Date();
+  archive = transcriptArchiver(() => ({
+    runId: required('LCARS_RUN_ID'),
+    lifecycle: required('SIDECAR_LIFECYCLE'),
+    environment,
+    workingDirectory,
+    startedAt,
+    stderr,
+    secretValues,
+    secretFiles: [
+      // A login may be renewed during the run; both versions are secrets.
+      ...(codexAuth ? [join(environment.CODEX_HOME, 'auth.json')] : []),
+      ...(agyAuth
+        ? [
+            join(
+              environment.REPO_EVAL_ANTIGRAVITY_AUTH_DIR,
+              'antigravity-oauth-token',
+            ),
+          ]
+        : []),
+    ],
+  }));
   let result;
   try {
     result = await execute({
@@ -171,8 +224,15 @@ try {
   }
   runSignal.throwIfAborted();
   if (codexAuth) await codexAuth.persist();
+  // Before every settlement, because the Pod may be deleted right after it.
+  // If the Work API answers with an error, the run is archived again with it.
+  const incomplete = incompleteResult(result);
+  await archive(incomplete && { message: incomplete, stderr }, {
+    beforeSubmission: true,
+  });
   await call('recipe', { result });
 } catch (error) {
+  failure = error;
   const aborted = externalController.signal.aborted;
   clearTimeout(timeout);
   const { settled } = await settleGooseFailure(error, {
@@ -180,23 +240,28 @@ try {
     timedOut,
     timeoutMinutes: brief?.definition?.job?.execution?.timeout,
     codexAuth,
-    complete: (payload) => call('complete', payload),
+    complete: async (payload) => {
+      // The settled reason: a timeout reaches here as a cancellation.
+      await archive({ message: payload.message, stderr: error?.stderr });
+      return call('complete', payload);
+    },
   });
   if (!settled) process.exitCode = 1;
 } finally {
   clearTimeout(timeout);
   claudeAuth?.close();
-  await agyAuth?.close();
   if (codexAuth) {
     try {
       if (!codexAuth.persistenceAttempted) await codexAuth.persist();
     } catch {
       console.error('Codex credential persistence failed after recipe failure');
       process.exitCode = 1;
-    } finally {
-      await codexAuth.close();
     }
   }
+  // A canceled or unsettled run or a refused result, once its login is safe.
+  if (failure) await archive(failure);
+  await codexAuth?.close();
+  await agyAuth?.close();
   if (home) await rm(home, { recursive: true, force: true });
   if (secretHome) await rm(secretHome, { recursive: true, force: true });
 }

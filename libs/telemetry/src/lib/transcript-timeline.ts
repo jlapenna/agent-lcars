@@ -3,6 +3,10 @@ import { antigravityFold } from '@assistant-ui/trajectory/convert';
 
 import { extractAntigravityUserRequest } from './antigravity-transcript-adapter';
 import {
+  gooseToolRequest,
+  gooseToolResponse,
+} from './goose-transcript-adapter';
+import {
   isOpenclawCopy,
   openclawNestedTool,
 } from './openclaw-transcript-adapter';
@@ -44,6 +48,7 @@ export const RENDERABLE_TRANSCRIPT_AGENTS: readonly SessionAgent[] = [
   'antigravity',
   'pi',
   'openclaw',
+  'goose',
 ];
 
 /** Whether {@link parseTranscriptTimeline} can render this agent's raw
@@ -287,8 +292,52 @@ function eventsFromPiLine(
   return events;
 }
 
+function eventsFromGooseLine(
+  raw: Record<string, unknown>,
+  timestamp?: string,
+): TranscriptTimelineEvent[] {
+  if (raw['type'] === 'failure') {
+    const subtype = [asString(raw['message']), asString(raw['stderr'])]
+      .filter(Boolean)
+      .join('\n');
+    return [{ kind: 'result', subtype, isError: true, timestamp }];
+  }
+  const message = asRecord(raw['message']);
+  const role = message?.['role'];
+  if (raw['type'] !== 'message' || (role !== 'user' && role !== 'assistant'))
+    return [];
+  // Goose adds context for the model alone, such as the time, to each turn.
+  const visible = asRecord(message?.['metadata'])?.['userVisible'] !== false;
+  const events: TranscriptTimelineEvent[] = [];
+  for (const block of asArray(message?.['content']) ?? []) {
+    const b = asRecord(block);
+    const text = asString(b?.['text']);
+    if (b?.['type'] === 'text' && text && visible)
+      events.push({ kind: 'text', role, text, timestamp });
+    const call = gooseToolRequest(b);
+    if (call)
+      events.push({
+        kind: 'tool_use',
+        callId: call.id,
+        name: call.name,
+        inputJson: JSON.stringify(call.arguments ?? {}, null, 2),
+        timestamp,
+      });
+    const response = gooseToolResponse(b);
+    if (response)
+      events.push({
+        kind: 'tool_result',
+        callId: response.id,
+        isError: response.isError,
+        content: toolOutput(response.content),
+        timestamp,
+      });
+  }
+  return events;
+}
+
 /** Tool output as text, with an image named rather than spelled out. */
-function openclawOutput(content: unknown): string {
+function toolOutput(content: unknown): string {
   const blocks = asArray(content);
   if (!blocks) return contentToText(content) ?? '';
   return (
@@ -330,7 +379,7 @@ function eventsFromOpenclawLine(
         kind: 'tool_result',
         callId: nested.callId,
         isError: nested.isError,
-        content: openclawOutput(nested.content),
+        content: toolOutput(nested.content),
         timestamp,
       },
     ];
@@ -342,7 +391,7 @@ function eventsFromOpenclawLine(
         kind: 'tool_result',
         callId: asString(message['toolCallId']),
         isError: asBoolean(message['isError']),
-        content: openclawOutput(content),
+        content: toolOutput(content),
         timestamp,
       },
     ];
@@ -879,12 +928,19 @@ function parseRecords(
     }
 
     const timestamp = asString(raw['timestamp']) ?? asString(raw['created_at']);
-    if (readAntigravity || agent === 'pi' || agent === 'openclaw') {
+    if (
+      readAntigravity ||
+      agent === 'pi' ||
+      agent === 'openclaw' ||
+      agent === 'goose'
+    ) {
       const lineEvents = readAntigravity
         ? readAntigravity(raw, trimmed, nextByteOffset, timestamp)
         : agent === 'openclaw'
           ? eventsFromOpenclawLine(raw, timestamp)
-          : eventsFromPiLine(raw, timestamp);
+          : agent === 'goose'
+            ? eventsFromGooseLine(raw, timestamp)
+            : eventsFromPiLine(raw, timestamp);
       appendItems(events, lineEvents);
       pendingToolResults = updatePendingToolResults(
         pendingToolResults,

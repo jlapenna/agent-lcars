@@ -39,6 +39,7 @@ export function gooseExecutor({
   environment,
   workingDirectory,
   onProviderStarted,
+  onStderr,
   resultFile,
 }) {
   if (typeof assertAllocation !== 'function')
@@ -137,6 +138,7 @@ export function gooseExecutor({
           args.push('--params', `${key}=${value}`);
         }
       let output;
+      let stderr;
       try {
         output = await subprocess(executable, args, {
           cwd: workingDirectory,
@@ -147,6 +149,10 @@ export function gooseExecutor({
             (() => {
               /* No observer was supplied. */
             }),
+          onStderr: (tail) => {
+            stderr = tail;
+            onStderr?.(tail);
+          },
         });
       } catch (error) {
         if (
@@ -164,12 +170,18 @@ export function gooseExecutor({
       }
       // Goose's machine output wraps the conversation; --quiet alone still
       // renders tool activity. Only the final assistant response is a result.
-      if (resultFile) {
-        completedConversation(output);
-        signal.throwIfAborted();
-        return await readGooseResultFile(resultFile);
+      try {
+        if (resultFile) {
+          completedConversation(output);
+          signal.throwIfAborted();
+          return await readGooseResultFile(resultFile);
+        }
+        return parseGooseResult(output);
+      } catch (error) {
+        // Goose exited 0, but its private transcript still needs the tail.
+        if (error instanceof Error) error.stderr = stderr;
+        throw error;
       }
-      return parseGooseResult(output);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -383,10 +395,39 @@ export async function settleGooseFailure(
   }
 }
 
+/** What the run's public message may be matched against. */
+const PUBLIC_STDERR_LENGTH = 4096;
+const STDERR_MAX_BYTES = 64 * 1024;
+/** Keeps the last whole lines of a stream. A line longer than the limit is
+ * dropped to its end, so a credential is never cut into a part that the
+ * transcript's redaction cannot recognize. */
+function lineTail() {
+  let text = '';
+  let dropping = false;
+  return {
+    add(chunk) {
+      let added = chunk;
+      if (dropping) {
+        const end = added.indexOf('\n');
+        if (end < 0) return;
+        added = added.slice(end + 1);
+        dropping = false;
+      }
+      text += added;
+      const bytes = Buffer.from(text);
+      if (bytes.length <= STDERR_MAX_BYTES) return;
+      const newline = bytes.indexOf('\n', bytes.length - STDERR_MAX_BYTES);
+      dropping = newline < 0;
+      text = dropping ? '' : bytes.subarray(newline + 1).toString('utf8');
+    },
+    text: () => text,
+  };
+}
+
 export async function subprocess(
   executable,
   args,
-  { cwd, signal, environment, onSpawn, label = 'Goose' },
+  { cwd, signal, environment, onSpawn, onStderr, label = 'Goose' },
 ) {
   if (signal.aborted) throw new Error('cancelled before process start');
   return new Promise((resolve, reject) => {
@@ -397,7 +438,8 @@ export async function subprocess(
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const stdout = [];
-    let stderr = '';
+    const stderr = lineTail();
+    let publicStderr = '';
     let spawnAcknowledged = Promise.resolve();
     let providerStarted = false;
     let bytes = 0;
@@ -417,15 +459,20 @@ export async function subprocess(
       killTimer ??= setTimeout(() => kill('SIGKILL'), 1000);
     };
     const consume = (chunk, output) => {
-      // stderr keeps only a 4 KiB tail, so only stdout counts toward the guard.
+      // stderr keeps only a bounded tail, so only stdout counts toward the guard.
       if (output) bytes += chunk.length;
       if (bytes > OUTPUT_MAX_BYTES) {
         failure = new Error(`${label} output exceeds 16 MiB`);
         stop();
       } else if (output) stdout.push(chunk);
-      else stderr = (stderr + chunk.toString('utf8')).slice(-4096);
+      else {
+        stderr.add(chunk);
+        publicStderr = (publicStderr + chunk).slice(-PUBLIC_STDERR_LENGTH);
+      }
     };
     child.stdout.on('data', (chunk) => consume(chunk, true));
+    // Whole characters, wherever a chunk ends.
+    child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk) => consume(chunk, false));
     child.on('error', (error) => {
       failure = error;
@@ -440,29 +487,33 @@ export async function subprocess(
     child.on('exit', () => kill('SIGKILL'));
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();
+    // The tail of stderr goes only into the private transcript.
+    const fail = (error) =>
+      reject(Object.assign(error, { stderr: stderr.text() }));
     child.on('close', async (code, exitSignal) => {
       await spawnAcknowledged;
       signal.removeEventListener('abort', stop);
       clearTimeout(killTimer);
       // Also terminate any descendants retaining a detached process group.
       kill('SIGKILL');
-      if (failure) reject(failure);
-      else if (signal.aborted) reject(new Error(`${label} cancelled`));
+      onStderr?.(stderr.text());
+      if (failure) fail(failure);
+      else if (signal.aborted) fail(new Error(`${label} cancelled`));
       else if (code !== 0) {
         // Keep resource, enforcement and provider-transport causes without
         // leaking provider output, tool responses or credentials into shared
         // container logs. Goose exits 1 once its provider retries are spent.
         const causes =
-          stderr.match(
+          publicStderr.match(
             /Invalid recipe|No space left on device|Cannot allocate memory|Operation not permitted|Permission denied|Read-only file system|No such file or directory|out of memory|Network error|Could not connect|Request timed out|Rate limit exceeded|ResourceExhausted|RESOURCE_EXHAUSTED|insufficient_quota|exceeded your current quota|usage_limit_reached|service_spend_limit_reached|org_spend_cap_reached|Credit balance is too low|monthly spend limit|model is at capacity|Server error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection error|APIConnectionError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/giu,
           ) ?? [];
-        reject(
+        fail(
           new Error(
             `${label} exited ${code ?? exitSignal}${causes.length ? `: ${[...new Set(causes)].join('; ')}` : ''}`,
           ),
         );
       } else if (onSpawn && !providerStarted)
-        reject(new Error('Provider spawn was not acknowledged'));
+        fail(new Error('Provider spawn was not acknowledged'));
       else resolve(Buffer.concat(stdout).toString('utf8'));
     });
   });

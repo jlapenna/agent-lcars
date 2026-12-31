@@ -52,12 +52,122 @@ export function secretsInFile(contents: string): string[] {
   return [trimmed];
 }
 
+/** Fields of a credential file that name a service, not a secret. */
+const PLAIN_FIELDS = new Set(['type', 'provider', 'region']);
+
+const UNSUPPORTED = 'A delivered secret has an unsupported format';
+
+/** The string and number fields of a JSON object or array, or nothing when
+ * the value is not one. */
+function jsonFields(value: string): [string, string][] | undefined {
+  if (!/^[[{]/u.test(value)) return undefined;
+  const fields: [string, string][] = [];
+  const walk = (name: string, item: unknown): void => {
+    if (typeof item === 'string') fields.push([name, item]);
+    else if (typeof item === 'number') {
+      // Any other number was rounded, so its own digits are unknown here.
+      if (!Number.isSafeInteger(item)) throw new Error(UNSUPPORTED);
+      fields.push([name, String(item)]);
+    } else if (Array.isArray(item)) for (const entry of item) walk(name, entry);
+    else if (item !== null && typeof item === 'object')
+      for (const [key, entry] of Object.entries(item)) walk(key, entry);
+  };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+  walk('', parsed);
+  return fields;
+}
+
+/** The base64 lines of one PEM key, or nothing when the value is not one. */
+function pemLines(lines: string[]): string[] | undefined {
+  const body = lines.slice(1, -1);
+  if (
+    !/^-----BEGIN [A-Z0-9 ]+-----$/u.test(lines[0] ?? '') ||
+    !/^-----END [A-Z0-9 ]+-----$/u.test(lines.at(-1) ?? '') ||
+    !body.every((line) => /^[\w+/=-]+$/u.test(line))
+  )
+    return undefined;
+  // The last line can be a few characters, which reveal nothing.
+  return body.filter(
+    (line, index) =>
+      index < body.length - 1 || line.length >= MIN_SECRET_LENGTH,
+  );
+}
+
+/** The fields of an rclone or dotenv file. Every reader must take the same
+ * value from a line, so one with a comment, an inner quote, a space or
+ * another structure inside is unsupported. */
+function textFields(lines: string[]): [string, string][] {
+  const fields: [string, string][] = [];
+  for (const line of lines) {
+    if (/^\[[\w.-]+\]$/u.test(line)) continue;
+    const field = /^(?:export\s+)?([\w.-]+)\s*[=:](.*)$/u.exec(line);
+    if (!field) throw new Error(UNSUPPORTED);
+    const raw = (field[2] ?? '').trim();
+    const quoted = /^"([^"]*)"$|^'([^']*)'$/u.exec(raw);
+    const value = quoted ? (quoted[1] ?? quoted[2] ?? '') : raw;
+    const path = value.replace(/^https?:\/\/[\w.-]+(?::\d+)?/u, '');
+    if (!/^[\w./+@~%=-]*$/u.test(path)) throw new Error(UNSUPPORTED);
+    fields.push([field[1] ?? '', value]);
+  }
+  if (fields.length === 0) throw new Error(UNSUPPORTED);
+  return fields;
+}
+
+/** A value known to be a secret: whole, and each part a tool could print
+ * alone. It must be one plain token, JSON, a PEM key or a plain rclone or
+ * dotenv file. Throws for any other form and for a part too short to replace
+ * safely, such as a six-digit PIN: the caller must then archive nothing. */
+function deliveredSecrets(value: string): string[] {
+  const whole = value.trim();
+  if (whole === '') return [];
+  if (whole.length < MIN_SECRET_LENGTH)
+    throw new Error('A delivered secret is too short to remove safely');
+  // A password inside a URL can be printed without the URL.
+  if (/:\/\/[^\s/]*@/u.test(whole)) throw new Error(UNSUPPORTED);
+  const lines = whole
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  const json = jsonFields(whole);
+  const pem = json ? undefined : pemLines(lines);
+  if (pem) return [value, ...pem];
+  // One token without any structure, base64 padding aside.
+  if (/^[\w./+@~%-]+={0,2}$/u.test(whole)) return [value];
+  const fields = json ?? textFields(lines);
+  return [
+    value,
+    ...fields.flatMap(([name, part]) =>
+      part.trim() === '' ||
+      /^(?:true|false)$/iu.test(part) ||
+      PLAIN_FIELDS.has(name.toLowerCase())
+        ? []
+        : json
+          ? deliveredSecrets(part)
+          : [part],
+    ),
+  ].map((part) => {
+    if (part.trim().length < MIN_SECRET_LENGTH)
+      throw new Error('A delivered secret is too short to remove safely');
+    return part;
+  });
+}
+
 /**
  * Reads the exact value of every credential this runner Pod holds, so the
  * transcripts and exports it archives never carry one (jlapenna/homelab#4683).
  * Values are returned to the caller only; nothing here logs them. An
  * unreadable listed file is skipped: the runner lists only files it can read,
  * and a file that vanished since holds nothing left to leak from this run.
+ *
+ * `LCARS_REDACT_VALUES_FILE` holds what a Goose job kept in memory: `held`,
+ * the listed files as they were when the job started, and `delivered`, the
+ * job's own secrets. A file that cannot be read, or a delivered secret too
+ * short to remove, fails the pass: nothing may be archived without it.
  */
 export function loadRunnerSecrets(
   env: NodeJS.ProcessEnv = process.env,
@@ -77,6 +187,24 @@ export function loadRunnerSecrets(
     } catch {
       continue;
     }
+  }
+  const valuesFile = env['LCARS_REDACT_VALUES_FILE'];
+  if (valuesFile) {
+    let values: { held?: unknown; delivered?: unknown } = {};
+    try {
+      values = JSON.parse(readFile(valuesFile));
+    } catch {
+      // Not the parser's own message, which can quote the contents.
+    }
+    const { held, delivered } = values;
+    const strings = (list: unknown): list is string[] =>
+      Array.isArray(list) && list.every((item) => typeof item === 'string');
+    if (!strings(held) || !strings(delivered))
+      throw new Error('Delivered secret values are unreadable');
+    secrets.push(
+      ...held.flatMap(secretsInFile),
+      ...delivered.flatMap(deliveredSecrets),
+    );
   }
   return [...new Set(secrets)].filter(
     (secret) => secret.length >= MIN_SECRET_LENGTH,

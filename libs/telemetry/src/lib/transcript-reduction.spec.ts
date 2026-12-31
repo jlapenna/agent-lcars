@@ -97,6 +97,26 @@ const TRANSCRIPTS = {
       },
     },
   ],
+  goose: [
+    { type: 'goose_session', version: 1, sessionId: 's1', timestamp: T(1) },
+    {
+      type: 'message',
+      timestamp: T(3),
+      message: {
+        role: 'assistant',
+        content: [
+          {
+            type: 'toolRequest',
+            id: 'c1',
+            toolCall: {
+              status: 'success',
+              value: { name: 'shell', arguments: {} },
+            },
+          },
+        ],
+      },
+    },
+  ],
 } as const;
 
 describe('incremental reduction', () => {

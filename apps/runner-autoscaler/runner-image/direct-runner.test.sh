@@ -4090,6 +4090,7 @@ PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/claude-job-auth.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/agy-job-auth.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-environment.test.mjs"
+"$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-transcript.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/job-secret-environment.test.mjs"
 fi
 
