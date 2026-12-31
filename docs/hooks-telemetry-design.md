@@ -633,8 +633,11 @@ them:
   rather than from a per-host server, because a per-host server is the
   daemon this design removes.
 - **Title provenance.** The session document stores `titleSource` beside
-  `title`: `declared` (`lcars session title`), `generated` (the harness's
-  own summary) or `inferred` (the first prompt). A write whose title has no
+  `title`: `declared` (`lcars session title`, or the name given with the
+  harness's own rename: `/rename` in Claude Code, a session name in Pi),
+  `generated` (the harness's own summary) or `inferred` (the first prompt).
+  When a session has both kinds of declared title, `lcars session title`
+  wins. A write whose title has no
   known source clears the field, so a stored `declared` never outlives the
   title it described. Only a `declared` title may leave the Console, in an
   [Inbox notification](inbox-notifications.md#delivery-contract); the

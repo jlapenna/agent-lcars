@@ -11,6 +11,7 @@ import {
   reduceTranscriptLines,
   reduceTranscripts,
 } from './reducer';
+import { applySessionTitleOverlay } from './session-title-selection';
 
 function readFixture(name: string): string {
   return fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
@@ -120,35 +121,34 @@ describe('reduceTranscript', () => {
     });
   });
 
-  it('never yields titleSource "declared" from a transcript — only the local session-metadata annotation overlay (applySessionTitleOverlay, session-title-selection.ts) may set that tier', () => {
-    // applySessionTitleOverlay only lets its `generated`/`inferred` overlay
-    // candidates compete by checking `summary.titleSource === 'generated'`
-    // / `'inferred'` on the reducer's own output. If a transcript ever
-    // produced `titleSource: 'declared'` here, that check would silently
-    // stop recognizing the summary's own title, and the overlay would
-    // wrongly treat it as absent rather than protecting it. Nothing in
-    // resolveTitle currently returns 'declared' (aiTitle -> 'generated',
-    // first prompt -> 'inferred'), but its return type is the full
-    // SessionTitleSource union, so nothing stops a future edit from typing
-    // 'declared' by copy-paste error — this pins the invariant at runtime.
-    const [aiTitled] = reduceTranscript(readFixture('normal-session.jsonl'));
-    expect(aiTitled.titleSource).not.toBe('declared');
-
-    const [promptTitled] = reduceTranscript(
-      JSON.stringify({
-        type: 'user',
-        isSidechain: false,
-        uuid: 'u-invariant-inferred',
-        timestamp: '2026-07-01T00:00:00.000Z',
-        sessionId: 'session-invariant-inferred',
-        message: {
-          role: 'user',
-          content: [{ type: 'text', text: 'Only a prompt, no aiTitle' }],
-        },
-      }),
+  it('declares the latest /rename over the generated title written beside it', () => {
+    const line = (fields: Record<string, unknown>) =>
+      JSON.stringify({ sessionId: 'session-renamed', ...fields });
+    const [summary] = reduceTranscript(
+      [
+        line({ type: 'custom-title', customTitle: 'First name' }),
+        line({ type: 'ai-title', aiTitle: 'Generated early on' }),
+        line({ type: 'custom-title', customTitle: 'Current name' }),
+        line({ type: 'custom-title', customTitle: '  ' }),
+        line({ type: 'ai-title', aiTitle: 'Generated early on' }),
+      ].join('\n'),
     );
-    expect(promptTitled.titleSource).toBe('inferred');
-    expect(promptTitled.titleSource).not.toBe('declared');
+
+    expect(summary).toMatchObject({
+      title: 'Current name',
+      titleSource: 'declared',
+    });
+    expect(applySessionTitleOverlay(summary, {})).toEqual(summary);
+    expect(
+      applySessionTitleOverlay(summary, {
+        declared: {
+          version: 1,
+          sessionId: 'session-renamed',
+          updatedAt: '2026-07-01T00:00:00.000Z',
+          title: 'Set with lcars session title',
+        },
+      }).title,
+    ).toBe('Set with lcars session title');
   });
 
   it('ignores unknown line types and malformed JSON instead of throwing', () => {
