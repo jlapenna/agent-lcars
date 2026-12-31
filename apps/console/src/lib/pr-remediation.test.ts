@@ -3679,7 +3679,8 @@ describe('automatic pull-request review & conflict remediation', () => {
       outcome: { kind: 'accepted', runId: `${REPO}#4031/r2` },
     });
 
-    // If r2 itself later parks, the earlier 02:05 UnlabeledEvent does not release r2.
+    // If r2 (itself a pr-remediation round!) later parks, the earlier 02:05
+    // UnlabeledEvent does not release r2.
     f.advanceMinutes(10);
     await f.orchestrator.report(`${REPO}#4031/r2`, {
       ok: true,
@@ -3689,18 +3690,69 @@ describe('automatic pull-request review & conflict remediation', () => {
       await reconcilePullRequestRemediation(f.remediationDeps, anchor),
     ).toEqual({ action: 'ignored', reason: 'parked' });
 
-    // Clearing status:needs-human again after r2 settled on a clean, unreviewed
-    // head recovers the missing current-head review via the open-PR sweep trigger.
+    // Clearing status:needs-human after r2 parked with the EXACT SAME head
+    // (HEAD_1) and EXACT SAME conflict blockers mints a distinct `:unpark:`
+    // requestId and admits r3 (`kind: 'accepted'`), rather than hitting
+    // duplicate-request on r2's `pr-remediation:4031:<head>:<digest>` key.
+    f.setPr(REPO, 4031, {
+      headRefOid: HEAD_1,
+      labels: [],
+      mergeable: 'CONFLICTING',
+      mergeStateStatus: 'DIRTY',
+      unlabeledEvents: [
+        { createdAt: '2026-11-23T02:05:00Z', label: 'status:needs-human' },
+        { createdAt: '2026-11-23T02:12:00Z', label: 'status:needs-human' },
+      ],
+    });
+    const restartedSameBlockers = await reconcilePullRequestRemediation(
+      f.remediationDeps,
+      anchor,
+    );
+    expect(restartedSameBlockers).toMatchObject({
+      action: 'remediated',
+      outcome: { kind: 'accepted', runId: `${REPO}#4031/r3` },
+    });
+    // Repeated webhook delivery for the same 02:12 release deduplicates to r3.
+    await f.orchestrator.report(`${REPO}#4031/r3`, {
+      ok: true,
+      summary: 'pull-request',
+      ref: `https://github.com/${REPO}/pull/4031`,
+    });
+
+    // And if r3 pushed HEAD_2, parked there, and was later cleared on a clean,
+    // unreviewed head, open-sweep recovers the missing current-head review.
+    const r4 = await f.orchestrator.request({
+      taskId: anchor,
+      requestId: 'caller-park-head2',
+      pipeline: 'claude',
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'user:jlapenna', channel: 'api' },
+        spec: {
+          title: 'Outage-parked PR',
+          description: 'Initial description',
+          pipeline: 'claude',
+          target: { repo: REPO },
+        },
+      },
+    });
+    expect('refused' in r4).toBe(false);
+    f.advanceMinutes(5);
+    await f.orchestrator.report(`${REPO}#4031/r4`, {
+      ok: true,
+      summary: 'park',
+    });
     f.setPr(REPO, 4031, {
       headRefOid: HEAD_2,
       labels: [],
       mergeable: 'MERGEABLE',
       mergeStateStatus: 'BLOCKED',
       reviewDecision: 'REVIEW_REQUIRED',
-      headCommittedDate: '2026-11-23T02:11:00Z',
+      headCommittedDate: '2026-11-23T02:16:00Z',
       unlabeledEvents: [
         { createdAt: '2026-11-23T02:05:00Z', label: 'status:needs-human' },
         { createdAt: '2026-11-23T02:12:00Z', label: 'status:needs-human' },
+        { createdAt: '2026-11-23T02:17:00Z', label: 'status:needs-human' },
       ],
     });
     const rereviewed = await reconcilePullRequestRemediation(
@@ -3710,7 +3762,7 @@ describe('automatic pull-request review & conflict remediation', () => {
     );
     expect(rereviewed).toMatchObject({
       action: 'rereviewed',
-      outcome: { kind: 'accepted', runId: `${REPO}#4031/r3` },
+      outcome: { kind: 'accepted', runId: `${REPO}#4031/r5` },
     });
   });
 
