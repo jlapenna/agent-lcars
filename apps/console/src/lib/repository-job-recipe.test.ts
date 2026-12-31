@@ -76,6 +76,17 @@ describe('multi-line recipe parameters', () => {
     ).toContain(`prompt: |\n  ${quoted} {{ steps | indent(2) }}\n`);
   });
 
+  it.each([
+    ['quoted strings', '{{' + '""'.repeat(20_000)],
+    ['openers', '{{ x '.repeat(20_000)],
+    ['comments', '{# x '.repeat(20_000)],
+    ['raw sections', '{% raw %} x '.repeat(10_000)],
+  ])('scans an unclosed region of repeated %s quickly', (_name, text) => {
+    const started = performance.now();
+    fileParameterRecipe(`${PARAMETER}prompt: |\n  ${text}\n`);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it('leaves filtered, undeclared and single-line references as written', () => {
     const prompt =
       'prompt: |\n  {{ steps | indent(4) }}\n  {{ other }}\ntitle: "{{ steps }}"\n';

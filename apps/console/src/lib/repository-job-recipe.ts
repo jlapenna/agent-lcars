@@ -39,20 +39,61 @@ function templateReferences(text: string): Set<string> {
   return names;
 }
 
-// Template regions in reading order, so a reference inside a raw section, a
-// comment or a quoted template string is consumed as part of that region. The
-// `name` group is set only for a bare `{{ name }}`.
 const TEMPLATE_STRING = String.raw`"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'`;
-const TEMPLATE_TOKEN = new RegExp(
-  [
-    String.raw`\{%[-+]?\s*raw\s*[-+]?%\}[\s\S]*?\{%[-+]?\s*endraw\s*[-+]?%\}`,
-    String.raw`\{#[\s\S]*?#\}`,
-    String.raw`\{\{(?<open>[-+]?)\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?<close>[-+]?)\}\}`,
-    String.raw`\{\{(?:${TEMPLATE_STRING}|(?!\}\})[\s\S])*\}\}`,
-    String.raw`\{%(?:${TEMPLATE_STRING}|(?!%\})[\s\S])*%\}`,
-  ].join('|'),
-  'gu',
-);
+const templateRegion = (open: string, close: string) =>
+  new RegExp(
+    String.raw`${open}(?:${TEMPLATE_STRING}|(?!${close})[^"'])*${close}`,
+    'uy',
+  );
+const EXPRESSION = templateRegion(String.raw`\{\{`, String.raw`\}\}`);
+const STATEMENT = templateRegion(String.raw`\{%`, String.raw`%\}`);
+const REGION_OPEN = /\{[{%#]/gu;
+const RAW = /^\{%[-+]?\s*raw\s*[-+]?%\}$/u;
+const END_RAW = /\{%[-+]?\s*endraw\s*[-+]?%\}/gu;
+const BARE_REFERENCE =
+  /^\{\{([-+]?)\s*([A-Za-z_][A-Za-z0-9_]*)\s*([-+]?)\}\}$/u;
+
+/** The end of the template region that opens at `start`, or -1 if none does. */
+function regionEnd(text: string, start: number): number {
+  if (text[start + 1] === '#') {
+    const close = text.indexOf('#}', start + 2);
+    return close < 0 ? -1 : close + 2;
+  }
+  const region = text[start + 1] === '{' ? EXPRESSION : STATEMENT;
+  region.lastIndex = start;
+  const token = region.exec(text)?.[0];
+  if (token === undefined) return -1;
+  if (!RAW.test(token)) return start + token.length;
+  END_RAW.lastIndex = start + token.length;
+  return END_RAW.test(text) ? END_RAW.lastIndex : -1;
+}
+
+/** Adds `indent` to each bare `{{ name }}`. A name inside a raw section, a
+ * comment or a template string belongs to that region and stays as written.
+ * An unclosed region makes the template invalid, so the scan stops there. */
+function indentReferences(
+  text: string,
+  keys: ReadonlySet<string>,
+  width: number,
+): string {
+  let output = '';
+  let position = 0;
+  for (;;) {
+    REGION_OPEN.lastIndex = position;
+    const start = REGION_OPEN.exec(text)?.index ?? -1;
+    const end = start < 0 ? -1 : regionEnd(text, start);
+    if (end < 0) return output + text.slice(position);
+    const token = text.slice(start, end);
+    const [, open, name, close] = BARE_REFERENCE.exec(token) ?? [];
+    output +=
+      text.slice(position, start) +
+      (name !== undefined && keys.has(name)
+        ? `{{${open} ${name} | indent(${width}) ${close}}}`
+        : token);
+    position = end;
+  }
+}
+
 const FIRST_LINE_INDENT = /^(?:[ \t]*\n)*( *)\S/u;
 
 /**
@@ -62,8 +103,8 @@ const FIRST_LINE_INDENT = /^(?:[ \t]*\n)*( *)\S/u;
  * the value's later lines to the block's own indentation keeps them inside
  * it, and YAML removes that indentation again, so the prompt still receives
  * the value unchanged. The worker writes every line break YAML knows as \n
- * (`goose-executor.mjs`), the only one `indent` handles. References that already use a filter are the recipe
- * author's own choice and stay as written.
+ * (`goose-executor.mjs`), the only one `indent` handles. References that
+ * already use a filter are the recipe author's own choice and stay as written.
  */
 function indentParameters(text: string, keys: ReadonlySet<string>): string {
   const document = parseDocument(text, { uniqueKeys: true });
@@ -85,16 +126,7 @@ function indentParameters(text: string, keys: ReadonlySet<string>): string {
       if (!written || !kept) return;
       // What YAML strips: also right for an explicit indicator (`|2`).
       const width = written[1].length - kept[1].length;
-      const indent = (value: string) =>
-        value.replace(TEMPLATE_TOKEN, (token, ...rest) => {
-          const { open, name, close } = rest.at(-1) as Record<
-            string,
-            string | undefined
-          >;
-          return name !== undefined && keys.has(name)
-            ? `{{${open} ${name} | indent(${width}) ${close}}}`
-            : token;
-        });
+      const indent = (value: string) => indentReferences(value, keys, width);
       edits.push({ start, end, text: indent(source) });
       node.value = indent(node.value);
     },
