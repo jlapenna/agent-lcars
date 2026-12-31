@@ -1762,6 +1762,17 @@ elif [ "$AGENT_EXIT" -eq 0 ]; then
   cat "$VERIFY_OUTPUT"
 fi
 
+# A requested draft can be published before a genuine blocker is found. Keep
+# its verified PR reference, but let this attempt's exact native PARK retain
+# the blocker and resume trigger instead of reporting a successful handoff.
+if [ "$ANCHOR_TYPE" = work ] && [ "$DRAFT_DELIVERABLE" = 1 ] &&
+  [ "$OUTCOME" = pull-request ] && [ "$OUTCOME_REFERENCE" != null ] &&
+  [ -f "${NATIVE_WORK_OUTCOME_FILE:-}" ] &&
+  printf '<!-- agent-result:v1:park:%s -->\n<!-- attempt-claim:%s -->\n' \
+    "$ATTEMPT_ID" "$ATTEMPT_ID" | cmp -s - "$NATIVE_WORK_OUTCOME_FILE"; then
+  OUTCOME=park
+fi
+
 # A verified deliverable takes precedence. Accept the private receipt only
 # on a normal exit and after a conclusive artifact lookup. The Console
 # independently verifies that this exact run admitted the child.

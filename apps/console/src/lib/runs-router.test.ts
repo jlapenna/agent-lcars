@@ -4666,60 +4666,125 @@ describe('complete', () => {
     },
   );
 
-  it('hands off a typed draft without prose PARK and accepts the same completion once', async () => {
-    const f = await claimedForCompletion('typed-draft', 'draft-pull-request');
-    const held = {
-      runId: f.runId,
-      repo: 'jlapenna/agent-lcars',
-      number: 4,
-      baseRef: 'main',
-      head: 'a'.repeat(40),
-      state: 'waiting' as const,
-      observedAt: NOW,
-      hold: { kind: 'draft' as const, releasePrincipal: 'user:jlapenna' },
-    };
-    const loadDraftDeliveryBinding = vi.fn(async () => held);
-    const loadReadyDeliveryBinding = vi.fn();
-    const ctx = {
-      ...f,
-      ...context,
-      bearerToken: f.token,
-      draftHandoffV1: true,
-      loadDraftDeliveryBinding,
-      loadReadyDeliveryBinding,
-    };
-    const brief = await call(ctx, 'GET', runPath(f.runId, '/brief'));
-    expect(brief.json).toMatchObject({
-      draftHandoff: { releasePrincipal: 'user:jlapenna' },
-    });
-    expect(
-      (await call(ctx, 'POST', runPath(f.runId, '/heartbeat'))).status,
-    ).toBe(200);
-    for (let i = 0; i < 1; i++) {
+  it.each(['pull-request', 'park'] as const)(
+    'preserves a typed draft %s and accepts the same completion once',
+    async (outcome) => {
+      const f = await claimedForCompletion('typed-draft', 'draft-pull-request');
+      const held = {
+        runId: f.runId,
+        repo: 'jlapenna/agent-lcars',
+        number: 4,
+        baseRef: 'main',
+        head: 'a'.repeat(40),
+        state: 'waiting' as const,
+        observedAt: NOW,
+        hold: { kind: 'draft' as const, releasePrincipal: 'user:jlapenna' },
+      };
+      const loadDraftDeliveryBinding = vi.fn(async () => held);
+      const loadReadyDeliveryBinding = vi.fn();
+      const message =
+        outcome === 'park'
+          ? 'PARK Need the requester credential. Resume when it is supplied.'
+          : 'Draft ready for its owner.';
+      const ctx = {
+        ...f,
+        ...context,
+        bearerToken: f.token,
+        draftHandoffV1: true,
+        loadDraftDeliveryBinding,
+        loadReadyDeliveryBinding,
+      };
+      const brief = await call(ctx, 'GET', runPath(f.runId, '/brief'));
+      expect(brief.json).toMatchObject({
+        draftHandoff: { releasePrincipal: 'user:jlapenna' },
+      });
       expect(
-        await call(ctx, 'POST', runPath(f.runId, '/complete'), {
-          outcome: 'pull-request',
-          outcomeReference: { kind: 'pull-request', number: 4 },
-          message: 'Draft ready for its owner.',
-        }),
-      ).toEqual({ status: 200, json: { runId: f.runId, state: 'finished' } });
-    }
-    expect(
-      (
-        await call(ctx, 'POST', runPath(f.runId, '/complete'), {
-          outcome: 'pull-request',
-          outcomeReference: { kind: 'pull-request', number: 4 },
-        })
-      ).status,
-    ).toBe(401);
+        (await call(ctx, 'POST', runPath(f.runId, '/heartbeat'))).status,
+      ).toBe(200);
+      for (let i = 0; i < 1; i++) {
+        expect(
+          await call(ctx, 'POST', runPath(f.runId, '/complete'), {
+            outcome,
+            outcomeReference: { kind: 'pull-request', number: 4 },
+            message,
+          }),
+        ).toEqual({ status: 200, json: { runId: f.runId, state: 'finished' } });
+      }
+      expect(
+        (
+          await call(ctx, 'POST', runPath(f.runId, '/complete'), {
+            outcome: 'pull-request',
+            outcomeReference: { kind: 'pull-request', number: 4 },
+          })
+        ).status,
+      ).toBe(401);
+      expect(loadDraftDeliveryBinding).toHaveBeenCalledOnce();
+      expect(loadReadyDeliveryBinding).not.toHaveBeenCalled();
+      const task = (await f.store.readTask({ workId: wid('typed-draft') }))!
+        .task;
+      const run = (await f.store.readRun(f.runId))!;
+      expect(task.delivery).toEqual(held);
+      expect(task.activeRunId).toBeUndefined();
+      expect(run.result).toMatchObject({
+        ok: true,
+        summary: outcome,
+        ref: 'https://github.com/jlapenna/agent-lcars/pull/4',
+        message,
+      });
+      expect(deriveItemState(task, [run])).toBe('parked');
+      const records = await f.store.readLifecycleMetricRecords({
+        since: NOW,
+        until: NOW,
+      });
+      expect(records.recentRuns).toHaveLength(1);
+      expect(
+        records.outstandingOutbox.some(
+          (entry) => entry.kind === 'monitor-delivery',
+        ),
+      ).toBe(false);
+      const resumed = await f.orchestrator.request({
+        taskId: run.task,
+        requestId: 'credential-supplied',
+        pipeline: 'claude',
+        params: {
+          mode: 'reply',
+          reply: 'The credential is now available.',
+          replyPrincipal: 'user:jlapenna',
+        },
+      });
+      expect(isRefusal(resumed)).toBe(false);
+      expect((await f.store.readTask(run.task))!.task.delivery).toEqual(held);
+      expect((await f.store.readRun(f.runId))!.result).toEqual(run.result);
+    },
+  );
+  it('does not let a typed-draft PARK bypass the verified binding', async () => {
+    const f = await claimedForCompletion(
+      'draft-park-unbound',
+      'draft-pull-request',
+    );
+    const loadDraftDeliveryBinding = vi.fn(async () => {
+      throw new Error('PR does not carry this attempt');
+    });
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const result = await call(
+      { ...f, ...context, bearerToken: f.token, loadDraftDeliveryBinding },
+      'POST',
+      runPath(f.runId, '/complete'),
+      {
+        outcome: 'park',
+        outcomeReference: { kind: 'pull-request', number: 4 },
+        message: 'PARK Need a requester credential.',
+      },
+    );
+    warn.mockRestore();
+    expect(result.status).toBe(409);
     expect(loadDraftDeliveryBinding).toHaveBeenCalledOnce();
-    expect(loadReadyDeliveryBinding).not.toHaveBeenCalled();
-    const task = (await f.store.readTask({ workId: wid('typed-draft') }))!.task;
     const run = (await f.store.readRun(f.runId))!;
-    expect(task.delivery).toEqual(held);
-    expect(task.activeRunId).toBeUndefined();
-    expect(deriveItemState(task, [run])).toBe('parked');
+    expect(run.state).toBe('running');
+    expect(run.result).toBeUndefined();
+    expect((await f.store.readTask(run.task))!.task.delivery).toBeUndefined();
   });
+
   it.each(['waiting', 'complete', 'withdrawn'] as const)(
     'uses ordinary reply delivery after a draft is released (%s)',
     async (state) => {

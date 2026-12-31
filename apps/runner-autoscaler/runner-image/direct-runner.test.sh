@@ -617,7 +617,8 @@ if [[ "$*" == *"--slurp"* ]]; then
       [ -f "${OPENCODE_RUN_COUNT_FILE:-/nonexistent}" ] && [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -ge "$FAKE_GH_MATCH_AFTER_OPENCODE_RUNS" ] || match=0
     elif [ "${FAKE_GH_NO_MATCH:-}" = 1 ]; then match=0; fi
     if [ "$match" = 1 ]; then
-      jq -cn --arg marker "<!-- attempt-claim:${ATTEMPT_ID} -->" '[[{number:12,user:{type:"Bot"},body:$marker}]]'
+      jq -cn --arg marker "<!-- attempt-claim:${ATTEMPT_ID} -->" --argjson draft "${FAKE_GH_DRAFT:-false}" --argjson multiple "${FAKE_GH_MULTIPLE_MATCHES:-false}" \
+        '[[{number:12,draft:$draft,user:{type:"Bot"},body:$marker}] | if $multiple then . + [.[0] + {number:13}] else . end]'
     else echo '[[]]'; fi
   elif [[ "$*" == *"issues/42/comments"* ]]; then
     if [ "${FAKE_GH_MARKER_COMMENT:-}" = 1 ]; then
@@ -2462,6 +2463,37 @@ for bad_import in empty mismatch; do
     fail "OpenCode launched after $bad_import receipt"
   fi
 done
+
+# A genuine native PARK must survive publication of a requested draft. A
+# foreign marker, prose-only PARK or no-op must not change a published PR.
+export FAKE_BRIEF_NO_RESUME=1 FAKE_GH_DRAFT=true
+export FAKE_SPEC_EXTRA=',"deliverable":"draft-pull-request"'
+export FAKE_CODEX_LAST_MESSAGE='PARK Need the requester credential. Resume when it is supplied.'
+for record in park no-op foreign prose released ambiguous; do
+  unset FAKE_GH_MULTIPLE_MATCHES
+  export FAKE_BRIEF_EXTRA='"draftHandoff":{"releasePrincipal":"user:operator"},'
+  case "$record" in
+    park|released) export FAKE_NATIVE_OUTCOME=park ;;
+    foreign) export FAKE_NATIVE_OUTCOME=park:foreign ;;
+    no-op) export FAKE_NATIVE_OUTCOME=no-op ;;
+    prose) unset FAKE_NATIVE_OUTCOME ;;
+    ambiguous) export FAKE_NATIVE_OUTCOME=park FAKE_GH_MULTIPLE_MATCHES=true ;;
+  esac
+  if [ "$record" = released ]; then unset FAKE_BRIEF_EXTRA; fi
+  run_scenario "codex-draft-native-$record" codex
+  [ "$rc" -eq 0 ] || fail "draft $record: completion failed"
+  expected=pull-request
+  [ "$record" != park ] || expected=park
+  reference='{"kind":"pull-request","number":12}'
+  [ "$record" != ambiguous ] || reference=null
+  jq -e --arg outcome "$expected" --arg message "$FAKE_CODEX_LAST_MESSAGE" --argjson reference "$reference" '
+    .outcome == $outcome and .outcomeReference == $reference
+      and .message == $message
+  ' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "draft $record: lost its outcome, verified PR or blocker ($(cat "$COMPLETE_LOG"))"
+  [ "$(grep -c '"outcome":' "$COMPLETE_LOG")" -eq 1 ] || fail "draft $record: duplicate completion"
+  echo "scenario codex-draft-native-$record: OK"
+done
+unset FAKE_BRIEF_NO_RESUME FAKE_BRIEF_EXTRA FAKE_GH_DRAFT FAKE_SPEC_EXTRA FAKE_CODEX_LAST_MESSAGE FAKE_NATIVE_OUTCOME FAKE_GH_MULTIPLE_MATCHES
 
 # Native Work outcomes have no GitHub issue thread.  The direct runner must
 # export the exact attempt and the common private outcome-file path to every
