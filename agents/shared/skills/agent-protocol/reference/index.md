@@ -87,6 +87,15 @@ gh api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/$job_id/logs"
   maintainer-reserved operation. A 403 from `gh run rerun` is a credential
   blocker: park and name the job and the error, except in review mode as
   described below.
+- **Queued self-hosted CI and runner outages:** Queued or pending self-hosted
+  Actions runs (including repo-wide queue stalls with zero in-progress jobs,
+  or an HTTP 403 from `/actions/runners`, which requires `administration: read`
+  that worker tokens never hold) wait in GitHub's queue across runner outages
+  and execute automatically once runners recover. Never park or add
+  `status:needs-human` or `status:blocked` for runner capacity, runner
+  disconnects, or queued checks: those hold labels trigger
+  `agent-automerge.yml` to disarm auto-merge and halt automatic conflict and CI
+  remediation.
 - **Review dispatches:** The dedicated reviewer App has Actions read access.
   With that identity, leave infrastructure reruns to an authorized workflow
   or actor. If a review run cannot rerun an infrastructure-failed check

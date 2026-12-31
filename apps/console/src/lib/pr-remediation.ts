@@ -308,6 +308,21 @@ const pullRequestSnapshotSchema = z.object({
         .nullable(),
     ),
   }),
+  unlabeledEvents: z
+    .object({
+      nodes: z.array(
+        z
+          .object({
+            __typename: z.string().optional(),
+            createdAt: z.string().optional(),
+            label: z.object({ name: z.string() }).loose().nullable().optional(),
+          })
+          .loose()
+          .nullable(),
+      ),
+    })
+    .nullable()
+    .optional(),
 });
 
 type PullRequestSnapshot = z.infer<typeof pullRequestSnapshotSchema>;
@@ -613,6 +628,15 @@ const PR_SNAPSHOT_QUERY = `
             isResolved
             comments(first: 1) {
               nodes { authorAssociation author { __typename login } }
+            }
+          }
+        }
+        unlabeledEvents: timelineItems(last: 20, itemTypes: [UNLABELED_EVENT]) {
+          nodes {
+            __typename
+            ... on UnlabeledEvent {
+              createdAt
+              label { name }
             }
           }
         }
@@ -1117,6 +1141,117 @@ function isSuccessfulPrRemediation(run: Run | undefined): boolean {
   );
 }
 
+function parkRunSettledSecondMs(run: Run): number {
+  const finishedEvent = [...run.events]
+    .reverse()
+    .find((event) => event.to === 'finished');
+  const settledMs = Date.parse(finishedEvent?.at ?? run.updatedAt);
+  // GitHub GraphQL `UnlabeledEvent.createdAt` has whole-second precision while
+  // LCARS run timestamps include milliseconds; compare at whole-second floor so
+  // a hand-back within the settlement second is recognized.
+  return Number.isFinite(settledMs)
+    ? Math.floor(settledMs / 1000) * 1000
+    : Number.NaN;
+}
+
+/** Earliest `status:needs-human` `UnlabeledEvent.createdAt` recorded at or
+ * after `settledSecondMs` while the label is currently absent. Selecting the
+ * earliest matching event makes concurrent webhook deliveries for the same
+ * hand-back derive the same deterministic request key. */
+function releasingNeedsHumanUnlabeledAt(
+  settledSecondMs: number,
+  snapshot: PullRequestSnapshot,
+): string | undefined {
+  if (!Number.isFinite(settledSecondMs)) return undefined;
+  if (
+    snapshot.labels.nodes.some((node) => node?.name === 'status:needs-human')
+  ) {
+    return undefined;
+  }
+  let earliestAt: string | undefined;
+  let earliestMs = Number.POSITIVE_INFINITY;
+  for (const event of snapshot.unlabeledEvents?.nodes ?? []) {
+    if (event?.label?.name !== 'status:needs-human' || !event.createdAt) {
+      continue;
+    }
+    const unlabeledMs = Date.parse(event.createdAt);
+    if (
+      Number.isFinite(unlabeledMs) &&
+      unlabeledMs >= settledSecondMs &&
+      unlabeledMs < earliestMs
+    ) {
+      earliestMs = unlabeledMs;
+      earliestAt = event.createdAt;
+    }
+  }
+  return earliestAt;
+}
+
+/** True when the newest non-review run settled as an explicit agent `park`
+ * whose `status:needs-human` hold has not been cleared since settlement.
+ * Before the outcome outbox applies the label (or if best-effort labeling
+ * failed), the run outcome itself still holds remediation; once the label is
+ * absent and GitHub records an `UnlabeledEvent` for `status:needs-human` at
+ * or after settlement (for example via Inbox Resolve or removing the label on
+ * GitHub), the hold is released so conflict repair and review recovery resume. */
+function hasUnresolvedParkRun(
+  runs: readonly Run[],
+  snapshot: PullRequestSnapshot,
+): boolean {
+  const newest = newestNonReviewRun(runs);
+  if (newest?.result?.summary !== 'park') return false;
+  return (
+    releasingNeedsHumanUnlabeledAt(parkRunSettledSecondMs(newest), snapshot) ===
+    undefined
+  );
+}
+
+/** Derives the idempotency request key for an automatic remediation or
+ * dependency-qualification round. When a prior round for `baseRequestId`
+ * settled as `park` and was later released by clearing `status:needs-human`
+ * without changing the head or blockers, appends a deterministic `:unpark:`
+ * suffix bound to that parked run and releasing event so the orchestrator
+ * admits a fresh round instead of deduplicating to the parked run. */
+function withParkReleaseKey(
+  baseRequestId: string,
+  runs: readonly Run[],
+  snapshot: PullRequestSnapshot,
+): string {
+  let latestForKey: Run | undefined;
+  for (const candidate of runs) {
+    const originId = lineageOrigin(candidate, runs).requestId;
+    if (
+      originId !== baseRequestId &&
+      !originId.startsWith(`${baseRequestId}:unpark:`)
+    ) {
+      continue;
+    }
+    if (
+      latestForKey === undefined ||
+      (parseRunGeneration(candidate.runId) ?? 0) >
+        (parseRunGeneration(latestForKey.runId) ?? 0)
+    ) {
+      latestForKey = candidate;
+    }
+  }
+  if (latestForKey === undefined) return baseRequestId;
+  const newest = newestNonReviewRun(runs);
+  if (newest?.result?.summary === 'park') {
+    const releaseAt = releasingNeedsHumanUnlabeledAt(
+      parkRunSettledSecondMs(newest),
+      snapshot,
+    );
+    if (releaseAt !== undefined) {
+      const releaseHash = sha256Hex(`${newest.runId}:${releaseAt}`).slice(
+        0,
+        12,
+      );
+      return `${baseRequestId}:unpark:${releaseHash}`;
+    }
+  }
+  return lineageOrigin(latestForKey, runs).requestId;
+}
+
 /** True when the newest non-review run is an automatic remediation round for
  * this exact head that finished `no-op`: the agent judged no change warranted
  * (for example, the PR is superseded) while the PR stays blocked. Dedupe would
@@ -1311,13 +1446,17 @@ async function qualifyDependencyUpdate(
     }
     return { action: 'ignored', reason: 'unverified-dependency-head' };
   }
-  if (newestNonReviewRun(runs)?.result?.summary === 'park') {
+  if (hasUnresolvedParkRun(runs, snapshot)) {
     return { action: 'ignored', reason: 'parked' };
   }
   const rounds = new Set(
     runs.filter(isDependencyQualificationRun).map((run) => run.requestId),
   );
-  const requestId = `${DEPENDENCY_QUALIFICATION_REQUEST_PREFIX}${anchor.issue}:${snapshot.headRefOid.slice(0, 12)}`;
+  const requestId = withParkReleaseKey(
+    `${DEPENDENCY_QUALIFICATION_REQUEST_PREFIX}${anchor.issue}:${snapshot.headRefOid.slice(0, 12)}`,
+    runs,
+    snapshot,
+  );
   if (!rounds.has(requestId) && rounds.size >= MAX_AUTO_PR_REMEDIATION_ROUNDS) {
     logger.warn(
       'agent-lcars: reached %s dependency qualification rounds on %s#%s; stopping automatic dispatch',
@@ -1909,7 +2048,7 @@ async function approveWhilePaused(
     if (
       deliveries.some(({ task }) => task.activeRunId) ||
       (await linkedIssueRunIsLive(deps, anchor, pr)) ||
-      newestNonReviewRun(runs)?.result?.summary === 'park' ||
+      hasUnresolvedParkRun(runs, pr) ||
       runs.some(
         (run) =>
           isLive(run.state) &&
@@ -2322,7 +2461,7 @@ async function reconcilePullRequestRemediationOnce(
   ) {
     return { action: 'ignored', reason: 'parked-or-excluded-label' };
   }
-  if (newestNonReviewRun(runs)?.result?.summary === 'park') {
+  if (hasUnresolvedParkRun(runs, snapshot)) {
     return { action: 'ignored', reason: 'parked' };
   }
 
@@ -2479,7 +2618,11 @@ async function reconcilePullRequestRemediationOnce(
         ...(failingChecks.length > 0 ? { checks: failingChecks } : {}),
       }),
     ).slice(0, 16);
-    const requestId = `${PR_REMEDIATION_REQUEST_PREFIX}${anchor.issue}:${snapshot.headRefOid.slice(0, 12)}:${digest}`;
+    const requestId = withParkReleaseKey(
+      `${PR_REMEDIATION_REQUEST_PREFIX}${anchor.issue}:${snapshot.headRefOid.slice(0, 12)}:${digest}`,
+      runs,
+      snapshot,
+    );
     const context = buildRemediationContext({
       repo: anchor.repo,
       number: anchor.issue,
