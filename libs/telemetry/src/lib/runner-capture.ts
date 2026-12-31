@@ -42,6 +42,7 @@ export const RUNNER_CAPTURE_AGENTS: readonly SessionAgent[] = [
   'opencode',
   'antigravity',
   'pi',
+  'goose',
 ];
 
 /**
@@ -68,7 +69,18 @@ export function runnerWatchRoots(config: {
   opencodeExportsDir: string;
   piAgentDir?: string;
   antigravityBrainDir?: string;
+  gooseTranscriptsDir?: string;
 }): WatchRootConfig[] {
+  // A recipe can start other harnesses (skill evals start hundreds of short
+  // ones); those are the recipe's working data, not the run's sessions.
+  if (config.gooseTranscriptsDir)
+    return [
+      {
+        path: config.gooseTranscriptsDir,
+        adapter: 'goose',
+        projectDirAllowlist: ['sessions'],
+      },
+    ];
   return [
     {
       path: config.claudeProjectsDir,

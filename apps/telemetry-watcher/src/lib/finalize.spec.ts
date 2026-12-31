@@ -163,6 +163,60 @@ describe('finalizeSidecar', () => {
       fs.rmSync(piAgentDir, { recursive: true, force: true });
     }
   });
+  it('archives only the exported sessions of a Goose job, without its secrets', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goose-finalize-'));
+    try {
+      const { store, upserts } = createFakeStore();
+      const { uploadTranscript, uploads } = createFakeUploader();
+      const captureOpenCodeExports = vi.fn();
+      fs.mkdirSync(path.join(dir, 'sessions'));
+      fs.writeFileSync(
+        path.join(dir, 'sessions/session-1.jsonl'),
+        fs
+          .readFileSync(
+            path.join(
+              __dirname,
+              '../../../../libs/telemetry/src/lib/fixtures/timeline-goose.jsonl',
+            ),
+            'utf8',
+          )
+          .replace('"contents"', '"contents job-secret-value"'),
+      );
+      // Another harness the recipe started.
+      fs.mkdirSync(path.join(dir, 'claude/project'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'claude/project/other.jsonl'),
+        '{"sessionId":"other"}',
+      );
+      await finalizeSidecar({
+        config: baseConfig({
+          gooseTranscriptsDir: dir,
+          claudeProjectsDir: path.join(dir, 'claude'),
+          runId: '42',
+          archiveBucket: 'bucket',
+        }),
+        store,
+        uploadTranscript,
+        captureOpenCodeExports,
+        secrets: ['job-secret-value'],
+        resolveGitBranch: async () => undefined,
+        resolveGitRepo: async () => undefined,
+      });
+      expect(captureOpenCodeExports).not.toHaveBeenCalled();
+      expect(uploads.map((u) => u.object)).toEqual([
+        'runs/42/goose/session-1.jsonl',
+      ]);
+      expect(String(uploads[0]?.contents)).toContain('contents [REDACTED]');
+      expect(upserts[0]).toMatchObject({
+        agent: 'goose',
+        renderable: true,
+        liveness: 'ended',
+        transcriptGcsUri: 'gs://bucket/runs/42/goose/session-1.jsonl',
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('ships a doc with liveness ended, regardless of process/heartbeat state', async () => {
     const { store, upserts } = createFakeStore();
     const { uploadTranscript } = createFakeUploader();

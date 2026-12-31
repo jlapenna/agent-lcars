@@ -192,7 +192,10 @@ export async function finalizeSidecar(
   // never needs its own try/catch.
   const readTitleOverlay =
     options.readSessionTitleOverlay ?? defaultReadSessionTitleOverlay;
-  if (!options.discover || options.captureOpenCodeExports) {
+  if (
+    !config.gooseTranscriptsDir &&
+    (!options.discover || options.captureOpenCodeExports)
+  ) {
     const captureOpenCodeExports =
       options.captureOpenCodeExports ?? defaultCaptureOpenCodeExports;
     try {
@@ -224,6 +227,7 @@ export async function finalizeSidecar(
       codexSessionsDir: config.codexSessionsDir,
       opencodeExportsDir: config.opencodeExportsDir,
       piAgentDir: config.piAgentDir,
+      gooseTranscriptsDir: config.gooseTranscriptsDir,
       ...(config.antigravityBrainDir && {
         antigravityBrainDir: config.antigravityBrainDir,
       }),

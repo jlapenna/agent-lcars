@@ -210,6 +210,7 @@ const AGENT_LABELS: Record<SessionAgent, string> = {
   opencode: 'opencode',
   pi: 'pi',
   openclaw: 'openclaw',
+  goose: 'goose',
 };
 
 const AGENT_COLORS: Record<SessionAgent, string> = {
@@ -220,6 +221,7 @@ const AGENT_COLORS: Record<SessionAgent, string> = {
   opencode: 'var(--lcars-periwinkle)',
   pi: 'teal',
   openclaw: 'red',
+  goose: 'orange',
 };
 
 /**

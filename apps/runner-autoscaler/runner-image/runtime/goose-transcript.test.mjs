@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+
+import {
+  archiveGooseTranscripts,
+  writeGooseTranscripts,
+} from './goose-transcript.mjs';
+
+const RUN_ID = 'work:01ABC/r1';
+const MAIN = 'goose-work-01ABC-r1-20261231_1';
+const startedAt = new Date('2026-12-31T00:00:00Z');
+
+/** A store with a main session and its subagent, and a `goose` that exports. */
+async function fixture(t, sessions = ['20261231_1', '20261231_2']) {
+  const root = await mkdtemp(join(tmpdir(), 'goose-transcript-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  if (sessions.length) {
+    await mkdir(join(root, 'data/sessions'), { recursive: true });
+    const database = new DatabaseSync(join(root, 'data/sessions/sessions.db'));
+    database.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, created_at)');
+    for (const id of sessions)
+      database.prepare('INSERT INTO sessions VALUES (?, 1)').run(id);
+    database.close();
+  }
+  const executable = join(root, 'goose');
+  await writeFile(
+    executable,
+    `#!${process.execPath}
+const id = process.argv[process.argv.indexOf('--session-id') + 1];
+if (id === 'broken') process.exit(1);
+console.log(JSON.stringify({
+  id, name: 'demo', working_dir: '/w', created_at: '2026-12-31T00:00:01Z',
+  parent_session_id: id === '20261231_1' ? null : '20261231_1',
+  conversation: [{ role: 'user', created: 1798675202, content: [{ type: 'text', text: 'secret-value' }] }],
+}));
+`,
+    { mode: 0o700 },
+  );
+  return {
+    root,
+    options: {
+      runId: RUN_ID,
+      environment: { PATH: process.env.PATH, GOOSE_PATH_ROOT: root },
+      workingDirectory: root,
+      startedAt,
+      executable,
+    },
+  };
+}
+async function transcripts(directory) {
+  const names = (await readdir(join(directory, 'sessions'))).sort();
+  return Object.fromEntries(
+    await Promise.all(
+      names.map(async (name) => [
+        name.replace('.jsonl', ''),
+        (await readFile(join(directory, 'sessions', name), 'utf8'))
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line)),
+      ]),
+    ),
+  );
+}
+
+test('exports the main session, its subagent and the failure', async (t) => {
+  const { root, options } = await fixture(t);
+  await writeGooseTranscripts({
+    ...options,
+    directory: root,
+    failure: { message: 'Goose exited 1', stderr: 'Error: boom' },
+  });
+  const files = await transcripts(root);
+  const child = 'goose-work-01ABC-r1-20261231_2';
+  assert.deepEqual(Object.keys(files), [MAIN, child]);
+  assert.deepEqual(
+    files[MAIN].map((line) => line.type),
+    ['goose_session', 'message', 'failure'],
+  );
+  assert.equal(files[MAIN][0].session.conversation, undefined);
+  assert.equal(files[MAIN][1].timestamp, '2026-12-31T00:00:02.000Z');
+  assert.equal(files[MAIN][2].stderr, 'Error: boom');
+  assert.equal(files[child][0].parentSessionId, MAIN);
+  assert.equal(files[child].length, 2);
+});
+
+test('keeps the reason when Goose refuses the recipe before any session', async (t) => {
+  const { root, options } = await fixture(t, []);
+  await writeGooseTranscripts({
+    ...options,
+    directory: root,
+    failure: { message: 'Goose exited 1', stderr: 'Error: Invalid recipe' },
+  });
+  const [lines] = Object.values(await transcripts(root));
+  assert.equal(lines[0].timestamp, startedAt.toISOString());
+  assert.equal(lines[1].stderr, 'Error: Invalid recipe');
+});
+
+test('one unreadable session does not lose the others', async (t) => {
+  const { root, options } = await fixture(t, ['broken', '20261231_1']);
+  await writeGooseTranscripts({ ...options, directory: root });
+  assert.deepEqual(Object.keys(await transcripts(root)), [MAIN]);
+});
+
+test('hands the transcripts and every secret file to finalize, then removes them', async (t) => {
+  const { root, options } = await fixture(t);
+  const lifecycle = join(root, 'lifecycle');
+  await writeFile(
+    lifecycle,
+    `#!/bin/sh
+{ echo "$1 $RUN_ID"; echo "$LCARS_REDACT_SECRET_FILES"; ls "$GOOSE_TRANSCRIPTS_DIR/sessions"; echo "$GOOSE_TRANSCRIPTS_DIR"; } > "${root}/seen"
+`,
+    { mode: 0o700 },
+  );
+  await archiveGooseTranscripts({
+    ...options,
+    lifecycle,
+    secretFiles: ['/dev/shm/a', '/dev/shm/b'],
+  });
+  const seen = (await readFile(join(root, 'seen'), 'utf8')).trim().split('\n');
+  assert.equal(seen[0], `finalize ${RUN_ID}`);
+  assert.ok(seen.includes('/dev/shm/a') && seen.includes('/dev/shm/b'));
+  assert.ok(seen.includes(`${MAIN}.jsonl`));
+  await assert.rejects(readdir(seen.at(-1)), { code: 'ENOENT' });
+});
+
+test('a failed archive never fails the job', async (t) => {
+  const { options } = await fixture(t);
+  await archiveGooseTranscripts({ ...options, lifecycle: '/nonexistent' });
+});

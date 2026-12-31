@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,6 +19,7 @@ import {
   settleGooseFailure,
   subprocess,
 } from './goose-executor.mjs';
+import { archiveGooseTranscripts } from './goose-transcript.mjs';
 import { applyJobSecrets } from './job-secret-environment.mjs';
 
 // Invoked by direct-runner after activation, heartbeat and shared checkout/tool bootstrap.
@@ -66,6 +74,10 @@ let timedOut = false;
 let codexAuth;
 let claudeAuth;
 let agyAuth;
+let failure;
+let archive = async () => {
+  /* Goose has not started: there is nothing to archive. */
+};
 try {
   brief = await call('recipe');
   await cgroupAllocation(brief.definition.job.execution.resources);
@@ -92,10 +104,13 @@ try {
   });
   if (brief.profile?.credentialSet) {
     secretHome = await mkdtemp(join('/dev/shm', 'lcars-job-secrets-'));
-    await applyJobSecrets(
-      await call('job-secrets'),
-      environment,
-      join(secretHome, 'files'),
+    const delivery = await call('job-secrets');
+    await applyJobSecrets(delivery, environment, join(secretHome, 'files'));
+    // Named to the transcript's redaction, never to the recipe.
+    await writeFile(
+      join(secretHome, 'redact-env.json'),
+      JSON.stringify(delivery.environment),
+      { mode: 0o600, flag: 'wx' },
     );
   }
   timeout = setTimeout(
@@ -155,6 +170,30 @@ try {
     onProviderStarted: () =>
       call('heartbeat', { providerProcessStarted: true }),
   });
+  const startedAt = new Date();
+  let archived = false;
+  archive = async (failure) => {
+    if (archived) return;
+    archived = true;
+    const files = secretHome
+      ? await readdir(join(secretHome, 'files')).catch(() => [])
+      : [];
+    await archiveGooseTranscripts({
+      runId: required('LCARS_RUN_ID'),
+      lifecycle: required('SIDECAR_LIFECYCLE'),
+      environment,
+      workingDirectory,
+      startedAt,
+      failure,
+      secretFiles: [
+        ...(secretHome ? [join(secretHome, 'redact-env.json')] : []),
+        ...files.map((file) => join(secretHome, 'files', file)),
+        ...(environment.CODEX_HOME
+          ? [join(environment.CODEX_HOME, 'auth.json')]
+          : []),
+      ],
+    });
+  };
   let result;
   try {
     result = await execute({
@@ -171,8 +210,11 @@ try {
   }
   runSignal.throwIfAborted();
   if (codexAuth) await codexAuth.persist();
+  // Before every settlement, because the Pod may be deleted right after it.
+  await archive();
   await call('recipe', { result });
 } catch (error) {
+  failure = error;
   const aborted = externalController.signal.aborted;
   clearTimeout(timeout);
   const { settled } = await settleGooseFailure(error, {
@@ -180,7 +222,11 @@ try {
     timedOut,
     timeoutMinutes: brief?.definition?.job?.execution?.timeout,
     codexAuth,
-    complete: (payload) => call('complete', payload),
+    complete: async (payload) => {
+      // The settled reason: a timeout reaches here as a cancellation.
+      await archive({ message: payload.message, stderr: error?.stderr });
+      return call('complete', payload);
+    },
   });
   if (!settled) process.exitCode = 1;
 } finally {
@@ -193,10 +239,11 @@ try {
     } catch {
       console.error('Codex credential persistence failed after recipe failure');
       process.exitCode = 1;
-    } finally {
-      await codexAuth.close();
     }
   }
+  // A canceled or unsettled run, once its login is safe.
+  if (failure) await archive(failure);
+  await codexAuth?.close();
   if (home) await rm(home, { recursive: true, force: true });
   if (secretHome) await rm(secretHome, { recursive: true, force: true });
 }

@@ -1,6 +1,7 @@
 import { antigravityAdapter } from './antigravity-transcript-adapter';
 import { watchClaudeTurnFailure } from './claude-turn-failure';
 import { codexAdapter } from './codex-transcript-adapter';
+import { gooseAdapter } from './goose-transcript-adapter';
 import { openclawAdapter } from './openclaw-transcript-adapter';
 import { opencodeAdapter } from './opencode-transcript-adapter';
 import { piAdapter } from './pi-transcript-adapter';
@@ -74,8 +75,10 @@ export const claudeCodeAdapter = transcriptAdapter({
 /** Every registered adapter, in priority order (earliest match wins in
  * {@link adapterFor}). */
 export const TRANSCRIPT_ADAPTERS: TranscriptAdapter[] = [
-  // First: its leading record has the `sessionId` that Claude Code's lines do.
+  // First: their leading records have the `sessionId` that Claude Code's lines
+  // do.
   openclawAdapter,
+  gooseAdapter,
   claudeCodeAdapter,
   codexAdapter,
   opencodeAdapter,

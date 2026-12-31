@@ -429,14 +429,16 @@ export async function subprocess(
     child.on('exit', () => kill('SIGKILL'));
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();
+    // The tail of stderr goes only into the private transcript.
+    const fail = (error) => reject(Object.assign(error, { stderr }));
     child.on('close', async (code, exitSignal) => {
       await spawnAcknowledged;
       signal.removeEventListener('abort', stop);
       clearTimeout(killTimer);
       // Also terminate any descendants retaining a detached process group.
       kill('SIGKILL');
-      if (failure) reject(failure);
-      else if (signal.aborted) reject(new Error(`${label} cancelled`));
+      if (failure) fail(failure);
+      else if (signal.aborted) fail(new Error(`${label} cancelled`));
       else if (code !== 0) {
         // Keep resource, enforcement and provider-transport causes without
         // leaking provider output, tool responses or credentials into shared
@@ -445,13 +447,13 @@ export async function subprocess(
           stderr.match(
             /No space left on device|Cannot allocate memory|Operation not permitted|Permission denied|Read-only file system|No such file or directory|out of memory|Network error|Could not connect|Request timed out|Rate limit exceeded|ResourceExhausted|RESOURCE_EXHAUSTED|insufficient_quota|exceeded your current quota|usage_limit_reached|service_spend_limit_reached|org_spend_cap_reached|Credit balance is too low|monthly spend limit|model is at capacity|Server error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection error|APIConnectionError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/giu,
           ) ?? [];
-        reject(
+        fail(
           new Error(
             `${label} exited ${code ?? exitSignal}${causes.length ? `: ${[...new Set(causes)].join('; ')}` : ''}`,
           ),
         );
       } else if (onSpawn && !providerStarted)
-        reject(new Error('Provider spawn was not acknowledged'));
+        fail(new Error('Provider spawn was not acknowledged'));
       else resolve(Buffer.concat(stdout).toString('utf8'));
     });
   });

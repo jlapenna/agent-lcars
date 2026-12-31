@@ -235,7 +235,10 @@ function pipelineKey(doc: SessionDoc, grouping: SpendPipelineGrouping): string {
     ? 'claude'
     : doc.agent === 'antigravity'
       ? 'agy'
-      : doc.agent === 'codex' || doc.agent === 'opencode' || doc.agent === 'pi'
+      : doc.agent === 'codex' ||
+          doc.agent === 'opencode' ||
+          doc.agent === 'pi' ||
+          doc.agent === 'goose'
         ? doc.agent
         : grouping === 'lifecycle'
           ? 'unknown'

@@ -20,6 +20,7 @@ const clips = {
   antigravity: ['timeline-antigravity.jsonl', 'view_file'],
   opencode: ['timeline-opencode.json', 'read'],
   openclaw: ['timeline-openclaw.jsonl', 'read'],
+  goose: ['timeline-goose.jsonl', 'read'],
 } as const;
 
 function fixture(name: string) {
