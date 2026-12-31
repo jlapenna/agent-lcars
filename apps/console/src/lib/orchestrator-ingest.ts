@@ -296,6 +296,7 @@ function buildReviewRequestDecision(input: {
   headSha?: string;
   requestedPipeline?: Pipeline;
   labelRouting?: GithubLabelRouting;
+  automaticCurrentHead?: boolean;
 }): IngestResult {
   const authorPipeline = detectPullRequestAuthorPipeline({
     labels: input.labels,
@@ -336,6 +337,9 @@ function buildReviewRequestDecision(input: {
     selection.pipeline,
     {
       mode: 'review',
+      ...(input.automaticCurrentHead
+        ? { reviewIntent: 'automatic-current-head' }
+        : {}),
       ...crossRepoParams(input.labels),
       ...(input.headSha === undefined ? {} : { reviewHead: input.headSha }),
     },
@@ -481,6 +485,7 @@ function interpretPullRequestEvent(
     }
     const head = pullRequest.head?.sha;
     return buildReviewRequestDecision({
+      automaticCurrentHead: true,
       repo: repository.full_name,
       issue: pullRequest.number,
       deliveryId,

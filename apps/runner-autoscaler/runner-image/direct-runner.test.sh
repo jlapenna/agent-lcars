@@ -186,6 +186,9 @@ unset HINDSIGHT_API_TOKEN HINDSIGHT_DISABLED HINDSIGHT_CONFIG HINDSIGHT_BANK_ID
 # settings.json that way).
 unset CLAUDE_CONFIG_DIR CODEX_HOME ANTIGRAVITY_CONFIG_DIR OPENCODE_CONFIG \
   OPENCODE_CONFIG_DIR OPENCODE_BASE_CONFIG_DIR OPENCODE_CONFIG_CONTENT XDG_CONFIG_HOME
+# A workstation's noninteractive startup file can prepend real provider
+# binaries after the fixture installs PATH. Never source it in fake children.
+unset BASH_ENV ENV
 # Processes a scenario started that are still running. Every one inherited a
 # path under $tmp; the scan itself must not.
 leftover_processes() {
@@ -523,7 +526,8 @@ JSON
       printf '%s\n%s' "${FAKE_STARTUP_BODY-$startup_body}" "${FAKE_STARTUP_STATUS:-200}"
     else
       [ "${FAKE_HEARTBEAT_FAIL:-}" != 1 ] || exit 22
-      if [ "${FAKE_HEARTBEAT_REVIEW_SUPERSEDED:-}" = 1 ]; then
+      if [ "${FAKE_HEARTBEAT_REVIEW_SUPERSEDED:-}" = 1 ] &&
+        { [ "${FAKE_SUPERSEDED_AFTER_START:-}" != 1 ] || [ -s "$WORKER_RUN_COUNT_FILE" ]; }; then
         echo '{"runId":"work:01DIRECTRUNNERTESTFIXTURE1/r1","expiresAt":"2026-08-27T01:00:00.000Z","reviewSuperseded":true}'
         exit 0
       fi
@@ -1284,6 +1288,10 @@ FAKE
 
   cat > "$bindir/provider-node" <<'FAKE'
 #!/bin/bash
+if [ "$(command -v "$FAKE_PIPELINE")" != "${0%/*}/$FAKE_PIPELINE" ]; then
+  echo "fixture provider escaped fake PATH: $(command -v "$FAKE_PIPELINE")" >&2
+  exit 125
+fi
 if [ "${1:-}" = /usr/local/lib/agent-lcars/runtime/provider-drive.mjs ]; then
   shift
   exec "$REAL_NODE" "$FAKE_BAKED_RUNTIME_HELPERS_DIR/provider-drive.mjs" "$@"
@@ -3950,6 +3958,17 @@ grep -Fq 'repeat' "$CLAUDE_ARGS_LOG" ||
 jq -e '.outcome == "no-deliverable"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "claude native report blank: a blank report settled ($(cat "$COMPLETE_LOG"))"
 echo "scenario claude-native-report-blank-correction: OK"
+
+# A disconnected control stream still stops obsolete review inference on the
+# next acknowledged heartbeat, through the existing driver termination path.
+FAKE_ANCHOR=github FAKE_GITHUB_PR=1 FAKE_MODE=review FAKE_GH_NO_MATCH=1 \
+  FAKE_HEARTBEAT_REVIEW_SUPERSEDED=1 FAKE_SUPERSEDED_AFTER_START=1 FAKE_WORKER_SLEEP=30 \
+  run_scenario review-early-supersession-heartbeat claude
+[ "$rc" -ne 0 ] || fail "superseded review: an interrupted provider reported success"
+[ "$(cat "$WORKER_RUN_COUNT_FILE")" -eq 1 ] || fail "superseded review: a correction round started"
+jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || \
+  fail "superseded review: the runner did not finalize its interrupted provider"
+echo "scenario review-early-supersession-heartbeat: OK"
 
 export FAKE_GH_LOOKUP_FAIL=1
 run_scenario lookup-failure
