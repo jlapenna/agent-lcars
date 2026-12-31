@@ -606,7 +606,8 @@ renewable cross-repository checkout credentials. Omitted or false keeps the
 credential scoped to the job's repository. Recipe inputs and invocation
 parameters cannot select this option. It grants normal installation-token
 permissions, including writes, across **all currently watched repositories**;
-it is not a read-only or findings-repository-only grant. The profile's
+it is not a read-only or findings-repository-only grant unless the profile also
+sets `readOnly: true`. The profile's
 `repositories` field still controls which repositories may submit jobs, not the
 credential scope. Use this opt-in only for trusted jobs whose operator accepts
 that existing authority. The job repository itself is always covered by its
@@ -634,8 +635,8 @@ that the run belongs to its job occurrence, and that the occurrence's profile is
 unchanged and still authorized. It then looks up the subject
 `job-profile:<profile name>` in `AGENT_LCARS_WORK_GRANTS`. A profile without a
 grant gives its runs no API access. Only `lcars-admin` and the read-only
-`oncall-retro` profile have such grants. There is no stored API credential.
-Access ends with the run, so cancel the run to
+`lcars-review` and `oncall-retro` profiles have such grants. There is no stored
+API credential. Access ends with the run, so cancel the run to
 stop it at once. Removing the grant or changing the profile stops it only when
 the Console deployment carrying that change is serving.
 
@@ -653,6 +654,24 @@ GitHub tokens can write to every watched repository.
 - An answer to an Inbox question is still the maintainer's. A job never chooses one.
 - The profile admits only the repositories it lists, and `svc:lcars-admin-job`
   is not among its principals, so an administrative job cannot start another.
+
+#### Review jobs
+
+A job on the `lcars-review` profile reads what an administrative job reads and
+can change nothing. Use it for reviews and audits, whose untrusted input could
+otherwise steer a run that holds operator access.
+
+- `svc:lcars-review-job` holds only `console.admin`: every Console view with its
+  transcripts and spend, the Inbox, Work items, issue sources and jobs. Without
+  `work.operator`, every Work, job and Inbox change is refused.
+- The profile sets `readOnly: true`, so its GitHub tokens cannot push,
+  comment, label or merge in any repository, and the run may not start a
+  repository agent (`lcars investigate`). Any profile may set it. It cannot
+  be combined with a credential set, which chooses its own GitHub identity.
+
+Its result is its report, which waits in the maintainer's Inbox. Like every
+run it can still ask the maintainer a question and publish artifacts with its
+own run token.
 
 #### Oncall retrospective reads
 
@@ -701,9 +720,10 @@ The authenticated Work › Jobs screen (`/work/jobs`) uses these Work API endpoi
   `POST /api/work/v1/jobs/invoke` returns HTTP 200 with `outcome: busy`.
   Replaying a matching `requestId` can return its existing occurrence.
 
-Both `GET` endpoints require the `work.operator` scope and the `goose`
-pipeline grant; a caller whose grant covers the repository but lacks either
-gets 403. Repository-bound callers, such as a GitHub Actions OIDC principal,
+Both `GET` endpoints and the occurrence reads require the `goose` pipeline grant
+and either `console.admin` or `work.operator`; a reader needs no
+`work.operator`. A caller whose grant covers the repository but lacks either part
+gets 403. Every change below requires `work.operator`. Repository-bound callers, such as a GitHub Actions OIDC principal,
 can list jobs but cannot use the profiles endpoint: the Work API's
 repository-bound operation allowlist omits it, so they get 403 even with both
 grants and a matching repository.

@@ -1593,6 +1593,28 @@ describe('items routes', () => {
     });
   });
 
+  it('lets console.admin alone read items and change none', async () => {
+    const ctx = context();
+    await call(ctx, 'PUT', `/items/${ID}`, { spec });
+    const viewer = {
+      ...ctx,
+      principal: { ...reaperOnly, scopes: new Set(['console.admin'] as const) },
+    };
+    const listed = await call(viewer, 'GET', '/items');
+    expect(listed.status).toBe(200);
+    expect(listed.json.items).toHaveLength(1);
+    expect((await call(viewer, 'GET', `/items/${ID}`)).status).toBe(200);
+    for (const [m, p, b] of [
+      ['PUT', `/items/${ID}`, { spec }],
+      ['PATCH', `/items/${ID}`, { spec }],
+      ['POST', `/items/${ID}/cancel`],
+      ['POST', `/items/${ID}/redispatch`],
+      ['POST', `/items/${ID}/reply`, { text: 'go' }],
+      ['GET', '/schedules'],
+    ] as const)
+      expect((await call(viewer, m, p, b)).status, `${m} ${p}`).toBe(401);
+  });
+
   it('creates an item, replays it idempotently, and derives running', async () => {
     const ctx = context();
     const first = await call(ctx, 'PUT', `/items/${ID}`, { spec });

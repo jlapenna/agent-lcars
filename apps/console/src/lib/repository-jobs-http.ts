@@ -23,8 +23,12 @@ export async function repositoryJobsHttp(
   // not that it lacks a grant: the console redirects a 401 to /login.
   if (principal === undefined)
     return Response.json({ error: 'Sign in required' }, { status: 401 });
+  const operator = principal.scopes.has('work.operator');
   if (
-    !principal.scopes.has('work.operator') ||
+    !(
+      operator ||
+      (request.method === 'GET' && principal.scopes.has('console.admin'))
+    ) ||
     !principal.pipelines.includes('goose')
   )
     return Response.json(
@@ -34,12 +38,17 @@ export async function repositoryJobsHttp(
   const base = repositoryJobs(createOrchestratorRuntime());
   const jobs = new RepositoryJobs({
     ...base.deps,
-    granted: scopedWorkGrant(principal, base.deps.granted),
+    // A Console reader gets here only to read, so the repository check that
+    // `scopedWorkGrant` applies is the whole of its authority.
+    granted: scopedWorkGrant(
+      principal,
+      operator ? base.deps.granted : () => true,
+    ),
   });
   const path = new URL(request.url).pathname.slice('/api/work/v1/jobs'.length);
   try {
     if (request.method === 'GET' && path === '')
-      return Response.json(await base.listFor(principal));
+      return Response.json(await jobs.listFor(principal));
     const occurrencePath = /^\/occurrences\/([a-f0-9]{64})$/u.exec(path);
     if (request.method === 'GET' && occurrencePath) {
       const occurrence = await jobs.deps.store.readOccurrence(
