@@ -368,6 +368,32 @@ export function writeHookSessionState(
   writeJsonAtomic(path.join(directory, `${state.sessionId}.json`), state);
 }
 
+/** Every session state this host recorded. Checks that must see the whole
+ * host — whether another conversation in the same terminal has taken over
+ * the pane, for example — read them all here. A missing or unreadable
+ * directory reads as empty; lock files are not session state. */
+export function listHookSessionStates(
+  stateDirectory: string,
+): HookSessionState[] {
+  const directory = hookSessionStateDirectory(stateDirectory);
+  let names: string[];
+  try {
+    names = fs.readdirSync(directory);
+  } catch {
+    return [];
+  }
+  const states: HookSessionState[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    const state = readHookSessionState(
+      stateDirectory,
+      name.slice(0, -'.json'.length),
+    );
+    if (state) states.push(state);
+  }
+  return states;
+}
+
 /** Notes that a session this host reports now works outside the allowlist,
  * and that its event there closed an open question. A session with no state has
  * nothing to note. */

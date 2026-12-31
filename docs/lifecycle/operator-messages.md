@@ -27,7 +27,27 @@ message that is waiting for its session's prompt.
 against the current admin list, not only the session's claim, and it is not
 part of the Work API, so no service identity can send one. It accepts 1 to
 4,000 characters with no control character other than a newline, for a CLI
-session the telemetry shows as live or idle. A session takes one message at a
+session with no recorded end (`ended`, or a stored `stale`). The host is the
+final authority and reports `undeliverable` for a session it can no longer
+type into.
+
+One process can serve several conversations from one terminal, so a matching
+terminal is not yet the session. The host types only for the newest reporter
+from that pane and process, and answers `undeliverable`
+(`conversation-switched`) when another conversation reported later.
+Messaging resumes when the session itself reports next. An agent run started
+by a session's own shell tool has no terminal of its own, so it neither
+receives typed messages nor counts as a switch.
+
+That check sees only a switch that is reported. Claude Code and Codex report
+opening a conversation, so a session left quiet at its prompt is still
+messaged after the display has stopped showing it live. OpenCode,
+Antigravity and Pi are not known to, so theirs can be messaged only while
+the display shows them live or idle, within an hour of their last activity.
+**Within that hour a message can still reach another conversation** that was
+opened in the same terminal and has not reported yet.
+
+A session takes one message at a
 time: a second is refused while the first has no outcome and has not expired.
 The Console keeps one `sessionMessages/<sessionId>` document in the dispatch
 database with the session's last twenty messages (id, host, author login,
