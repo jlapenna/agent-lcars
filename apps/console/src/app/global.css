@@ -3370,6 +3370,14 @@ a.lcars-readout .lcars-readout__detail {
   display: block;
 }
 
+/* The figures above the split give way with the list, so a shared link opens
+   on its preview instead of a screen of summaries. */
+@media (max-width: 63.99em) {
+  .lcars-readouts:has(+ .preview-split[data-sel]) {
+    display: none;
+  }
+}
+
 .preview-pane__bar {
   display: flex;
   align-items: center;

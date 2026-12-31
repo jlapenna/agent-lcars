@@ -794,7 +794,8 @@ nudges reuse each harness's existing synchronous channel after a tool call:
   `ArtifactRecord` items with loading, empty, `403` forbidden, and
   LAN-unreachable states, showing `displayName ?? viewer ?? provider`,
   `v<revision>`, and the feedback and listening of §8.1. The compact form in a
-  session row leaves out the revision and file count. Never iframes arbitrary LAN
+  session row leaves out the revision and file count. Feedback and listening
+  share one line, "Feedback: None · Listening: Yes". Never iframes arbitrary LAN
   URLs inside Console.
 - **Console views:** session list row (`apps/console/src/app/session-row.tsx`),
   session detail header (`apps/console/src/app/sessions/[id]/session-header.tsx`),
