@@ -401,6 +401,13 @@ session or parent evidence stays explicitly unknown. A failed run-page read
 makes this cohort unavailable; failed telemetry leaves run totals visible with
 session coverage incomplete. Page/list limits never change the denominators.
 The queries are independent observations, not an atomic snapshot or an invoice.
+Session telemetry is a latest-record observation, not a historical snapshot:
+a document with activity newer than the Run-cohort request clock still carries
+its earlier work and spend. Do not discard that document to impose the Run
+admission cutoff on session activity. Preserve the existing synchronized archive
+read. When the archive is unavailable, omit aggregate and per-Run session counts
+and show unavailable; partial reads with warnings may retain observed counts
+with explicit incompleteness.
 
 Roles use immutable admission metadata: review mode, internal regression,
 correction or summary origin, explicit report intent, or implementation mode.
