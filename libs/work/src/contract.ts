@@ -737,7 +737,7 @@ export const itemsContract = {
         observedAt: z.iso.datetime(),
         windowSeconds: z.literal(3600),
         complete: z.boolean(),
-        prometheus: z.string().max(65_536),
+        prometheus: z.string(),
       }),
     ),
   outboxList: base
