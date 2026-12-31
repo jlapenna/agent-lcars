@@ -93,8 +93,21 @@ describe('loadRunnerSecrets', () => {
         '{"key":"-----BEGIN KEY-----\\nMIIBase64Line\\nab==\\n-----END KEY-----"}',
         'MIIBase64Line',
       ],
+      ['a line like a comment', 'user words\n#hash-secret', '#hash-secret'],
+      ['a line like a section', 'user words\n[box-secret]', '[box-secret]'],
+      ['a disabled field', 'A=other-secret\n#B=old-secret', 'old-secret'],
+      ['a triple-quoted value', 'A="""triple-secret"""', 'triple-secret'],
+      ['joined quotes', `A='joined-one'"-secret"`, 'joined-one-secret'],
+      ['a comment sign in quotes', 'A="true #1-secret"', 'true #1-secret'],
+      ['a padded line', 'user words\nc2VjcmV0cw==', 'c2VjcmV0cw=='],
     ])('takes %s alone', (_, value, secret) => {
       expect(delivered(value)).toContain(secret);
+    });
+
+    it('ignores empty and boolean fields and short comments', () => {
+      const file =
+        '[s3]\n# old\nA=""\nB="true" \nenv_auth = false\nKEY=long-secret\n';
+      expect(new Set(delivered(file))).toEqual(new Set([file, 'long-secret']));
     });
 
     it('accepts a token padded with =', () => {
@@ -104,6 +117,8 @@ describe('loadRunnerSecrets', () => {
     it.each([
       '123456',
       'PASSWORD=s3cr3t',
+      'some header line\ns3cr3t=',
+      'PASSWORD="""s3cr3t"""',
       'PASSWORD="s3cr3t" # the shared one',
       'PASSWORD=s3cr3t # the shared one',
       'some header line\ns3cr3t',

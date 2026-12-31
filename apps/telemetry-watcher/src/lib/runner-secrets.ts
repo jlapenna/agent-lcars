@@ -76,17 +76,33 @@ function jsonFields(value: string): [string, string][] | undefined {
   }
 }
 
-/** What a reader of an rclone or dotenv line may take as its value: all of
- * it, and without its quotes or a trailing comment. */
+/** Every value a reader of an rclone or dotenv line may take from it: with or
+ * without its quotes and a trailing comment. Empty when all of those are
+ * empty, `true` or `false`. */
 function readings(raw: string): string[] {
+  const comment = raw.search(/\s[#;]/u);
+  const uncommented = comment < 0 ? raw : raw.slice(0, comment).trim();
+  // Covers triple and joined quotes as well.
+  const values = [uncommented.replaceAll(/["']/gu, '')];
   const quote = raw[0];
   if (quote === '"' || quote === "'") {
     const first = raw.indexOf(quote, 1);
     if (first > 0)
-      return [raw, raw.slice(1, first), raw.slice(1, raw.lastIndexOf(quote))];
-  }
-  const comment = raw.search(/\s[#;]/u);
-  return comment < 0 ? [raw] : [raw, raw.slice(0, comment).trim()];
+      values.push(raw.slice(1, first), raw.slice(1, raw.lastIndexOf(quote)));
+  } else values.push(uncommented, raw);
+  const usable = values.filter(
+    (value) => !/^(?:true|false)?$/iu.test(value.replaceAll(/["'\s]/gu, '')),
+  );
+  return usable.length > 0 ? [raw, ...usable] : [];
+}
+
+function textField(line: string): { name: string; raw: string } | undefined {
+  const field = /^(?:export\s+)?([\w.-]+)\s*[=:](.*)$/u.exec(line);
+  const raw = field?.[2]?.trim() ?? '';
+  // An empty or `=` right side may be base64 padding.
+  return field && !/^=*$/u.test(raw)
+    ? { name: (field[1] ?? '').toLowerCase(), raw }
+    : undefined;
 }
 
 /** The parts of a text credential a tool could print alone: the value of each
@@ -98,23 +114,20 @@ function textParts(value: string): string[] {
     .map((line) => line.trim())
     .filter((line) => line !== '');
   for (const [index, line] of lines.entries()) {
-    if (/^[#;]|^\[.*\]$|^-----(?:BEGIN|END) [A-Z0-9 ]+-----$/u.test(line))
-      continue;
-    const field = /^(?:export\s+)?([\w.-]+)\s*[=:](.*)$/u.exec(line);
-    const raw = field?.[2]?.trim() ?? '';
-    // An empty or `=` right side is an empty field or base64 padding.
-    if (field && !/^=*$/u.test(raw)) {
-      const values = readings(raw);
-      if (
-        !PLAIN_FIELDS.has((field[1] ?? '').toLowerCase()) &&
-        !values.some((item) => item === '' || /^(?:true|false)$/iu.test(item))
-      )
-        parts.push(...values);
+    if (/^-----(?:BEGIN|END) [A-Z0-9 ]+-----$/u.test(line)) continue;
+    if (/^[#;]|^\[.*\]$/u.test(line)) {
+      // Usually a comment or a section name, so a short one is no secret.
+      const old = textField(line.replace(/^[#;]+/u, '').trim());
+      parts.push(
+        ...[line, ...(old ? readings(old.raw) : [])].filter(
+          (part) => part.length >= MIN_SECRET_LENGTH,
+        ),
+      );
       continue;
     }
-    if (field && raw === '' && lines.length > 1 && /[=:]$/u.test(line)) {
-      // `name =` holds nothing, but a long line may be padded base64.
-      if (line.length >= MIN_JSON_LEAF_LENGTH) parts.push(line);
+    const field = textField(line);
+    if (field) {
+      if (!PLAIN_FIELDS.has(field.name)) parts.push(...readings(field.raw));
       continue;
     }
     // The last line of a key's base64 can be a few characters.
