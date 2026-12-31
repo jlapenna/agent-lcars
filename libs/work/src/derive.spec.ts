@@ -558,6 +558,79 @@ describe('completed delivery is bound to its run', () => {
     },
   );
 
+  it('completes the item when its bound PR lands after a failed or exhausted delivery-correction lineage', () => {
+    const correctedDelivery = {
+      ...delivery,
+      correctionRunId: `work:${WORK_ID}/r2`,
+    };
+    const failedCorrection = run(2, 'finished', {
+      requestSource: 'delivery-correction',
+      params: { mode: 'implement', deliveryPredecessor: original.runId },
+      result: {
+        ok: false,
+        summary: 'completion-callback-failed',
+        message: 'Completion rejected (HTTP 409).',
+      },
+    });
+    const fallbackCorrection = run(3, 'finished', {
+      requestSource: 'provider-fallback',
+      params: { mode: 'implement', deliveryPredecessor: original.runId },
+      result: { ok: false, summary: 'agent-timeout' },
+    });
+    const lostCorrection = run(2, 'lost', {
+      requestSource: 'delivery-correction',
+      params: { mode: 'implement', deliveryPredecessor: original.runId },
+    });
+
+    const completed = task({ delivery: correctedDelivery, runCount: 2 });
+    expect(deriveItemState(completed, [original, failedCorrection])).toBe(
+      'done',
+    );
+    expect(
+      toItemView({
+        workId: WORK_ID,
+        task: completed,
+        runs: [original, failedCorrection],
+      }).state,
+    ).toBe('done');
+    expect(
+      deriveItemState(task({ delivery: correctedDelivery, runCount: 3 }), [
+        original,
+        failedCorrection,
+        fallbackCorrection,
+      ]),
+    ).toBe('done');
+    expect(
+      deriveItemState(
+        task({ delivery: correctedDelivery, runCount: 2, consecutiveLost: 3 }),
+        [original, lostCorrection],
+      ),
+    ).toBe('done');
+
+    // Before landing (or if withdrawn unmerged), the failed correction stays failed.
+    expect(
+      deriveItemState(
+        task({
+          delivery: {
+            runId: original.runId,
+            repo: delivery.repo,
+            number: delivery.number,
+            baseRef: delivery.baseRef,
+            head: delivery.head,
+            state: 'waiting',
+            observedAt: T,
+            correctionRunId: failedCorrection.runId,
+          },
+          runCount: 2,
+        }),
+        [original, failedCorrection],
+      ),
+    ).toBe('failed');
+    expect(
+      deriveItemState(task({ runCount: 2 }), [original, failedCorrection]),
+    ).toBe('failed');
+  });
+
   it('shows an exhausted claw agent round as failed even if a worker sent park', () => {
     // toClawRunResult normalizes every unsupported claw outcome to
     // runner-failed; three failed attempts exhaust the finite retries.

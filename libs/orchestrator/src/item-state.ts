@@ -2,6 +2,7 @@ import type { z } from 'zod';
 
 import { isEffectfulRun, maxAutoRetries } from './decide';
 import {
+  type DeliveryBinding,
   deliveryHeld,
   deliveryWaiting,
   isLive,
@@ -65,6 +66,29 @@ export function latestRun<T extends RunOrder>(
   return [...runs].sort((a, b) => compareRunOrder(b, a))[0];
 }
 
+/** Whether `run` is the handoff run of `delivery` or part of the
+ * `delivery-correction` lineage dispatched to land that binding. Later replies
+ * and event resumes keep their own outcomes. */
+export function ownsDeliveryBinding(
+  delivery: DeliveryBinding | undefined,
+  run: { readonly runId: string; readonly params?: Run['params'] },
+): delivery is DeliveryBinding {
+  return (
+    delivery !== undefined &&
+    (delivery.runId === run.runId ||
+      delivery.correctionRunId === run.runId ||
+      run.params?.['deliveryPredecessor'] === delivery.runId)
+  );
+}
+
+/** Whether a completed delivery binding completes the task through `run`. */
+export function ownsCompletedDelivery(
+  delivery: DeliveryBinding | undefined,
+  run: { readonly runId: string; readonly params?: Run['params'] },
+): delivery is DeliveryBinding {
+  return delivery?.state === 'complete' && ownsDeliveryBinding(delivery, run);
+}
+
 /**
  * A task's item state, read off the task and its latest run. First match
  * wins, in the order the design spec's table lists them. The orchestrator
@@ -98,11 +122,7 @@ export function deriveItemState(
   if (latest.triagePublication?.state === 'pending') return 'running';
   if (latest.triagePublication?.state === 'failed') return 'failed';
   if (latest.triagePublication?.state === 'superseded') return 'canceled';
-  if (
-    task.delivery?.state === 'complete' &&
-    task.delivery.runId === latest.runId
-  )
-    return 'done';
+  if (ownsCompletedDelivery(task.delivery, latest)) return 'done';
   if (latest.state === 'finished') {
     // Only an explicit park is a human handoff. Missing deliverables and
     // execution failures need diagnosis, not a fabricated human decision.

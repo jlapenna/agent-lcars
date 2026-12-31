@@ -12,6 +12,8 @@ import {
   isLive,
   isRefusal,
   type OrchestratorStore,
+  ownsCompletedDelivery,
+  ownsDeliveryBinding,
   requestRun,
   type WorkflowChild,
   type WorkflowDocument,
@@ -240,12 +242,11 @@ function observe(
     safeEvidence(message)
       ? { report: message }
       : {}),
-    ...(delivery && delivery.runId === latest.runId
+    ...(ownsDeliveryBinding(delivery, latest)
       ? { pullRequest: { repo: delivery.repo, number: delivery.number } }
       : {}),
     ...(state === 'done' &&
-    delivery?.state === 'complete' &&
-    delivery.runId === latest.runId &&
+    ownsCompletedDelivery(delivery, latest) &&
     delivery.mergeCommit
       ? { mergeCommit: delivery.mergeCommit }
       : {}),

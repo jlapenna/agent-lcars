@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { logger } from '@agent-lcars/logging';
+import { ownsCompletedDelivery } from '@agent-lcars/orchestrator';
 import { required } from '@agent-lcars/util-server';
 import { type ItemView, latestRun } from '@agent-lcars/work/derive';
 import { Firestore } from '@google-cloud/firestore';
@@ -229,7 +230,13 @@ export function deployLabel(status: string) {
 
 export async function deploySummaries(items: ItemView[]) {
   const targets = items.flatMap((item) => {
-    const revision = completedDelivery(latestRun(item.runs)?.delivery);
+    const latest = latestRun(item.runs);
+    const revision = completedDelivery(
+      latest?.delivery ??
+        (latest && ownsCompletedDelivery(item.delivery, latest)
+          ? item.delivery
+          : undefined),
+    );
     return revision ? [{ ...revision, id: item.id }] : [];
   });
   const runs = await deployRuns(targets);

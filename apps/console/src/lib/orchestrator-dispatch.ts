@@ -350,6 +350,13 @@ async function handleMonitorDelivery(
     await settleClaim(deps, entry, 'done');
     return;
   }
+  if (task.activeRunId !== undefined) {
+    await settleClaim(deps, entry, 'pending', {
+      nextAttemptAt: new Date(Date.parse(now(deps)) + 60_000).toISOString(),
+      recovered: true,
+    });
+    return;
+  }
   const observed = await observeGithubDelivery(deps, task.delivery);
   const permission =
     observed.kind === 'correction' && !deliveryCorrectionAuthorized(task, run)
