@@ -94,6 +94,14 @@ function Receipt({ row }: { row: Outcome }) {
                 Regression
               </Link>
             )}
+            {row.regressionCoverage && (
+              <a
+                href={`https://github.com/${row.repo}/pull/${row.number}#pullrequestreview-${row.regressionCoverage.review}`}
+              >
+                Regression covered · {row.regressionCoverage.findings.length}{' '}
+                findings
+              </a>
+            )}
           </>
         ) : (
           <>
