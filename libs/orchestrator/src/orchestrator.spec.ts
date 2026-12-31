@@ -711,6 +711,51 @@ describe('auto-retry on loss', () => {
     }
   });
 
+  it('shares a maxAttempts=2 budget between pre-provider runner-failed and later worker loss', async () => {
+    const { clock, store, orchestrator } = fixture();
+    const taskId = { workId: '01MB3CAKE8FJ0YMRWG4AQECK99' };
+    const admitted = await orchestrator.request({
+      taskId,
+      requestId: 'job-max-2',
+      pipeline: 'goose',
+      params: { mode: 'recipe', maxAttempts: '2' },
+      work: { title: 'verify-deployment' },
+    });
+    if (isRefusal(admitted)) throw new Error(admitted.reason);
+    const r1 = decidedRun(admitted);
+    await orchestrator.confirmDispatch(r1.runId);
+    await store.enqueueRun({ runId: r1.runId, now: clock.now() });
+    await store.claimQueuedRun({
+      pipelines: ['goose'],
+      now: clock.now(),
+      claimedBy: 'runner-1',
+      claimedBySubject: 'google:executor@example.iam.gserviceaccount.com',
+      tokenHash: 'hash-job-1',
+    });
+    await orchestrator.renew(r1.runId, 'hash-job-1');
+    const first = await orchestrator.report(
+      r1.runId,
+      {
+        ok: false,
+        summary: 'runner-failed',
+        message: 'Job credential delivery failed or was refused.',
+      },
+      'hash-job-1',
+    );
+    if (isRefusal(first)) throw new Error(first.reason);
+    const r2 = first.additionalRuns?.[0];
+    if (r2 === undefined)
+      throw new Error('expected single maxAttempts=2 retry');
+    expect(r2.runId).toBe('work:01MB3CAKE8FJ0YMRWG4AQECK99/r2');
+
+    // The single retry spent the maxAttempts=2 budget, so a later worker loss is terminal.
+    clock.advanceMinutes(121);
+    const swept = await orchestrator.sweepExpired();
+    expect(swept.lost.map((run) => run.runId)).toEqual([r2.runId]);
+    expect(swept.retried).toEqual([]);
+    expect((await store.readTask(taskId))?.derived?.state).toBe('failed');
+  });
+
   it('resets the budget once a retried run finishes, so a later loss retries again', async () => {
     const { clock, orchestrator } = fixture();
     await started(orchestrator);

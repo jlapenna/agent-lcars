@@ -30,8 +30,8 @@ permission to keep scheduling cached content. Existing admitted runs retain thei
 immutable source, input, profile and baseline snapshot.
 
 Version 1 supports manual invocation and five-field cron in UTC, or in the IANA
-zone that `schedule.timezone` names, `maxAttempts` of `1` (terminal on worker loss) or `2` (one automatic
-retry on a placed worker loss), one active occurrence and overlap=skip. UTC occurrence
+zone that `schedule.timezone` names, `maxAttempts` of `1` (terminal on worker loss or pre-provider `runner-failed`) or `2` (one automatic
+retry on a placed worker loss or a claimed worker reporting `runner-failed` before provider start, subject to the orchestrator's session-restore and closed-task exclusions), one active occurrence and overlap=skip. UTC occurrence
 identity distinguishes repeated DST minutes; nonexistent local minutes do not
 run. The existing five-minute maintenance tick admits at most the latest due
 minute in its five-minute window; older occurrences are never backfilled.
@@ -371,9 +371,11 @@ QueueExecutor claims with its existing authenticated capability and lease
 protocol. The worker fetches its pinned job brief using the run token. Completion
 is token-fenced and accepted only while the native Run owns that occurrence.
 Cancellation uses existing Work cancellation and QueueExecutor retirement. With
-`maxAttempts: 1`, a lost run is terminal; with `maxAttempts: 2`, LCARS performs
-at most one automatic retry on placed worker loss and never reruns
-`agent-timeout` or `agent-failed` outcomes.
+`maxAttempts: 1`, a lost run or pre-provider `runner-failed` report is terminal;
+with `maxAttempts: 2`, LCARS performs at most one automatic retry across placed
+worker loss and a claimed worker reporting `runner-failed` before provider start
+(excluding session-restore failures and closed tasks), and never reruns
+post-provider `runner-failed`, `agent-timeout` or `agent-failed` outcomes.
 An occurrence keeps the job occupied until its worker has physically exited: the
 claimant executor's exit report (sent after it observes the Job terminate, after
 a recovery-deleted Job disappears, or immediately when no Job could be built)
@@ -740,9 +742,11 @@ grants and a matching repository.
 Refresh is required before admitting from a catalog older than ten minutes.
 Source failures disable admission until a successful refresh, which
 reactivates an unvetoed, authorized job. Disable stops new occurrences; use native Work cancellation to stop
-an admitted occurrence. With `maxAttempts: 1`, a lost occurrence fails
-terminally; with `maxAttempts: 2`, LCARS performs one automatic retry on placed
-worker loss before reconciling from the final retired attempt. An unreleased
+an admitted occurrence. With `maxAttempts: 1`, a lost occurrence or pre-provider
+`runner-failed` report fails terminally; with `maxAttempts: 2`, LCARS performs
+one automatic retry across placed worker loss and a claimed worker reporting
+`runner-failed` before provider start (excluding session-restore failures and
+closed tasks) before reconciling from the final retired attempt. An unreleased
 retirement keeps the job occupied until the existing capacity recovery protocol
 establishes physical termination.
 

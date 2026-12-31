@@ -167,7 +167,9 @@ never changes scheduling, dependencies, acceptance or the delivery verdict.
   Observe native Work, including provider fallback and correction, through its
   current run until settled. Freeze the observed result for the plan. A later
   redispatch is separate work. `maxAttempts` (1–3, default 3) bounds native
-  worker-loss attempts per created step. A failed task is never blindly replayed.
+  attempts per created step across worker loss and claimed pre-provider
+  `runner-failed` reports (excluding session-restore failures and closed tasks).
+  A post-provider failed task is never blindly replayed.
 - Store parents in the orchestrator database beside tasks. Create the child,
   dispatch outbox entry and parent link atomically. Re-evaluate on native state
   events and at maintenance for recovery and deadlines. Concurrent or repeated
