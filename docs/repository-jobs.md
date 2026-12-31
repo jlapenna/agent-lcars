@@ -574,7 +574,7 @@ credential scoped to the job's repository. Recipe inputs and invocation
 parameters cannot select this option. It grants normal installation-token
 permissions, including writes, across **all currently watched repositories**;
 it is not a read-only or findings-repository-only grant unless the profile also
-sets `githubAccess: "read"`. The profile's
+sets `readOnly: true`. The profile's
 `repositories` field still controls which repositories may submit jobs, not the
 credential scope. Use this opt-in only for trusted jobs whose operator accepts
 that existing authority. The job repository itself is always covered by its
@@ -631,8 +631,9 @@ otherwise steer a run that holds operator access.
 - `svc:lcars-review-job` holds only `console.admin`: every Console view with its
   transcripts and spend, the Inbox, Work items, issue sources and jobs. Without
   `work.operator`, every Work, job and Inbox change is refused.
-- The profile sets `githubAccess: "read"`, so its GitHub tokens cannot push,
-  comment, label or merge in any repository. Any profile may set it. It cannot
+- The profile sets `readOnly: true`, so its GitHub tokens cannot push,
+  comment, label or merge in any repository, and the run may not start a
+  repository agent (`lcars investigate`). Any profile may set it. It cannot
   be combined with a credential set, which chooses its own GitHub identity.
 
 Its result is its report, which waits in the maintainer's Inbox. Like every

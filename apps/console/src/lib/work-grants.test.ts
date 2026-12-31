@@ -220,7 +220,7 @@ describe('grant scopes', () => {
     ).toEqual([]);
     expect(
       profiles.find((profile) => profile.name === 'lcars-review'),
-    ).toMatchObject({ crossRepo: true, githubAccess: 'read' });
+    ).toMatchObject({ crossRepo: true, readOnly: true });
   });
 
   it('commits work.cron only to the never-runner-mounted scheduler identity (#3217)', () => {

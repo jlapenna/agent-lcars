@@ -120,7 +120,7 @@ export const ORCHESTRATOR_GITHUB_PERMISSIONS: Record<string, string> = {
   contents: 'read',
 };
 
-/** A job profile's `githubAccess: "read"`. */
+/** A job profile's `readOnly: true`. */
 export const READ_ONLY_RUNNER_PERMISSIONS: Record<string, string> = {
   actions: 'read',
   contents: 'read',

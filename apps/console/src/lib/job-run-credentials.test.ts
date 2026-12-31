@@ -356,8 +356,8 @@ it('appends Outline artifact instructions to served Goose recipe briefs when pro
   );
 });
 
-it('gives a githubAccess read profile only the read-only App token', async () => {
-  authorize.mockReturnValue({ githubAccess: 'read' });
+it('gives a read-only profile only the read-only App token', async () => {
+  authorize.mockReturnValue({ readOnly: true });
   const readToken = vi.fn(async () => ({
     token: 'fixture-read-token',
     expiresAt: '2026-11-04T01:00:00Z',
@@ -370,4 +370,38 @@ it('gives a githubAccess read profile only the read-only App token', async () =>
   expect((await request()).body).toMatchObject({ token: 'fixture-read-token' });
   expect(readToken).toHaveBeenCalledExactlyOnceWith('jlapenna/dev');
   expect(appToken).not.toHaveBeenCalled();
+});
+
+it('refuses a read-only job that starts an agent, before any admission', async () => {
+  const agents = vi.fn();
+  const admit = vi.fn();
+  Object.assign(context, {
+    agents: new Proxy({}, { get: () => agents }),
+    orchestrator: { request: admit },
+  });
+  const invoke = async () => {
+    const { response } = await createRunsHandler().handle(
+      new Request(
+        `https://console.test/api/work/v1/runs/${encodeURIComponent(runId)}/agents/jlapenna/homelab/investigator`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ requestId: 'x', message: 'Why?' }),
+        },
+      ),
+      { prefix: '/api/work/v1', context },
+    );
+    return { status: response!.status, body: await response!.json() };
+  };
+  authorize.mockReturnValue({ readOnly: true });
+  expect(await invoke()).toMatchObject({
+    status: 403,
+    body: { message: 'A read-only job may not start an agent' },
+  });
+  expect(agents).not.toHaveBeenCalled();
+  expect(admit).not.toHaveBeenCalled();
+  // Any other job profile still reaches the agent's own admission.
+  authorize.mockReturnValue({});
+  await invoke();
+  expect(agents).toHaveBeenCalled();
 });

@@ -345,8 +345,9 @@ export const jobProfileSchema = z
     principals: z.array(z.string().min(1).max(128)).min(1),
     // Reuse ordinary watched-repository credentials only by operator opt-in.
     crossRepo: z.boolean().optional(),
-    // Mint this profile's GitHub App tokens without any write permission.
-    githubAccess: z.literal('read').optional(),
+    // The run gets GitHub App tokens without any write permission and may not
+    // start a repository agent.
+    readOnly: z.literal(true).optional(),
     credentialSet: credentialSetReferenceSchema.optional(),
     // The harness a recipe's provider tools run on. Codex state is restored
     // through its existing leased broker; Claude and Antigravity (agy) use
@@ -386,8 +387,8 @@ export const jobProfileSchema = z
     'Credential sets cannot be combined with crossRepo',
   )
   .refine(
-    (profile) => !(profile.credentialSet && profile.githubAccess),
-    'Credential sets cannot be combined with githubAccess',
+    (profile) => !(profile.credentialSet && profile.readOnly),
+    'Credential sets cannot be combined with readOnly',
   )
   .refine(
     (profile) =>
