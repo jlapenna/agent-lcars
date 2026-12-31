@@ -66,6 +66,12 @@ criteria. Ignore forks, generated follow-up branches and missing or stale
 evidence. This is asynchronous post-merge work. It cannot approve, merge,
 deploy or change the original review. Keep existing pre-merge remediation.
 
+Carried-forward gaps are presentation and denominator evidence only. They
+cannot supply a missing current receipt for automatic admission, and their
+inherited check names cannot schedule pending-check retries. Require at least
+one actual row from the current approving receipt before admitting Factory
+follow-ups; keep all unreconciled rows unknown in its acceptance total.
+
 Read named Actions checks directly and wait for pending ones. A criterion with
 no named check stays unknown: LCARS starts no work to prove it after the merge.
 The receipt feeds Factory Performance and regression capture.
