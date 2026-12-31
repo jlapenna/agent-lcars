@@ -215,7 +215,10 @@ console.log(JSON.stringify({ metadata: { status: 'completed' }, messages: [{ rol
       run: {
         definition: {
           recipeText: 'original',
-          job: { inputs: { mode: 'report' }, execution: { resources: {} } },
+          job: {
+            inputs: { mode: 'one\rtwo\r\nthree\u0085four\u2028five\u2029six' },
+            execution: { resources: {} },
+          },
         },
         fileRecipeText: 'rewritten',
       },
@@ -226,7 +229,8 @@ console.log(JSON.stringify({ metadata: { status: 'completed' }, messages: [{ rol
     assert.equal(result.recipe, 'rewritten');
     assert.deepEqual(result.values, {
       target,
-      mode: 'report',
+      // Every line break Goose's YAML parser knows arrives as a newline.
+      mode: 'one\ntwo\nthree\nfour\nfive\nsix',
       baseline: JSON.stringify(baseline),
     });
   } finally {

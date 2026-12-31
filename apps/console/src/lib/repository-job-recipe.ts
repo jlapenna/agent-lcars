@@ -39,8 +39,21 @@ function templateReferences(text: string): Set<string> {
   return names;
 }
 
-// Same line only: a reference YAML could fold apart is left alone.
-const BARE_REFERENCE = /\{\{(-?)[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*(-?)\}\}/gu;
+// Template regions in reading order, so a reference inside a raw section, a
+// comment or a quoted template string is consumed as part of that region. The
+// `name` group is set only for a bare `{{ name }}`.
+const TEMPLATE_STRING = String.raw`"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'`;
+const TEMPLATE_TOKEN = new RegExp(
+  [
+    String.raw`\{%[-+]?\s*raw\s*[-+]?%\}[\s\S]*?\{%[-+]?\s*endraw\s*[-+]?%\}`,
+    String.raw`\{#[\s\S]*?#\}`,
+    String.raw`\{\{(?<open>[-+]?)\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?<close>[-+]?)\}\}`,
+    String.raw`\{\{(?:${TEMPLATE_STRING}|(?!\}\})[\s\S])*\}\}`,
+    String.raw`\{%(?:${TEMPLATE_STRING}|(?!%\})[\s\S])*%\}`,
+  ].join('|'),
+  'gu',
+);
+const FIRST_LINE_INDENT = /^(?:[ \t]*\n)*( *)\S/u;
 
 /**
  * Goose substitutes a value into the recipe text and only then parses the
@@ -48,7 +61,8 @@ const BARE_REFERENCE = /\{\{(-?)[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*(-?)\}\}/gu;
  * block scalar and makes the recipe invalid (or adds recipe keys). Indenting
  * the value's later lines to the block's own indentation keeps them inside
  * it, and YAML removes that indentation again, so the prompt still receives
- * the value unchanged. References that already use a filter are the recipe
+ * the value unchanged. The worker writes every line break YAML knows as \n
+ * (`goose-executor.mjs`), the only one `indent` handles. References that already use a filter are the recipe
  * author's own choice and stay as written.
  */
 function indentParameters(text: string, keys: ReadonlySet<string>): string {
@@ -65,16 +79,22 @@ function indentParameters(text: string, keys: ReadonlySet<string>): string {
         return;
       const [start, end] = node.range;
       const source = text.slice(start, end);
-      const block = /^[|>][+-]?[^\S\n]*(?:#[^\n]*)?\n(?:[ \t]*\n)*( +)\S/u.exec(
-        source,
-      );
-      if (!block) return;
+      const content = source.indexOf('\n') + 1;
+      const written = FIRST_LINE_INDENT.exec(source.slice(content));
+      const kept = FIRST_LINE_INDENT.exec(node.value);
+      if (!written || !kept) return;
+      // What YAML strips: also right for an explicit indicator (`|2`).
+      const width = written[1].length - kept[1].length;
       const indent = (value: string) =>
-        value.replace(BARE_REFERENCE, (reference, open, name, close) =>
-          keys.has(name)
-            ? `{{${open} ${name} | indent(${block[1].length}) ${close}}}`
-            : reference,
-        );
+        value.replace(TEMPLATE_TOKEN, (token, ...rest) => {
+          const { open, name, close } = rest.at(-1) as Record<
+            string,
+            string | undefined
+          >;
+          return name !== undefined && keys.has(name)
+            ? `{{${open} ${name} | indent(${width}) ${close}}}`
+            : token;
+        });
       edits.push({ start, end, text: indent(source) });
       node.value = indent(node.value);
     },

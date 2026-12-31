@@ -113,7 +113,13 @@ export function gooseExecutor({
           if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/u.test(key))
             throw recipeError('Invalid recipe parameter name');
           const path = join(values, key);
-          await writeFile(path, value, { mode: 0o600, flag: 'wx' });
+          // Goose's YAML parser also breaks lines at these characters, but its
+          // `indent` filter, which keeps a value inside its block, does not.
+          await writeFile(
+            path,
+            value.replace(/\r\n?|[\u0085\u2028\u2029]/gu, '\n'),
+            { mode: 0o600, flag: 'wx' },
+          );
           args.push('--params', `${key}=${path}`);
         }
       } else

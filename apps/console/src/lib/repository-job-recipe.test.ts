@@ -32,6 +32,8 @@ describe('multi-line recipe parameters', () => {
     ['a two-space block', '  ', 'prompt: |\n'],
     ['a deeper block', '      ', 'prompt: |-\n'],
     ['a block after a blank line', '  ', 'prompt: |\n\n'],
+    ['a block with an indentation indicator', '  ', 'prompt: |2-\n'],
+    ['a block with a trailing indicator', '    ', 'prompt: |+4\n'],
   ])('reach the prompt unchanged in %s', (_name, pad, header) => {
     const recipe = `version: 1.0.0\n${PARAMETER}${header}${pad}Steps: {{ steps }}\n${pad}Done.\n`;
     // Before the rewrite the second line ends the block scalar.
@@ -47,6 +49,31 @@ describe('multi-line recipe parameters', () => {
     expect(renderedPrompt(fileParameterRecipe(recipe), value)).toBe(
       `${value}\n`,
     );
+  });
+
+  it('keeps text the block itself indents', () => {
+    const recipe = `${PARAMETER}prompt: |2\n     {{ steps }}\n  end\n`;
+    expect(renderedPrompt(fileParameterRecipe(recipe), 'a\nb')).toBe(
+      '   a\nb\nend\n',
+    );
+  });
+
+  it('accepts a reference folded over two lines', () => {
+    const recipe = `${PARAMETER}prompt: >-\n  Follow {{\n  steps }}\n`;
+    expect(renderedPrompt(fileParameterRecipe(recipe), 'one')).toBe(
+      'Follow one',
+    );
+  });
+
+  it.each([
+    '{% raw %}{{ steps }}{% endraw %}',
+    '{# {{ steps }} #}',
+    '{{ "{{ steps }}" }}',
+    "{% if x == '{{ steps }}' %}{% endif %}",
+  ])('leaves the quoted reference in %s as written', (quoted) => {
+    expect(
+      fileParameterRecipe(`${PARAMETER}prompt: |\n  ${quoted} {{ steps }}\n`),
+    ).toContain(`prompt: |\n  ${quoted} {{ steps | indent(2) }}\n`);
   });
 
   it('leaves filtered, undeclared and single-line references as written', () => {
