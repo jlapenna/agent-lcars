@@ -256,7 +256,10 @@ review starts while the obsolete claim owns the task. Keep existing provider
 limit/capacity classifications and the already-charged review budget. If the
 worker disappears after a supersession marker, retain its real `lost` state
 and physical-exit/credential-cleanup fences, but mint no retry of that obsolete
-head. The ordinary current-head recovery remains responsible for new work. No
+head. The open-PR sweep treats the latest superseded loss as a missing-review
+trigger even when an older change request remains outstanding. Existing
+current-head verdict, policy, grant and retry bounds still apply; repeated
+sweeps admit one eligible review. No
 push debounce is introduced without replay evidence.
 
 The existing timeline records the marker's `observedAt`, and existing lifecycle
@@ -271,7 +274,9 @@ refuses that run's `submit` (or withdraws its approval) or `park` because the
 pull request's head is no longer `reviewHead`, it records the observed head
 on the run (`reviewSuperseded: {head, observedAt}`) before answering `409`.
 The marker is the Console's own observation, never parsed from agent text,
-and is not copied to a successor. While it is set, every heartbeat answers
+and is not copied to a successor. A refused publication also interrupts manual
+and legacy reviews whose fixed head is already moot; newer-head events never
+mark those intents early. While the marker is set, every heartbeat answers
 with `reviewSuperseded: true` and still renews the lease, so the runner skips
 its same-session correction round (re-asking for a verdict the Console will
 refuse again) and finalizes normally. The review is moot whatever then stops
