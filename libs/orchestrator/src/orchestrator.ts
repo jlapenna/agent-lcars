@@ -33,7 +33,11 @@ import {
   requestRun,
   updateTaskWork,
 } from './decide';
-import { advanceDelivery, type DeliveryObservation } from './delivery';
+import {
+  advanceDelivery,
+  type DeliveryObservation,
+  releaseDraftDelivery,
+} from './delivery';
 import { usesCodexCredentials } from './model';
 import {
   type AgentDispatchHolds,
@@ -616,6 +620,20 @@ export class Orchestrator {
         observation,
         correctionAuthorized: authorize(task, run),
       }),
+    );
+  }
+
+  async releaseDraftDelivery(
+    runId: string,
+    input: {
+      delivery: DeliveryBinding;
+      heldHead: string;
+      principal: string;
+      administrator: boolean;
+    },
+  ): Promise<Decision | Refusal> {
+    return this.transactOnRun(runId, (task, run) =>
+      releaseDraftDelivery({ now: this.clock.now(), task, run, ...input }),
     );
   }
 

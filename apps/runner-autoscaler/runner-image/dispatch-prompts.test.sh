@@ -29,6 +29,8 @@ scenario() (
     *-wait) AGENT_DEPENDENCY_OUTCOME_FILE=/private/receipt ;;
     review-legacy) REVIEW_HEAD='' ;;
   esac
+  DRAFT_DELIVERABLE=''
+  [[ $name != draft ]] || DRAFT_DELIVERABLE=1
   build_dispatch_prompts
   correction=$WORKER_COMPLETION_PROMPT
   claim="<!-- attempt-claim:$ATTEMPT_ID -->"
@@ -107,7 +109,14 @@ scenario() (
   fi
   if [[ $ANCHOR_TYPE == work ]]; then
     require "$AGENT_PROMPT" "<!-- agent-result:v1:park:$ATTEMPT_ID -->"$'\n'"$claim"
-    require "$AGENT_PROMPT" 'completed bounded experiment'
+    if [[ $name == draft ]]; then
+      require "$AGENT_PROMPT" 'Do not mark it ready'
+      require "$AGENT_PROMPT" 'requester owns release'
+      require "$correction" 'draft and unarmed'
+      exclude "$AGENT_PROMPT" 'completed bounded experiment'
+    else
+      require "$AGENT_PROMPT" 'completed bounded experiment'
+    fi
   else
     exclude "$AGENT_PROMPT" "\$NATIVE_WORK_OUTCOME_FILE"
   fi
@@ -120,6 +129,7 @@ scenario() (
   echo "prompt $name: OK"
 )
 
+scenario draft implement work ''
 scenario human-pr implement github ''
 scenario native-wait implement work ''
 scenario report implement work 1

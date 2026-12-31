@@ -658,6 +658,26 @@ describe('New work creation', () => {
     ).toBeUndefined();
   });
 
+  it('opts only the selected task into a requested draft handoff', async () => {
+    renderButton();
+    fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog', undefined, { timeout: 5_000 });
+    fireEvent.click(screen.getByRole('radio', { name: 'Draft pull request' }));
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Prepare the requested draft' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+    expect((createItem as Mock).mock.calls[0][0].spec.deliverable).toBe(
+      'draft-pull-request',
+    );
+    await submit('A later normal change');
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(2));
+    expect(
+      (createItem as Mock).mock.calls[1][0].spec.deliverable,
+    ).toBeUndefined();
+  });
+
   it('keeps source context in the native item description', async () => {
     renderButton();
     await submit('Investigate this screen');

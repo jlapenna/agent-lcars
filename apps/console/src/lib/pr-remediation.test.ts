@@ -4163,4 +4163,281 @@ describe('review recovery gaps', () => {
       await readPullRequestReviewState(f.remediationDeps, anchor),
     ).toMatchObject({ lcarsVerdict: 'none' });
   });
+  it.each([
+    {
+      name: 'automatic review enabled',
+      since: null,
+      enabled: true,
+      expected: 1,
+    },
+    {
+      name: 'release after resumption',
+      since: new Date(Date.parse(T0) + 30_000).toISOString(),
+      enabled: true,
+      expected: 1,
+    },
+    {
+      name: 'admin release after owner grant revocation',
+      since: new Date(Date.parse(T0) + 30_000).toISOString(),
+      enabled: true,
+      revoked: true,
+      expected: 1,
+    },
+    {
+      name: 'release before resumption',
+      since: new Date(Date.parse(T0) + 120_000).toISOString(),
+      enabled: true,
+      expected: 0,
+    },
+    {
+      name: 'automatic review paused',
+      since: null,
+      enabled: false,
+      expected: 0,
+    },
+  ])('recovers a ready event after draft release: $name', async (scenario) => {
+    const originalGrants = process.env['AGENT_LCARS_WORK_GRANTS'];
+    const grants = originalGrants
+      ? (JSON.parse(originalGrants) as unknown[])
+      : [];
+    vi.stubEnv(
+      'AGENT_LCARS_WORK_GRANTS',
+      JSON.stringify([
+        ...grants,
+        {
+          principal: 'user:jlapenna',
+          pipelines: ['claude'],
+          scopes: ['work.operator'],
+          subjects: ['draft-owner@example.invalid'],
+        },
+      ]),
+    );
+    const f = createFixture();
+    const workId = '01MARDZX8A0RAWT8HPPZ4GW7ED';
+    const anchor = { repo: REPO, issue: 4772 };
+    const requested = await f.orchestrator.request({
+      taskId: { workId },
+      requestId: 'draft-to-release',
+      pipeline: 'claude',
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'user:jlapenna', channel: 'api' },
+        spec: {
+          title: 'Draft',
+          description: 'Prepare it',
+          pipeline: 'claude',
+          target: { repo: REPO },
+          deliverable: 'draft-pull-request',
+        },
+      },
+    });
+    if (!('run' in requested) || !requested.run)
+      throw Error('Missing native run');
+    const { runId } = requested.run;
+    const held = {
+      runId,
+      repo: REPO,
+      number: anchor.issue,
+      baseRef: 'main',
+      head: HEAD_1,
+      state: 'waiting' as const,
+      observedAt: T0,
+      hold: { kind: 'draft' as const, releasePrincipal: 'user:jlapenna' },
+    };
+    await f.orchestrator.report(
+      runId,
+      { ok: true, summary: 'pull-request' },
+      undefined,
+      undefined,
+      held,
+    );
+    f.setPr(REPO, anchor.issue, {
+      reviewDecision: 'REVIEW_REQUIRED',
+      headCommittedDate: T0,
+    });
+    f.remediationDeps.readReviewPolicy.mockResolvedValue({
+      ...initialReviewPolicy(),
+      automaticModelReviewsEnabled: scenario.enabled,
+      automaticApprovalEnabled: false,
+      automaticReviewsEnabledSince: scenario.since,
+    });
+    const ready = await handleWebhookDelivery(f.routeDeps, {
+      event: 'pull_request',
+      deliveryId: 'ready-held-draft',
+      payload: {
+        action: 'ready_for_review',
+        repository: { full_name: REPO },
+        sender: { login: 'jlapenna' },
+        pull_request: {
+          number: anchor.issue,
+          state: 'open',
+          draft: false,
+          title: 'Draft',
+          body: 'Prepare it',
+          user: { login: 'agent-lcars[bot]' },
+          head: { sha: HEAD_1, ref: 'draft', repo: { full_name: REPO } },
+          labels: [],
+          updated_at: T0,
+        },
+      },
+    });
+    expect(ready).toMatchObject({
+      status: 200,
+      body: { ignored: 'draft-delivery-held' },
+    });
+    expect(await f.store.listRuns(anchor)).toEqual([]);
+    f.advanceMinutes(1);
+    if ('revoked' in scenario)
+      vi.stubEnv('AGENT_LCARS_WORK_GRANTS', JSON.stringify(grants));
+    const { hold: _hold, ...released } = held;
+    expect(
+      await f.orchestrator.releaseDraftDelivery(runId, {
+        delivery: released,
+        heldHead: HEAD_1,
+        principal: 'revoked' in scenario ? 'user:admin' : 'user:jlapenna',
+        administrator: 'revoked' in scenario,
+      }),
+    ).not.toHaveProperty('refused');
+    f.advanceMinutes(2);
+    const generation = await f.store.beginGithubAnchorProjectionRefresh(anchor);
+    await f.store.applyGithubAnchorProjectionRefresh({
+      anchor,
+      generation,
+      projection: {
+        anchor,
+        kind: 'pr',
+        state: 'open',
+        draft: false,
+        mergedAt: null,
+        title: 'Released draft',
+        body: '',
+        url: `https://github.com/${REPO}/pull/${anchor.issue}`,
+        author: 'jlapenna',
+        labels: [],
+        assigneeLogins: [],
+        sourceUpdatedAt: f.now(),
+        observedAt: f.now(),
+        reviewRequirement: 'required',
+        headSha: HEAD_1,
+        headRepository: REPO,
+      },
+    });
+    await reconcileOpenPullRequestRemediations(
+      f.remediationDeps,
+      Date.now() + 60_000,
+    );
+    await f.drain();
+    await reconcileOpenPullRequestRemediations(
+      f.remediationDeps,
+      Date.now() + 60_000,
+    );
+    const runs = await f.store.listRuns(anchor);
+    expect(runs).toHaveLength(scenario.expected);
+    expect(
+      runs.map((run) => ({
+        mode: run.params?.mode,
+        head: run.params?.reviewHead,
+        queue: run.queue?.state,
+      })),
+    ).toEqual(
+      scenario.expected
+        ? [{ mode: 'review', head: HEAD_1, queue: 'queued' }]
+        : [],
+    );
+  });
+
+  it('retains a held draft during the model pause and census after its grant is revoked', async () => {
+    const f = createFixture();
+    const structured = vi
+      .spyOn(logger, 'structured')
+      .mockImplementation(() => undefined);
+    const workId = '01MARDZX8A0RAWT8HPPZ4GW7ED';
+    const anchor = { repo: REPO, issue: 4771 };
+    const requested = await f.orchestrator.request({
+      taskId: { workId },
+      requestId: 'held-draft',
+      pipeline: 'claude',
+      params: { mode: 'implement' },
+      work: {
+        origin: { principal: 'user:revoked', channel: 'api' },
+        spec: {
+          title: 'Draft',
+          description: 'Prepare it',
+          pipeline: 'claude',
+          target: { repo: REPO },
+          deliverable: 'draft-pull-request',
+        },
+      },
+    });
+    if (!('run' in requested) || !requested.run)
+      throw Error('Missing author run');
+    const { runId } = requested.run;
+    await f.orchestrator.report(
+      runId,
+      { ok: true, summary: 'pull-request' },
+      undefined,
+      undefined,
+      {
+        runId,
+        repo: REPO,
+        number: anchor.issue,
+        baseRef: 'main',
+        head: HEAD_1,
+        state: 'waiting',
+        observedAt: T0,
+        hold: { kind: 'draft', releasePrincipal: 'user:revoked' },
+      },
+    );
+    f.setPr(REPO, anchor.issue, { reviewDecision: 'REVIEW_REQUIRED' });
+    f.remediationDeps.readReviewPolicy.mockResolvedValue({
+      ...initialReviewPolicy(),
+      automaticModelReviewsEnabled: false,
+      automaticApprovalEnabled: true,
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toEqual({ action: 'ignored', reason: 'delivery-owned' });
+    expect(f.fetchImpl).not.toHaveBeenCalled();
+    expect(await f.store.listRuns(anchor)).toEqual([]);
+    const generation = await f.store.beginGithubAnchorProjectionRefresh(anchor);
+    await f.store.applyGithubAnchorProjectionRefresh({
+      anchor,
+      generation,
+      projection: {
+        anchor,
+        kind: 'pr',
+        state: 'open',
+        draft: false,
+        mergedAt: null,
+        title: 'Readied but still held',
+        body: '',
+        url: `https://github.com/${REPO}/pull/${anchor.issue}`,
+        author: 'jlapenna',
+        labels: [],
+        assigneeLogins: [],
+        sourceUpdatedAt: T0,
+        observedAt: T0,
+        mergeableState: 'dirty',
+        unresolvedReviewThreadCount: 1,
+      },
+    });
+    f.advanceMinutes(180);
+    await reconcileOpenPullRequestRemediations(
+      f.remediationDeps,
+      Date.now() + 60_000,
+    );
+    expect(structured).toHaveBeenCalledWith(
+      'info',
+      'LCARS PR remediation census',
+      expect.objectContaining({
+        complete: true,
+        blocked: 1,
+        deliveryOwned: 1,
+        stalled: 0,
+      }),
+      { enrich: false },
+    );
+    expect(await f.store.listRuns(anchor)).toEqual([]);
+    structured.mockRestore();
+  });
 });

@@ -274,6 +274,11 @@ export async function admitGithubWork(
   } catch {
     return { kind: 'invalid', message: 'GitHub Work payload is invalid' };
   }
+  if (work.spec.deliverable === 'draft-pull-request')
+    return {
+      kind: 'invalid',
+      message: 'A requested draft handoff requires native Work',
+    };
   if (work.spec.target.repo !== anchor.repo) {
     return {
       kind: 'invalid',

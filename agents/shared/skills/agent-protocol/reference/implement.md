@@ -439,6 +439,17 @@ LCARS reviews each pushed head and recovers a review that failed or was
 missed. An authorized maintainer can still comment `/review` to ask again.
 Explicit human review requests and approvals reserved for a human still apply.
 
+**Requested draft handoff:** when the trusted native brief includes
+`draftHandoff.releasePrincipal`, the immutable Work explicitly requests a
+draft artifact and names its release owner. Publish and verify the exact
+attempt-marked draft, keep it unarmed, and end with its PR URL. Console
+records a typed hold and releases execution; no prose PARK is required and
+a NO-OP cannot substitute for the requested artifact. The owner releases it
+later through Work after normal protected publication. The ready/arming
+steps below do not apply to this initial handoff. Released delivery
+corrections have no `draftHandoff` and follow the normal ready-PR path.
+Without this typed brief, preserve the existing deliberate-park behavior.
+
 Publish new PRs as drafts: this lets you check interpreted links before a
 ready-PR auto-merge backstop can arm them. Once the closing-reference check and any required local independent
 source review pass, address known feedback and honor explicit holds. Mark the

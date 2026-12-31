@@ -164,20 +164,30 @@ const runResultSchema = z.strictObject({
   humanNeededActions: humanNeededActionsSchema.optional(),
 });
 
-const deliveryBindingSchema = z.object({
-  runId: z.string(),
-  repo: z.string(),
-  number: z.number().int().positive(),
-  baseRef: z.string().min(1).max(255),
-  head: z.string().regex(/^[a-f0-9]{40}$/u),
-  state: z.enum(['waiting', 'complete']),
-  correctionRunId: z.string().optional(),
-  observedAt: z.string(),
-  mergeCommit: z
-    .string()
-    .regex(/^[a-f0-9]{40}$/u)
-    .optional(),
-});
+const deliveryBindingSchema = z
+  .object({
+    runId: z.string(),
+    repo: z.string(),
+    number: z.number().int().positive(),
+    baseRef: z.string().min(1).max(255),
+    head: z.string().regex(/^[a-f0-9]{40}$/u),
+    state: z.enum(['waiting', 'complete']),
+    hold: z
+      .object({
+        kind: z.literal('draft'),
+        releasePrincipal: z.string().min(1).max(256),
+      })
+      .optional(),
+    correctionRunId: z.string().optional(),
+    observedAt: z.string(),
+    mergeCommit: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/u)
+      .optional(),
+  })
+  .refine((binding) => !binding.hold || binding.state === 'waiting', {
+    message: 'A draft hold cannot be complete',
+  });
 
 /** An unambiguous instant: `Z` or an offset is required. Year 9999 is out: a
  * run's own times follow its start, and none may leave the four-digit years a
@@ -290,6 +300,7 @@ export type ItemTimelineEvent = z.infer<typeof itemTimelineEventSchema>;
 export const itemViewSchema = z.strictObject({
   id: workIdSchema,
   state: itemStateSchema,
+  delivery: deliveryBindingSchema.optional(),
   spec: storedWorkSpecSchema,
   origin: workOriginSchema,
   issue: trackerIssueSchema.optional(),
@@ -955,6 +966,32 @@ export const itemsContract = {
         nextCursor: workIdSchema.optional(),
       }),
     ),
+  releaseDraft: base
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/items/{id}/release-draft',
+        operationId: 'releaseDraftItem',
+        summary:
+          'Explicitly release a requested draft after protected publication',
+      }),
+    )
+    .errors({
+      NOT_FOUND: { message: 'No such item' },
+      FORBIDDEN: {
+        message:
+          'Only the release owner or a granted administrator may release this draft',
+      },
+      CONFLICT: { message: 'Draft or reviewed head cannot be released' },
+      SERVICE_UNAVAILABLE: { message: 'Delivery evidence unavailable' },
+    })
+    .input(
+      z.strictObject({
+        id: workIdSchema,
+        head: z.string().regex(/^[a-f0-9]{40}$/u),
+      }),
+    )
+    .output(itemViewSchema),
   cancel: base
     .meta(
       openapi({
@@ -1612,6 +1649,9 @@ const runBriefSharedSchema = {
 const nativeRunBriefSchema = z.strictObject({
   id: workIdSchema,
   spec: storedWorkSpecSchema,
+  draftHandoff: z
+    .strictObject({ releasePrincipal: z.string().min(1).max(128) })
+    .optional(),
   anchor: z.strictObject({
     type: z.literal('work'),
     id: workIdSchema,

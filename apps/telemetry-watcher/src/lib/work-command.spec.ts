@@ -827,6 +827,77 @@ describe('lcars work', () => {
     );
     expect(d.out.join('\n')).toMatch(/running/);
   });
+  it('shows the current draft hold and owner separately from historical runs', async () => {
+    const id = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+    const d = deps({
+      [`GET /api/work/v1/items/${id}`]: () => ({
+        ...item('parked'),
+        delivery: {
+          runId: `work:${id}/r1`,
+          repo: 'o/r',
+          number: 7,
+          baseRef: 'main',
+          head: 'a'.repeat(40),
+          state: 'waiting',
+          observedAt: '2026-12-31T09:00:00.000Z',
+          hold: { kind: 'draft', releasePrincipal: 'user:requester' },
+        },
+      }),
+    });
+    expect((await executeWorkCommand(['status', id], d)).ok).toBe(true);
+    expect(d.out.join('\n')).toContain('draft:held');
+    expect(d.out.join('\n')).toContain(
+      'unlanded; release owner user:requester',
+    );
+  });
+
+  it('creates and explicitly releases a requested draft without a GitHub mutation', async () => {
+    let created: unknown;
+    let released: unknown;
+    const id = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+    const head = 'a'.repeat(40);
+    const d = deps({
+      'PUT /api/work/v1/items/{id}': (init) => {
+        created = JSON.parse(String(init.body)).spec;
+        return item('running');
+      },
+      [`POST /api/work/v1/items/${id}/release-draft`]: (init) => {
+        released = JSON.parse(String(init.body));
+        return item('running');
+      },
+    });
+    expect(
+      (
+        await executeWorkCommand(
+          [
+            'create',
+            '--repo',
+            'o/r',
+            '--pipeline',
+            'claude',
+            '--title',
+            't',
+            '--description',
+            'd',
+            '--deliverable',
+            'draft-pull-request',
+          ],
+          d,
+        )
+      ).ok,
+    ).toBe(true);
+    expect(created).toMatchObject({ deliverable: 'draft-pull-request' });
+    expect(
+      (await executeWorkCommand(['release-draft', id, '--head', head], d)).ok,
+    ).toBe(true);
+    expect(released).toEqual({ head });
+    expect(
+      (await executeWorkCommand(['release-draft', id, '--head', 'short'], d))
+        .ok,
+    ).toBe(false);
+    expect(d.calls).toHaveLength(2);
+  });
+
   it('create --deliverable report opts the item into a report result', async () => {
     let spec: unknown;
     const d = deps({

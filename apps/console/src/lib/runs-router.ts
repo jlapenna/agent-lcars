@@ -92,6 +92,8 @@ import type { DrainOutboxResult } from './orchestrator-dispatch';
 import { recipeReportSummary } from './output-report';
 import {
   DeliveryReadUnavailable,
+  draftDeliveryBinding,
+  draftDeliveryRequested,
   readyDeliveryBinding,
   ReadyDeliveryRefusal,
   unchangedDeliveryBinding,
@@ -207,6 +209,7 @@ export interface RunsContext {
   /** This runner publishes its verdict, park and thread resolutions through
    *  the Console review routes, so its checkout cannot approve (#3595). */
   reviewerCheckoutV2?: boolean;
+  draftHandoffV1?: boolean;
   codexAuth: CodexAuthStore;
   jobCredentials?: Pick<JobSecrets, 'github' | 'deliver' | 'refused'> &
     Partial<Pick<JobSecrets, 'readSet'>>;
@@ -225,6 +228,7 @@ export interface RunsContext {
   agents?: AgentStore;
   agentProfiles?: () => AgentProfile[];
   loadReadyDeliveryBinding?: typeof readyDeliveryBinding;
+  loadDraftDeliveryBinding?: typeof draftDeliveryBinding;
   loadUnchangedDeliveryBinding?: typeof unchangedDeliveryBinding;
   /** Exact lifecycle read before exposing a claimed GitHub implementation
    * run to a worker. Undefined is allowed for isolated callers/tests. */
@@ -1817,6 +1821,14 @@ export const runsRouter = os.router({
     return {
       id: run.task.workId,
       spec,
+      ...(draftDeliveryRequested(run, task.task)
+        ? {
+            draftHandoff: {
+              releasePrincipal: workPayloadSchema.parse(task.task.work).origin
+                .principal,
+            },
+          }
+        : {}),
       anchor: {
         type: 'work' as const,
         id: run.task.workId,
@@ -1866,6 +1878,19 @@ export const runsRouter = os.router({
 
   heartbeat: os.heartbeat.handler(async ({ input, context }) => {
     const run = await requireRunToken(context, input.runId);
+    if (
+      run.queue?.firstHeartbeatAt === undefined &&
+      !context.draftHandoffV1 &&
+      isWorkAnchor(run.task) &&
+      draftDeliveryRequested(
+        run,
+        (await context.store.readTask(run.task))?.task,
+      )
+    )
+      throw new ORPCError('CONFLICT', {
+        message:
+          'Requested draft handoff requires a compatible runner image; provider work must not start',
+      });
     await requireCodeReviewAllowed(context, run);
     // Preserve the token that authenticated this callback through the atomic
     // Task+Run decision. A same-run release/reclaim changes this fingerprint.
@@ -2296,6 +2321,13 @@ export const runsRouter = os.router({
     }
     let deliveryRefused = false;
     const reference = result.ref?.match(/\/pull\/(\d+)$/u);
+    const requestedDraft = draftDeliveryRequested(run, task);
+
+    if (requestedDraft && result.ok && !reference && result.summary !== 'park')
+      throw new ORPCError('CONFLICT', {
+        message:
+          'Requested draft Work must hand off its draft PR or explicitly park',
+      });
     const samePullRequestAnchor =
       reference !== undefined &&
       reference !== null &&
@@ -2307,7 +2339,7 @@ export const runsRouter = os.router({
       reference !== undefined &&
       reference !== null &&
       !samePullRequestAnchor &&
-      result.summary !== 'park' &&
+      (result.summary !== 'park' || requestedDraft) &&
       run.params?.mode !== 'review'
     ) {
       if (task === undefined || target === undefined)
@@ -2316,7 +2348,9 @@ export const runsRouter = os.router({
         });
       try {
         delivery = await (
-          context.loadReadyDeliveryBinding ?? readyDeliveryBinding
+          requestedDraft
+            ? (context.loadDraftDeliveryBinding ?? draftDeliveryBinding)
+            : (context.loadReadyDeliveryBinding ?? readyDeliveryBinding)
         )(
           { tokens: context.tokens },
           {
@@ -2327,6 +2361,7 @@ export const runsRouter = os.router({
             now: context.now().toISOString(),
           },
         );
+        if (requestedDraft) result = { ...result, summary: 'pull-request' };
       } catch (error) {
         if (
           error instanceof ReadyDeliveryRefusal &&
