@@ -77,6 +77,22 @@ for bad_park in \
   grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
   grep -Fq 'Human ask:' "$fixture_dir/output"
 done
+# A marked park lacking Human ask: still fails closed with NO_DELIVERABLE=1 even
+# when an attempt-marked partial PR, no-op comment, or plain comment also exists.
+reset_fixture
+MODE=implement
+jq -cn --arg marker "$marker" '[[{number:12,user:{type:"Bot"},body:$marker}]]' > "$fixture_dir/prs.json"
+jq -cn --arg marker "$marker" '[[{id:98,user:{type:"Bot"},body:$marker,html_url:"https://github.com/octo/example/issues/42#issuecomment-98"},{id:99,user:{type:"Bot"},body:($marker+" <!-- agent-result:v1:no-op -->"),html_url:"https://github.com/octo/example/issues/42#issuecomment-99"},{id:106,user:{type:"Bot"},body:("Blocked without ask.\n"+$marker+"\n<!-- agent-result:v1:park -->"),html_url:"https://github.com/octo/example/issues/42#issuecomment-106"}]]' > "$fixture_dir/comments.json"
+if verify; then echo 'accepted PR/no-op/comment beside an invalid park comment' >&2; exit 1; fi
+[ ! -e "$VERIFIED_OUTCOME_FILE" ]
+grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
+grep -Fq 'Human ask:' "$fixture_dir/output"
+# Once the correction round posts a valid Human ask: park comment, park settles
+# and retains both the partial PR and the corrected park comment permalink.
+jq -cn --arg marker "$marker" '[[{id:106,user:{type:"Bot"},body:("Blocked without ask.\n"+$marker+"\n<!-- agent-result:v1:park -->"),html_url:"https://github.com/octo/example/issues/42#issuecomment-106"},{id:107,user:{type:"Bot"},body:("Human ask: Grant prod access.\n\n"+$marker+"\n<!-- agent-result:v1:park -->"),html_url:"https://github.com/octo/example/issues/42#issuecomment-107"}]]' > "$fixture_dir/comments.json"
+: > "$RUNTIME_ENV"
+verify
+assert_json '.outcome == "park" and .outcomeReference.number == 12 and .outcomeReference.related[0].id == 107'
 # Partial implementation plus a blocker retains both exact artifact links.
 reset_fixture
 jq -cn --arg marker "$marker" '[[{number:12,user:{type:"Bot"},body:$marker}]]' > "$fixture_dir/prs.json"

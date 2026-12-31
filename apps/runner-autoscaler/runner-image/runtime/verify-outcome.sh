@@ -185,20 +185,21 @@ verified=$(jq -cn --argjson prs "$pr_hits" --argjson comments "$comment_hits" \
       and (($m.ask | sub("^[ \t]+"; "") | sub("[ \t]+$"; "")) as $trimmed
         | ($trimmed | length) > 0
           and ($trimmed | test("^@(/|\\./|\\.\\./|~/)\\S*$") | not));
-  ($comments | map(select(((.body // "") | contains("<!-- agent-result:v1:park -->")) and ((.body // "") | has_human_ask))) | sort_by(.id) | last) as $park |
+  ($comments | map(select((.body // "") | contains("<!-- agent-result:v1:park -->"))) | sort_by(.id) | last) as $park |
   ($comments | map(select((.body // "") | contains("<!-- agent-result:v1:no-op -->"))) | sort_by(.id) | last) as $noop |
-  ($comments | map(select(((.body // "") | contains("<!-- agent-result:v1:park -->")) | not))) as $plain_comments |
   (if ($prs | length) == 1 then ($prs[0] | reference("pull-request"; 0)) else null end) as $pr |
   if $park != null then
-    ($park | reference("comment"; $number)) as $comment |
-    {outcome:"park", outcomeReference:
-      (if $pr != null then $pr + (if $comment != null then {related:[$comment]} else {} end) else $comment end)}
+    if (($park.body // "") | has_human_ask) then
+      ($park | reference("comment"; $number)) as $comment |
+      {outcome:"park", outcomeReference:
+        (if $pr != null then $pr + (if $comment != null then {related:[$comment]} else {} end) else $comment end)}
+    else null end
   elif $review_mode != "" then
     if ($reviews | length) > 0 then {outcome:"review", outcomeReference:($reviews | sort_by(.id) | last | reference("review"; $number))}
     else null end
   elif ($prs | length) > 0 then {outcome:"pull-request", outcomeReference:$pr}
   elif $noop != null then {outcome:"no-op", outcomeReference:($noop | reference("comment"; $number))}
-  elif ($plain_comments | length) > 0 then {outcome:"comment", outcomeReference:($plain_comments | sort_by(.id) | last | reference("comment"; $number))}
+  elif ($comments | length) > 0 then {outcome:"comment", outcomeReference:($comments | sort_by(.id) | last | reference("comment"; $number))}
   else null end') || exit 1
 
 if [ "$verified" != null ]; then
