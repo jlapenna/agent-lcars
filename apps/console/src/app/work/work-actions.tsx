@@ -229,11 +229,7 @@ export function WorkActions({
   };
 
   const continueTask = async (text: string, fresh: boolean) => {
-    if (!text || reply === undefined) return false;
-    if (unknown) {
-      showErrorToast('The agent’s question is still loading. Try again.');
-      return false;
-    }
+    if (!text || reply === undefined || unknown) return false;
     const [err, result] = await reply({
       id,
       text,
@@ -388,6 +384,7 @@ export function WorkActions({
               disabled={isPending}
               item={label}
             />
+            {failed && notice}
             <Button
               onClick={runRedispatch}
               loading={isPending}
@@ -415,6 +412,8 @@ export function WorkActions({
                   context: context ?? { title: label ?? id },
                   sourceHref: itemHref({ workId: id }),
                   continueTask,
+                  continueBlocked: unknown,
+                  continueNotice: failed && notice,
                   draft: { text: replyText, onChange: setReplyText },
                 }}
               />
