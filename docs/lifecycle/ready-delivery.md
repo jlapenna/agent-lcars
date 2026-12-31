@@ -84,7 +84,8 @@ The release owner, or a Console administrator with the ordinary Work and
 repository grants, may explicitly release the hold using
 `lcars work release-draft <id> --head <full SHA>`. This observes an artifact
 already readied/armed through the normal protected PR publication workflow;
-it never changes GitHub draft state, arms delivery, or starts inference.
+it never changes GitHub draft state or arms delivery, and executes no provider
+inline.
 Re-read the exact PR and require the supplied head, original attempt claim,
 same repository and target, and every existing ready-delivery policy and
 protection gate. A still-draft, unarmed, mismatched or unreadable artifact
@@ -100,6 +101,14 @@ Transfer to ordinary waiting delivery, or record its verified merge, with
 idempotent repeated release at the same head. Later delivery updates do not
 rewrite the original execution result or settlement clock. Only actual
 protected merge completes logical delivery. A canceled Work cannot release.
+
+After release, the existing five-minute open-PR sweep recovers a missing
+independent review of the released head under normal review policy, grants,
+head and retry fences. A ready event suppressed while held need not be
+redelivered. The durable release observation supplies post-resumption work
+evidence for that exact head when it occurred after review policy resumed.
+Active native corrections still hold recovery, and an effective current-head
+verdict prevents a duplicate review. Held drafts remain excluded.
 
 The Work API, CLI, Quick Task outcome choice and Work detail all expose this
 same contract. The detail names the release owner and links the PR, keeps
