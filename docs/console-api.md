@@ -17,10 +17,12 @@ session transcripts and spend.
 - A **browser session** needs a login on the current admin list, as the pages
   do.
 - A **bearer caller** needs the `console.admin` scope. `work.operator` alone is
-  refused, so automation that dispatches work cannot read the Console. Two
+  refused, so automation that dispatches work cannot read the Console. Three
   principals hold it: `svc:work-reader`, which the maintainer's Google account
   alone may impersonate, and `svc:lcars-admin-job`, the runs of an
-  [administrative job](repository-jobs.md#administrative-jobs).
+  [administrative job](repository-jobs.md#administrative-jobs), and
+  `svc:oncall-retro-job`, whose dedicated profile grants Console reads without
+  Work or Inbox mutation authority.
 - Every other run token and repository-bound identities (GitHub Actions) are
   refused.
 
