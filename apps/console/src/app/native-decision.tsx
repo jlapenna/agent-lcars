@@ -49,7 +49,7 @@ export function NativeDecisionDetail({
       ? humanDecisionFromHandoff(nativeCardText(card))
       : undefined;
   const parkedRunId = parked ? work.runs.at(-1)?.runId : undefined;
-  const { view, asked, unknown, notice } = useAgentQuestion(
+  const { asked, unknown, unread, notice } = useAgentQuestion(
     work.anchor.workId,
     card.waitingOnEvent ? undefined : parkedRunId,
   );
@@ -143,12 +143,13 @@ export function NativeDecisionDetail({
       ) : (
         notice
       )}
-      {!unknown && !asked && decision && parkedRunId && (
+      {!unread && !asked && decision && parkedRunId && (
         <HumanDecisionButtons
           decision={decision}
           disabled={
             !replyToWorkItem ||
             !canReply ||
+            unknown ||
             pending ||
             answeredRunId === parkedRunId
           }
@@ -181,7 +182,7 @@ export function NativeDecisionDetail({
           )}
         </div>
       )}
-      {asked || (showEditor && unknown && !view) ? null : showEditor ? (
+      {asked || (showEditor && unread) ? null : showEditor ? (
         <>
           <Textarea
             style={{ width: '100%' }}

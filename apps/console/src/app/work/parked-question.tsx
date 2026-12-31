@@ -54,7 +54,7 @@ export function ParkedQuestion({
 }) {
   const read = useContext(QuestionContext);
   if (!read) return null;
-  const { asked, unknown, notice } = read;
+  const { asked, unknown, unread, failed, notice } = read;
   return (
     <section
       aria-label="Decision needed"
@@ -65,10 +65,11 @@ export function ParkedQuestion({
         <small>Agent paused · {label}</small>
         {asked ? (
           <AgentForm view={asked} notice={notice} disabled={unknown} />
-        ) : unknown ? (
+        ) : unread ? (
           notice
         ) : (
           <>
+            {failed && notice}
             <div className="conversation" style={{ fontWeight: 600 }}>
               <LazyConsoleMarkdown hideImages>
                 {question.ask}
@@ -110,7 +111,7 @@ export function AnswerAgent({
   const [feedback, setFeedback] = useState<ActionResult>();
   const [pending, start] = useTransition();
   const read = useContext(QuestionContext);
-  if (!read || read.unknown || read.asked) return null;
+  if (!read || read.unread || read.asked) return null;
   if (feedback?.ok) return <Text role="status">{feedback.note}</Text>;
   return (
     <Stack gap="xs">
@@ -132,6 +133,7 @@ export function AnswerAgent({
         }}
         opened={suggestion !== undefined}
         pending={pending}
+        blocked={read.unknown}
         text={answer}
         onChange={setDraft}
         onClose={() => setSuggestion(undefined)}
@@ -165,6 +167,7 @@ export function AnswerAgent({
             disabled={pending}
           />
         )}
+        {read.failed && read.notice}
         {feedback && <Text role="alert">{feedback.message}</Text>}
       </ReplyDialog>
     </Stack>

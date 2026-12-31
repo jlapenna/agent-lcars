@@ -151,6 +151,8 @@ export function WorkActions({
   const {
     view: question,
     unknown,
+    unread,
+    failed,
     asked,
     notice,
   } = useAgentQuestion(
@@ -159,7 +161,7 @@ export function WorkActions({
   );
   const canCancel = state !== 'done' && state !== 'canceled';
   const canRedispatch =
-    !unknown &&
+    !unread &&
     !asked &&
     !recipe &&
     !retryBlocked &&
@@ -171,7 +173,7 @@ export function WorkActions({
   // its run can be steered.
   const live = state === 'running' && takesReplies;
   const canReply =
-    !unknown &&
+    !unread &&
     !asked &&
     !recipe &&
     retryBlocked !== 'job' &&
@@ -228,6 +230,10 @@ export function WorkActions({
 
   const continueTask = async (text: string, fresh: boolean) => {
     if (!text || reply === undefined) return false;
+    if (unknown) {
+      showErrorToast('The agent’s question is still loading. Try again.');
+      return false;
+    }
     const [err, result] = await reply({
       id,
       text,
@@ -270,7 +276,7 @@ export function WorkActions({
       variant={retryFirst || !canReply ? 'filled' : 'default'}
       aria-label={named('Retry')}
       aria-haspopup={issueBacked ? 'dialog' : undefined}
-      disabled={isPending}
+      disabled={isPending || unknown}
       loading={isPending}
       onClick={issueBacked ? () => setRetryFor(round) : runRedispatch}
     >
@@ -325,6 +331,7 @@ export function WorkActions({
           context={context}
           opened={replyFor === round}
           pending={isPending}
+          blocked={unknown}
           text={replyText}
           onChange={setReplyText}
           onClose={() => setReplyFor(undefined)}
@@ -337,6 +344,7 @@ export function WorkActions({
               disabled={isPending}
             />
           )}
+          {failed && notice}
         </ReplyDialog>
       )}
       {canCancel && (
@@ -380,7 +388,11 @@ export function WorkActions({
               disabled={isPending}
               item={label}
             />
-            <Button onClick={runRedispatch} loading={isPending}>
+            <Button
+              onClick={runRedispatch}
+              loading={isPending}
+              disabled={unknown}
+            >
               Retry work
             </Button>
           </Stack>
