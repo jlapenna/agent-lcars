@@ -64,6 +64,31 @@ function project(
   });
 }
 
+it.each(['pull-request', 'park'] as const)(
+  'distinguishes a requested-draft %s from an ordinary release hold',
+  (summary) => {
+    const r = run({
+      params: { mode: 'implement' },
+      result: { ok: true, summary },
+      delivery: {
+        runId: run().runId,
+        repo: 'owner/project',
+        number: 1,
+        baseRef: 'main',
+        head,
+        state: 'waiting',
+        observedAt: at,
+        hold: { kind: 'draft', releasePrincipal: 'user:operator' },
+      },
+    });
+    const outcome = summary === 'park' ? 'parked' : 'draft-held';
+    expect(project({ runs: [r] })).toMatchObject({
+      outcomes: { [outcome]: 1 },
+      rows: [{ outcome, pr: { number: 1, head } }],
+    });
+  },
+);
+
 it('joins provider children to one run and binds only an exact-head server receipt', () => {
   const result = project({
     archive: archive([

@@ -46,9 +46,9 @@ function outcome(run: Run) {
     if (run.queue?.providerProcessStartedAt) return 'canceled-after-start';
     return 'canceled-start-unknown';
   }
+  if (run.result?.summary === 'park') return 'parked';
   if (run.result?.ok && run.delivery?.hold?.kind === 'draft')
     return 'draft-held';
-  if (run.result?.summary === 'park') return 'parked';
   if (run.result?.ok === true) return 'reported-success';
   return run.result?.ok === false ? 'reported-failure' : 'unknown';
 }

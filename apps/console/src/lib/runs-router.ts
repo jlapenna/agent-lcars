@@ -2361,7 +2361,8 @@ export const runsRouter = os.router({
             now: context.now().toISOString(),
           },
         );
-        if (requestedDraft) result = { ...result, summary: 'pull-request' };
+        if (requestedDraft && result.summary !== 'park')
+          result = { ...result, summary: 'pull-request' };
       } catch (error) {
         if (
           error instanceof ReadyDeliveryRefusal &&
