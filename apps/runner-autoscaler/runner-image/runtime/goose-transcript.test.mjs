@@ -137,5 +137,7 @@ test('hands the transcripts and every secret file to finalize, then removes them
 
 test('a failed archive never fails the job', async (t) => {
   const { options } = await fixture(t);
-  await archiveGooseTranscripts({ ...options, lifecycle: '/nonexistent' });
+  await assert.doesNotReject(
+    archiveGooseTranscripts({ ...options, lifecycle: '/nonexistent' }),
+  );
 });
