@@ -27,15 +27,17 @@ export default {
     const remembered = () => (opened ??= state.openKeyedStoreV2({
       namespace: 'sessions', maxEntries: 500, defaultTtlMs: REMEMBER_MS,
     }));
-    const attached = new Set();
+    // Session ID to { agentId, sessionKey, generation }, for attached sessions.
+    const sessions = new Map();
     const running = new Set();
     const lastTool = new Map();
-    let pending = Promise.resolve();
+    const reports = new Map();
 
     const followed = ({ agentId, sessionId, sessionKey }) =>
       Boolean(sessionId && sessionKey) && agents.has(agentId) &&
       !sessionKey.includes(':subagent:');
 
+    // In order within a session; one session never waits for another.
     function submit(event, sessionId, extra = {}) {
       const body = JSON.stringify({
         hook_event_name: event,
@@ -43,7 +45,7 @@ export default {
         occurred_at: new Date().toISOString(),
         ...extra,
       });
-      pending = pending.then(() => new Promise(resolve => {
+      const report = (reports.get(sessionId) ?? Promise.resolve()).then(() => new Promise(resolve => {
         const child = spawn(binary, ['hook', 'openclaw'], {
           stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000, killSignal: 'SIGKILL',
         });
@@ -51,28 +53,60 @@ export default {
         child.once('close', resolve);
         child.stdin.on('error', () => {});
         child.stdin.end(body);
-      })).catch(() => {});
+      })).catch(() => {}).then(() => {
+        if (reports.get(sessionId) === report) reports.delete(sessionId);
+      });
+      reports.set(sessionId, report);
     }
-    function attach({ agentId, sessionId, sessionKey }, activity) {
-      attached.add(sessionId);
+    // A session key outlives a reset, and /clear keeps even the session ID.
+    const capture = ({ agentId, sessionKey }) =>
+      system.captureSessionGeneration({ agentId, sessionKey });
+    const same = (a, b) => Boolean(a && b) && a.sessionId === b.sessionId &&
+      (a.lifecycleRevision ?? null) === (b.lifecycleRevision ?? null);
+
+    function attach(sessionId, activity) {
       attachNotices('openclaw', sessionId, activity, async ({ ids, text }) => {
-        const expectedTarget = await system.captureSessionEventTarget(agentId, sessionKey);
+        const session = sessions.get(sessionId);
+        if (!session) return settleNotices(sessionId, ids, false);
+        const { agentId, sessionKey } = session;
+        // The target first: a reset after it makes OpenClaw refuse the notice.
+        const expectedTarget = await system
+          .captureSessionEventTarget(agentId, sessionKey).catch(() => undefined);
+        const current = same(session.generation, await capture(session));
+        if (!current || !expectedTarget) {
+          settleNotices(sessionId, ids, false);
+          if (!current) await end(sessionId, 'reset');
+          return;
+        }
         const receipt = system.enqueueSessionEvent(text, { agentId, sessionKey, expectedTarget });
         settleNotices(sessionId, ids, (await receipt.accepted).ok);
       });
+    }
+    async function end(sessionId, reason) {
+      sessions.delete(sessionId);
+      running.delete(sessionId);
+      lastTool.delete(sessionId);
+      detachNotices(sessionId);
+      submit('SessionEnd', sessionId, { reason });
+      await remembered().delete(sessionId);
     }
 
     api.registerService({
       id: 'lcars-notices',
       async start() {
         for (const { key, value } of await remembered().entries()) {
-          const session = { ...value, sessionId: key };
-          if (followed(session) && !attached.has(key)) attach(session, 'idle');
+          if (!followed({ ...value, sessionId: key }) || sessions.has(key)) continue;
+          // The plugin may have been off when the conversation was reset.
+          if (!same(value.generation, await capture(value))) await end(key, 'reset');
+          else if (!sessions.has(key)) {
+            sessions.set(key, value);
+            attach(key, 'idle');
+          }
         }
       },
       stop() {
-        for (const sessionId of attached) detachNotices(sessionId);
-        attached.clear();
+        for (const sessionId of sessions.keys()) detachNotices(sessionId);
+        sessions.clear();
       },
     });
     api.on('session_start', (_, ctx) => {
@@ -83,9 +117,18 @@ export default {
       if (!followed(ctx) || running.has(ctx.sessionId)) return;
       const { agentId, sessionId, sessionKey } = ctx;
       running.add(sessionId);
-      attach(ctx, 'working');
+      const generation = await capture(ctx);
+      const known = sessions.get(sessionId) ?? await remembered().lookup(sessionId);
+      if (known && !same(known.generation, generation)) {
+        await end(sessionId, 'reset');
+        running.add(sessionId);
+      }
       submit('UserPromptSubmit', sessionId);
-      await remembered().register(sessionId, { agentId, sessionKey });
+      if (!generation) return;
+      const session = { agentId, sessionKey, generation };
+      sessions.set(sessionId, session);
+      attach(sessionId, running.has(sessionId) ? 'working' : 'idle');
+      await remembered().register(sessionId, session);
     });
     api.on('after_tool_call', (_, ctx) => {
       if (!followed(ctx)) return;
@@ -96,21 +139,24 @@ export default {
     });
     api.on('agent_end', (event, ctx) => {
       if (!followed(ctx)) return;
-      running.delete(ctx.sessionId);
-      attach(ctx, 'idle');
-      if (event.error) submit('StopFailure', ctx.sessionId);
-      else submit('Stop', ctx.sessionId);
+      const { sessionId } = ctx;
+      running.delete(sessionId);
+      if (sessions.has(sessionId)) attach(sessionId, 'idle');
+      if (event.error) submit('StopFailure', sessionId);
+      else submit('Stop', sessionId);
     });
     api.on('session_end', async ({ reason }, ctx) => {
       // The conversation goes on after these, and so do its watches.
-      if (!followed(ctx) || ['shutdown', 'restart', 'compaction'].includes(reason)) return;
-      const { sessionId } = ctx;
-      running.delete(sessionId);
-      lastTool.delete(sessionId);
-      attached.delete(sessionId);
-      detachNotices(sessionId);
-      submit('SessionEnd', sessionId, { reason });
-      await remembered().delete(sessionId);
+      if (!followed(ctx) || ['shutdown', 'restart'].includes(reason)) return;
+      if (reason !== 'compaction') return end(ctx.sessionId, reason);
+      // Compaction can move the conversation to a new session ID.
+      const generation = await capture(ctx);
+      for (const [sessionId, session] of sessions) {
+        if (!generation || session.sessionKey !== ctx.sessionKey) continue;
+        const moved = { ...session, generation };
+        sessions.set(sessionId, moved);
+        await remembered().register(sessionId, moved);
+      }
     });
     // Only a command on this host can reach its LCARS events agent.
     api.on('resolve_exec_env', (event, ctx) =>

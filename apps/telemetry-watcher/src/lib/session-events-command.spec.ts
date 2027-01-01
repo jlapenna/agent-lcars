@@ -40,6 +40,7 @@ function run(
     stdout: (line) => out.push(line),
     stderr: (line) => err.push(line),
     call,
+    wait: async () => undefined,
   });
   return {
     exit,
@@ -193,6 +194,34 @@ describe('lcars watch requests', () => {
     expect(await r.exit).toBe(1);
     expect(r.err()).toContain('session s1 is not a live session');
     expect(r.err()).toContain('lcars hook is installed');
+    expect(r.call).toHaveBeenCalledTimes(10);
+  });
+
+  it('waits for the first report of a session that just started', async () => {
+    const call = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        response: { ok: false, error: 'forbidden', message: 'not live' },
+      })
+      .mockResolvedValue({
+        ok: true,
+        response: { ok: true, subscription: VIEW },
+      });
+    const wait = vi.fn(async () => undefined);
+    const exit = await executeSessionEventsCommand(
+      ['watch', 'lcars:session:x'],
+      {
+        env: { LCARS_SESSION_ID: 's1', XDG_RUNTIME_DIR: '/run/user/1000' },
+        stdout: () => undefined,
+        stderr: () => undefined,
+        call,
+        wait,
+      },
+    );
+    expect(exit).toBe(0);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(wait).toHaveBeenCalledOnce();
   });
 });
 
