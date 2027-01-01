@@ -122,10 +122,12 @@ async function load(page: Page, path: string) {
   const readyMs = Number(await ready.jsonValue());
   await page.waitForTimeout(SETTLE_MS);
   const observed = await page.evaluate(() => {
-    const scripts = performance
-      .getEntriesByType('resource')
-      .filter((entry) => new URL(entry.name).pathname.endsWith('.js'))
-      .map((entry) => entry as PerformanceResourceTiming);
+    const resources = performance.getEntriesByType(
+      'resource',
+    ) as PerformanceResourceTiming[];
+    const scripts = resources.filter((entry) =>
+      new URL(entry.name).pathname.endsWith('.js'),
+    );
     const sum = (key: 'transferSize' | 'encodedBodySize') =>
       scripts.reduce((total, entry) => total + entry[key], 0);
     const [navigation] = performance.getEntriesByType('navigation');
@@ -134,6 +136,13 @@ async function load(page: Page, path: string) {
       ttfbMs: (navigation as PerformanceNavigationTiming).responseStart,
       jsTransferredBytes: sum('transferSize'),
       jsEncodedBytes: sum('encodedBodySize'),
+      // Paths only: query strings are noise here and can carry identifiers.
+      waterfall: resources.map((entry) => ({
+        path: new URL(entry.name).pathname,
+        type: entry.initiatorType,
+        startMs: Math.round(entry.startTime),
+        durationMs: Math.round(entry.duration),
+      })),
       overflowPx:
         document.documentElement.scrollWidth -
         document.documentElement.clientWidth,
@@ -145,16 +154,36 @@ async function load(page: Page, path: string) {
     errors,
     failed,
     requests: Object.values(requests).reduce((a, b) => a + b, 0),
-    repeated: Object.entries(requests).filter(([, count]) => count > 2),
+    repeated: Object.fromEntries(
+      Object.entries(requests).filter(([, count]) => count > 1),
+    ),
   };
 }
 type Load = Awaited<ReturnType<typeof load>>;
+
+/** CLS is the largest session window: shifts under 1 s apart, 5 s at most. */
+function cumulativeLayoutShift(shifts: Shift[]) {
+  let worst = 0;
+  let sum = 0;
+  let first = -Infinity;
+  let previous = -Infinity;
+  for (const { value, atMs } of [...shifts].sort((a, b) => a.atMs - b.atMs)) {
+    if (atMs - previous >= 1_000 || atMs - first >= 5_000) {
+      sum = 0;
+      first = atMs;
+    }
+    sum += value;
+    previous = atMs;
+    worst = Math.max(worst, sum);
+  }
+  return worst;
+}
 
 const METRICS: Record<string, [unit: string, read: (l: Load) => number]> = {
   ttfb: ['ms', (l) => l.ttfbMs],
   ready: ['ms', (l) => l.readyMs],
   lcp: ['ms', (l) => l.lcpMs],
-  cls: ['score', (l) => l.shifts.reduce((sum, s) => sum + s.value, 0)],
+  cls: ['score', (l) => cumulativeLayoutShift(l.shifts)],
   longTasks: ['ms', (l) => l.longTasksMs.reduce((a, b) => a + b, 0)],
   jsTransferred: ['bytes', (l) => l.jsTransferredBytes],
   jsEncoded: ['bytes', (l) => l.jsEncodedBytes],
@@ -182,7 +211,9 @@ function summarize(loads: Load[]) {
       .slice(0, 3),
     consoleErrors: [...new Set(loads.flatMap((l) => l.errors))],
     failedRequests: [...new Set(loads.flatMap((l) => l.failed))],
-    repeatedRequests: loads[0]?.repeated,
+    // One entry per sample, so an intermittent repeat stays visible.
+    repeatedRequests: loads.map((l) => l.repeated),
+    waterfalls: loads.map((l) => l.waterfall),
     overflowPx: Math.max(...loads.map((l) => l.overflowPx)),
   };
 }
