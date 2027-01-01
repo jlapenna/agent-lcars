@@ -202,7 +202,11 @@ describe('lcars watch requests', () => {
       .fn()
       .mockResolvedValueOnce({
         ok: true,
-        response: { ok: false, error: 'forbidden', message: 'not live' },
+        response: {
+          ok: false,
+          error: 'forbidden',
+          message: 'Session s1 is not a live session reported by pike',
+        },
       })
       .mockResolvedValue({
         ok: true,

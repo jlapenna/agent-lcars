@@ -597,7 +597,7 @@ export async function executeSessionEventsCommand(
         attempt === SESSION_REPORT_TRIES ||
         !answer.ok ||
         answer.response.ok ||
-        answer.response.error !== 'forbidden'
+        !answer.response.message.includes('not a live session')
       )
         return answer;
       await (deps.wait ?? setTimeout)(1000);

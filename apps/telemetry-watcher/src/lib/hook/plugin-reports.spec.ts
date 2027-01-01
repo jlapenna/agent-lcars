@@ -500,7 +500,12 @@ describe('OpenClaw plugin', () => {
   type Handler = (event: unknown, ctx: unknown) => unknown;
   const sessionKey = 'agent:pm:slack:channel:c1:thread:1';
   const pm = { agentId: 'pm', sessionId: 'claw-1', sessionKey };
-  let stored: Map<string, unknown>;
+  /** The plugin's own record of each conversation. */
+  let stored: Map<string, { id: string; ended?: boolean }>;
+  let run = 0;
+  const open = () =>
+    [...stored.values()].filter((c) => !c.ended).map((c) => c.id);
+  const ids = () => payloads().map((p) => p['session_id']);
   let generation: { sessionId: string; lifecycleRevision: string | null };
   let stop: (() => void) | undefined;
   beforeEach(() => {
@@ -533,7 +538,7 @@ describe('OpenClaw plugin', () => {
             entries: async () =>
               [...stored].map(([key, value]) => ({ key, value })),
             lookup: async (key: string) => stored.get(key),
-            register: async (key: string, value: unknown) =>
+            register: async (key: string, value: { id: string }) =>
               void stored.set(key, value),
             delete: async (key: string) => stored.delete(key),
           }),
@@ -547,8 +552,10 @@ describe('OpenClaw plugin', () => {
     return {
       handlers,
       enqueueSessionEvent,
-      emit: (name: string, event: unknown = {}, ctx: unknown = pm) =>
-        handlers.get(name)?.(event, ctx),
+      emit: (name: string, event: object = {}, ctx: unknown = pm) => {
+        if (name === 'agent_end') run += 1;
+        return handlers.get(name)?.({ runId: `run-${run}`, ...event }, ctx);
+      },
     };
   }
 
@@ -567,8 +574,9 @@ describe('OpenClaw plugin', () => {
     emit('agent_end', { messages: ['private words'], success: true });
     await emit('model_call_started');
     emit('agent_end', { messages: [], success: false, error: 'boom' });
-    await vi.waitFor(() => expect(payloads()).toHaveLength(5), 5_000);
+    await vi.waitFor(() => expect(payloads()).toHaveLength(6), 5_000);
     expect(names()).toEqual([
+      'SessionStart',
       'UserPromptSubmit',
       'PostToolUse',
       'Stop',
@@ -609,7 +617,7 @@ describe('OpenClaw plugin', () => {
     );
     expect(states.at(-1)).toBe('idle');
     await second.emit('session_end', { reason: 'reset' });
-    expect(stored.size).toBe(0);
+    expect(open()).toEqual([]);
     await vi.waitFor(() => expect(names()).toContain('SessionEnd'), 5_000);
     expect(names().filter((name) => name === 'SessionEnd')).toHaveLength(1);
   });
@@ -657,7 +665,7 @@ describe('OpenClaw plugin', () => {
       await start([]);
       const second = await start();
       await vi.waitFor(() => expect(names()).toContain('SessionEnd'), 5_000);
-      expect(stored.size).toBe(0);
+      expect(open()).toEqual([]);
       expect(attached()).toHaveLength(1);
       expect(second.enqueueSessionEvent).not.toHaveBeenCalled();
     },
@@ -679,19 +687,55 @@ describe('OpenClaw plugin', () => {
     expect(enqueueSessionEvent).not.toHaveBeenCalled();
   });
 
-  it('ends the old watches before the first turn after /clear', async () => {
-    const { emit } = await start();
+  it('gives the conversation after /clear its own LCARS session', async () => {
+    const { emit, enqueueSessionEvent } = await start();
     await emit('model_call_started');
-    emit('agent_end', {});
+    emit('agent_end');
+    await vi.waitFor(() => expect(streams.has('claw-1')).toBe(true), 5_000);
+    const old = streams.get('claw-1');
     generation = { sessionId: 'claw-1', lifecycleRevision: 'r1' };
     await emit('model_call_started');
-    await vi.waitFor(() => expect(names()).toHaveLength(4), 5_000);
-    expect(names()).toEqual([
-      'UserPromptSubmit',
-      'Stop',
-      'SessionEnd',
-      'UserPromptSubmit',
-    ]);
+    const [fresh] = open();
+    expect(fresh).toMatch(/^claw-1-[0-9a-f]{8}$/u);
+    expect(emit('resolve_exec_env', { host: 'gateway' })).toEqual({
+      OPENCLAW_SESSION_ID: fresh,
+    });
+    await vi.waitFor(() => expect(names()).toHaveLength(6), 5_000);
+    expect(ids().filter((id) => id === fresh)).toHaveLength(2);
+    expect(
+      payloads().find((p) => p['hook_event_name'] === 'SessionEnd'),
+    ).toMatchObject({ session_id: 'claw-1' });
+    // A notice from before /clear that arrives only now.
+    old?.write(`${JSON.stringify({ ids: ['late'], text: 'old' })}\n`);
+    await vi.waitFor(() => expect(streams.has(fresh)).toBe(true), 5_000);
+    streams
+      .get(fresh)
+      ?.write(`${JSON.stringify({ ids: ['n1'], text: 'new' })}\n`);
+    await vi.waitFor(
+      () => expect(enqueueSessionEvent).toHaveBeenCalledOnce(),
+      5_000,
+    );
+    expect(enqueueSessionEvent).toHaveBeenCalledWith('new', expect.anything());
+  });
+
+  it('does not reuse the ID when it saw the reset itself', async () => {
+    const { emit } = await start();
+    await emit('model_call_started');
+    await emit('session_end', { reason: 'reset' });
+    expect(open()).toEqual([]);
+    generation = { sessionId: 'claw-1', lifecycleRevision: 'r1' };
+    await emit('model_call_started');
+    expect(open()).toEqual([expect.stringMatching(/^claw-1-/u)]);
+  });
+
+  it('remembers a conversation from its latest turn without agent_end', async () => {
+    const { emit } = await start();
+    await emit('model_call_started', { runId: 'a' });
+    stored.clear();
+    await emit('model_call_started', { runId: 'a' });
+    expect(stored.size).toBe(0);
+    await emit('model_call_started', { runId: 'b' });
+    expect(open()).toEqual(['claw-1']);
   });
 
   it('keeps delivering after a compaction that changes the session ID', async () => {
@@ -710,33 +754,24 @@ describe('OpenClaw plugin', () => {
     expect(enqueueSessionEvent).toHaveBeenCalledOnce();
   });
 
-  it('ends a compacted conversation under every session ID it had', async () => {
+  it('keeps one LCARS session through a compaction, until the reset', async () => {
     const { emit } = await start();
     await emit('model_call_started');
     generation = { sessionId: 'claw-2', lifecycleRevision: null };
     await emit('session_end', { reason: 'compaction' });
-    await emit(
-      'session_end',
-      { reason: 'reset' },
-      { ...pm, sessionId: 'claw-2' },
-    );
-    expect(stored.size).toBe(0);
-    await vi.waitFor(
-      () =>
-        expect(
-          payloads()
-            .filter((p) => p['hook_event_name'] === 'SessionEnd')
-            .map((p) => p['session_id'])
-            .sort(),
-        ).toEqual(['claw-1', 'claw-2']),
-      5_000,
-    );
+    const compacted = { ...pm, sessionId: 'claw-2' };
+    await emit('model_call_started', { runId: 'next' }, compacted);
+    emit('agent_end', {}, compacted);
+    expect(open()).toEqual(['claw-1']);
+    await emit('session_end', { reason: 'reset' }, compacted);
+    expect(open()).toEqual([]);
+    await vi.waitFor(() => expect(names()).toContain('SessionEnd'), 5_000);
+    expect(new Set(ids())).toEqual(new Set(['claw-1']));
   });
 
   it("does not move a replaced conversation's watches at the next compaction", async () => {
     const { emit } = await start();
     await emit('model_call_started');
-    const before = stored.get('claw-1');
     // The reset to claw-2 was missed; claw-2 then compacts to claw-3.
     generation = { sessionId: 'claw-3', lifecycleRevision: 'r1' };
     await emit(
@@ -744,9 +779,13 @@ describe('OpenClaw plugin', () => {
       { reason: 'compaction' },
       { ...pm, sessionId: 'claw-2' },
     );
-    expect(stored.get('claw-1')).toEqual(before);
-    await emit('model_call_started', {}, { ...pm, sessionId: 'claw-3' });
-    expect([...stored.keys()]).toEqual(['claw-3']);
+    await emit(
+      'model_call_started',
+      { runId: 'next' },
+      { ...pm, sessionId: 'claw-3' },
+    );
+    expect(open()).toEqual(['claw-3']);
+    await vi.waitFor(() => expect(names()).toContain('SessionEnd'), 5_000);
   });
 
   it('reports one session without waiting for another', async () => {
@@ -758,14 +797,22 @@ describe('OpenClaw plugin', () => {
       5_000,
     );
     fs.rmSync(path.join(home, 'started'));
-    await emit('model_call_started', {}, { ...pm, sessionId: 'claw-2' });
+    await emit(
+      'model_call_started',
+      {},
+      {
+        ...pm,
+        sessionId: 'claw-2',
+        sessionKey: 'agent:pm:other',
+      },
+    );
     await vi.waitFor(
       () => expect(fs.existsSync(path.join(home, 'started'))).toBe(true),
       5_000,
     );
     expect(names()).toEqual([]);
     fs.rmSync(path.join(home, 'hold'));
-    await vi.waitFor(() => expect(names()).toHaveLength(2), 5_000);
+    await vi.waitFor(() => expect(names()).toHaveLength(4), 5_000);
   });
 
   it('does nothing until an agent is named', async () => {

@@ -275,7 +275,12 @@ export const HARNESS_LIFECYCLE: Readonly<
   },
   openclaw: {
     events: [
-      { native: 'session_start', reportedAs: 'SessionStart', kind: 'start' },
+      // The first turn of a conversation.
+      {
+        native: 'model_call_started',
+        reportedAs: 'SessionStart',
+        kind: 'start',
+      },
       {
         native: 'model_call_started',
         reportedAs: 'UserPromptSubmit',
