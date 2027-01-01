@@ -197,6 +197,17 @@ describe('lcars watch requests', () => {
     expect(r.call).toHaveBeenCalledTimes(10);
   });
 
+  it('does not retry a permanent hook source denial', async () => {
+    const message = 'Hook source example is not available to this subscriber';
+    const r = run(['watch', 'hook:example'], {
+      ok: true,
+      response: { ok: false, error: 'forbidden', message },
+    });
+    expect(await r.exit).toBe(1);
+    expect(r.err()).toContain(message);
+    expect(r.call).toHaveBeenCalledOnce();
+  });
+
   it('waits for the first report of a session that just started', async () => {
     const call = vi
       .fn()
