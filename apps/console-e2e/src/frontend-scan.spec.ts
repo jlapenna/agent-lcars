@@ -281,9 +281,68 @@ async function measure(
   };
 }
 
-usePopulatedFixtures();
+test('frontend scan preserves per-load network evidence and windowed CLS', async ({
+  context,
+}) => {
+  // Keep the scan's real response listener and Resource Timing collection.
+  const loads: Load[] = [];
+  for (const count of [1, 2, 3]) {
+    const page = await context.newPage();
+    await page.addInitScript(observe);
+    await page.route('**/*', (route) =>
+      route.request().isNavigationRequest()
+        ? route.fulfill({
+            contentType: 'text/html',
+            body: `<main></main><script>
+              (async () => {
+                for (let i = 0; i < ${count}; i++) {
+                  await (await fetch('/items?sample=' + i)).text();
+                }
+                document.querySelector('main').textContent = 'All sample requests finished';
+              })();
+            </script>`,
+          })
+        : route.fulfill({ body: 'ok' }),
+    );
+    loads.push(await load(page, 'https://scan.invalid/'));
+    await page.close();
+  }
 
-test('@frontend-scan measures every Console section', async ({ browser }) => {
+  // Synthetic shifts avoid depending on browser layout or wall-clock timing.
+  const shift = (atMs: number): Shift => ({ atMs, value: 0.06, sources: [] });
+  loads[0].shifts = [shift(200), shift(1400)];
+  loads[1].shifts = [shift(200), shift(500), shift(1500)];
+  loads[2].shifts = [0, 900, 1800, 2700, 3600, 4500, 5000].map(shift);
+
+  const report = summarize(loads);
+  expect.soft(report.metrics.cls).toMatchObject({
+    samples: [0.06, 0.12, 0.36],
+    median: 0.12,
+  });
+  expect
+    .soft(report.repeatedRequests)
+    .toEqual([{}, { '/items': 2 }, { '/items': 3 }]);
+  const resource = {
+    path: '/items',
+    type: 'fetch',
+    startMs: expect.any(Number),
+    durationMs: expect.any(Number),
+  };
+  expect
+    .soft(report.waterfalls)
+    .toEqual([
+      [resource],
+      [resource, resource],
+      [resource, resource, resource],
+    ]);
+});
+
+test.describe(() => {
+  usePopulatedFixtures();
+  test('@frontend-scan measures every Console section', runScan);
+});
+
+async function runScan({ browser }: { browser: Browser }) {
   test.skip(
     !process.env['E2E_GREP']?.includes('@frontend-scan'),
     'Measurement only; request it with E2E_GREP=@frontend-scan',
@@ -337,4 +396,4 @@ test('@frontend-scan measures every Console section', async ({ browser }) => {
     )}\n`,
   );
   expect(Object.keys(routes)).toEqual(Object.keys(ROUTES));
-});
+}
