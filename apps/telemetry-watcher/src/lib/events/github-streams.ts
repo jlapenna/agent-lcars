@@ -40,6 +40,7 @@ interface Stream {
   dirty: boolean;
   stopped: boolean;
   attached: boolean;
+  detachedAt?: number;
   retry?: ReturnType<typeof setTimeout>;
   failures: number;
   lastSnapshot: number;
@@ -373,6 +374,17 @@ export class GithubStreams {
         const opened = this.deps.open(
           `https://github.com/${stream.repository}/pull/${stream.number}`,
           () => {
+            if (stream.stopped) return;
+            if (stream.detachedAt !== undefined) {
+              this.deps.log({
+                level: 'info',
+                msg: 'GitHub preview stream reattached',
+                component: 'github-stream',
+                key: stream.key,
+                gapMs: this.deps.now() - stream.detachedAt,
+              });
+              stream.detachedAt = undefined;
+            }
             stream.attached = true;
             this.updateMetrics();
             stream.dirty = true;
@@ -393,6 +405,17 @@ export class GithubStreams {
             );
           },
           (reason) => {
+            if (stream.stopped) return;
+            if (stream.attached) {
+              stream.detachedAt = this.deps.now();
+              this.deps.log({
+                level: reason === 'error' ? 'warn' : 'info',
+                msg: 'GitHub preview stream detached',
+                component: 'github-stream',
+                key: stream.key,
+                reason,
+              });
+            }
             stream.attached = false;
             if (reason === 'reconnect') this.deps.metrics.githubReconnects++;
             else this.deps.metrics.githubErrors++;
@@ -515,6 +538,7 @@ export class GithubStreams {
       level: 'error',
       msg: 'GitHub preview source failed; retry scheduled',
       component: 'github-stream',
+      key: stream.key,
       stage: stream.listener ? 'snapshot' : 'attach',
       reason: githubSourceFailure(error),
     });

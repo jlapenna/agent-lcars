@@ -105,17 +105,19 @@ function setup({
       stop,
     };
   });
+  const pr = { merged: false };
   const api = {
     get: vi.fn(async () => {
       if (readFailure) throw new Error('offline');
+      const { merged } = pr;
       return {
         number: 8,
-        state: 'open',
-        merged: false,
-        merged_at: null,
+        state: merged ? 'closed' : 'open',
+        merged,
+        merged_at: merged ? new Date(now).toISOString() : null,
         closed_at: null,
         updated_at: new Date(now).toISOString(),
-        merged_by: null,
+        merged_by: merged ? { login: 'maintainer' } : null,
         user: { login: 'author' },
         author_association: 'NONE',
         mergeable: true,
@@ -153,6 +155,7 @@ function setup({
     });
   return {
     streams,
+    pr,
     base,
     open,
     handles,
@@ -327,6 +330,33 @@ describe('host GitHub stream lifecycle', () => {
     );
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.metrics.githubStreamsOpen).toBe(1);
+  });
+  it('catches up a merge after a stuck reconnect and retires the last watch', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await t.subscribe();
+    const key = 'github:pr:acme/widgets#8';
+    t.handles[0].detach('error');
+    expect(t.metrics.githubStreamsOpen).toBe(0);
+    expect(t.metrics.githubStreamsWanted).toBe(1);
+    expect(t.log).toHaveBeenCalledWith(
+      expect.objectContaining({ key, reason: 'error' }),
+    );
+    t.handles[0].close('timed-out');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.metrics.githubSourcesFailed).toBe(1);
+    t.pr.merged = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.log).toHaveBeenCalledWith(
+      expect.objectContaining({ key, msg: 'GitHub preview stream reattached' }),
+    );
+    expect(t.base.reportGithub).toHaveBeenCalledWith(
+      expect.objectContaining({ key, kind: 'merged' }),
+    );
+    expect(t.handles[1].stop).toHaveBeenCalledOnce();
+    expect(t.metrics.githubStreamsWanted).toBe(0);
+    expect(t.metrics.githubStreamsOpen).toBe(0);
+    expect(t.metrics.githubSourcesFailed).toBe(0);
   });
   it('starts no further read once it stops', async () => {
     const t = setup();

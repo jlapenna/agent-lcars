@@ -75,6 +75,49 @@ describe('openGithubPreviewListener', () => {
     expect(onEvent).toHaveBeenCalledWith({ procs: '1' });
   });
 
+  it.each([false, true])(
+    'bounds a gap from the first detach (recovered=%s)',
+    async (recovered) => {
+      gh(`echo 'Listening for events.' >&2
+echo 'Event stream failed, reconnecting: reset' >&2
+echo 'Could not attach the event stream, retrying: unavailable' >&2
+${recovered ? "echo 'Listening for events.' >&2" : ''}
+exec sleep 5`);
+      vi.useFakeTimers();
+      let signal: () => void;
+      const status = new Promise<void>((resolve) => {
+        signal = resolve;
+      });
+      let attaches = 0;
+      let detaches = 0;
+      const listener = openGithubPreviewListener(
+        'https://github.com/acme/widgets/pull/8',
+        () => {
+          if (++attaches === 2) signal();
+        },
+        vi.fn(),
+        () => {
+          if (++detaches === 1) vi.advanceTimersByTime(15_000);
+          else if (!recovered) signal();
+        },
+      );
+      try {
+        await listener.ready;
+        await status;
+        expect(vi.getTimerCount()).toBe(recovered ? 0 : 1);
+        vi.advanceTimersByTime(5000);
+        expect(vi.getTimerCount()).toBe(0);
+        if (recovered) await listener.stop();
+        expect(await listener.closed).toBe(
+          recovered ? 'gh-failed' : 'timed-out',
+        );
+      } finally {
+        vi.useRealTimers();
+        await listener.stop();
+      }
+    },
+  );
+
   it('says the host is at its limit when Go cannot create a thread', async () => {
     gh(
       'echo "runtime: failed to create new OS thread (have 5 already; errno=11)" >&2; exit 2',
