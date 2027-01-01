@@ -730,7 +730,7 @@ content must never run there.
 
 ## 7. Harness integration (`lcars hook`)
 
-`lcars integration install <claude|codex|opencode|agy|pi|all>` keeps the existing
+`lcars integration install <claude|codex|opencode|agy|pi|openclaw|all>` keeps the existing
 telemetry flusher (`lcars-hook-flush.cjs`, its `events.ndjson` spool, and its
 `telemetry-writer` Firestore credentials; see
 [hooks-telemetry-design.md](hooks-telemetry-design.md)) **strictly

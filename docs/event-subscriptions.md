@@ -75,13 +75,14 @@ Typing into a herdr-core terminal is the fallback. The
 [`channel` facet](hooks-telemetry-design.md#31-harness-capability-record)
 records what each harness offers.
 
-| Harness     | Native delivery                                                           | Receipt                                    | Without it                        |
-| ----------- | ------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------- |
-| Claude Code | Attached mod: `$.prompt.submit`, working or idle                          | The call resolves when the prompt enters   | `PostToolUse` hook, then terminal |
-| OpenCode    | Attached plugin: `ctx.session.synthetic`, working or idle                 | `session.inbox.delivered` with the same ID | Terminal at a prompt              |
-| Pi          | Attached extension: `pi.sendMessage`, working or idle                     | `message_start` carrying the notice ID     | Terminal at a prompt              |
-| Codex       | App-server daemon: `turn/steer` while working. App-server queue when idle | Client message ID in thread history        | `PostToolUse` hook while working  |
-| Antigravity | `PreInvocation` hook while working                                        | The hook confirms after it writes          | Terminal at a prompt              |
+| Harness     | Native delivery                                                           | Receipt                                                       | Without it                        |
+| ----------- | ------------------------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------- |
+| Claude Code | Attached mod: `$.prompt.submit`, working or idle                          | The call resolves when the prompt enters                      | `PostToolUse` hook, then terminal |
+| OpenCode    | Attached plugin: `ctx.session.synthetic`, working or idle                 | `session.inbox.delivered` with the same ID                    | Terminal at a prompt              |
+| Pi          | Attached extension: `pi.sendMessage`, working or idle                     | `message_start` carrying the notice ID                        | Terminal at a prompt              |
+| Codex       | App-server daemon: `turn/steer` while working. App-server queue when idle | Client message ID in thread history                           | `PostToolUse` hook while working  |
+| Antigravity | `PreInvocation` hook while working                                        | The hook confirms after it writes                             | Terminal at a prompt              |
+| OpenClaw    | Attached plugin: `enqueueSessionEvent`, working or idle                   | `accepted` resolves when the session's queue takes the notice | Waits for the plugin to attach    |
 
 ### Sessions without a terminal
 
@@ -106,7 +107,7 @@ open session never showed the turn and, asked afterwards, did not know of it.
 
 ### Attached sessions
 
-Claude Code, OpenCode and Pi load LCARS code in the session's own process. That
+Claude Code, OpenCode, Pi and OpenClaw load LCARS code in the session's own process. That
 code attaches to the host's events agent, so delivery needs no terminal. It
 runs no helper process.
 
@@ -153,6 +154,27 @@ time:
   the second.
 - **Trust.** The directory's permissions are the access check, as for
   `events.sock`: any process of the same user can attach for a session.
+
+### OpenClaw sessions
+
+An OpenClaw Gateway holds many conversations in one process and none of them has
+a terminal. The LCARS plugin attaches the sessions of the agents that its
+`agents` setting names. With no agents named it does nothing.
+
+- **Identity.** The plugin gives each Gateway `exec` command
+  `OPENCLAW_SESSION_ID`, so `lcars watch` finds the session without being told.
+  Another agent's own variable is preferred, so a Codex or Claude Code worker
+  that an OpenClaw agent starts still watches for itself.
+- **Delivery.** A notice starts an ordinary turn in the same conversation, or
+  waits in its queue behind a running one. A reply goes where that
+  conversation's replies go, such as its Slack thread.
+- **Gateway restarts.** The plugin remembers its sessions for 30 days after
+  their last turn and attaches them again when the Gateway starts. Until then a
+  notice is retried, never reported as undeliverable.
+- **End.** A reset or deleted conversation ends its watches. A Gateway shutdown
+  or a compaction does not.
+- **Not attached.** Subagent sessions, and commands that run in a sandbox or on
+  a node.
 
 ### Steering a Codex turn
 
