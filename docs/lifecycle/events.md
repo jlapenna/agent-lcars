@@ -48,7 +48,11 @@ Streams are shared by PR on each host. Each attach/reconnect resnapshots because
 GitHub does not replay gaps. GitHub closes a long-lived stream from time to
 time and `gh` reattaches it (`Event stream closed, reconnecting.`); that routine
 close counts in `lcars_events_agent_github_reconnects_total`, not as an error,
-so reconnects and their resnapshots track each other. Reads, stream read
+so reconnects and their resnapshots track each other. The agent logs detachment
+and recovery by PR key. After a detach, `gh` has the same 20 seconds as on
+initial attachment to connect again. Repeated errors do not extend that window.
+On timeout the agent replaces the listener through its normal retry path and
+reads current state, including any merge missed during the gap. Reads, stream read
 failures (`Event stream failed, reconnecting: ...`), failed attachments and lost
 subscriptions retry with bounded backoff; those errors
 stay visible in `lcars_events_agent_github_errors_total` and
