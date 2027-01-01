@@ -165,14 +165,21 @@ a terminal. The LCARS plugin attaches the sessions of the agents that its
   `OPENCLAW_SESSION_ID`, so `lcars watch` finds the session without being told.
   Another agent's own variable is preferred, so a Codex or Claude Code worker
   that an OpenClaw agent starts still watches for itself.
+- **First command.** A session's hooks report it in the background, so its first
+  command can run before LCARS knows the session. `lcars watch` retries that
+  refusal for about ten seconds, for every harness.
 - **Delivery.** A notice starts an ordinary turn in the same conversation, or
   waits in its queue behind a running one. A reply goes where that
   conversation's replies go, such as its Slack thread.
 - **Gateway restarts.** The plugin remembers its sessions for 30 days after
   their last turn and attaches them again when the Gateway starts. Until then a
   notice is retried, never reported as undeliverable.
-- **End.** A reset or deleted conversation ends its watches. A Gateway shutdown
-  or a compaction does not.
+- **End.** A reset, cleared or deleted conversation ends its watches. A Gateway
+  shutdown or a compaction does not. The plugin remembers which generation of
+  the conversation a session belongs to (`captureSessionGeneration`) and checks
+  it when it attaches the session again and before each notice. A reset that it
+  did not see, such as one while it was turned off, therefore ends the watches
+  too, and no notice reaches the conversation that replaced the old one.
 - **Not attached.** Subagent sessions, and commands that run in a sandbox or on
   a node.
 
