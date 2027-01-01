@@ -5,8 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   readSessionDoc: vi.fn(),
   deleteArchivedSession: vi.fn(),
+  deleteSessionPassages: vi.fn(),
   listTranscriptFolder: vi.fn(),
   openTranscriptFile: vi.fn(),
+}));
+vi.mock('./transcript-index', () => ({
+  deleteSessionPassages: mocks.deleteSessionPassages,
 }));
 vi.mock('./work-sessions', () => ({ readSessionDoc: mocks.readSessionDoc }));
 vi.mock('@agent-lcars/telemetry/server', () => ({
@@ -89,12 +93,14 @@ describe('session files', () => {
     archive(HOST, `${HOST}s1.jsonl`);
     expect(await deleteSessionFiles('s1')).toBeUndefined();
     expect(mocks.deleteArchivedSession).not.toHaveBeenCalled();
+    expect(mocks.deleteSessionPassages).not.toHaveBeenCalled();
 
     mocks.readSessionDoc.mockResolvedValue({
       transcriptArchive: { status: 'deleted' },
     });
     expect(await deleteSessionFiles('s1')).toBe(2);
     expect(mocks.deleteArchivedSession).toHaveBeenCalledWith('s1');
+    expect(mocks.deleteSessionPassages).toHaveBeenCalledWith('s1');
   });
 
   it('lists and streams a host session with its companions', async () => {

@@ -21,7 +21,7 @@ one command's output:
 | `revision` | Which reading of the file the passage belongs to ([below](#keeping-up)) |
 | `position` | The passage's place in the file                                         |
 | `part`     | 0, or the piece of a long passage                                       |
-| `at`       | When it happened, or the file's last activity when the line has no time |
+| `time`     | When it happened, or the file's last activity when the line has no time |
 | `agent`    | The agent, as in the archive's path                                     |
 | `place`    | The host, or the run                                                    |
 | `subagent` | Whether a subagent produced it                                          |
@@ -115,5 +115,5 @@ free. One search may read at most 60 GB. The default window is 30 days.
 ## Watching it
 
 Each delivery logs its outcome, passage count and duration, never text, names of
-files or queries. Alerts fire when the oldest undelivered file has waited two
-hours, and when a delivery is dropped after its last attempt.
+files or queries. An alert fires when the oldest undelivered file has waited two
+hours.
