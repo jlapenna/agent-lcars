@@ -1,6 +1,5 @@
-import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
-
 import { type HarnessGap } from './harness-gap';
+import { type HostHarness } from './host-harness';
 
 export interface HarnessSubagents {
   /**
@@ -19,7 +18,7 @@ export interface HarnessSubagents {
 }
 
 export const HARNESS_SUBAGENTS: Readonly<
-  Record<AgentPipeline, HarnessSubagents>
+  Record<HostHarness, HarnessSubagents>
 > = {
   claude: {
     collection: { event: 'SubagentStop', transcript: 'claude-sidechain' },
@@ -44,6 +43,12 @@ export const HARNESS_SUBAGENTS: Readonly<
   pi: {
     collection: {
       gap: 'Pi 1.11.0 has no built-in subagents (its README); third-party extensions that add them share no child event.',
+    },
+    toolCallKeepsParentLive: false,
+  },
+  openclaw: {
+    collection: {
+      gap: 'OpenClaw 2026.12.11 reports subagent_spawned and subagent_ended, but the LCARS plugin skips child sessions.',
     },
     toolCallKeepsParentLive: false,
   },

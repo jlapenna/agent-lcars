@@ -1,9 +1,7 @@
 import {
-  type AgentPipeline,
-  DISPATCH_PIPELINES,
-} from '@agent-lcars/dispatch-contracts';
-import {
   HARNESS_LIFECYCLE,
+  HOST_HARNESSES,
+  type HostHarness,
   type SessionBlockReason,
   type SessionEventKind,
   type SessionStopFailureReason,
@@ -13,8 +11,8 @@ import {
 import { blockAsk, OPEN_QUESTION_TOOL, QUESTION_TOOL } from './block-ask';
 
 /** Runtimes whose hooks the `lcars hook <runtime>` client understands. */
-export const HOOK_RUNTIMES = DISPATCH_PIPELINES;
-export type HookRuntime = AgentPipeline;
+export const HOOK_RUNTIMES = HOST_HARNESSES;
+export type HookRuntime = HostHarness;
 
 export function isHookRuntime(value: unknown): value is HookRuntime {
   return HOOK_RUNTIMES.includes(value as HookRuntime);

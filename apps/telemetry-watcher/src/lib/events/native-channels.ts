@@ -1,5 +1,4 @@
-import type { AgentPipeline } from '@agent-lcars/dispatch-contracts';
-import { HARNESS_CHANNEL } from '@agent-lcars/telemetry';
+import { HARNESS_CHANNEL, type HostHarness } from '@agent-lcars/telemetry';
 
 /**
  * Sessions attached over `notices.sock`, whose own process submits a notice
@@ -13,7 +12,7 @@ export interface AttachRequest {
   readonly sessionId: string;
   /** The process that attaches; only its later requests count. */
   readonly client: string;
-  readonly runtime: AgentPipeline;
+  readonly runtime: HostHarness;
   readonly state: NativeState;
   /** Receipt IDs that entered the conversation. */
   readonly delivered: readonly string[];
@@ -41,7 +40,7 @@ export type NativeResult = 'delivered' | 'pending' | 'refused' | 'waiting';
 
 interface Attached {
   readonly client: string;
-  readonly runtime: AgentPipeline;
+  readonly runtime: HostHarness;
   state: NativeState;
   stream?: AttachStream;
   delivered: Set<string>;
@@ -140,7 +139,7 @@ export class NativeChannels {
   /** `settling` while an attachable session may still be about to attach. */
   target(
     sessionId: string,
-    runtime: AgentPipeline | undefined,
+    runtime: HostHarness | undefined,
   ): NativeState | 'settling' | undefined {
     const session = this.sessions.get(sessionId);
     if (session) return session.stream ? session.state : 'settling';
@@ -206,8 +205,8 @@ export class NativeChannels {
   }
 
   /** Attached sessions by harness, for the gauge. */
-  counts(): Map<AgentPipeline, number> {
-    const counts = new Map<AgentPipeline, number>();
+  counts(): Map<HostHarness, number> {
+    const counts = new Map<HostHarness, number>();
     for (const { runtime, stream } of this.sessions.values())
       if (stream) counts.set(runtime, (counts.get(runtime) ?? 0) + 1);
     return counts;

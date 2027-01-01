@@ -15,6 +15,7 @@ export * from './channel';
 export * from './cli';
 export * from './context';
 export * from './harness-gap';
+export * from './host-harness';
 export * from './integration';
 export * from './lifecycle';
 export * from './subagents';
@@ -22,10 +23,10 @@ export * from './terminal';
 export * from './transcript';
 
 /**
- * How the five harnesses differ, one table per topic
+ * How the harnesses differ, one table per topic
  * (docs/hooks-telemetry-design.md §3.1). To add a capability, add a facet file
  * and one line here, in alphabetical order; every facet must cover every
- * pipeline.
+ * pipeline, and every host harness unless it describes starting one.
  */
 export const HARNESS_CAPABILITIES = {
   attention: HARNESS_ATTENTION,

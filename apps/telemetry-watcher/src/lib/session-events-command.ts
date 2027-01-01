@@ -186,7 +186,8 @@ ${exampleNotice()}
 
 Watching again with the same key, kinds, --until, delivery mode and --exclude-actors
 returns the same subscription. The session is the one named by LCARS_SESSION_ID,
-CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID.
+CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATION_ID,
+OPENCODE_SESSION_ID, PI_SESSION_ID or OPENCLAW_SESSION_ID, in that order.
 
 Inside a dispatched LCARS run (LCARS_RUN_ID and LCARS_RUN_TOKEN set), the
 subscription belongs to the run's native Work instead: the run ends its turn

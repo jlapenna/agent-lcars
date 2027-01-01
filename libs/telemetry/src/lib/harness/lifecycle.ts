@@ -1,7 +1,6 @@
-import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
-
 import { type SessionEventKind } from '../session-event';
 import { type HarnessGap } from './harness-gap';
+import { type HostHarness } from './host-harness';
 
 export interface HarnessLifecycleEvent {
   /** The harness's own event name. */
@@ -27,14 +26,14 @@ export interface HarnessLifecycle {
   readonly events: readonly HarnessLifecycleEvent[];
   /**
    * What the harness's end event means: `process-exit` when the session's
-   * process or runtime ends, `session-deleted` when only deleting the session
-   * reports one.
+   * process or runtime ends, `session-deleted` when only deleting or resetting
+   * the session reports one.
    */
   readonly sessionEnd: 'process-exit' | 'session-deleted' | HarnessGap;
 }
 
 export const HARNESS_LIFECYCLE: Readonly<
-  Record<AgentPipeline, HarnessLifecycle>
+  Record<HostHarness, HarnessLifecycle>
 > = {
   claude: {
     events: [
@@ -273,5 +272,20 @@ export const HARNESS_LIFECYCLE: Readonly<
       { native: 'session_shutdown', reportedAs: 'SessionEnd', kind: 'end' },
     ],
     sessionEnd: 'process-exit',
+  },
+  openclaw: {
+    events: [
+      { native: 'session_start', reportedAs: 'SessionStart', kind: 'start' },
+      {
+        native: 'model_call_started',
+        reportedAs: 'UserPromptSubmit',
+        kind: 'prompt',
+      },
+      { native: 'after_tool_call', reportedAs: 'PostToolUse', kind: 'tool' },
+      { native: 'agent_end', reportedAs: 'Stop', kind: 'stop' },
+      { native: 'agent_end', reportedAs: 'StopFailure', kind: 'stop-failed' },
+      { native: 'session_end', reportedAs: 'SessionEnd', kind: 'end' },
+    ],
+    sessionEnd: 'session-deleted',
   },
 };

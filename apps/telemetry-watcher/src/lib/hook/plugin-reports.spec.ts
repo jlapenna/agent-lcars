@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { opencodeAdapter } from '@agent-lcars/telemetry';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OPENCLAW_PLUGIN_FILES } from './openclaw-plugin-source';
 import {
   OPENCODE_NOTICES_MODULE,
   OPENCODE_TELEMETRY_PLUGIN,
@@ -19,6 +20,8 @@ let home: string;
 let events: http.Server;
 let states: string[];
 let attachedIds: string[];
+let stream: http.ServerResponse | undefined;
+let acks: unknown[];
 beforeEach(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-plugin-'));
   const bin = path.join(home, '.local/bin');
@@ -35,6 +38,8 @@ beforeEach(async () => {
   vi.stubEnv('LCARS_EVENTS_SOCKET', path.join(home, 'events.sock'));
   states = [];
   attachedIds = [];
+  stream = undefined;
+  acks = [];
   events = http.createServer((request, response) => {
     let body = '';
     request.on('data', (chunk) => (body += chunk));
@@ -46,8 +51,11 @@ beforeEach(async () => {
       if (state) states.push(state);
       if (request.url === '/attach') attachedIds.push(sessionId);
       // An attached session's stream stays open.
-      if (request.url === '/attach') response.write('');
-      else response.end();
+      if (request.url === '/ack') acks.push(JSON.parse(body));
+      if (request.url === '/attach') {
+        response.write('');
+        stream = response;
+      } else response.end();
     });
   });
   await new Promise<void>((resolve) =>
@@ -484,5 +492,150 @@ describe('Pi extension', () => {
       'Which?',
       'Run it?',
     ]);
+  });
+});
+
+describe('OpenClaw plugin', () => {
+  type Handler = (event: unknown, ctx: unknown) => unknown;
+  const sessionKey = 'agent:pm:slack:channel:c1:thread:1';
+  const pm = { agentId: 'pm', sessionId: 'claw-1', sessionKey };
+  let stored: Map<string, unknown>;
+  let stop: (() => void) | undefined;
+  beforeEach(() => {
+    stored = new Map();
+  });
+  afterEach(() => stop?.());
+
+  async function start(agents: string[] | undefined = ['pm']) {
+    const plugin = await load(
+      'openclaw.mjs',
+      OPENCLAW_PLUGIN_FILES['index.js'],
+    );
+    const handlers = new Map<string, Handler>();
+    const enqueueSessionEvent = vi.fn((_text: string, _options: unknown) => ({
+      accepted: Promise.resolve({ ok: true }),
+    }));
+    let service: { start(): Promise<void>; stop(): void } | undefined;
+    plugin.register({
+      pluginConfig: agents && { agents },
+      runtime: {
+        system: {
+          captureSessionEventTarget: async (...target: string[]) => target,
+          enqueueSessionEvent,
+        },
+        state: {
+          openKeyedStoreV2: () => ({
+            entries: async () =>
+              [...stored].map(([key, value]) => ({ key, value })),
+            register: async (key: string, value: unknown) =>
+              void stored.set(key, value),
+            delete: async (key: string) => stored.delete(key),
+          }),
+        },
+      },
+      registerService: (registered: typeof service) => (service = registered),
+      on: (name: string, handler: Handler) => handlers.set(name, handler),
+    });
+    await service?.start();
+    stop = service?.stop;
+    return {
+      handlers,
+      enqueueSessionEvent,
+      emit: (name: string, event: unknown = {}, ctx: unknown = pm) =>
+        handlers.get(name)?.(event, ctx),
+    };
+  }
+
+  it('reports only the lifecycle of the agents it is given', async () => {
+    const { emit } = await start();
+    emit('model_call_started');
+    emit('model_call_started');
+    emit('model_call_started', {}, { ...pm, agentId: 'other' });
+    emit(
+      'model_call_started',
+      {},
+      { ...pm, sessionKey: 'agent:pm:subagent:x', sessionId: 'child' },
+    );
+    emit('after_tool_call', { result: 'private words' });
+    emit('after_tool_call');
+    emit('agent_end', { messages: ['private words'], success: true });
+    emit('model_call_started');
+    emit('agent_end', { messages: [], success: false, error: 'boom' });
+    await vi.waitFor(() => expect(payloads()).toHaveLength(5), 5_000);
+    expect(names()).toEqual([
+      'UserPromptSubmit',
+      'PostToolUse',
+      'Stop',
+      'UserPromptSubmit',
+      'StopFailure',
+    ]);
+    for (const payload of payloads())
+      expect(Object.keys(payload).sort()).toEqual([
+        'hook_event_name',
+        'occurred_at',
+        'session_id',
+      ]);
+    expect(new Set(attachedIds)).toEqual(new Set(['claw-1']));
+  });
+
+  it('gives a command the session ID only where the command can watch', async () => {
+    const { emit } = await start();
+    expect(emit('resolve_exec_env', { host: 'gateway' })).toEqual({
+      OPENCLAW_SESSION_ID: 'claw-1',
+    });
+    expect(emit('resolve_exec_env', { host: 'sandbox' })).toBeUndefined();
+    expect(
+      emit('resolve_exec_env', { host: 'gateway' }, { ...pm, agentId: 'x' }),
+    ).toBeUndefined();
+  });
+
+  it('attaches an idle session again after a Gateway restart, until it is reset', async () => {
+    const first = await start();
+    await first.emit('model_call_started');
+    await first.emit('session_end', { reason: 'restart' });
+    stop?.();
+    await vi.waitFor(() => expect(attachedIds).toEqual(['claw-1']), 5_000);
+    const second = await start();
+    await vi.waitFor(
+      () => expect(attachedIds).toEqual(['claw-1', 'claw-1']),
+      5_000,
+    );
+    expect(states.at(-1)).toBe('idle');
+    await second.emit('session_end', { reason: 'reset' });
+    expect(stored.size).toBe(0);
+    await vi.waitFor(() => expect(names()).toContain('SessionEnd'), 5_000);
+    expect(names().filter((name) => name === 'SessionEnd')).toHaveLength(1);
+  });
+
+  it('starts a turn in the same conversation for a notice, and says it arrived', async () => {
+    const { emit, enqueueSessionEvent } = await start();
+    await emit('model_call_started');
+    emit('agent_end', { success: true });
+    await vi.waitFor(() => expect(stream).toBeDefined(), 5_000);
+    const send = (id: string) =>
+      stream?.write(`${JSON.stringify({ ids: [id], text: `notice ${id}` })}\n`);
+    send('n1');
+    await vi.waitFor(
+      () => expect(acks).toMatchObject([{ ids: ['n1'], ok: true }]),
+      5_000,
+    );
+    expect(enqueueSessionEvent).toHaveBeenCalledWith('notice n1', {
+      agentId: 'pm',
+      sessionKey,
+      expectedTarget: ['pm', sessionKey],
+    });
+    enqueueSessionEvent.mockReturnValueOnce({
+      accepted: Promise.resolve({ ok: false }),
+    });
+    send('n2');
+    await vi.waitFor(
+      () => expect(acks.at(-1)).toMatchObject({ ids: ['n2'], ok: false }),
+      5_000,
+    );
+  });
+
+  it('does nothing until an agent is named', async () => {
+    const { handlers } = await start([]);
+    expect(handlers.size).toBe(0);
   });
 });

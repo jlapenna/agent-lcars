@@ -1,12 +1,12 @@
-import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
+import { type HostHarness } from './host-harness';
 
 export interface HarnessTerminal {
   /**
    * What proves a running session is the one to deliver to: a Codex thread
-   * looked up by id, or the herdr-core terminal and foreground process its
-   * hooks recorded.
+   * looked up by id, the herdr-core terminal and foreground process its
+   * hooks recorded, or only its own attachment over `notices.sock`.
    */
-  readonly addressedBy: 'codex-thread' | 'herdr-terminal';
+  readonly addressedBy: 'codex-thread' | 'herdr-terminal' | 'attachment';
   /** Text typed while a turn is running is queued as input. */
   readonly acceptsInputWhileWorking: boolean;
   /**
@@ -21,37 +21,42 @@ export interface HarnessTerminal {
   readonly reportsConversationSwitch: boolean;
 }
 
-export const HARNESS_TERMINAL: Readonly<
-  Record<AgentPipeline, HarnessTerminal>
-> = {
-  claude: {
-    addressedBy: 'herdr-terminal',
-    acceptsInputWhileWorking: true,
-    stopOverridesScreenStatus: false,
-    reportsConversationSwitch: true,
-  },
-  codex: {
-    addressedBy: 'codex-thread',
-    acceptsInputWhileWorking: false,
-    stopOverridesScreenStatus: false,
-    reportsConversationSwitch: true,
-  },
-  opencode: {
-    addressedBy: 'herdr-terminal',
-    acceptsInputWhileWorking: false,
-    stopOverridesScreenStatus: true,
-    reportsConversationSwitch: false,
-  },
-  agy: {
-    addressedBy: 'herdr-terminal',
-    acceptsInputWhileWorking: true,
-    stopOverridesScreenStatus: true,
-    reportsConversationSwitch: false,
-  },
-  pi: {
-    addressedBy: 'herdr-terminal',
-    acceptsInputWhileWorking: false,
-    stopOverridesScreenStatus: false,
-    reportsConversationSwitch: false,
-  },
-};
+export const HARNESS_TERMINAL: Readonly<Record<HostHarness, HarnessTerminal>> =
+  {
+    claude: {
+      addressedBy: 'herdr-terminal',
+      acceptsInputWhileWorking: true,
+      stopOverridesScreenStatus: false,
+      reportsConversationSwitch: true,
+    },
+    codex: {
+      addressedBy: 'codex-thread',
+      acceptsInputWhileWorking: false,
+      stopOverridesScreenStatus: false,
+      reportsConversationSwitch: true,
+    },
+    opencode: {
+      addressedBy: 'herdr-terminal',
+      acceptsInputWhileWorking: false,
+      stopOverridesScreenStatus: true,
+      reportsConversationSwitch: false,
+    },
+    agy: {
+      addressedBy: 'herdr-terminal',
+      acceptsInputWhileWorking: true,
+      stopOverridesScreenStatus: true,
+      reportsConversationSwitch: false,
+    },
+    pi: {
+      addressedBy: 'herdr-terminal',
+      acceptsInputWhileWorking: false,
+      stopOverridesScreenStatus: false,
+      reportsConversationSwitch: false,
+    },
+    openclaw: {
+      addressedBy: 'attachment',
+      acceptsInputWhileWorking: false,
+      stopOverridesScreenStatus: false,
+      reportsConversationSwitch: false,
+    },
+  };
