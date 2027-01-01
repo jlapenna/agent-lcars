@@ -1,6 +1,5 @@
-import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
-
 import { type SessionAgent } from '../types';
+import { type HostHarness } from './host-harness';
 
 export interface HarnessTranscript {
   /** Name on session documents; `getTranscriptAdapter(agent)` parses it. */
@@ -14,7 +13,7 @@ export interface HarnessTranscript {
 }
 
 export const HARNESS_TRANSCRIPT: Readonly<
-  Record<AgentPipeline, HarnessTranscript>
+  Record<HostHarness, HarnessTranscript>
 > = {
   claude: { agent: 'claude-code', format: 'jsonl', locateBySessionId: false },
   codex: { agent: 'codex', format: 'jsonl', locateBySessionId: true },
@@ -31,4 +30,5 @@ export const HARNESS_TRANSCRIPT: Readonly<
     siblingFile: 'transcript.jsonl',
   },
   pi: { agent: 'pi', format: 'jsonl', locateBySessionId: false },
+  openclaw: { agent: 'openclaw', format: 'jsonl', locateBySessionId: false },
 };

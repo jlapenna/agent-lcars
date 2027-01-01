@@ -10,6 +10,15 @@ describe('resolveSessionId', () => {
       source: 'PI_SESSION_ID',
     });
   });
+  it('prefers the variable of a worker that an OpenClaw agent started', () => {
+    const OPENCLAW_SESSION_ID = 'claw-1';
+    expect(resolveSessionId({ OPENCLAW_SESSION_ID })).toMatchObject({
+      sessionId: 'claw-1',
+    });
+    expect(
+      resolveSessionId({ OPENCLAW_SESSION_ID, CODEX_THREAD_ID: 'codex-1' }),
+    ).toMatchObject({ sessionId: 'codex-1' });
+  });
   it('reports unset when none of the three variables are present', () => {
     expect(resolveSessionId({})).toEqual({ ok: false, reason: 'unset' });
   });

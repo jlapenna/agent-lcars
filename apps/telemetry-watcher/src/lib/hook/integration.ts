@@ -11,8 +11,10 @@ import {
 } from '@agent-lcars/telemetry';
 
 import { writeFileAtomic } from '../atomic-file';
+import { openclawStateDirectory } from '../openclaw-sessions';
 import { CLAUDE_NOTICES_MOD } from './claude-notices-source';
 import { HOOK_RUNTIMES, type HookRuntime, isHookRuntime } from './hook-payload';
+import { OPENCLAW_PLUGIN_FILES } from './openclaw-plugin-source';
 import {
   OPENCODE_NOTICES_MODULE,
   OPENCODE_TELEMETRY_PLUGIN,
@@ -788,12 +790,50 @@ function piIntegration(
   };
 }
 
+function openclawStatus(dir: string): IntegrationStatus {
+  const plugin = readOptionalUtf8(path.join(dir, 'index.js'));
+  const match = plugin?.match(/^\/\/ LCARS_INTEGRATION_VERSION=(\d+)/u);
+  const current = Object.entries(OPENCLAW_PLUGIN_FILES).every(
+    ([name, source]) => readOptionalUtf8(path.join(dir, name)) === source,
+  );
+  return {
+    runtime: 'openclaw',
+    stubInstalled: plugin !== undefined,
+    ...(match && { stubVersion: Number(match[1]) }),
+    stubCurrent: current,
+    entriesPresent: current ? 1 : 0,
+    entriesExpected: 1,
+    duplicateEntries: 0,
+    installed: current,
+  };
+}
+
+function openclawIntegration(
+  home: string,
+  env: NodeJS.ProcessEnv,
+  action: 'status' | 'install' | 'uninstall',
+): IntegrationStatus {
+  const dir = path.join(
+    openclawStateDirectory(env, home),
+    'extensions/lcars-telemetry',
+  );
+  if (action === 'install')
+    for (const [name, source] of Object.entries(OPENCLAW_PLUGIN_FILES))
+      writeAtomically(path.join(dir, name), source, 0o600);
+  if (action === 'uninstall')
+    for (const name of Object.keys(OPENCLAW_PLUGIN_FILES))
+      fs.rmSync(path.join(dir, name), { force: true });
+  return openclawStatus(dir);
+}
+
 export function integrationStatus(
   runtime: HookRuntime,
   homeDirectory: string,
   env: NodeJS.ProcessEnv = process.env,
 ): IntegrationStatus {
   if (runtime === 'pi') return piIntegration(homeDirectory, env, 'status');
+  if (runtime === 'openclaw')
+    return openclawIntegration(homeDirectory, env, 'status');
   return runtime === 'opencode'
     ? opencodeStatus(homeDirectory, env)
     : settingsIntegrationStatus(runtime, homeDirectory, env);
@@ -806,6 +846,8 @@ export function installIntegration(
   report: (line: string) => void = () => undefined,
 ): IntegrationStatus {
   if (runtime === 'pi') return piIntegration(homeDirectory, env, 'install');
+  if (runtime === 'openclaw')
+    return openclawIntegration(homeDirectory, env, 'install');
   if (runtime !== 'opencode') {
     return settingsInstallIntegration(runtime, homeDirectory, env, report);
   }
@@ -828,6 +870,8 @@ export function uninstallIntegration(
   env: NodeJS.ProcessEnv = process.env,
 ): IntegrationStatus {
   if (runtime === 'pi') return piIntegration(homeDirectory, env, 'uninstall');
+  if (runtime === 'openclaw')
+    return openclawIntegration(homeDirectory, env, 'uninstall');
   if (runtime !== 'opencode') {
     return settingsUninstallIntegration(runtime, homeDirectory, env);
   }
@@ -899,7 +943,11 @@ export function executeIntegrationCommand(
   const runtimes: HookRuntime[] = isHookRuntime(runtimeArg)
     ? [runtimeArg]
     : runtimeArg === 'all'
-      ? [...HOOK_RUNTIMES]
+      ? HOOK_RUNTIMES.filter(
+          (runtime) =>
+            runtime !== 'openclaw' ||
+            fs.existsSync(openclawStateDirectory(env, home)),
+        )
       : [];
   if (
     (action !== 'install' && action !== 'uninstall' && action !== 'status') ||

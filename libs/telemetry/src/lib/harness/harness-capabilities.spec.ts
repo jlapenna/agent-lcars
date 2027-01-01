@@ -8,6 +8,7 @@ import {
   HARNESS_LIFECYCLE,
   HARNESS_SUBAGENTS,
   HARNESS_TRANSCRIPT,
+  HOST_HARNESSES,
   isHarnessGap,
 } from './index';
 
@@ -21,9 +22,11 @@ function leaves(value: unknown, path: string): [string, unknown][] {
 
 describe('harness capability record', () => {
   it.each(Object.entries(HARNESS_CAPABILITIES))(
-    'covers every dispatch pipeline in %s',
+    'covers every harness in %s',
     (name, facet) => {
-      expect(Object.keys(facet).sort()).toEqual([...DISPATCH_PIPELINES].sort());
+      // `cli` describes starting a harness, which LCARS never does to OpenClaw.
+      const expected = name === 'cli' ? DISPATCH_PIPELINES : HOST_HARNESSES;
+      expect(Object.keys(facet).sort()).toEqual([...expected].sort());
       // An empty name or gap records nothing.
       const blank = leaves(facet, name)
         .filter(
@@ -34,12 +37,12 @@ describe('harness capability record', () => {
     },
   );
 
-  it.each(DISPATCH_PIPELINES)('has a transcript adapter for %s', (pipeline) => {
+  it.each(HOST_HARNESSES)('has a transcript adapter for %s', (pipeline) => {
     const { agent } = HARNESS_TRANSCRIPT[pipeline];
     expect(getTranscriptAdapter(agent)?.agent).toBe(agent);
   });
 
-  it.each(DISPATCH_PIPELINES)(
+  it.each(HOST_HARNESSES)(
     'reports start, prompt, tool and stop for %s, and the rest unless it is a gap',
     (pipeline) => {
       const { events, sessionEnd } = HARNESS_LIFECYCLE[pipeline];
@@ -67,7 +70,7 @@ describe('harness capability record', () => {
     },
   );
 
-  it.each(DISPATCH_PIPELINES)(
+  it.each(HOST_HARNESSES)(
     'registers a child event for %s exactly when it collects children',
     (pipeline) => {
       const { collection } = HARNESS_SUBAGENTS[pipeline];

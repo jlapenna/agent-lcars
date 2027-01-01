@@ -53,6 +53,25 @@ function deps(
 }
 
 describe('checkTerminalTarget', () => {
+  it('keeps a notice for an OpenClaw session until its Gateway attaches it', async () => {
+    const waiting = state({
+      runtime: 'openclaw',
+      herdrPaneId: undefined,
+      herdrForeground: undefined,
+      herdrPaneResolved: true,
+      lastKind: 'stop',
+    });
+    expect(
+      await checkTerminalTarget(deps(waiting, terminal()), SESSION),
+    ).toEqual({ kind: 'unavailable', reason: 'not-attached' });
+    expect(
+      await checkTerminalTarget(
+        deps({ ...waiting, lastKind: 'end' }, terminal()),
+        SESSION,
+      ),
+    ).toEqual({ kind: 'gone', reason: 'session-ended' });
+  });
+
   it('never uses a Claude parent prompt for a subagent notice', async () => {
     const sessionId = 'parent--subagent--child';
     const d = deps(state({ sessionId, runtime: 'claude' }), terminal());

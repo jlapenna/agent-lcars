@@ -56,6 +56,32 @@ describe('lcars integration', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe('foreign');
   });
 
+  it('installs the OpenClaw plugin, and with `all` only where OpenClaw is', () => {
+    const home = tempHome();
+    const dir = path.join(home, '.openclaw/extensions/lcars-telemetry');
+    const run = (...argv: string[]) =>
+      executeIntegrationCommand(argv, {
+        homeDirectory: home,
+        env: {},
+        stdout: () => undefined,
+        stderr: () => undefined,
+      });
+    run('install', 'all');
+    expect(fs.existsSync(path.join(home, '.openclaw'))).toBe(false);
+    fs.mkdirSync(path.join(home, '.openclaw'));
+    run('install', 'all');
+    expect(fs.readdirSync(dir).sort()).toEqual([
+      'index.js',
+      'openclaw.plugin.json',
+      'package.json',
+    ]);
+    expect(run('status', 'openclaw')).toBe(0);
+    fs.appendFileSync(path.join(dir, 'index.js'), '// edited');
+    expect(run('status', 'openclaw')).toBe(1);
+    expect(uninstallIntegration('openclaw', home, {}).installed).toBe(false);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it('installs a versioned stub and constant hook entries without disturbing other settings', () => {
     const home = tempHome();
     const settingsPath = path.join(home, '.claude/settings.json');

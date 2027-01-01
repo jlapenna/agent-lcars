@@ -4,7 +4,8 @@ import { isSafeIdentifier } from '@agent-lcars/telemetry';
  * Session id environment variables, in resolution-order preference.
  * `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID` are supplied by their own
  * runtimes, as is `OPENCODE_SESSION_ID` (OpenCode exports it to every shell
- * command). `LCARS_SESSION_ID` is the checked-first explicit override for
+ * command). LCARS's OpenClaw plugin sets
+ * `OPENCLAW_SESSION_ID`. `LCARS_SESSION_ID` is the checked-first explicit override for
  * humans and future runtimes.
  */
 export const SESSION_ID_ENV_VARS = [
@@ -14,6 +15,8 @@ export const SESSION_ID_ENV_VARS = [
   'ANTIGRAVITY_CONVERSATION_ID',
   'OPENCODE_SESSION_ID',
   'PI_SESSION_ID',
+  // Last: a worker that an OpenClaw agent starts inherits it.
+  'OPENCLAW_SESSION_ID',
 ] as const;
 
 export type SessionIdEnvVar = (typeof SESSION_ID_ENV_VARS)[number];

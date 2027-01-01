@@ -254,6 +254,12 @@ async function lookupTarget(
     }
     return found;
   }
+  // Its Gateway attaches it again after a restart, so the notice waits.
+  if (
+    session.runtime &&
+    HARNESS_TERMINAL[session.runtime].addressedBy === 'attachment'
+  )
+    return { kind: 'unavailable', reason: 'not-attached' };
   const address = session.herdrPaneId;
   const recorded = session.herdrForeground;
   if (!address || !recorded)

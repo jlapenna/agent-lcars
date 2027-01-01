@@ -64,7 +64,8 @@ is archived.
 
 ## OpenClaw sessions
 
-OpenClaw has no LCARS hook and no transcript file. Its sessions live in one
+OpenClaw has no transcript file. Its LCARS plugin reports lifecycle only
+(section 5.6). Its sessions live in one
 SQLite database per agent,
 `${OPENCLAW_STATE_DIR:-~/.openclaw}/agents/<agent>/agent/openclaw-agent.sqlite`.
 An event is stored as JSON, as zstd, or in a cold archive under that agent's
@@ -190,16 +191,20 @@ Non-goals:
 | OpenCode 2.6.7      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`                                            | `session.*`, `permission.*` and `form.*` events from `ctx.event.subscribe` (section 5.3)                                                                                     | In-process JS (`setup(ctx)`). Reads the session through the SDK client, writes an export-shaped `{info, messages}` snapshot to a private temp file, and hands it to `lcars hook opencode` as `transcript_path` for `opencodeAdapter` to reduce.                                                                                    |
 | Antigravity         | `~/.gemini/config/hooks.json` (`$ANTIGRAVITY_CONFIG_DIR/hooks.json`)                                                  | `SessionStart`, `PreInvocation`, `PostToolUse`, `Stop`                                                                                                                       | stdin JSON uses `conversationId`, `transcriptPath`, `workspacePaths`, `modelName` and `terminationReason`; `lcars hook agy` normalizes them. `PreInvocation` maps to the prompt event. There is no `SessionEnd`.                                                                                                                   |
 | Pi 1.11.0           | extension in `${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions/lcars-telemetry.ts`                                      | `session_start`, `agent_start`, `tool_execution_end`, `agent_before_settle`, `agent_settled`, `ui_prompt_start`, `ui_prompt_end`, `session_shutdown`                         | In-process TypeScript. Hands each event to `lcars hook pi`; see [Pi sessions](#pi-sessions).                                                                                                                                                                                                                                       |
+| OpenClaw 2026.12.11 | plugin in `${OPENCLAW_STATE_DIR:-~/.openclaw}/extensions/lcars-telemetry/`                                            | `model_call_started`, `after_tool_call`, `agent_end`, `session_end`                                                                                                          | In the Gateway's process. Lifecycle only; see section 5.6.                                                                                                                                                                                                                                                                         |
 
 ### 3.1 Harness capability record
 
-`libs/telemetry/src/lib/harness/` is the typed source for how the five
-harnesses (`claude`, `codex`, `opencode`, `agy`, `pi`) differ. Code that needs
+`libs/telemetry/src/lib/harness/` is the typed source for how the
+harnesses (`claude`, `codex`, `opencode`, `agy`, `pi`, and `openclaw` on
+workstations) differ. Code that needs
 one of these facts reads the record; it does not add another
 `runtime === '...'` branch or a second list of harness names.
 
-The record is one table per topic, each a `Record<AgentPipeline, ...>` in its
-own file. `HARNESS_CAPABILITIES` composes them:
+The record is one table per topic, each in its own file, keyed by
+`HostHarness`: every `AgentPipeline` and `openclaw`, whose sessions LCARS hooks
+but does not start through these tables. `cli` and `channel.drive`, which
+describe starting a harness, cover `AgentPipeline` only. `HARNESS_CAPABILITIES` composes them:
 
 | Facet         | Records                                                                                                                                          |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -228,7 +233,7 @@ Rules:
 - A new capability is a new facet file plus one line in
   `HARNESS_CAPABILITIES`. TypeScript rejects a facet that omits a harness, and
   `harness-capabilities.spec.ts` compares every facet with
-  `DISPATCH_PIPELINES`, so a harness added to `AgentPipeline` cannot merge
+  `DISPATCH_PIPELINES` or `HOST_HARNESSES`, so a harness added to `AgentPipeline` cannot merge
   with a partial record.
 - The record is data with no Node imports, so the Console can read it. Import
   the one facet you need in client code.
@@ -573,8 +578,8 @@ this fleet (`~/.claude/hooks/herdr-agent-state.sh`,
 Its choices were made under the same constraints and this design adopts
 them:
 
-- **Self-installing integration.** `lcars integration install claude|codex|opencode|agy|pi|all`
-  installs the OpenCode plugin, the Pi extension or the settings-based hooks.
+- **Self-installing integration.** `lcars integration install claude|codex|opencode|agy|pi|openclaw|all`
+  installs the OpenCode or OpenClaw plugin, the Pi extension or the settings-based hooks.
   It registers no MCP server: the CLI is the only way a session uses LCARS.
   For Claude, Codex and Antigravity it writes the launcher script, idempotently, with `# LCARS_INTEGRATION_ID` /
   `# LCARS_INTEGRATION_VERSION` headers so `lcars integration status` can
@@ -1283,6 +1288,51 @@ Antigravity's permission and question prompts fire no hook (section 4.8).
 `agent_settled` whose `agent_before_settle` had `outcome: 'error'` to
 `StopFailure`. The prompt's title is sent as what is asked, and when the newest
 of several open prompts is answered the extension reports one that still waits.
+
+### 5.6 OpenClaw (`~/.openclaw/extensions/lcars-telemetry/`)
+
+`lcars integration install openclaw` writes the plugin
+(`apps/telemetry-watcher/src/lib/hook/openclaw-plugin-source.ts`). `install all`
+includes it only where OpenClaw's state directory exists. It maps
+the first `model_call_started` of a turn, `after_tool_call`, `agent_end` and
+`session_end` to `UserPromptSubmit`, `PostToolUse`, `Stop` and `SessionEnd`, and
+an `agent_end` with an error to `StopFailure`. A conversation's first turn also
+reports `SessionStart`.
+
+One LCARS session is one conversation. Its ID is the OpenClaw session ID at the
+conversation's first turn, and stays when a compaction changes that. `/new` and
+`/clear` can start a new conversation under the same OpenClaw session ID. The
+new one then gets that ID with a random suffix, so a late event never mixes the
+two. Such a session has no archived summary of its own, because the archive
+knows only the OpenClaw ID.
+
+The plugin reports only the agents that its `agents` setting names, and never a
+subagent. It sends no directory, model, text or transcript path, so LCARS
+handles each event as one from outside the allowlist: the session is alive, and
+nothing else. The [session archive](../apps/telemetry-watcher/README.md#session-archive)
+supplies the summary.
+
+`agent_end` carries the conversation, so OpenClaw withholds it unless the
+operator sets `plugins.entries.lcars-telemetry.hooks.allowConversationAccess`.
+The plugin reads only whether the turn failed. Without that setting a session
+never reads as idle, and `--deliver idle` notices wait.
+
+```json
+{
+  "plugins": {
+    "entries": {
+      "lcars-telemetry": {
+        "enabled": true,
+        "hooks": { "allowConversationAccess": true },
+        "config": { "agents": ["<agent id>"] }
+      }
+    }
+  }
+}
+```
+
+After a CLI release changes the plugin, `openclaw plugins reload lcars-telemetry`
+or the next Gateway restart loads it.
 
 ## 6. Operations
 

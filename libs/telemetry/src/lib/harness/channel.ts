@@ -1,6 +1,7 @@
 import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
 
 import { type HarnessGap } from './harness-gap';
+import { type HostHarness } from './host-harness';
 
 /** How a message enters a session that a person started. */
 export interface InteractiveChannel {
@@ -41,83 +42,95 @@ export interface HarnessChannel {
 
 /**
  * Exercised on 2026-12-25 with claude 2.1.358, codex 0.180.0, opencode 2.6.7,
- * agy 1.6.4 and pi 1.11.0.
+ * agy 1.6.4 and pi 1.11.0. OpenClaw 2026.12.11 is read from its plugin SDK.
  */
-export const HARNESS_CHANNEL: Readonly<Record<AgentPipeline, HarnessChannel>> =
-  {
-    claude: {
-      interactive: {
-        transport: 'in-process',
-        steer: '$.prompt.submit({ text, wait: false })',
-        wake: '$.prompt.submit({ text, wait: false })',
-        echoesMessageId: false,
-      },
-      drive: {
-        mode: 'claude --print --input-format stream-json --output-format stream-json',
-        steer: 'user message with a uuid',
-        interrupt: 'control_request interrupt',
-        echoesMessageId: true,
-      },
+export const HARNESS_CHANNEL: Readonly<
+  Record<AgentPipeline, HarnessChannel> &
+    Record<HostHarness, Pick<HarnessChannel, 'interactive'>>
+> = {
+  claude: {
+    interactive: {
+      transport: 'in-process',
+      steer: '$.prompt.submit({ text, wait: false })',
+      wake: '$.prompt.submit({ text, wait: false })',
+      echoesMessageId: false,
     },
-    codex: {
-      interactive: {
-        transport: 'app-server',
-        // Only in the app server that holds the thread: the host's daemon,
-        // when it runs one. A terminal client without it holds its own.
-        steer: 'turn/steer',
-        wake: 'thread/queue/add',
-        echoesMessageId: true,
-      },
-      drive: {
-        mode: 'codex app-server',
-        steer: 'turn/steer',
-        interrupt: 'turn/interrupt',
-        echoesMessageId: true,
-      },
+    drive: {
+      mode: 'claude --print --input-format stream-json --output-format stream-json',
+      steer: 'user message with a uuid',
+      interrupt: 'control_request interrupt',
+      echoesMessageId: true,
     },
-    opencode: {
-      interactive: {
-        transport: 'in-process',
-        steer: "ctx.session.synthetic({ id, delivery: 'steer' })",
-        wake: "ctx.session.synthetic({ id, delivery: 'steer' })",
-        echoesMessageId: true,
-      },
-      drive: {
-        mode: 'opencode serve',
-        steer: 'POST /api/session/{id}/prompt with delivery steer',
-        interrupt: 'POST /api/session/{id}/interrupt',
-        echoesMessageId: true,
-      },
+  },
+  codex: {
+    interactive: {
+      transport: 'app-server',
+      // Only in the app server that holds the thread: the host's daemon,
+      // when it runs one. A terminal client without it holds its own.
+      steer: 'turn/steer',
+      wake: 'thread/queue/add',
+      echoesMessageId: true,
     },
-    agy: {
-      interactive: {
-        transport: 'agentapi',
-        steer: {
-          gap: 'agy 1.6.4: agentapi send-message was exercised only on an idle conversation. A running turn takes context from the PreInvocation hook. session/prompt over agy acp runs in its own process, and a session open in a terminal never learns of that turn.',
-        },
-        wake: 'agentapi send-message',
-        echoesMessageId: false,
-      },
-      drive: {
-        mode: 'agy acp',
-        steer: 'session/prompt',
-        interrupt: 'session/cancel',
-        echoesMessageId: false,
-      },
+    drive: {
+      mode: 'codex app-server',
+      steer: 'turn/steer',
+      interrupt: 'turn/interrupt',
+      echoesMessageId: true,
     },
-    pi: {
-      interactive: {
-        transport: 'in-process',
-        steer:
-          "pi.sendMessage(message, { deliverAs: 'steer', triggerTurn: true })",
-        wake: 'pi.sendMessage(message, { triggerTurn: true })',
-        echoesMessageId: false,
-      },
-      drive: {
-        mode: 'pi --mode rpc',
-        steer: 'steer',
-        interrupt: 'abort',
-        echoesMessageId: false,
-      },
+  },
+  opencode: {
+    interactive: {
+      transport: 'in-process',
+      steer: "ctx.session.synthetic({ id, delivery: 'steer' })",
+      wake: "ctx.session.synthetic({ id, delivery: 'steer' })",
+      echoesMessageId: true,
     },
-  };
+    drive: {
+      mode: 'opencode serve',
+      steer: 'POST /api/session/{id}/prompt with delivery steer',
+      interrupt: 'POST /api/session/{id}/interrupt',
+      echoesMessageId: true,
+    },
+  },
+  agy: {
+    interactive: {
+      transport: 'agentapi',
+      steer: {
+        gap: 'agy 1.6.4: agentapi send-message was exercised only on an idle conversation. A running turn takes context from the PreInvocation hook. session/prompt over agy acp runs in its own process, and a session open in a terminal never learns of that turn.',
+      },
+      wake: 'agentapi send-message',
+      echoesMessageId: false,
+    },
+    drive: {
+      mode: 'agy acp',
+      steer: 'session/prompt',
+      interrupt: 'session/cancel',
+      echoesMessageId: false,
+    },
+  },
+  pi: {
+    interactive: {
+      transport: 'in-process',
+      steer:
+        "pi.sendMessage(message, { deliverAs: 'steer', triggerTurn: true })",
+      wake: 'pi.sendMessage(message, { triggerTurn: true })',
+      echoesMessageId: false,
+    },
+    drive: {
+      mode: 'pi --mode rpc',
+      steer: 'steer',
+      interrupt: 'abort',
+      echoesMessageId: false,
+    },
+  },
+  openclaw: {
+    interactive: {
+      transport: 'in-process',
+      steer: {
+        gap: 'OpenClaw 2026.12.11: enqueueSessionEvent waits in the session queue behind a running turn.',
+      },
+      wake: 'api.runtime.system.enqueueSessionEvent(text, { agentId, sessionKey, expectedTarget })',
+      echoesMessageId: false,
+    },
+  },
+};

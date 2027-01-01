@@ -524,7 +524,8 @@ and `libs/telemetry/src/lib/session-title-selection.ts` for the rank.
 
   (`lcars session title --clear` removes it.) The CLI resolves the session
   id itself, in order: `LCARS_SESSION_ID` → `CLAUDE_CODE_SESSION_ID` →
-  `CODEX_THREAD_ID` → `ANTIGRAVITY_CONVERSATION_ID` → `OPENCODE_SESSION_ID` → `PI_SESSION_ID`.
+  `CODEX_THREAD_ID` → `ANTIGRAVITY_CONVERSATION_ID` → `OPENCODE_SESSION_ID` → `PI_SESSION_ID` →
+  `OPENCLAW_SESSION_ID`.
   Each runtime exports its native variable to the commands it runs. The first
   one present _and_ passing `isSafeIdentifier`
   wins — a present-but-unsafe value is a hard failure, not a fall-through to
@@ -602,7 +603,7 @@ always exits 0. Every decision is one line in
 3. Install the hook entries and their launcher stubs:
 
    ```bash
-   lcars integration install all      # or: claude | codex | opencode | agy | pi
+   lcars integration install all      # or: claude | codex | opencode | agy | pi | openclaw
    lcars integration status all
    ```
 
@@ -611,7 +612,9 @@ always exits 0. Every decision is one line in
    `~/.claude/settings.json`, `~/.codex/hooks.json` and
    `~/.gemini/config/hooks.json` (Antigravity: `SessionStart`,
    `PreInvocation`, `PostToolUse` and `Stop`; `ANTIGRAVITY_CONFIG_DIR` moves
-   it), and installs the OpenCode plugin and Pi extension. Reinstalling refreshes those handlers, removes
+   it), and installs the OpenCode plugin and Pi extension, and the
+   [OpenClaw plugin](../../docs/hooks-telemetry-design.md#56-openclaw-openclawextensionslcars-telemetry)
+   where OpenClaw's state directory exists. Reinstalling refreshes those handlers, removes
    duplicate copies and preserves other hooks. For Claude Code and Codex,
    `PostToolUse` runs asynchronous telemetry alongside a synchronous notice
    hook. Review new or changed Codex handlers with `/hooks`. Until the
@@ -766,7 +769,7 @@ Pub/Sub holds deliveries meanwhile.
   typed. A finished delivery id is recorded under
   `~/.local/state/agent-lcars/events-agent/delivered.json`, so a repeat is
   dropped.
-- **Attached sessions:** a Claude Code, OpenCode or Pi session that attached
+- **Attached sessions:** a Claude Code, OpenCode, Pi or OpenClaw session that attached
   over `notices.sock` gets its notices through the harness's own input API,
   working or idle, in a terminal or not
   ([contract](../../docs/event-subscriptions.md#attached-sessions)). The target

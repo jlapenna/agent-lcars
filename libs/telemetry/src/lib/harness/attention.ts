@@ -1,6 +1,5 @@
-import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
-
 import { type HarnessGap } from './harness-gap';
+import { type HostHarness } from './host-harness';
 
 /**
  * Whether the harness itself reports that a session waits on a person or that
@@ -21,8 +20,12 @@ const AGY_NO_PROMPT_HOOK: HarnessGap = {
   gap: 'Antigravity 1.6.4 fires no hook for its permission and question prompts (https://antigravity.google/docs/hooks).',
 };
 
+const OPENCLAW_NO_PROMPT: HarnessGap = {
+  gap: 'OpenClaw 2026.12.11 asks for approvals in the conversation itself. Its plugin API reports the decision (onApprovalDecision), not the request.',
+};
+
 export const HARNESS_ATTENTION: Readonly<
-  Record<AgentPipeline, HarnessAttention>
+  Record<HostHarness, HarnessAttention>
 > = {
   claude: {
     permission: 'event',
@@ -57,6 +60,12 @@ export const HARNESS_ATTENTION: Readonly<
     permission: 'event',
     question: 'event',
     answered: 'event',
+    failedStop: 'event',
+  },
+  openclaw: {
+    permission: OPENCLAW_NO_PROMPT,
+    question: OPENCLAW_NO_PROMPT,
+    answered: OPENCLAW_NO_PROMPT,
     failedStop: 'event',
   },
 };

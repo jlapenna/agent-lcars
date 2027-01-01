@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { setTimeout } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import {
@@ -186,7 +187,8 @@ ${exampleNotice()}
 
 Watching again with the same key, kinds, --until, delivery mode and --exclude-actors
 returns the same subscription. The session is the one named by LCARS_SESSION_ID,
-CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID.
+CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATION_ID,
+OPENCODE_SESSION_ID, PI_SESSION_ID or OPENCLAW_SESSION_ID, in that order.
 
 Inside a dispatched LCARS run (LCARS_RUN_ID and LCARS_RUN_TOKEN set), the
 subscription belongs to the run's native Work instead: the run ends its turn
@@ -206,6 +208,8 @@ export interface SessionEventsCommandDeps {
   ) => Promise<LocalCallResult>;
   /** Starts the host's events agent service when nothing answers. */
   readonly startService?: (socketPath: string) => Promise<StartServiceResult>;
+  /** Waits between two tries; a timer by default. */
+  readonly wait?: (ms: number) => Promise<unknown>;
   /** The Work API's fetch, for a dispatched run calling LCARS directly. */
   readonly fetch?: typeof fetch;
   /** The login gh is signed in as, for `--exclude-actors me`. */
@@ -246,6 +250,10 @@ export function defaultSessionEventsCommandDeps(
     selfLogin: () => ghLogin(env),
   };
 }
+
+/** A session's first command can run before LCARS has its first report,
+ * which hooks send in the background. One second apart. */
+const SESSION_REPORT_TRIES = 10;
 
 const DEFAULT_CONSOLE_ORIGIN = 'https://lcars.jlapenna.net';
 /** A Work API call from a run must not hold the agent's turn for long. */
@@ -550,7 +558,7 @@ export async function executeSessionEventsCommand(
     if (!session.ok) {
       return fail(
         session.reason === 'unset'
-          ? 'no session id: run this from inside a Claude Code, Codex, OpenCode, Pi or Antigravity session, or set LCARS_SESSION_ID'
+          ? 'no session id: run this from inside a Claude Code, Codex, OpenCode, Pi, Antigravity or OpenClaw session, or set LCARS_SESSION_ID'
           : `${session.source} is not a valid session id`,
       );
     }
@@ -581,7 +589,21 @@ export async function executeSessionEventsCommand(
       'no runtime directory (XDG_RUNTIME_DIR) to find the LCARS events agent in; set LCARS_EVENTS_SOCKET',
     );
   }
-  let result = await deps.call(socketPath, request);
+  const call = async () => {
+    for (let attempt = 1; ; attempt++) {
+      const answer = await deps.call(socketPath, request);
+      if (
+        request.op !== 'subscribe' ||
+        attempt === SESSION_REPORT_TRIES ||
+        !answer.ok ||
+        answer.response.ok ||
+        !answer.response.message.includes('not a live session')
+      )
+        return answer;
+      await (deps.wait ?? setTimeout)(1000);
+    }
+  };
+  let result = await call();
   if (
     !result.ok &&
     result.reason === 'not-running' &&
@@ -592,7 +614,7 @@ export async function executeSessionEventsCommand(
     if (started !== 'started')
       return fail(startServiceFailure(started, socketPath));
     deps.stderr('Started the LCARS events agent on this host.');
-    result = await deps.call(socketPath, request);
+    result = await call();
   }
   if (!result.ok) return fail(unreachable(result, socketPath));
   const { response } = result;

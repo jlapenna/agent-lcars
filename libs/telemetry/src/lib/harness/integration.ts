@@ -1,4 +1,4 @@
-import { type AgentPipeline } from '@agent-lcars/dispatch-contracts';
+import { type HostHarness } from './host-harness';
 
 interface HarnessConfigDirectory {
   /** Environment variable that relocates the configuration directory. */
@@ -70,13 +70,19 @@ export const HARNESS_INTEGRATION = {
     defaultConfigDir: '.pi/agent',
     entryFile: 'extensions/lcars-telemetry.ts',
   },
-} as const satisfies Readonly<Record<AgentPipeline, HarnessIntegration>>;
+  openclaw: {
+    mechanism: 'plugin',
+    configDirEnv: 'OPENCLAW_STATE_DIR',
+    defaultConfigDir: '.openclaw',
+    entryFile: 'extensions/lcars-telemetry/index.js',
+  },
+} as const satisfies Readonly<Record<HostHarness, HarnessIntegration>>;
 
 /** Harnesses that register LCARS as hook entries in a settings file. */
 export type SettingsHooksPipeline = {
-  [P in AgentPipeline]: (typeof HARNESS_INTEGRATION)[P] extends {
+  [P in HostHarness]: (typeof HARNESS_INTEGRATION)[P] extends {
     mechanism: 'settings-hooks';
   }
     ? P
     : never;
-}[AgentPipeline];
+}[HostHarness];
