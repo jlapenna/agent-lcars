@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
   type IndexedFile,
@@ -41,8 +42,9 @@ const stateSchema = z.object({
   revision: z.number().int(),
   rows: z.number().int(),
   digest: z.string(),
-  /** Rows of earlier revisions are still to be deleted. */
-  hasStaleRows: z.boolean(),
+  /** Set before rows are written and cleared once they are all in place. Found
+   * set, an attempt stopped part way: what it wrote is not known. */
+  isUnsettled: z.boolean(),
 });
 type FileState = z.infer<typeof stateSchema>;
 
@@ -64,7 +66,7 @@ export interface ArchivedObject {
 }
 
 export interface IndexResult {
-  outcome: 'indexed' | 'ignored' | 'superseded' | 'current';
+  outcome: 'indexed' | 'ignored' | 'superseded' | 'current' | 'deleted';
   passages?: number;
   revision?: number;
   skippedLines?: number;
@@ -170,11 +172,20 @@ const change = (sql: string, parameters: Record<string, string | number>) =>
     timeoutMs: STATEMENT_TIMEOUT_MS,
   });
 
-const deleteBefore = (session: string, file: string, revision: number) =>
+const deleteThrough = (file: FileRef, revision: number) =>
   change(
-    'DELETE FROM passages WHERE session = @session AND file = @file AND revision < @revision',
-    { session, file, revision },
+    'DELETE FROM passages WHERE session = @session AND file = @file AND revision <= @revision',
+    { ...file, revision },
   );
+
+interface FileRef {
+  session: string;
+  file: string;
+}
+
+class ConflictError extends Error {
+  override name = 'TranscriptIndexConflict';
+}
 
 /** Writes the state unless another delivery changed it since it was read. */
 async function saveState(
@@ -185,12 +196,8 @@ async function saveState(
   const ref = stateOf(object.name);
   await ref.firestore.runTransaction(async (transaction) => {
     const now = (await transaction.get(ref)).data();
-    const present = now && stateSchema.parse(now);
-    if (
-      present?.generation !== before?.generation ||
-      present?.hasStaleRows !== before?.hasStaleRows
-    )
-      throw new Error('Another delivery indexed this file');
+    if (!isDeepStrictEqual(now && stateSchema.parse(now), before))
+      throw new ConflictError('Another delivery changed this file');
     transaction.set(ref, {
       ...after,
       expiresAt: new Date(object.time.getTime() + STATE_KEEP_MS),
@@ -198,67 +205,84 @@ async function saveState(
   });
 }
 
-/** Adds what is new in one archived file. Safe to repeat. */
+/** Removes all trace of a file that is no longer archived. */
+async function forget(file: FileRef, state: FileState): Promise<IndexResult> {
+  await deleteThrough(file, state.revision);
+  await stateOf(file.file).delete();
+  return { outcome: 'deleted' };
+}
+
+/** Adds what is new in one archived file. Safe to repeat, and a repeat after a
+ * failure also removes what the failed attempt left. */
 export async function indexArchivedObject(
   object: ArchivedObject,
 ): Promise<IndexResult> {
   const file = indexedFile(object.name);
   if (!file) return { outcome: 'ignored' };
-  const isPresent = async () =>
-    (await openTranscriptFile(object.uri))?.version === object.generation;
-  if (!(await isPresent())) return { outcome: 'superseded' };
+  const ref = { session: file.session, file: object.name };
+  const storedVersion = async () =>
+    (await openTranscriptFile(object.uri))?.version;
 
   const stored = (await stateOf(object.name).get()).data();
-  let before = stored && stateSchema.parse(stored);
-  if (before?.hasStaleRows) {
-    await deleteBefore(before.session, object.name, before.revision);
-    const clean = { ...before, hasStaleRows: false };
-    await saveState(object, before, clean);
-    before = clean;
-  }
-  if (before?.generation === object.generation) return { outcome: 'current' };
+  const before = stored && stateSchema.parse(stored);
+  let version = await storedVersion();
+  if (version === undefined && before) return forget(ref, before);
+  // A newer file has its own announcement.
+  if (version !== object.generation) return { outcome: 'superseded' };
+  if (before?.generation === version && !before.isUnsettled)
+    return { outcome: 'current' };
 
   const { passages, skippedLines } = await readPassages(object.uri, file);
-  // Replaced while it was read: the new file has its own announcement.
-  if (!(await isPresent())) return { outcome: 'superseded' };
+  version = await storedVersion();
+  if (version === undefined && before) return forget(ref, before);
+  if (version !== object.generation) return { outcome: 'superseded' };
 
-  const isContinued =
-    before !== undefined &&
+  // After an unfinished attempt, or when the start of the file changed, the
+  // whole file is stored again and everything earlier deleted.
+  const kept =
+    before &&
+    !before.isUnsettled &&
     before.rows <= passages.length &&
-    digestOf(passages, before.rows) === before.digest;
-  const revision = !before
-    ? 1
-    : isContinued
-      ? before.revision
-      : before.revision + 1;
-  const added = passages.slice(isContinued && before ? before.rows : 0);
+    digestOf(passages, before.rows) === before.digest
+      ? before
+      : undefined;
+  const revision = kept?.revision ?? (before?.revision ?? 0) + 1;
+  const writing: FileState = {
+    session: file.session,
+    generation: before?.generation ?? '',
+    revision,
+    rows: kept?.rows ?? 0,
+    digest: kept?.digest ?? '',
+    isUnsettled: true,
+  };
+  await saveState(object, before, writing);
+
+  const added = passages.slice(writing.rows);
   for (const rows of batches(added, object.time))
     await change(INSERT, {
-      session: file.session,
-      file: object.name,
+      ...ref,
       revision,
       agent: file.agent,
       place: file.place,
       rows,
     });
-  const after: FileState = {
-    session: file.session,
+  if (before && !kept) await deleteThrough(ref, revision - 1);
+  const settled: FileState = {
+    ...writing,
     generation: object.generation,
-    revision,
     rows: passages.length,
     digest: digestOf(passages, passages.length),
-    hasStaleRows: before !== undefined && !isContinued,
+    isUnsettled: false,
   };
-  await saveState(object, before, after);
-  if (after.hasStaleRows) {
-    await deleteBefore(file.session, object.name, revision);
-    await saveState(object, after, { ...after, hasStaleRows: false });
+  try {
+    await saveState(object, writing, settled);
+  } catch (error) {
+    // The session was deleted, or another delivery took over with a later
+    // revision. Neither wants these rows.
+    if (error instanceof ConflictError) await deleteThrough(ref, revision);
+    throw error;
   }
-  // Deleted meanwhile, perhaps after its passages were: take these out again.
-  if (!(await openTranscriptFile(object.uri))) {
-    await deleteBefore(file.session, object.name, revision + 1);
-    await stateOf(object.name).delete();
-  }
+  if ((await storedVersion()) === undefined) return forget(ref, settled);
   return {
     outcome: 'indexed',
     passages: added.length,

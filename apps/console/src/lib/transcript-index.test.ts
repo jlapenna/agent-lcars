@@ -108,11 +108,11 @@ describe('indexArchivedObject', () => {
       [2, 'two'],
     ]);
     expect(statements('DELETE')).toMatchObject([
-      { parameters: { session, file: name, revision: 2 } },
+      { parameters: { session, file: name, revision: 1 } },
     ]);
   });
 
-  it('finishes deleting replaced text after a failure', async () => {
+  it('removes replaced text even when an earlier attempt failed', async () => {
     await indexArchivedObject(upload('1', 'key abc'));
     mocks.query.mockImplementation(async ({ sql }) => {
       if (sql.startsWith('DELETE')) throw new Error('unavailable');
@@ -121,10 +121,25 @@ describe('indexArchivedObject', () => {
     const replaced = upload('2', 'key [removed]');
     await expect(indexArchivedObject(replaced)).rejects.toThrow();
     mocks.query.mockReset().mockResolvedValue([]);
+    expect(await indexArchivedObject(replaced)).toMatchObject({
+      outcome: 'indexed',
+      revision: 3,
+    });
+    expect(statements('DELETE')).toMatchObject([
+      { parameters: { session, file: name, revision: 2 } },
+    ]);
     expect(await indexArchivedObject(replaced)).toEqual({ outcome: 'current' });
-    expect(statements('DELETE')).toHaveLength(1);
-    expect(await indexArchivedObject(replaced)).toEqual({ outcome: 'current' });
-    expect(statements('DELETE')).toHaveLength(1);
+  });
+
+  it('removes what a failed first attempt wrote, which a later file may not hold', async () => {
+    // The rows may be in place although the answer was lost.
+    mocks.query.mockRejectedValueOnce(new Error('timeout'));
+    await expect(indexArchivedObject(upload('1', 'key abc'))).rejects.toThrow();
+    await indexArchivedObject(upload('2', 'key [removed]'));
+    expect(inserted().at(-1)).toEqual([2, 'key [removed]']);
+    expect(statements('DELETE')).toMatchObject([
+      { parameters: { session, file: name, revision: 1 } },
+    ]);
   });
 
   it('does nothing for a repeat, a replaced file or one it does not read', async () => {
@@ -142,25 +157,42 @@ describe('indexArchivedObject', () => {
     expect(inserted()).toHaveLength(1);
   });
 
-  it('remembers nothing when a write fails, so the delivery is repeated', async () => {
-    mocks.query.mockRejectedValueOnce(new Error('unavailable'));
-    const first = upload('1', 'one');
-    await expect(indexArchivedObject(first)).rejects.toThrow();
-    expect(mocks.docs.size).toBe(0);
-    await indexArchivedObject(first);
-    expect(mocks.docs.size).toBe(1);
-  });
-
   it('takes passages out again when the session is deleted meanwhile', async () => {
     const first = upload('1', 'one');
     mocks.query.mockImplementationOnce(async () => {
       mocks.files.clear();
       return [];
     });
-    await indexArchivedObject(first);
+    expect(await indexArchivedObject(first)).toEqual({ outcome: 'deleted' });
     expect(statements('DELETE')).toMatchObject([
-      { parameters: { session, file: name, revision: 2 } },
+      { parameters: { session, file: name, revision: 1 } },
     ]);
+    expect(mocks.docs.size).toBe(0);
+  });
+
+  it('takes them out when the deletion also cleared what it remembered', async () => {
+    const first = upload('1', 'one');
+    mocks.query.mockImplementationOnce(async () => {
+      mocks.files.clear();
+      mocks.docs.clear();
+      return [];
+    });
+    await expect(indexArchivedObject(first)).rejects.toThrow('Another');
+    expect(statements('DELETE')).toHaveLength(1);
+    expect(await indexArchivedObject(first)).toEqual({ outcome: 'superseded' });
+  });
+
+  it('repeats a clean-up that failed', async () => {
+    const first = upload('1', 'one');
+    mocks.query.mockImplementation(async ({ sql }) => {
+      mocks.files.clear();
+      if (sql.startsWith('DELETE')) throw new Error('unavailable');
+      return [];
+    });
+    await expect(indexArchivedObject(first)).rejects.toThrow();
+    mocks.query.mockReset().mockResolvedValue([]);
+    expect(await indexArchivedObject(first)).toEqual({ outcome: 'deleted' });
+    expect(statements('DELETE')).toHaveLength(1);
     expect(mocks.docs.size).toBe(0);
   });
 

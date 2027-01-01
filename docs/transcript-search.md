@@ -60,11 +60,16 @@ still begins with the same passages, only the later ones are appended. When it
 does not, for example because a newly known secret was removed, the whole file is
 stored as a new revision and the old revision is deleted.
 
+Before writing, the Console marks the file as unsettled, and clears the mark when
+every row is in place. A delivery that finds the mark stores the file again and
+deletes everything the unfinished attempt may have left. A delivery for a file
+that is gone deletes its passages.
+
 One instance reads one file at a time and answers 429 to the rest, which Pub/Sub
 delivers again with backoff for up to seven days. A delivery for a file that has
-since been replaced or deleted is acknowledged without work. Repeated
-deliveries never show a passage twice: search keeps one row for each
-`file`, `revision`, `position` and `part`.
+since been replaced is acknowledged without work. Repeated deliveries never show
+a passage twice: search keeps one row for each `file`, `revision`, `position` and
+`part`.
 
 ## Expiry and deletion
 
