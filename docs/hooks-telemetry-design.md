@@ -191,7 +191,7 @@ Non-goals:
 | OpenCode 2.6.7      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`                                            | `session.*`, `permission.*` and `form.*` events from `ctx.event.subscribe` (section 5.3)                                                                                     | In-process JS (`setup(ctx)`). Reads the session through the SDK client, writes an export-shaped `{info, messages}` snapshot to a private temp file, and hands it to `lcars hook opencode` as `transcript_path` for `opencodeAdapter` to reduce.                                                                                    |
 | Antigravity         | `~/.gemini/config/hooks.json` (`$ANTIGRAVITY_CONFIG_DIR/hooks.json`)                                                  | `SessionStart`, `PreInvocation`, `PostToolUse`, `Stop`                                                                                                                       | stdin JSON uses `conversationId`, `transcriptPath`, `workspacePaths`, `modelName` and `terminationReason`; `lcars hook agy` normalizes them. `PreInvocation` maps to the prompt event. There is no `SessionEnd`.                                                                                                                   |
 | Pi 1.11.0           | extension in `${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions/lcars-telemetry.ts`                                      | `session_start`, `agent_start`, `tool_execution_end`, `agent_before_settle`, `agent_settled`, `ui_prompt_start`, `ui_prompt_end`, `session_shutdown`                         | In-process TypeScript. Hands each event to `lcars hook pi`; see [Pi sessions](#pi-sessions).                                                                                                                                                                                                                                       |
-| OpenClaw 2026.12.11 | plugin in `${OPENCLAW_STATE_DIR:-~/.openclaw}/extensions/lcars-telemetry/`                                            | `session_start`, `model_call_started`, `after_tool_call`, `agent_end`, `session_end`                                                                                         | In the Gateway's process. Lifecycle only; see section 5.6.                                                                                                                                                                                                                                                                         |
+| OpenClaw 2026.12.11 | plugin in `${OPENCLAW_STATE_DIR:-~/.openclaw}/extensions/lcars-telemetry/`                                            | `model_call_started`, `after_tool_call`, `agent_end`, `session_end`                                                                                                          | In the Gateway's process. Lifecycle only; see section 5.6.                                                                                                                                                                                                                                                                         |
 
 ### 3.1 Harness capability record
 
@@ -1294,10 +1294,17 @@ of several open prompts is answered the extension reports one that still waits.
 `lcars integration install openclaw` writes the plugin
 (`apps/telemetry-watcher/src/lib/hook/openclaw-plugin-source.ts`). `install all`
 includes it only where OpenClaw's state directory exists. It maps
-`session_start`, the first `model_call_started` of a turn, `after_tool_call`,
-`agent_end` and `session_end` to `SessionStart`, `UserPromptSubmit`,
-`PostToolUse`, `Stop` and `SessionEnd`, and an `agent_end` with an error to
-`StopFailure`.
+the first `model_call_started` of a turn, `after_tool_call`, `agent_end` and
+`session_end` to `UserPromptSubmit`, `PostToolUse`, `Stop` and `SessionEnd`, and
+an `agent_end` with an error to `StopFailure`. A conversation's first turn also
+reports `SessionStart`.
+
+One LCARS session is one conversation. Its ID is the OpenClaw session ID at the
+conversation's first turn, and stays when a compaction changes that. `/new` and
+`/clear` can start a new conversation under the same OpenClaw session ID. The
+new one then gets that ID with a random suffix, so a late event never mixes the
+two. Such a session has no archived summary of its own, because the archive
+knows only the OpenClaw ID.
 
 The plugin reports only the agents that its `agents` setting names, and never a
 subagent. It sends no directory, model, text or transcript path, so LCARS

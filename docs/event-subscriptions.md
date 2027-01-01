@@ -179,7 +179,9 @@ a terminal. The LCARS plugin attaches the sessions of the agents that its
   the conversation a session belongs to (`captureSessionGeneration`) and checks
   it when it attaches the session again and before each notice. A reset that it
   did not see, such as one while it was turned off, therefore ends the watches
-  too, and no notice reaches the conversation that replaced the old one.
+  too. The conversation that replaces it always has another LCARS session ID,
+  even where `/new` or `/clear` keeps the OpenClaw one, so a notice already on
+  its way cannot reach it.
 - **Not attached.** Subagent sessions, and commands that run in a sandbox or on
   a node.
 
