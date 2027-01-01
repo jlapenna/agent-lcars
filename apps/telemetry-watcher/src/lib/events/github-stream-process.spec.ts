@@ -75,6 +75,42 @@ describe('openGithubPreviewListener', () => {
     expect(onEvent).toHaveBeenCalledWith({ procs: '1' });
   });
 
+  it.each([false, true])(
+    'bounds a gap from the first detach (recovered=%s)',
+    async (recovered) => {
+      gh(`echo 'Listening for events.' >&2
+echo 'Event stream failed, reconnecting: reset' >&2
+echo 'Could not attach the event stream, retrying: unavailable' >&2
+${recovered ? "echo 'Listening for events.' >&2" : ''}
+exec sleep 5`);
+      vi.useFakeTimers();
+      const status = Promise.withResolvers<void>();
+      let attaches = 0;
+      let detaches = 0;
+      const listener = openGithubPreviewListener(
+        'https://github.com/acme/widgets/pull/8',
+        () => {
+          if (++attaches === 2) status.resolve();
+        },
+        vi.fn(),
+        () => {
+          if (++detaches === 1) vi.advanceTimersByTime(15_000);
+          else if (!recovered) status.resolve();
+        },
+      );
+      try {
+        await listener.ready;
+        await status.promise;
+        vi.advanceTimersByTime(5000);
+        if (recovered) expect(vi.getTimerCount()).toBe(0);
+        else expect(await listener.closed).toBe('timed-out');
+      } finally {
+        vi.useRealTimers();
+        await listener.stop();
+      }
+    },
+  );
+
   it('says the host is at its limit when Go cannot create a thread', async () => {
     gh(
       'echo "runtime: failed to create new OS thread (have 5 already; errno=11)" >&2; exit 2',

@@ -160,6 +160,8 @@ export const openGithubPreviewListener: OpenPreviewListener = (
 ) => {
   const child = spawnListener(resource);
   let attached = false;
+  let reattachTimeout: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   // Status lines since the last attachment, kept only to name a failure.
   let said = '';
   let resolveReady: () => void;
@@ -189,10 +191,23 @@ export const openGithubPreviewListener: OpenPreviewListener = (
     }
   });
   err.on('line', (line) => {
+    if (timedOut) return;
     const status = classifyPreviewStatus(line);
     said = status === 'attached' ? '' : `${said}${line}\n`.slice(-65_536);
-    if (status === 'reconnect' || status === 'error') onDetach?.(status);
+    if (status === 'reconnect' || status === 'error') {
+      // gh retries in-process. Bound the whole gap from the first detach,
+      // even if it keeps printing failed attach attempts without exiting.
+      if (attached && !reattachTimeout) {
+        reattachTimeout = setTimeout(() => {
+          timedOut = true;
+          child.kill('SIGKILL');
+        }, ATTACH_TIMEOUT_MS);
+      }
+      onDetach?.(status);
+    }
     if (status !== 'attached') return;
+    clearTimeout(reattachTimeout);
+    reattachTimeout = undefined;
     attached = true;
     clearTimeout(timeout);
     onAttach();
@@ -201,11 +216,14 @@ export const openGithubPreviewListener: OpenPreviewListener = (
   const closed = new Promise<GithubSourceFailure | undefined>((resolve) => {
     const finish = (code?: string | number | null) => {
       clearTimeout(timeout);
+      clearTimeout(reattachTimeout);
       out.close();
       err.close();
       const reason = classifyGhFailure(code, said);
       if (!attached) rejectReady(new GithubSourceError(reason));
-      resolve(attached && code === LISTEN_TIMEOUT_EXIT ? undefined : reason);
+      if (timedOut) resolve('timed-out');
+      else
+        resolve(attached && code === LISTEN_TIMEOUT_EXIT ? undefined : reason);
     };
     child.once('error', (error: NodeJS.ErrnoException) => finish(error.code));
     child.once('close', finish);
