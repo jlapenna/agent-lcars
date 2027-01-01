@@ -65,6 +65,7 @@ with the [local console/control-plane SUT](playbooks/local-console-sut.md).
 | OpenCode and Pi model limits     | [`opencode-context-limit.md`](opencode-context-limit.md)                     |
 | Hooks-based session telemetry    | [`hooks-telemetry-design.md`](hooks-telemetry-design.md)                     |
 | Session plans and EGM proofs     | [`session-plans.md`](session-plans.md)                                       |
+| Transcript search                | [`transcript-search.md`](transcript-search.md)                               |
 
 ## Component READMEs
 

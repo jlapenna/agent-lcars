@@ -62,6 +62,7 @@ the list points to them.
 | `/views/sessions/{id}`                | `/sessions/<id>`               |                                                                            |
 | `/views/sessions/{id}/files`          | none                           |                                                                            |
 | `/views/sessions/{id}/files/{name}`   | none                           |                                                                            |
+| `/views/transcript-search`            | none                           | `q`, `days`, `repo`, `agent`, `host`, `kind`, `tool`, `limit`              |
 | `/views/shuttlebay`                   | `/shuttlebay`                  | `repo`, `agent`, `q`                                                       |
 | `/views/costs`                        | `/costs`                       | `days`, `source`, `repo`, `agent`, `issue`, `q`                            |
 | `/views/performance`                  | `/work/performance`            |                                                                            |
@@ -116,6 +117,15 @@ needs `work.operator`. The Console cannot change session entries, so it answers
 409 unless the entry is already marked as deleted, which
 [`lcars session delete`](../apps/telemetry-watcher/README.md#reading-and-deleting)
 does first. Repeating it is safe.
+
+`/views/transcript-search` searches the text of archived sessions
+([transcript search](transcript-search.md)). `q` is required. `kind` and `tool`
+narrow the passages, `days` is 30 by default and 90 at most, and `limit` is 10
+sessions by default and 50 at most. `data` is `{ sessions }`, best first. Each
+has `sessionId`, `title`, `lastActivityAt`, `agent`, `host`, `repo` and up to
+three `passages`: `{ kind, tool, at, subagent, excerpt }`. It answers 503 when the
+index cannot be read. `repo` is checked against the session's entry, after the
+best 200 sessions are found.
 
 ## Inbox
 

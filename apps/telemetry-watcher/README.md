@@ -467,6 +467,8 @@ or `runner`, repository, transcript status and title. `--days <1-90>` (default
 page size, up to 500, and `--cursor` continues from the value printed at the end.
 `--json` prints the Console's answer instead.
 
+`lcars session search` is [below](#searching).
+
 `lcars session show <id>` prints the archived transcript. If the session has newer
 activity, it asks the session's host for it and waits up to a minute.
 `--output <directory>` saves all of the session's files in that new directory
@@ -485,6 +487,20 @@ The entry stays, with its title, status, working directory and to-do list. So do
 the agent's own files on its host. A runner transcript from before the session
 archive cannot be deleted this way. The command says so when a copy shared with
 `lcars session share` is still there for its seven days.
+
+### Searching
+
+`lcars session search <words>` searches every archived session's messages,
+commands and output ([how it works](../../docs/transcript-search.md)). It prints
+the best sessions first, each with its best passages. `--days`, `--host`,
+`--agent` and `--repo` work as in `lcars session list`; `--days` is 30 by default.
+`--kind <user|assistant|call|output|error|injected>` and `--tool <name>` narrow
+the passages, `--limit <1-50>` sets how many sessions, and `--json` prints the
+Console's answer. Put an exact phrase in double quotes inside the argument:
+`lcars session search '"Unbound finish identity"'`.
+
+For "where did we decide this?", try several wordings, then read the best
+session with `lcars session show <id>`.
 
 ## OpenClaw sessions
 
