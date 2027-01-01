@@ -710,6 +710,45 @@ describe('OpenClaw plugin', () => {
     expect(enqueueSessionEvent).toHaveBeenCalledOnce();
   });
 
+  it('ends a compacted conversation under every session ID it had', async () => {
+    const { emit } = await start();
+    await emit('model_call_started');
+    generation = { sessionId: 'claw-2', lifecycleRevision: null };
+    await emit('session_end', { reason: 'compaction' });
+    await emit(
+      'session_end',
+      { reason: 'reset' },
+      { ...pm, sessionId: 'claw-2' },
+    );
+    expect(stored.size).toBe(0);
+    await vi.waitFor(
+      () =>
+        expect(
+          payloads()
+            .filter((p) => p['hook_event_name'] === 'SessionEnd')
+            .map((p) => p['session_id'])
+            .sort(),
+        ).toEqual(['claw-1', 'claw-2']),
+      5_000,
+    );
+  });
+
+  it("does not move a replaced conversation's watches at the next compaction", async () => {
+    const { emit } = await start();
+    await emit('model_call_started');
+    const before = stored.get('claw-1');
+    // The reset to claw-2 was missed; claw-2 then compacts to claw-3.
+    generation = { sessionId: 'claw-3', lifecycleRevision: 'r1' };
+    await emit(
+      'session_end',
+      { reason: 'compaction' },
+      { ...pm, sessionId: 'claw-2' },
+    );
+    expect(stored.get('claw-1')).toEqual(before);
+    await emit('model_call_started', {}, { ...pm, sessionId: 'claw-3' });
+    expect([...stored.keys()]).toEqual(['claw-3']);
+  });
+
   it('reports one session without waiting for another', async () => {
     const { emit } = await start();
     fs.writeFileSync(path.join(home, 'hold'), '');

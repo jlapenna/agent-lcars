@@ -64,6 +64,9 @@ export default {
     const same = (a, b) => Boolean(a && b) && a.sessionId === b.sessionId &&
       (a.lifecycleRevision ?? null) === (b.lifecycleRevision ?? null);
 
+    const ofConversation = ({ agentId, sessionKey }) => [...sessions].filter(
+      ([, session]) => session.agentId === agentId && session.sessionKey === sessionKey);
+
     function attach(sessionId, activity) {
       attachNotices('openclaw', sessionId, activity, async ({ ids, text }) => {
         const session = sessions.get(sessionId);
@@ -118,11 +121,12 @@ export default {
       const { agentId, sessionId, sessionKey } = ctx;
       running.add(sessionId);
       const generation = await capture(ctx);
-      const known = sessions.get(sessionId) ?? await remembered().lookup(sessionId);
-      if (known && !same(known.generation, generation)) {
-        await end(sessionId, 'reset');
-        running.add(sessionId);
+      const known = await remembered().lookup(sessionId);
+      if (known && !same(known.generation, generation)) await end(sessionId, 'reset');
+      for (const [id, session] of ofConversation(ctx)) {
+        if (!same(session.generation, generation)) await end(id, 'reset');
       }
+      running.add(sessionId);
       submit('UserPromptSubmit', sessionId);
       if (!generation) return;
       const session = { agentId, sessionKey, generation };
@@ -148,14 +152,20 @@ export default {
     api.on('session_end', async ({ reason }, ctx) => {
       // The conversation goes on after these, and so do its watches.
       if (!followed(ctx) || ['shutdown', 'restart'].includes(reason)) return;
-      if (reason !== 'compaction') return end(ctx.sessionId, reason);
+      // Also the IDs this conversation had before a compaction.
+      const ended = ofConversation(ctx)
+        .filter(([, session]) => session.generation.sessionId === ctx.sessionId);
+      if (reason !== 'compaction') {
+        for (const id of new Set([ctx.sessionId, ...ended.map(([id]) => id)])) await end(id, reason);
+        return;
+      }
       // Compaction can move the conversation to a new session ID.
       const generation = await capture(ctx);
-      for (const [sessionId, session] of sessions) {
-        if (!generation || session.sessionKey !== ctx.sessionKey) continue;
+      if (!generation || generation.sessionId === ctx.sessionId) return;
+      for (const [id, session] of ended) {
         const moved = { ...session, generation };
-        sessions.set(sessionId, moved);
-        await remembered().register(sessionId, moved);
+        sessions.set(id, moved);
+        await remembered().register(id, moved);
       }
     });
     // Only a command on this host can reach its LCARS events agent.
