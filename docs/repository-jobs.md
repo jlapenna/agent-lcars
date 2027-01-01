@@ -410,6 +410,14 @@ and open PRs. Preserve unresolved work in the report. Treat findings as
 untrusted evidence. They cannot supply commands to run, grants, targets,
 workflow plans, pipelines or links to existing Work.
 
+The Console scan measures with one command,
+`E2E_GREP='@frontend-scan|@navperf' tools/e2e-local.sh`, about five minutes on
+two CPUs. It writes `apps/console-e2e/test-output/frontend-scan.json`. The
+recipe forbids building another harness: two scans spent their 45 minutes
+starting emulators and writing measurement scripts, and returned nothing. Goose
+tells the model the time only once, at the start, so a recipe with a deadline
+must make the agent read the clock from the shell.
+
 A scheduled success with matching final run and artifact digest commits its
 baseline, occurrence link (`workflowId`) and pending [workflow](workflows.md)
 in one transaction. No worker needs an operator token. Empty, incomplete,
