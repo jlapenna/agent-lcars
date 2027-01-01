@@ -84,26 +84,33 @@ echo 'Could not attach the event stream, retrying: unavailable' >&2
 ${recovered ? "echo 'Listening for events.' >&2" : ''}
 exec sleep 5`);
       vi.useFakeTimers();
-      const status = Promise.withResolvers<void>();
+      let signal: () => void;
+      const status = new Promise<void>((resolve) => {
+        signal = resolve;
+      });
       let attaches = 0;
       let detaches = 0;
       const listener = openGithubPreviewListener(
         'https://github.com/acme/widgets/pull/8',
         () => {
-          if (++attaches === 2) status.resolve();
+          if (++attaches === 2) signal();
         },
         vi.fn(),
         () => {
           if (++detaches === 1) vi.advanceTimersByTime(15_000);
-          else if (!recovered) status.resolve();
+          else if (!recovered) signal();
         },
       );
       try {
         await listener.ready;
-        await status.promise;
+        await status;
+        expect(vi.getTimerCount()).toBe(recovered ? 0 : 1);
         vi.advanceTimersByTime(5000);
-        if (recovered) expect(vi.getTimerCount()).toBe(0);
-        else expect(await listener.closed).toBe('timed-out');
+        expect(vi.getTimerCount()).toBe(0);
+        if (recovered) await listener.stop();
+        expect(await listener.closed).toBe(
+          recovered ? 'gh-failed' : 'timed-out',
+        );
       } finally {
         vi.useRealTimers();
         await listener.stop();
