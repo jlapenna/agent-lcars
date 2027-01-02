@@ -32,6 +32,7 @@ import {
   settingsView,
   shuttlebayView,
   taskView,
+  transcriptSearchView,
 } from './console-views';
 import { oldestFetchedAt } from './dashboard-data';
 import type { DecisionSnoozes } from './decision-snooze-contract';
