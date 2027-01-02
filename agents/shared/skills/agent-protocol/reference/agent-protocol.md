@@ -56,7 +56,8 @@ already read is the cheapest way to spend a run's context on nothing.
 Read the companion [index.md](index.md) only for the situations linked
 below.
 
-Implementation, reply and event dispatches also read the companion
+Implementation, reply and event dispatches, except a report run that no event
+resumed, also read the companion
 [`implement.md`](implement.md) (`$AGENT_PROTOCOL_IMPLEMENT_PATH`) right after
 this file, in its own read. It holds the parts of §4-§7 only those modes use:
 park comment shapes and waits, per-anchor deliverable formats, pull-request
@@ -133,8 +134,9 @@ through the authorized workflow, or an action this protocol reserves for the
 maintainer (§11's approval exceptions, §7's maintainer-only CI controls, or
 an approval a trusted instruction requires), or an auto-merge arming failure
 §6 could not resolve. A timeout, provider quota, runner/setup failure, or
-missing deliverable does not establish that blocker. Preserve the
-execution diagnosis instead of inventing a human handoff.
+missing deliverable does not establish that blocker, unless the task itself
+says to park on it. Preserve the execution diagnosis instead of inventing a
+human handoff.
 
 A Homelab host fact you cannot observe (disk, unit or timer state, journal,
 container, metric) is not yet a blocker: ask the investigator first with
@@ -177,7 +179,8 @@ Human approval: Approve the staged production cutover
 
 For a choice without an active form, put two to four `Human option: <label>`
 lines immediately after the ask. For a single approval, use one
-`Human approval: <label>` line instead. Use distinct, self-contained button
+`Human approval: <label>` line instead. Never mix the two or give a single
+option: the Console then shows no buttons. Use distinct, self-contained button
 labels of up to 120 characters. For anything that needs a free-text reply,
 omit these lines. Put a blank line before the supporting context. Each button
 sends the operator's choice as a reply tied to the original ask.
@@ -189,7 +192,9 @@ context, credentials and submitted answers out of those lines.
 Follow the line with why human authority is required, what you already
 tried, and what will let the agent resume.
 Start the terminal response with this decision block. For an issue anchor,
-also put the same block first in the park comment, before the markers.
+also put the same block first in the park comment, before the markers. The
+`Human ask:` first line is a hard gate: a park comment without it is refused
+and the run fails, even with both markers.
 
 Park comment shapes, the `observe-until` marker, and waiting for an admitted
 investigator or an event are in
@@ -199,8 +204,8 @@ investigator or an event are in
 
 Unchanged for every anchor: a run that reasons to a conclusion and never
 posts or acts on it is a failed run. Stamp your attempt's claim marker on
-the deliverable — the PR description, evidence comment, review body, park
-comment, or close comment (see below for the exact marker text). One
+the deliverable — the PR description, evidence comment, park comment, or
+close comment (see below for the exact marker text). One
 branch on the reference format:
 
 - **Anchor reference formats** (issue, Work and Report Work anchors), the
@@ -213,8 +218,8 @@ inference mode was removed, because it could not tell your run's own
 PR/comment/review apart from an unrelated one touched by the same identity
 during the same window. Include this exact hidden marker, literally,
 somewhere in the body of the specific artifact that fulfills this rule — the
-PR description, the evidence/summary comment, the review body, or the
-comment accompanying an issue close:
+PR description, the evidence/summary comment, or the comment accompanying an
+issue close:
 
 ```
 <!-- attempt-claim:$ATTEMPT_ID -->
@@ -223,7 +228,8 @@ comment accompanying an issue close:
 Substitute your run's own `$ATTEMPT_ID` value (exported to your environment
 by your dispatch workflow) in place of the literal text `$ATTEMPT_ID`. Write
 it yourself: nothing adds it to a pull request or comment. Only
-`lcars work review` adds it for you. Every
+`lcars work review` adds it for you, to a review and to a review's park: leave
+it out of those files. Every
 fleet dispatch exports `ATTEMPT_ID`; if yours is somehow unset, do not
 invent a value — the marker names one specific attempt, and a fabricated
 one claims work for an attempt that does not exist. There is no fallback: a
@@ -239,15 +245,16 @@ authorship over one specific object, not a running commentary tag.
 The dispatch brief's `mode` and `requested_results` fields are authoritative;
 do not infer the job from labels:
 
-| `mode`      | anchor       | deliverable                                                        |
-| ----------- | ------------ | ------------------------------------------------------------------ |
-| `implement` | issue        | open a PR on a new branch                                          |
-| `implement` | pull request | take over and keep pushing to that PR's branch                     |
-| `implement` | work         | open a PR, or emit its explicit marker-bound PARK/NO-OP artifact   |
-| `implement` | report work  | the body below the two attempt markers is the authoritative report |
-| `review`    | pull request | submit a real pull-request review with a body; push nothing        |
-| `reply`     | either       | a comment may be the complete deliverable                          |
-| `event`     | work         | resume after the event notice in `reply` (§4, Waiting on an event) |
+| `mode`      | anchor       | deliverable                                                                |
+| ----------- | ------------ | -------------------------------------------------------------------------- |
+| `implement` | issue        | open a PR on a new branch                                                  |
+| `implement` | pull request | take over and keep pushing to that PR's branch                             |
+| `implement` | work         | open a PR, or emit its explicit marker-bound PARK/NO-OP artifact           |
+| `implement` | report work  | the body below the two attempt markers is the authoritative report         |
+| `review`    | pull request | submit a real pull-request review with a body; push nothing                |
+| `reply`     | issue, PR    | a comment may be the complete deliverable                                  |
+| `reply`     | work         | a PR, or `lcars work say` plus NO-OP for a direct answer (implement.md §5) |
+| `event`     | work         | resume after the event notice in `reply` (§4, Waiting on an event)         |
 
 `mode: implement` on a **pull request** anchor (including automatic
 review-comment or merge-conflict remediation) follows
@@ -280,7 +287,9 @@ diagnose, apply one targeted fix, and re-check. If the same failure
 signature recurs after that targeted fix, preserve the evidence and identify
 the next action instead of blind-iterating. Park per §4 only when that action
 requires a human. Repeated provider or runner failures remain execution
-failures; they do not become human decisions by recurring.
+failures; they do not become human decisions by recurring. Deliver unfinished
+implementation work as a ready partial PR with `Tracks #N`. If nothing is worth
+delivering, end with `FAILED <diagnosis and next action>` and no marker.
 
 Workflow-control and CI label authorization for implementation runs is in
 [implement.md §7](implement.md#7-budget-discipline).

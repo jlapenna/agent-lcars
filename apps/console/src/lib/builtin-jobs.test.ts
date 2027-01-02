@@ -100,6 +100,12 @@ describe('built-in jobs', () => {
     },
   );
 
+  it('skill-regressions parks a failed scan with an outcome Work records', () => {
+    const text = prompt(use('skill-regressions'));
+    expect(text).toMatch(/nonzero exit is a failed scan: park/);
+    expect(text).not.toMatch(/failed native Work outcome/);
+  });
+
   it.each(['hindsight-dream', 'skill-regressions'])(
     '%s keeps its OpenCode primary with or without a legacy list',
     (name) => {

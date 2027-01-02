@@ -6,8 +6,8 @@ Run weekly skill regression discovery in {{ repository }}. This is a read-only r
    {{ command }} --days 7 --expect-bank agent-lcars::{{ repository_name }}
    ```
 
-2. A nonzero exit is a failed scan. Return a failed native Work outcome with
-   the exit code. Do not substitute a successful empty report. Never print
+2. A nonzero exit is a failed scan: park, naming the command and its exit
+   status. Do not deliver a report. Never print
    configuration, environment variables, stderr, credentials or transcript text.
 3. On success deliver the summary counts and all opaque candidate IDs with
    their topic labels as the LCARS Work report. Zero candidates is valid.

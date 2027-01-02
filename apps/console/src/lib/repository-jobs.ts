@@ -712,6 +712,10 @@ export class RepositoryJobs {
           ...('workflow' in execution && execution.workflow
             ? { jobWorkflow: 'true' }
             : {}),
+          // docs/repository-jobs.md, "Oncall retrospective reads".
+          ...(profile.name === 'oncall-retro'
+            ? { followUpIssues: 'true' }
+            : {}),
         },
         work: {
           origin: {

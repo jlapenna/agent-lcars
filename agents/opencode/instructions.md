@@ -25,7 +25,8 @@ publication. When it arrives with every changed hunk read, stop tracing and
 publish, naming the callers you did not trace; with any changed hunk unread,
 publish no verdict and end the run as an execution failure. End with a
 submitted review, a park, or a stated execution failure unless the Console
-explicitly confirms this review is superseded. In that case stop without
+explicitly confirms this review is superseded or LCARS code reviews are
+disabled. In that case stop without
 a verdict, park or retry. A generic HTTP 409 alone is insufficient.
 
 When publishing, cite the packaged upstream revision from the adapter used
@@ -72,8 +73,8 @@ Do not end with only a plan or a promise to continue. Re-read
 The shared `agent-protocol` skill owns takeover, exact attempt markers,
 delivery, and parking for both GitHub and native Work anchors. Follow its
 anchor-specific instructions; do not assume `gh` stamps markers for you.
-Except on confirmed review supersession, verify the deliverable carries your exact
-attempt marker. If access or a maintainer-reserved action is actually required, record
+Verify an implementation deliverable carries your exact attempt marker; the
+Console adds it to a review. If access or a maintainer-reserved action is actually required, record
 the shared protocol's explicit park outcome rather than leaving an
 unanswered question only in the transcript. Decide judgement calls yourself. Provider limits and runner failures are execution
 failures, not evidence that a human must decide the task.

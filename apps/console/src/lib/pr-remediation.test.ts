@@ -3346,6 +3346,9 @@ describe('automatic pull-request review & conflict remediation', () => {
         'failing checks: repository validation',
       );
       expect(run?.params?.['context']).toContain('gh run rerun --failed');
+      expect(run?.params?.['context']).toMatch(
+        /before pushing, re-read the PR head.*if nothing is left, push nothing and end as a no-op/,
+      );
       expect(run?.params?.['remediationReason']).toBeUndefined();
     });
 

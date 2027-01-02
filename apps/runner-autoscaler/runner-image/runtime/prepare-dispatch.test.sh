@@ -72,6 +72,8 @@ export RUNBOOK=''
 export CONTEXT=''
 run_prepare_dispatch native-reply
 
+jq -e 'has("reply_principal") | not' "$context_path" >/dev/null ||
+  fail "native reply: brief invented a reply author"
 jq -e --arg reply "$REPLY" '.reply == $reply' "$context_path" >/dev/null ||
   fail "native reply: brief blanked REPLY despite a native maintainer channel ($(cat "$context_path"))"
 jq -e '.mode == "reply"' "$context_path" >/dev/null ||
@@ -92,7 +94,12 @@ printf '%s' "$long_description" > "$tmp/long-description.txt"
 WORK="$(jq -c --rawfile d "$tmp/long-description.txt" '.spec.description = $d' <<<"$saved_work")"
 export REPLY="$long_reply"
 export CONTEXT="$long_context"
+export REPLY_CHANNEL=console REPLY_PRINCIPAL=user:jlapenna
 run_prepare_dispatch native-long-text
+unset REPLY_CHANNEL REPLY_PRINCIPAL
+
+jq -e '.reply_channel == "console" and .reply_principal == "user:jlapenna"' "$context_path" >/dev/null ||
+  fail "native long text: brief lost the reply's author"
 
 jq -e '(.anchor.body | length) == 300000 and (.reply | length) == 120000 and (.context | length) == 120000' "$context_path" >/dev/null ||
   fail "native long text: brief did not carry the description, reply and context whole"

@@ -237,7 +237,7 @@ if [ "${park_without_ask:-0}" -gt 0 ]; then
 fi
 if [ -n "$review_mode" ] && [ -z "$review_without_verdict" ] &&
   [ "$(jq length <<< "$comment_hits")" -gt 0 ]; then
-  echo "::error::$AGENT posted a pull-request comment on $anchor_label instead of submitting a review. A comment is not a verdict and clears no required review: submit a pull-request review (lcars work review submit, or on an older image POST repos/$REPO/pulls/$NUM/reviews) whose event is APPROVE or REQUEST_CHANGES, carrying this run's exact attempt-claim marker ($ATTEMPT_ID)."
+  echo "::error::$AGENT posted a pull-request comment on $anchor_label instead of submitting a review. A comment is not a verdict and clears no required review: use lcars work review submit, whose event is APPROVE or REQUEST_CHANGES."
   exit 1
 fi
 if [ -n "$HUMAN_PR_MARKED" ]; then
@@ -245,7 +245,7 @@ if [ -n "$HUMAN_PR_MARKED" ]; then
   exit 1
 fi
 if [ -n "$review_without_verdict" ]; then
-  echo "::error::$AGENT submitted a COMMENT review on $anchor_label. A COMMENT is not a verdict: submit a new pull-request review whose event is APPROVE or REQUEST_CHANGES, carrying this run's exact attempt-claim marker ($ATTEMPT_ID)."
+  echo "::error::$AGENT submitted a COMMENT review on $anchor_label. A COMMENT is not a verdict: use lcars work review submit, whose event is APPROVE or REQUEST_CHANGES."
   exit 1
 fi
 echo "::error::$AGENT run completed 'successfully' but produced no deliverable on $anchor_label: $checked carries this run's exact attempt-claim marker ($ATTEMPT_ID). All of its local work may be lost."

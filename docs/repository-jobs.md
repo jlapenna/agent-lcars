@@ -699,7 +699,10 @@ pins `outline-artifacts` revision 1 to publish the review. The exact
 existing job-secrets administration workflow before activation. Its reviewed
 prompt permits only the retrospective report, Outline publication and
 deduplicated follow-up issues in Homelab; production changes and other
-repositories remain outside its authority. The existing archive, native job
+repositories remain outside its authority. The Console marks these runs
+`followUpIssues: true` in the brief, so the report prompt, which otherwise
+forbids every GitHub write, allows issues in the target repository and nothing
+else. The existing archive, native job
 runner, resource limits and artifact registration own the execution path.
 
 Profile changes fence unminted reservations and recipe execution checks; they do
