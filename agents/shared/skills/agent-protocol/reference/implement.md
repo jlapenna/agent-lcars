@@ -294,8 +294,11 @@ whose candidate fails the requested acceptance criteria and is discarded.
 On native Work it also settles a reply whose direct answer you sent with
 `lcars work say`, unless that Work's own unmerged PR is closed, a draft,
 unarmed, conflicted, failing a required check or has open review feedback.
-LCARS refuses a no-op then: finish that PR, or park if it was closed or only a
-person can move it. Name the existing commit, PR, check or live behavior, or the experiment
+LCARS refuses a no-op then. A draft or unarmed PR may be a deliberate hold
+(§6), and a question does not release it: leave the PR unchanged and park,
+naming who releases it, unless the reply asks you to finish it. Park for a
+closed PR too. Otherwise finish the PR, or park if only a person can move it.
+Name the existing commit, PR, check or live behavior, or the experiment
 measurements, acceptance criteria and verified restoration of the original
 state. Do not create an empty commit or PR. Unfinished work is not a
 no-op (agent-protocol.md §7). For an issue

@@ -64,6 +64,9 @@ not armed to land (its feedback is then unread), the `no-op` is refused.
 A reply to Work whose delivery is still waiting follows the same rule, even if
 it only answered a question: accepting its `no-op` could report the Work as
 done without a landed PR. It finishes the PR or parks, which keeps the binding.
+A draft or unarmed PR may be a deliberate hold, so a question never releases
+it: the reply leaves that PR unchanged and parks, naming who releases it,
+unless the person asks to finish it.
 
 A merge into the repository's default branch needs no protection read: GitHub
 already applied whatever protection the branch has. An open PR whose target has

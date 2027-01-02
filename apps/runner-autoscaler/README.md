@@ -255,7 +255,8 @@ attempt and deadline.
   `lcars work say` and records a no-op. If that Work has an unmerged PR that
   still needs something, the no-op is refused
   ([ready delivery](../../docs/lifecycle/ready-delivery.md)), so the reply then
-  finishes that PR or parks.
+  finishes that PR or parks. It leaves a draft or unarmed PR unchanged and
+  parks, naming who releases it, unless the reply asks to finish it.
 - An initial draft request (`draftHandoff` in the Console's brief) reaches the
   agent only through its prompt, which then asks for an unarmed draft PR.
 - Native report Work makes no GitHub write, except the follow-up issues its job
