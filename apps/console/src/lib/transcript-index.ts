@@ -253,8 +253,6 @@ export async function indexArchivedObject(
     return { outcome: 'current' };
 
   const { passages, skippedLines } = await readPassages(object.uri, file);
-  // Replaced or deleted while it was read, which is announced too.
-  if ((await storedVersion()) !== version) return { outcome: 'superseded' };
 
   // After an unfinished attempt, or when the start of the file changed, the
   // whole file is stored again and everything earlier deleted.
@@ -283,6 +281,10 @@ export async function indexArchivedObject(
   const writing: FileState = { ...settled, attempt };
   await saveState(object, before, writing);
   try {
+    // From here on, a delivery about a replacement or a deletion waits for this
+    // attempt. One that came before is only noticed here.
+    if ((await storedVersion()) !== version)
+      throw new Error('The file changed while it was read');
     for (const [index, job] of jobsOf(attempt).entries())
       try {
         if (Date.now() > lastStart) throw new Error('Out of time');

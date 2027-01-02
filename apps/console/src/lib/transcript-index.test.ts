@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   files: new Map<string, { version: string; text: string }>(),
   query: vi.fn(),
   erase: vi.fn(),
+  onRead: vi.fn(),
 }));
 vi.mock('./bigquery', () => ({
   runBigQuery: mocks.query,
@@ -41,10 +42,11 @@ vi.mock('@agent-lcars/telemetry/server', () => ({
   fetchSessionTranscriptByteRange: async (
     uri: string,
     { startOffset }: { startOffset: number },
-  ) => ({
-    chunk: Buffer.from(mocks.files.get(uri)?.text ?? '').subarray(startOffset),
-    eof: true,
-  }),
+  ) => {
+    const text = mocks.files.get(uri)?.text ?? '';
+    await mocks.onRead();
+    return { chunk: Buffer.from(text).subarray(startOffset), eof: true };
+  },
 }));
 
 import { indexArchivedObject } from './transcript-index';
@@ -174,6 +176,17 @@ describe('indexArchivedObject', () => {
     // Nothing is remembered of it, and it may still have left something.
     await indexArchivedObject(first);
     expect(statements('DELETE')).toHaveLength(3);
+  });
+
+  it('writes nothing for a file whose deletion was handled while it was read', async () => {
+    const first = upload('1', 'one');
+    mocks.onRead.mockImplementationOnce(async () => {
+      mocks.files.clear();
+      expect(await indexArchivedObject(first)).toEqual({ outcome: 'deleted' });
+    });
+    await expect(indexArchivedObject(first)).rejects.toThrow('changed');
+    expect(statements('INSERT')).toEqual([]);
+    expect(await indexArchivedObject(first)).toEqual({ outcome: 'deleted' });
   });
 
   it('leaves a file to the attempt that is writing it', async () => {
