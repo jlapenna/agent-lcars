@@ -115,7 +115,8 @@ advice. Add search by meaning if agents start to miss answers.
 - **Console:** Find on `/sessions` also searches the transcripts, with the
   page's repository, agent, source and window (a day at least). Up to ten
   sessions show in an **In transcripts** panel above the archive, which loads
-  without waiting for it. The page reuses an answer for ten minutes.
+  without waiting for it. The page reuses what the index answered for ten
+  minutes, but checks for deleted sessions every time.
 - **CLI:** `lcars session search <words>`, with the filters of
   `lcars session list` and `--kind`, `--tool`, `--limit` and `--json`. See the
   [CLI's README](../apps/telemetry-watcher/README.md#searching).

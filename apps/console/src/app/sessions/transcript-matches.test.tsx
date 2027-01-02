@@ -2,7 +2,10 @@ import { MantineProvider } from '@mantine/core';
 import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ search: vi.fn() }));
+const mocks = vi.hoisted(() => ({ search: vi.fn(), find: vi.fn() }));
+vi.mock('../../lib/transcript-search', () => ({
+  searchTranscripts: mocks.find,
+}));
 vi.mock('../../lib/console-views', () => ({
   ConsoleViewError: class extends Error {},
   transcriptSearchView: mocks.search,
@@ -38,7 +41,10 @@ const show = async (
     </MantineProvider>,
   );
 
-beforeEach(() => mocks.search.mockReset());
+beforeEach(() => {
+  mocks.search.mockReset();
+  mocks.find.mockReset();
+});
 
 describe('TranscriptMatches', () => {
   it('links each session and shows what matched', async () => {
@@ -55,8 +61,12 @@ describe('TranscriptMatches', () => {
     expect(panel.getByText(/no space left/u)).toBeTruthy();
   });
 
-  it("searches with the page's filters, once for the same search", async () => {
-    mocks.search.mockResolvedValue({ data: { sessions: [] } });
+  it("searches with the page's filters, and the index once", async () => {
+    mocks.find.mockResolvedValue([]);
+    mocks.search.mockImplementation(async (input, find) => {
+      await find(input);
+      return { data: { sessions: [] } };
+    });
     const query = {
       days: 1 / 24,
       repo: { owner: 'o', name: 'r' },
@@ -64,9 +74,11 @@ describe('TranscriptMatches', () => {
     };
     await show('again', query);
     await show('again', query);
-    expect(mocks.search.mock.calls).toEqual([
+    expect(mocks.find.mock.calls).toEqual([
       [{ q: 'again', days: 1, limit: 10, repo: 'o/r', host: 'runner' }],
     ]);
+    // Deleted sessions are left out by the view, so it runs every time.
+    expect(mocks.search).toHaveBeenCalledTimes(2);
   });
 
   it('says when the index cannot be read, and tries again', async () => {

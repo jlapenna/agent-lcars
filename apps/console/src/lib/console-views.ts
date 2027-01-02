@@ -390,14 +390,17 @@ export async function sessionsView({
   );
 }
 
-export async function transcriptSearchView({
-  limit,
-  repo,
-  ...search
-}: TranscriptSearch & { limit: number; repo?: string }) {
+export async function transcriptSearchView(
+  {
+    limit,
+    repo,
+    ...search
+  }: TranscriptSearch & { limit: number; repo?: string },
+  find = searchTranscripts,
+) {
   let found: FoundSession[] | undefined;
   try {
-    found = await searchTranscripts(search);
+    found = await find(search);
   } catch (error) {
     if (!(error instanceof BigQueryError)) throw error;
     logger.warn(`Transcript search failed: ${error.reason}`);

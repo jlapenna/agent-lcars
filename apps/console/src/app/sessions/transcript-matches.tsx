@@ -6,6 +6,10 @@ import {
 } from '../../lib/console-views';
 import { repoKey } from '../../lib/github-client';
 import type { SessionArchiveQuery } from '../../lib/session-archive';
+import {
+  searchTranscripts,
+  type TranscriptSearch,
+} from '../../lib/transcript-search';
 import { OpsPanel } from '../ops-primitives';
 import { RelativeTime } from '../relative-time';
 
@@ -14,23 +18,24 @@ const SHOWN = 10;
 const KEEP_MS = 10 * 60 * 1000;
 const KEPT = 50;
 
-type Search = Parameters<typeof transcriptSearchView>[0];
-type Matches = Awaited<ReturnType<typeof transcriptSearchView>>;
-const recent = new Map<string, { at: number; answer: Promise<Matches> }>();
+type Found = ReturnType<typeof searchTranscripts>;
+const recent = new Map<string, { at: number; found: Found }>();
 
-function search(input: Search): Promise<Matches> {
+/** Only what the index answered is kept. Whether a session has since been
+ * deleted is read each time. */
+function recentSearch(input: TranscriptSearch): Found {
   const key = JSON.stringify(input);
   const known = recent.get(key);
-  if (known && Date.now() - known.at < KEEP_MS) return known.answer;
-  const answer = transcriptSearchView(input);
+  if (known && Date.now() - known.at < KEEP_MS) return known.found;
+  const found = searchTranscripts(input);
   recent.delete(key);
-  recent.set(key, { at: Date.now(), answer });
+  recent.set(key, { at: Date.now(), found });
   for (const oldest of recent.keys()) {
     if (recent.size <= KEPT) break;
     recent.delete(oldest);
   }
-  answer.catch(() => recent.delete(key));
-  return answer;
+  found.catch(() => recent.delete(key));
+  return found;
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -51,17 +56,20 @@ export async function TranscriptMatches({
   find: string;
 }) {
   const title = 'In transcripts';
-  let matches: Matches;
+  let matches: Awaited<ReturnType<typeof transcriptSearchView>>;
   try {
-    matches = await search({
-      q: find,
-      days: Math.min(90, Math.max(1, Math.ceil(query.days))),
-      // Hosts' sessions have no filter of their own.
-      limit: query.source === 'cli' ? 50 : SHOWN,
-      ...(query.repo && { repo: repoKey(query.repo) }),
-      ...(query.agent && { agent: query.agent }),
-      ...(query.source === 'issue-agent' && { host: 'runner' }),
-    });
+    matches = await transcriptSearchView(
+      {
+        q: find,
+        days: Math.min(90, Math.max(1, Math.ceil(query.days))),
+        // Hosts' sessions have no filter of their own.
+        limit: query.source === 'cli' ? 50 : SHOWN,
+        ...(query.repo && { repo: repoKey(query.repo) }),
+        ...(query.agent && { agent: query.agent }),
+        ...(query.source === 'issue-agent' && { host: 'runner' }),
+      },
+      recentSearch,
+    );
   } catch (error) {
     if (!(error instanceof ConsoleViewError)) throw error;
     return (
