@@ -11,7 +11,7 @@ import type { MarkResult } from './archive/mark-deleted';
 import { operatorHeaders, type WorkCommandDeps } from './work-command-deps';
 
 export const ARCHIVED_SESSIONS_USAGE =
-  'usage: lcars session list [--days <1-90>] [--host <name>] [--agent <agent>] [--repo <owner/name>] [--limit <1-500>] [--cursor <cursor>] [--json]\n       lcars session show <id> [--output <directory>]\n       lcars session delete <id>';
+  'usage: lcars session list [--days <1-90>] [--host <name>] [--agent <agent>] [--repo <owner/name>] [--limit <1-500>] [--cursor <cursor>] [--json]\n       lcars session search <words> [--days <1-90>] [--host <name>] [--agent <agent>] [--repo <owner/name>] [--kind <user|assistant|call|output|error|injected>] [--tool <name>] [--limit <1-50>] [--json]\n       lcars session show <id> [--output <directory>]\n       lcars session delete <id>';
 
 /** Well under the 32 MiB at which the Console's host cuts a response off. */
 const PART_BYTES = 16 * 1024 * 1024;
@@ -40,20 +40,23 @@ export interface ArchivedSessionsDeps extends Pick<
 
 type RequestDeps = Omit<ArchivedSessionsDeps, 'mark' | 'now' | 'sleep'>;
 
+const sessionRow = z.object({
+  sessionId: z.string(),
+  lastActivityAt: z.string(),
+  agent: z.string(),
+  source: z.string(),
+  host: z.string().optional(),
+  repo: z.object({ owner: z.string(), name: z.string() }).optional(),
+  title: z.string(),
+});
+
 const sessionsPage = z.object({
   warnings: z.array(z.string()),
   data: z.object({
     total: z.number(),
     next: z.string().optional(),
     sessions: z.array(
-      z.object({
-        sessionId: z.string(),
-        lastActivityAt: z.string(),
-        agent: z.string(),
-        source: z.string(),
-        host: z.string().optional(),
-        repo: z.object({ owner: z.string(), name: z.string() }).optional(),
-        title: z.string(),
+      sessionRow.extend({
         transcript: z
           .object({ status: z.string(), expiresAt: z.string().optional() })
           .optional(),
@@ -61,6 +64,36 @@ const sessionsPage = z.object({
     ),
   }),
 });
+
+const searchPage = z.object({
+  warnings: z.array(z.string()),
+  data: z.object({
+    sessions: z.array(
+      sessionRow.extend({
+        passages: z.array(
+          z.object({
+            kind: z.string(),
+            tool: z.string().nullable(),
+            at: z.string(),
+            subagent: z.boolean(),
+            excerpt: z.string(),
+          }),
+        ),
+      }),
+    ),
+  }),
+});
+
+/** Recorded text must not break a line or drive the terminal. */
+const oneLine = (text: string) => text.replaceAll(/[\p{Cc}\s]+/gu, ' ').trim();
+
+const describe = (session: z.infer<typeof sessionRow>) => [
+  session.sessionId,
+  session.lastActivityAt,
+  session.agent,
+  session.source === 'cli' ? (session.host ?? '-') : 'runner',
+  session.repo ? `${session.repo.owner}/${session.repo.name}` : '-',
+];
 
 class CommandError extends Error {
   constructor(
@@ -79,7 +112,7 @@ async function request(
   signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 ): Promise<Response> {
   const response = await deps.fetchImpl(
-    `${deps.origin}/api/work/v1/views/sessions${route}`,
+    `${deps.origin}/api/work/v1/views/${route.startsWith('transcript-search?') ? '' : 'sessions'}${route}`,
     {
       method,
       headers: { ...headers, ...(await operatorHeaders(deps, signal)) },
@@ -191,27 +224,103 @@ export async function executeSessionListCommand(
     }
     const { warnings, data } = sessionsPage.parse(body);
     for (const session of data.sessions) {
-      const { repo, transcript, source, host } = session;
+      const { transcript } = session;
       deps.output.write(
         `${[
-          session.sessionId,
-          session.lastActivityAt,
-          session.agent,
-          source === 'cli' ? (host ?? '-') : 'runner',
-          repo ? `${repo.owner}/${repo.name}` : '-',
+          ...describe(session),
           transcript?.expiresAt
             ? `until ${transcript.expiresAt.slice(0, 10)}`
             : (transcript?.status ?? 'not archived'),
           session.title,
         ]
-          // A title must not break the row or drive the terminal.
-          .map((cell) => cell.replaceAll(/\p{Cc}+/gu, ' '))
+          .map(oneLine)
           .join('\t')}\n`,
       );
     }
     for (const warning of warnings) deps.err(warning);
     deps.err(
       `${data.sessions.length} of ${data.total} session(s)${data.next ? `; next page: --cursor ${data.next}` : ''}`,
+    );
+    return 0;
+  } catch (error) {
+    deps.err(error instanceof Error ? error.message : 'The command failed.');
+    return 1;
+  }
+}
+
+const SEARCH_FILTERS = [
+  'days',
+  'host',
+  'agent',
+  'repo',
+  'kind',
+  'tool',
+  'limit',
+] as const;
+
+/** `lcars session search` (docs/transcript-search.md). */
+export async function executeSessionSearchCommand(
+  args: readonly string[],
+  deps: RequestDeps,
+): Promise<number> {
+  const query = new URLSearchParams();
+  let json: boolean | undefined;
+  try {
+    const { values, positionals } = parseArgs({
+      args: [...args],
+      allowPositionals: true,
+      options: {
+        days: { type: 'string' },
+        host: { type: 'string' },
+        agent: { type: 'string' },
+        repo: { type: 'string' },
+        kind: { type: 'string' },
+        tool: { type: 'string' },
+        limit: { type: 'string' },
+        json: { type: 'boolean' },
+      },
+    });
+    query.set('q', positionals.join(' '));
+    for (const name of SEARCH_FILTERS)
+      if (values[name] !== undefined) query.set(name, values[name]);
+    json = values.json;
+  } catch {
+    // Reported below.
+  }
+  if (!query.get('q')?.trim()) {
+    deps.err(ARCHIVED_SESSIONS_USAGE);
+    return 2;
+  }
+  try {
+    const body: unknown = await (
+      await request(deps, `transcript-search?${query}`)
+    ).json();
+    if (json) {
+      deps.output.write(`${JSON.stringify(body)}\n`);
+      return 0;
+    }
+    const { warnings, data } = searchPage.parse(body);
+    for (const session of data.sessions) {
+      deps.output.write(
+        `${[...describe(session), session.title].map(oneLine).join('\t')}\n`,
+      );
+      for (const passage of session.passages)
+        deps.output.write(
+          `  ${oneLine(
+            [
+              passage.at,
+              ...(passage.subagent ? ['subagent'] : []),
+              passage.kind,
+              ...(passage.tool ? [passage.tool] : []),
+            ].join(' '),
+          )}: ${oneLine(passage.excerpt)}\n`,
+        );
+    }
+    for (const warning of warnings) deps.err(warning);
+    deps.err(
+      data.sessions.length > 0
+        ? `${data.sessions.length} session(s), best first. Read one with: lcars session show <id>`
+        : 'No session matches. Try other words, or more --days.',
     );
     return 0;
   } catch (error) {

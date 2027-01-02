@@ -374,6 +374,9 @@ const views = {
   sessions: admin.views.sessions.handler(({ input }) =>
     served(sessionsView(input)),
   ),
+  transcriptSearch: admin.views.transcriptSearch.handler(({ input }) =>
+    served(transcriptSearchView(input)),
+  ),
   session: admin.views.session.handler(({ input }) =>
     served(sessionView(input.id)),
   ),

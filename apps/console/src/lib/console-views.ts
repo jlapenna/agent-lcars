@@ -27,6 +27,7 @@ import {
   LIVE_RUNS_UNAVAILABLE,
 } from './agent-activity';
 import { readAgentDispatchSetting } from './agent-dispatch';
+import { BigQueryError } from './bigquery';
 import { getCliSessions } from './cli-sessions';
 import { getCachedAgentActivity } from './dashboard-data';
 import { loadExecutionTrajectories } from './execution-trajectories-store';
@@ -52,7 +53,13 @@ import {
 import { getTaskDetail } from './task-detail';
 import { fleetTokenRate, TOKEN_RATE_READ_FAILED } from './token-rate';
 import { getTokenRateSnapshot } from './token-rate-data';
+import {
+  type FoundSession,
+  searchTranscripts,
+  type TranscriptSearch,
+} from './transcript-search';
 import type { WorkContext } from './work-mint';
+import { readSessionDocs } from './work-sessions';
 
 /** The data behind each Console view (docs/console-api.md). A page whose
  * reads need more than one call renders from the loader here, so the page and
@@ -380,6 +387,62 @@ export async function sessionsView({
       ...(last && rest.length > limit && { next: sessionCursor(last) }),
     },
     archive.warnings,
+  );
+}
+
+export async function transcriptSearchView({
+  limit,
+  repo,
+  ...search
+}: TranscriptSearch & { limit: number; repo?: string }) {
+  let found: FoundSession[] | undefined;
+  try {
+    found = await searchTranscripts(search);
+  } catch (error) {
+    if (!(error instanceof BigQueryError)) throw error;
+    logger.warn(`Transcript search failed: ${error.reason}`);
+    if (error.reason === 'bytesBilledLimitExceeded')
+      throw new ConsoleViewError('BAD_REQUEST', 'Search fewer days');
+    throw new ConsoleViewError(
+      'SERVICE_UNAVAILABLE',
+      'The transcript index could not be read',
+    );
+  }
+  if (!found)
+    throw new ConsoleViewError('BAD_REQUEST', 'Search for at least one word');
+  const entries = new Map(
+    (await readSessionDocs(found.map(({ sessionId }) => sessionId))).map(
+      (doc) => [doc.sessionId, doc],
+    ),
+  );
+  const now = new Date().toISOString();
+  let unlisted = 0;
+  const sessions = found.flatMap(({ sessionId, passages }) => {
+    const doc = entries.get(sessionId);
+    // Without its entry, whether it was deleted is not known.
+    if (!doc) unlisted += 1;
+    if (!doc || doc.transcriptArchive?.status === 'deleted') return [];
+    const row = toSessionRow(doc, now);
+    if (repo && (!row.repo || repoKey(row.repo) !== repo.toLowerCase()))
+      return [];
+    const { title, lastActivityAt, agent, source, host } = row;
+    return {
+      sessionId,
+      title,
+      lastActivityAt,
+      agent,
+      source,
+      ...(host && { host }),
+      ...(row.repo && { repo: row.repo }),
+      passages,
+    };
+  });
+  return answer(
+    'transcript-search',
+    { sessions: sessions.slice(0, limit) },
+    unlisted > 0
+      ? [`${unlisted} matching session(s) have no entry and are left out`]
+      : [],
   );
 }
 

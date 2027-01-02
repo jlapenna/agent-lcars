@@ -9,6 +9,7 @@ import type { MarkResult } from './archive/mark-deleted';
 import {
   executeArchivedSessionsCommand,
   executeSessionListCommand,
+  executeSessionSearchCommand,
 } from './archived-sessions-command';
 
 const FILES = '/api/work/v1/views/sessions/s1/files';
@@ -410,4 +411,71 @@ describe('lcars session delete', () => {
       expect(mark).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('lcars session search', () => {
+  const search = async (args: string[], answer?: unknown, status = 200) => {
+    const urls: string[] = [];
+    const code = await executeSessionSearchCommand(args, {
+      origin: 'https://lcars.test',
+      token: async () => 'token',
+      fetchImpl: async (url) => {
+        urls.push(String(url));
+        return Response.json(answer, { status });
+      },
+      output: new Writable({
+        write(chunk, _, done) {
+          printed += String(chunk);
+          done();
+        },
+      }),
+      err: (line) => errors.push(line),
+    });
+    return { code, urls };
+  };
+
+  it('prints each session with its passages', async () => {
+    const { code, urls } = await search(
+      ['"no space"', 'left', '--kind', 'error', '--days', '7'],
+      {
+        warnings: [],
+        data: {
+          sessions: [
+            {
+              sessionId: 's1',
+              lastActivityAt: '2026-12-30T01:00:00.000Z',
+              agent: 'codex',
+              source: 'cli',
+              host: 'pike',
+              title: 'Title',
+              passages: [
+                {
+                  kind: 'error',
+                  tool: 'Bash',
+                  at: '2026-12-30T00:00:00Z',
+                  subagent: true,
+                  excerpt: 'tar:\n\u001b[31mno space  left',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(urls).toEqual([
+      'https://lcars.test/api/work/v1/views/transcript-search?q=%22no+space%22+left&days=7&kind=error',
+    ]);
+    expect(printed).toBe(
+      's1\t2026-12-30T01:00:00.000Z\tcodex\tpike\t-\tTitle\n' +
+        '  2026-12-30T00:00:00Z subagent error Bash: tar: [31mno space left\n',
+    );
+  });
+
+  it('needs words, and shows why the Console refused', async () => {
+    expect(await search(['--days', '7'])).toEqual({ code: 2, urls: [] });
+    const { code } = await search(['x'], { message: 'Search fewer days' }, 400);
+    expect(code).toBe(1);
+    expect(errors.at(-1)).toBe('Search fewer days');
+  });
 });

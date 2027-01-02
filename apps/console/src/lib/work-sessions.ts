@@ -5,6 +5,7 @@ import type { SessionDoc } from '@agent-lcars/telemetry';
 import {
   getAgentTelemetryReaderFirestore,
   getSessionDoc,
+  getSessionDocsByIds,
   listSessionDocs,
 } from '@agent-lcars/telemetry/server';
 import type { ItemSessionView } from '@agent-lcars/work/derive';
@@ -122,4 +123,14 @@ export async function sessionDocsForRuns(
     logger.error('agent-lcars: failed to list session docs for reply:', error);
     return undefined;
   }
+}
+
+/** The entries of these sessions, without those that are not there. */
+export async function readSessionDocs(
+  sessionIds: readonly string[],
+): Promise<SessionDoc[]> {
+  return getSessionDocsByIds(
+    await getAgentTelemetryReaderFirestore(),
+    sessionIds,
+  );
 }

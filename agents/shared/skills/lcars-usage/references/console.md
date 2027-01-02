@@ -45,6 +45,11 @@ and keep the session state private.
 
 - `lcars session list` finds sessions by host, agent, repository or age, and says
   whether each transcript is available, expired or deleted.
+- `lcars session search <words>` searches the messages, commands and output of
+  all archived sessions, for questions such as "where did we decide this?" or
+  "has this error happened before?". It matches words, not meaning, so try
+  several wordings. Put an exact phrase in double quotes inside the argument;
+  `--kind error` and `--tool <name>` narrow it.
 - `lcars session show <id>` prints an archived transcript. `--output <directory>`
   saves all of the session's files. Treat them as private.
 - `lcars session delete <id>` deletes them for good. Run it only when the user

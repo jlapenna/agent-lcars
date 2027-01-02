@@ -817,6 +817,7 @@ describe('generateWorkOpenApi', () => {
         '/views/agents',
         '/views/sessions',
         '/views/sessions/{id}',
+        '/views/transcript-search',
         '/views/sessions/{id}/files',
         '/views/sessions/{id}/transcript',
         '/views/shuttlebay',
@@ -1027,6 +1028,14 @@ describe('generateWorkOpenApi', () => {
       'GET /views/bridge': ['200', '400', '401', '403', '404', '503'],
       'GET /views/agents': ['200', '400', '401', '403', '404', '503'],
       'GET /views/sessions': ['200', '400', '401', '403', '404', '503'],
+      'GET /views/transcript-search': [
+        '200',
+        '400',
+        '401',
+        '403',
+        '404',
+        '503',
+      ],
       'GET /views/sessions/{id}': ['200', '400', '401', '403', '404', '503'],
       'GET /views/sessions/{id}/files': [
         '200',

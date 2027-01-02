@@ -122,8 +122,8 @@ does first. Repeating it is safe.
 ([transcript search](transcript-search.md)). `q` is required. `kind` and `tool`
 narrow the passages, `days` is 30 by default and 90 at most, and `limit` is 10
 sessions by default and 50 at most. `data` is `{ sessions }`, best first. Each
-has `sessionId`, `title`, `lastActivityAt`, `agent`, `host`, `repo` and up to
-three `passages`: `{ kind, tool, at, subagent, excerpt }`. It answers 503 when the
+has `sessionId`, `title`, `lastActivityAt`, `agent`, `source`, `host`, `repo` and
+up to three `passages`: `{ kind, tool, at, subagent, excerpt }`. It answers 503 when the
 index cannot be read. `repo` is checked against the session's entry, after the
 best 200 sessions are found.
 
