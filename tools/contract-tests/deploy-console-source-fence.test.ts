@@ -702,6 +702,47 @@ describe('serialized automatic deployment source fence', () => {
     },
   );
 
+  it.each([
+    ['the clock', 'git/ref/heads/main'],
+    ['a history page', '&page=2'],
+    ['a comparison', 'compare/'],
+  ])(
+    'retries %s read that times out, and refuses when it keeps timing out',
+    (_, read) => {
+      const timingOut = (times: number) =>
+        sourceDecision(
+          NEW,
+          NEW,
+          'workflow_run',
+          false,
+          '',
+          [{ source: NEW }],
+          false,
+          undefined,
+          150,
+          undefined,
+          (program) =>
+            program.replace(
+              "python3 - <<'PY_SOURCE'\n",
+              (entry) => `${entry}import subprocess as _fixture_subprocess
+_fixture_run = _fixture_subprocess.run
+_fixture_timeouts = [None] * ${times}
+def _fixture_slow_run(args, **options):
+    if '${read}' in args[2] and _fixture_timeouts:
+        _fixture_timeouts.pop()
+        raise _fixture_subprocess.TimeoutExpired(args, options['timeout'])
+    return _fixture_run(args, **options)
+_fixture_subprocess.run = _fixture_slow_run
+`,
+            ),
+        );
+      expect(timingOut(1)).toMatchObject({ status: 0, output: 'true' });
+      const refused = timingOut(4);
+      expect(refused.status).not.toBe(0);
+      expect(refused.output).toBeUndefined();
+    },
+  );
+
   it('fails closed for a main API error and malformed automatic source', () => {
     expect(sourceDecision(NEW, NEW, 'workflow_run', true).status).not.toBe(0);
     expect(sourceDecision('bad-source', NEW).output).not.toBe('true');

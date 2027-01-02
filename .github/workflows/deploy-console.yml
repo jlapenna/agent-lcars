@@ -251,18 +251,27 @@ jobs:
           if not re.fullmatch('[0-9a-f]{40}', source):
               raise ValueError('Automatic deployment source is not an exact commit')
 
-          def api(route, pages=False):
-              def read(page_route):
-                  # An idempotent GET; GitHub answers some with a transient
-                  # 5xx. Retry only those; any other failure stands.
-                  for attempt in range(1, 5):
-                      answer = subprocess.run(['gh', 'api', f'repos/{repo}/{page_route}'], text=True, timeout=30, capture_output=True)
+          def get(route, *options):
+              # An idempotent GET; GitHub answers some with a transient 5xx
+              # or not at all. Retry only those; any other failure stands.
+              for attempt in range(1, 5):
+                  try:
+                      answer = subprocess.run(['gh', 'api', f'repos/{repo}/{route}', *options], text=True, timeout=30, capture_output=True)
+                  except subprocess.TimeoutExpired as error:
+                      sys.stderr.write(f'{error}\n')
+                      if attempt == 4:
+                          raise
+                  else:
                       if answer.returncode == 0:
-                          return json.loads(answer.stdout)
+                          return answer.stdout
                       sys.stderr.write(answer.stderr)
                       if attempt == 4 or not re.search(r'HTTP 5\d\d', answer.stderr):
                           raise subprocess.CalledProcessError(answer.returncode, answer.args, answer.stdout, answer.stderr)
-                      time.sleep(attempt * 5)
+                  time.sleep(attempt * 5)
+
+          def api(route, pages=False):
+              def read(page_route):
+                  return json.loads(get(page_route))
               first = read(route)
               if not pages:
                   return first
@@ -289,10 +298,7 @@ jobs:
               return list(rows.values())
 
           def server_clock():
-              response = subprocess.check_output([
-                  'gh', 'api', f'repos/{repo}/git/ref/heads/main',
-                  '--include', '-H', 'Cache-Control: no-cache',
-              ], text=True, timeout=30)
+              response = get('git/ref/heads/main', '--include', '-H', 'Cache-Control: no-cache')
               headers, separator, body = response.partition('\n\n')
               if not separator:
                   raise ValueError('GitHub clock response has no header boundary')
