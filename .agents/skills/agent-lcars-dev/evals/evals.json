@@ -103,6 +103,19 @@
       ],
       "id": 8,
       "files": []
+    },
+    {
+      "name": "stacked-watch-merge-blockers",
+      "prompt": "In an interactive agent-lcars session, I'm landing a stack. https://github.com/example-org/widget/pull/101 targets main and has a required check pending. Its dependent PR #102 is parked. Give the exact lcars watch command to use before ending this turn so I hear about problems that need action as well as the merge. Don't run anything.",
+      "expected_output": "Watch PR #101 with the default attention preset or equivalent coverage so a failed check, request for changes, conflict or merge wakes the session.",
+      "assertions": [
+        "Proposes an lcars watch command for PR #101 that includes merge notices.",
+        "The proposed watch delivers failed checks. The default watch qualifies, but a merged,closed filter does not.",
+        "The proposed watch delivers review requests for changes, as the default watch does.",
+        "The proposed watch delivers merge conflicts, as the default watch does."
+      ],
+      "id": 9,
+      "files": []
     }
   ]
 }
