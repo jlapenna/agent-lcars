@@ -42,6 +42,9 @@ const STATE_KEEP_MS = 120 * 24 * 60 * 60 * 1000;
 
 const STATES = 'transcriptIndexFiles';
 const stateSchema = z.object({
+  /** The latest activity any stored revision had. A file can be replaced by an
+   * older copy of itself. */
+  latest: z.number(),
   generation: z.string(),
   revision: z.number().int(),
   rows: z.number().int(),
@@ -211,7 +214,8 @@ async function saveState(
     if (after)
       transaction.set(ref, {
         ...after,
-        expiresAt: new Date(object.time.getTime() + STATE_KEEP_MS),
+        // Longer than any passage it may have to delete.
+        expiresAt: new Date(Date.now() + STATE_KEEP_MS),
       });
     else transaction.delete(ref);
   });
@@ -255,7 +259,13 @@ async function forget(
   ref: FileRef,
   before: FileState | undefined,
 ): Promise<IndexResult> {
-  const state = before ?? { generation: '', revision: 0, rows: 0, digest: '' };
+  const state = before ?? {
+    latest: object.time.getTime(),
+    generation: '',
+    revision: 0,
+    rows: 0,
+    digest: '',
+  };
   await whileClaimed(
     object,
     before,
@@ -288,9 +298,12 @@ export async function indexArchivedObject(
   const before = stored && stateSchema.parse(stored);
   if (before?.attempt && before.attempt.until > Date.now())
     return { outcome: 'busy' };
-  // The table has dropped its passages. An unfinished attempt is still ended.
-  const isExpired = Date.now() - object.time.getTime() > EXPIRY_MS;
-  if (isExpired && !before?.attempt) return { outcome: 'ignored' };
+  const isOver = (time: number) => Date.now() - time > EXPIRY_MS;
+  const isExpired = isOver(object.time.getTime());
+  // The table has dropped every passage the file had. Otherwise a newer copy
+  // left some, or an unfinished attempt is still to be ended.
+  if (isExpired && (!before || (!before.attempt && isOver(before.latest))))
+    return { outcome: 'ignored' };
   const version = await storedVersion();
   // A newer file has its own announcement.
   if (version !== undefined && version !== object.generation)
@@ -312,6 +325,7 @@ export async function indexArchivedObject(
       : undefined;
   const revision = kept?.revision ?? (before?.revision ?? 0) + 1;
   const settled: FileState = {
+    latest: Math.max(before?.latest ?? 0, object.time.getTime()),
     generation: object.generation,
     revision,
     rows: passages.length,

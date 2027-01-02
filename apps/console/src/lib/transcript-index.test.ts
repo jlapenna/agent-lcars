@@ -234,10 +234,33 @@ describe('indexArchivedObject', () => {
     expect(await indexArchivedObject(old)).toEqual({ outcome: 'ignored' });
   });
 
+  it('deletes newer passages when an expired copy replaces the file', async () => {
+    await indexArchivedObject(upload('1', 'one', 'recent'));
+    const old = { ...upload('2', 'one'), time: new Date('2026-01-01') };
+    expect(await indexArchivedObject(old)).toEqual({ outcome: 'deleted' });
+    expect(statements('DELETE')).toHaveLength(1);
+    expect(await indexArchivedObject(old)).toEqual({ outcome: 'ignored' });
+  });
+
+  it('deletes nothing for a file whose passages have all expired', async () => {
+    vi.useFakeTimers({ now: new Date('2027-01-02T00:00:00Z') });
+    try {
+      const first = upload('1', 'one');
+      await indexArchivedObject(first);
+      mocks.files.clear();
+      vi.setSystemTime(new Date('2027-04-03T00:00:00Z'));
+      expect(await indexArchivedObject(first)).toEqual({ outcome: 'ignored' });
+      expect(statements('DELETE')).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not clean up under an attempt that began since it looked', async () => {
     const first = upload('1', 'one');
     mocks.files.clear();
     const live = {
+      latest: 0,
       generation: '1',
       revision: 1,
       rows: 1,
