@@ -158,7 +158,7 @@ async function SessionsBody({
         <Suspense
           key={JSON.stringify([query, filters.q])}
           fallback={
-            <OpsPanel title="In transcripts">
+            <OpsPanel title="In transcripts" className="ops-panel--inset">
               <p className="ops-empty">Searching…</p>
             </OpsPanel>
           }
