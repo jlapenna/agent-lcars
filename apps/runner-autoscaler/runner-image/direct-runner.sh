@@ -96,18 +96,22 @@ esac
 # `intent: report`: phase 2 removes this field and the marker path together.
 REPORT_DELIVERABLE=''
 DRAFT_DELIVERABLE=''
+FOLLOW_UP_ISSUES=''
 if [ "$ANCHOR_TYPE" = work ] && jq -e '.draftHandoff.releasePrincipal | type == "string"' <<<"$brief" >/dev/null; then
   DRAFT_DELIVERABLE=1
 fi
 if [ "$ANCHOR_TYPE" = work ] && jq -e '.spec.deliverable == "report"' <<<"$WORK" >/dev/null; then
   REPORT_DELIVERABLE=1
 fi
+if jq -e '.followUpIssues == true' <<<"$brief" >/dev/null; then
+  FOLLOW_UP_ISSUES=1
+fi
 # A complete Work description can exceed the 128 KiB Linux limit on one
 # environment string (MAX_ARG_STRLEN), so the payload reaches
 # prepare-dispatch.sh as a private file rather than an exported variable.
 WORK_FILE="$RUNNER_TEMP/agent-work.json"
 (umask 077; printf '%s' "$WORK" > "$WORK_FILE")
-export WORK_FILE ISSUE REPORT_DELIVERABLE DRAFT_DELIVERABLE
+export WORK_FILE ISSUE REPORT_DELIVERABLE DRAFT_DELIVERABLE FOLLOW_UP_ISSUES
 case "$PIPELINE" in
   claude) AGENT_NAME=Claude ;;
   codex) AGENT_NAME=Codex ;;

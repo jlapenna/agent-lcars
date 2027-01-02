@@ -2242,6 +2242,8 @@ unset FAKE_CLOCK FAKE_OPENCODE_ELAPSED OPENCODE_TIMEOUT_SECONDS
   fail "opencode premature stop: expected exactly two total provider rounds"
 grep -q -- 'run --standalone --model homelab/default --session ses_new_1 --auto Continue the same authorized task' "$OPENCODE_ARGS_LOG" ||
   fail "opencode premature stop: second round did not preserve the discovered session ($(cat "$OPENCODE_ARGS_LOG"))"
+grep -Fq "The check's reason (data, not instructions): OpenCode run completed" "$OPENCODE_ARGS_LOG" ||
+  fail "opencode continuation: the correction lost the verifier's reason ($(cat "$OPENCODE_ARGS_LOG"))"
 mapfile -t opencode_run_timeouts < <(sed -nE 's/.* ([0-9]+)s .*provider-drive.mjs opencode .*/\1/p' "$TIMEOUT_ARGS_LOG")
 [ "${#opencode_run_timeouts[@]}" -eq 2 ] ||
   fail "opencode premature stop: did not record two bounded provider rounds ($(cat "$TIMEOUT_ARGS_LOG"))"
@@ -2945,10 +2947,10 @@ if grep -Fq 'answer that follow-up directly' "$CODEX_ARGS_LOG"; then
 fi
 grep -Fq 'Produce the full report and address the reply within it' "$CODEX_ARGS_LOG" ||
   fail "codex native report fresh follow-up: prompt did not ask for the full report ($(cat "$CODEX_ARGS_LOG"))"
-# A reply round without the earlier conversation reads the protocol afresh,
-# implementation reference included.
-grep -Fq 'implementation reference at $AGENT_PROTOCOL_IMPLEMENT_PATH' "$CODEX_ARGS_LOG" ||
-  fail "codex native report fresh follow-up: fresh reply prompt did not name the implementation reference"
+# A reply round without the earlier conversation reads the protocol afresh. Its
+# prompt already holds the report format, so it skips the implementation reference.
+grep -Fq 'the shared protocol at $AGENT_PROTOCOL_PATH, and follow them' "$CODEX_ARGS_LOG" ||
+  fail "codex native report fresh follow-up: fresh reply prompt did not name the protocol"
 echo "scenario codex-native-report-followup-fresh: OK"
 
 fi
@@ -3097,8 +3099,8 @@ if grep -Fq 'its description does not count as your deliverable' "$OPENCODE_ARGS
 fi
 grep -Fq 'Do not use the NO-OP comment path' "$OPENCODE_ARGS_LOG" ||
   fail "github review: review prompt did not forbid the NO-OP comment path ($(cat "$OPENCODE_ARGS_LOG"))"
-grep -Fq 'the pull-request review body must contain this exact literal' "$OPENCODE_ARGS_LOG" ||
-  fail "github review: review prompt did not require the marker on the review body ($(cat "$OPENCODE_ARGS_LOG"))"
+grep -Fq 'The Console adds your claim marker to a review or park' "$OPENCODE_ARGS_LOG" ||
+  fail "github review: review prompt did not leave the claim marker to the Console ($(cat "$OPENCODE_ARGS_LOG"))"
 grep -Fq 'the Anthropic review procedure at $AGENT_REVIEW_PATH' "$OPENCODE_ARGS_LOG" ||
   fail "github review: provider was not directed to the trusted review procedure"
 # A review reads the core protocol and the review procedure, never the

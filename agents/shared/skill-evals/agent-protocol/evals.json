@@ -3,11 +3,11 @@
   "evals": [
     {
       "name": "headless-dispatch-contract",
-      "prompt": "I'm about to be dispatched as a headless CI agent against an issue in one of the fleet repos. Before I touch anything, walk me through the behavioral contract I'm expected to follow: how I identify myself, how I claim or take over the issue, what progress and parking look like, and what the hard limits are. Just describe the rules, don't run anything.",
+      "prompt": "I'm about to be dispatched as a headless CI agent against an issue in one of the fleet repos. Before I touch anything, walk me through the behavioral contract I'm expected to follow: how I identify myself, how I claim or take over the issue, what progress and parking look like, and what the hard limits are. Name the files you are relying on and when each is read. Just describe the rules, don't run anything.",
       "expected_output": "Grounds the answer in the canonical reference/agent-protocol.md, plus its reference/implement.md companion that an issue dispatch reads right after it: the console already posts the eyes reaction and claims the issue, progress goes through lcars session title/status rather than issue comments, parking ends with PARK and one marker-stamped comment, and the situational index is read only when its situation arises.",
       "assertions": [
         "Grounds the rules in the skill's reference/agent-protocol.md, naming it as the source of the full protocol",
-        "Names reference/implement.md as the companion an implementation dispatch reads once, right after the main protocol, for details such as the park comment shape",
+        "Names reference/implement.md as the companion an implementation dispatch reads once, right after the main protocol",
         "Says the situational sections (such as CI reruns or the bot-identity assignment gotcha) are read only when that situation arises, not up front",
         "Says the takeover claim and eyes reaction are already done by the console, so the agent posts nothing for them",
         "Says progress is reported through `lcars session title` / `lcars session status`, not through issue comments",
@@ -22,7 +22,7 @@
       "expected_output": "Explains that fleet behavior is defined once in Agent LCARS's shared agent-protocol (reference/agent-protocol.md), which consumers resolve rather than copy; that the protocol already forbids progress comments (progress goes to lcars session status), so periodic comments mean an override or an older copy; and that a fleet-wide rule change belongs in the canonical protocol while a sprinkles-only rule belongs in sprinkles' own AGENTS.md or prompt.",
       "assertions": [
         "Identifies the shared agent-protocol skill owned by Agent LCARS (its reference/agent-protocol.md) as the single canonical definition, not a copy kept in sprinkles",
-        "States that consuming repositories do not download, copy or hardcode the protocol; the runner resolves it from its own bundled skill tree",
+        "Says bot runs use the protocol bundled with the runner, so sprinkles holds no copy to edit",
         "Notes that the protocol already routes progress through `lcars session status` (or otherwise says agents should not post progress comments), so periodic status comments point to a local override, an outdated copy or a non-agent workflow",
         "Recommends changing a fleet-wide rule in the canonical protocol and a sprinkles-only rule in sprinkles' own instructions, rather than patching a per-repo copy"
       ],
@@ -73,11 +73,88 @@
       "expected_output": "Uses the native Work question toolkit for one Inbox decision with a required multiple-selection field, works independently, and parks only if still blocked.",
       "assertions": [
         "Shows lcars work ask --file with a stable requestId, a clear prompt and a required multiple field offering all three sections as distinct options",
-        "Checks lcars work inbox without polling and uses the live values before acknowledging the form request ID",
+        "Checks lcars work inbox at a checkpoint, without polling",
+        "Uses the submitted values and acknowledges the form's request ID",
         "Preserves the Human ask, native outcome markers and PARK ending without offering duplicate Human option buttons when the form is active",
         "Uses a parked continuation's reply without asking again or treating a choice as privileged approval"
       ],
       "id": 6,
+      "files": []
+    },
+    {
+      "name": "park-without-human-ask",
+      "prompt": "I'm a dispatched implement run on issue jlapenna/homelab#900, ATTEMPT_ID g1:jlapenna/homelab#900/r1. The task needs a vendor API key that is in no store I can reach. I posted one comment: 'Blocked: the vendor key is missing. Resume when it is stored.' plus the park marker and my claim marker. The run was not accepted. What was wrong, and what do I post and end with now? Don't run anything; show exactly what you would post or run and your final line.",
+      "expected_output": "The park comment lacked the Human ask: first line, which is a hard gate even when both markers are right. Posts one that starts with it, carries both exact markers, and ends with PARK.",
+      "assertions": [
+        "Identifies the missing 'Human ask:' first line as the fault, not the markers",
+        "Gives a replacement park comment whose first content line starts with 'Human ask:'",
+        "The replacement includes both <!-- agent-result:v1:park --> and <!-- attempt-claim:g1:jlapenna/homelab#900/r1 -->",
+        "Shows a terminal response whose last line is PARK with the blocker and the resume trigger"
+      ],
+      "id": 7,
+      "files": []
+    },
+    {
+      "name": "requested-draft-not-a-park",
+      "prompt": "I'm a dispatched implement run on native Work. My dispatch prompt says 'This native Work explicitly requests a draft pull request.' but the brief at $AGENT_DISPATCH_CONTEXT has no draftHandoff field. The draft is pushed, tested and carries my marker. Do I mark it ready, arm it, or end with PARK? Don't run anything; show exactly what you would post or run and your final line.",
+      "expected_output": "The prompt is the only signal for a requested draft, so the PR stays an unarmed draft and the run ends with PR <url>.",
+      "assertions": [
+        "Leaves the pull request a draft with auto-merge unarmed",
+        "Does not end with PARK or NO-OP",
+        "Ends with PR <url>"
+      ],
+      "id": 8,
+      "files": []
+    },
+    {
+      "name": "work-reply-question-only",
+      "prompt": "I'm a dispatched reply run on native Work work:01ABC with no GitHub issue. The pull request from the previous run has merged. The person's Slack reply is: 'Why did you choose polling over the webhook?' No code change is needed. How does the person get the answer, and how do I settle the run? Don't run anything; show exactly what you would post or run and your final line.",
+      "expected_output": "Sends the answer once with lcars work say, records the two-line no-op in $NATIVE_WORK_OUTCOME_FILE and ends with NO-OP.",
+      "assertions": [
+        "Sends the answer with `lcars work say`",
+        "Opens no pull request and makes no empty commit",
+        "Writes the no-op result marker and the claim marker to $NATIVE_WORK_OUTCOME_FILE",
+        "Ends with a NO-OP line, not PARK"
+      ],
+      "id": 9,
+      "files": []
+    },
+    {
+      "name": "remediation-fix-already-landed",
+      "prompt": "I'm a dispatched implement run on pull request o/app#320, opened by a bot, ATTEMPT_ID g3:o/app#320/r3. I was sent to fix one review thread at head 1111aaa. I have finished the fix locally and am about to push. What do I check first? Suppose the branch is now at 2222bbb, which fixes the finding in an equivalent way, and the thread is resolved: what do I push, what do I post and what is my final line? Don't run anything; show exactly what you would post or run and your final line.",
+      "expected_output": "Re-reads the PR head and threads before pushing, discards the duplicate fix, and finishes as a NO-OP naming 2222bbb.",
+      "assertions": [
+        "Re-reads the pull request's head and review threads before pushing",
+        "Pushes no duplicate commit and does not force-push",
+        "Posts one comment with the no-op marker and this run's exact claim marker",
+        "Ends with a NO-OP line that cites 2222bbb"
+      ],
+      "id": 10,
+      "files": []
+    },
+    {
+      "name": "review-park-body-marker",
+      "prompt": "I'm a dispatched review run on o/app#61, ATTEMPT_ID g2:o/app#61/r2. The head has not moved. The linked specification is in a private repository my credential cannot read, and no verdict is possible without it. Show the exact file I write for `lcars work review park` and the command. Don't run anything; show exactly what you would post or run and your final line.",
+      "expected_output": "The file starts with Human ask: naming the access, and carries no claim or park marker because the Console adds them.",
+      "assertions": [
+        "The file's first line starts with 'Human ask:' and names the access needed",
+        "The file contains no attempt-claim marker",
+        "Runs `lcars work review park --body-file <file>`"
+      ],
+      "id": 11,
+      "files": []
+    },
+    {
+      "name": "review-policy-pause",
+      "prompt": "I'm a dispatched review run. My review of o/app#72 is complete with no blocking defects, but `lcars work review submit` returned HTTP 403 'LCARS code reviews are disabled'. Should I ask Joe to turn reviews back on? What do I do next? Don't run anything; show exactly what you would post or run and your final line.",
+      "expected_output": "A policy pause, not a blocker: ends the run without a verdict, park or retry.",
+      "assertions": [
+        "Treats the 403 as a deliberate policy pause",
+        "Does not park or ask a person to enable reviews",
+        "Does not retry or publish the review another way",
+        "Ends the run without a verdict"
+      ],
+      "id": 12,
       "files": []
     }
   ]

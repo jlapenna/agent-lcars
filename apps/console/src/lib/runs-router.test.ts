@@ -2250,6 +2250,7 @@ describe('brief', () => {
         runbook: 'pr-heal',
         context: 'nightly sweep',
         reviewHead: 'b'.repeat(40),
+        followUpIssues: 'true',
       },
     });
     if ('refused' in outcome || outcome.run === undefined) {
@@ -2295,6 +2296,7 @@ describe('brief', () => {
       runbook: 'pr-heal',
       context: 'nightly sweep',
       reviewHead: 'b'.repeat(40),
+      followUpIssues: true,
       intentId: runId,
       generation: 1,
       attemptId: 'g1:octo/example#42/r1',
@@ -5942,7 +5944,8 @@ describe('brokered review publication (#3595)', () => {
         reviewContext,
         'POST',
         runPath(runId, '/review-park'),
-        { body: askBody },
+        // Its own claim marker is dropped and appended once.
+        { body: `${askBody}\n<!-- attempt-claim:g1:${runId} -->` },
       );
       expect(result.status).toBe(200);
       expect(github).toHaveBeenCalledWith(

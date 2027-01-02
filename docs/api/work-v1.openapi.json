@@ -27981,6 +27981,10 @@
                         "jobWorkflow": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "followUpIssues": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -28373,6 +28377,10 @@
                         "jobWorkflow": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "followUpIssues": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -28734,6 +28742,10 @@
                           "const": true
                         },
                         "jobWorkflow": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "followUpIssues": {
                           "type": "boolean",
                           "const": true
                         },

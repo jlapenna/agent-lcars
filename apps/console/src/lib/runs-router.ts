@@ -658,6 +658,16 @@ const operatorReviewPullRequestSchema = z.object({
   labels: z.array(z.object({ name: z.string() })),
 });
 
+/** A review or park body without the run's own claim marker, which the Console
+ *  appends itself. */
+function withoutLine(body: string, marker: string): string {
+  return body
+    .split('\n')
+    .filter((line) => line.trim() !== marker)
+    .join('\n')
+    .trim();
+}
+
 async function requireCodeReviewAllowed(context: RunsContext, run: Run) {
   if (run.params?.['mode'] !== 'review') return;
   const policy = await readEffectiveReviewPolicy();
@@ -1744,6 +1754,9 @@ export const runsRouter = os.router({
       ...(run.params?.['jobWorkflow'] === 'true'
         ? { jobWorkflow: true as const }
         : {}),
+      ...(run.params?.['followUpIssues'] === 'true'
+        ? { followUpIssues: true as const }
+        : {}),
     };
 
     if (!isWorkAnchor(run.task)) {
@@ -2564,11 +2577,7 @@ export const runsRouter = os.router({
     const [owner, name] = repo.split('/');
     const url = `https://api.github.com/repos/${repo}/pulls/${issue}`;
     const marker = `<!-- attempt-claim:${formatAttemptId({ generation, intentId: runId })} -->`;
-    const reviewBody = body
-      .split('\n')
-      .filter((line) => line !== marker)
-      .join('\n')
-      .trim();
+    const reviewBody = withoutLine(body, marker);
     if (!reviewBody || reviewBody.includes('<!-- attempt-claim:')) {
       throw errors.CONFLICT({
         message:
@@ -2801,9 +2810,10 @@ export const runsRouter = os.router({
     const [owner, name] = repo.split('/');
     const generation = parseRunGeneration(run.runId) ?? 0;
     const claim = `<!-- attempt-claim:${formatAttemptId({ generation, intentId: run.runId })} -->`;
-    if (input.body.includes('<!-- attempt-claim:')) {
+    const body = withoutLine(input.body, claim);
+    if (body.includes('<!-- attempt-claim:')) {
       throw errors.CONFLICT({
-        message: 'Park body carries an attempt marker',
+        message: 'Park body carries a foreign attempt marker',
       });
     }
     // A moved head is not a reason to park: refuse, so the run settles without
@@ -2823,7 +2833,7 @@ export const runsRouter = os.router({
         throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
       }
     }
-    if (humanAskFromHandoff(input.body) === undefined) {
+    if (humanAskFromHandoff(body) === undefined) {
       throw errors.CONFLICT({
         message:
           'Park body must start with "Human ask: <1-400 characters>" naming the required human decision or action',
@@ -2840,7 +2850,7 @@ export const runsRouter = os.router({
         owner,
         repo: name,
         issue_number: issue,
-        body: `${input.body.trim()}\n\n<!-- agent-result:v1:park -->\n${claim}`,
+        body: `${body}\n\n<!-- agent-result:v1:park -->\n${claim}`,
       }));
     } catch (error) {
       if (isGithubHttpError(error)) {

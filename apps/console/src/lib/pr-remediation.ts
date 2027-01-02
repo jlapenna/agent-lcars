@@ -1563,6 +1563,9 @@ function buildRemediationContext(input: {
   return (
     `Remediate pull request https://github.com/${input.repo}/pull/${input.number} ` +
     `at ${input.headSha} (${reasons.join('; ')}). ` +
+    `Before editing and again before pushing, re-read the PR head, threads and checks. ` +
+    `If the head moved, do only what it still leaves undone; if nothing is left, push nothing ` +
+    `and end as a no-op naming the commit that fixed it. ` +
     `Fetch origin/${input.baseRefName}, resolve any merge conflicts cleanly on ${input.headRefName}, ` +
     `address every actionable review comment and thread, push to ${input.headRefName}, ` +
     `resolve addressed review threads via GraphQL resolveReviewThread, and post or update a ` +

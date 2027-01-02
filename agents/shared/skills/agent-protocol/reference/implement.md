@@ -163,7 +163,8 @@ The answer carries `action`, the name of the button the person pressed, with
   <!-- agent-result:v1:park -->
   ```
 
-  Put the blocker and its resume trigger in that same comment, in plain
+  The comment must start with the `Human ask:` line (agent-protocol.md §4) or
+  the run fails. Put the blocker and its resume trigger in it too, in plain
   language a human can act on without opening this run's log or its
   session status. Here the comment is the deliverable even in `implement`
   mode. The console applies the `status:needs-human` label from this
@@ -274,32 +275,9 @@ The reference format branches on the anchor type:
   `<!-- agent-result:v1:no-op:$ATTEMPT_ID -->`. The hosted finalizer verifies
   that record only after the worker job closes; a bare response remains
   insufficient.
-- **Report Work** (a native Work spec with `deliverable: report`): the
-  findings are the deliverable. Make no PR, commit or GitHub write; record
-  `<!-- agent-result:v1:report:$ATTEMPT_ID -->` with the attempt claim in
-  the same private outcome file. The runner accepts these two report lines in
-  either order, bare or wrapped in `<!-- -->`, ignoring surrounding whitespace
-  and CR, as long as each names this exact attempt; park and no-op records
-  stay byte-exact. Write the complete report immediately below
-  those two marker lines, then end the file with
-  `<!-- agent-result:v1:report-end:$ATTEMPT_ID -->` as its last line, and
-  give the report as your final response. Write that end marker only after
-  the whole report is in the file; if you later append or edit, keep it last.
-  It is stored whole however long it is (the only bound is
-  4 MiB of UTF-8; a longer one is refused, never truncated). A saved body that
-  ends with the end marker settles even if the provider then fails or hits
-  its deadline, published under a header saying it was recovered; one without
-  it does not. Only a report, park or no-op settles such an item; a PR fails it.
-  In a reply round that resumes the earlier conversation, a follow-up on a
-  delivered report gets a self-contained answer in the saved body, including
-  every changed finding; a reply that answers a parked question
-  finishes the full report. A reply round without the earlier conversation
-  produces the full report, addressing the reply within it. The item settles
-  done, not
-  parked. Only the stored opt-in enables this; never infer it from the task
-  text. It is a temporary bridge to the unified-dataflow design's
-  `intent: report` (#2810), whose verification phase removes the field and
-  this marker together.
+- **Report Work** (a native Work spec with `deliverable: report`): your
+  dispatch prompt states the whole record format. Only a report, park or no-op
+  settles it; a PR fails it.
 
 A worker crash, cancellation, quota failure, or timeout is an execution
 outcome. Its failure reporter must preserve the visible diagnosis and verify
@@ -313,10 +291,11 @@ an existing assignee.
 When evidence proves no change is needed, finish with a structured no-op.
 This includes a result that already exists and a completed bounded experiment
 whose candidate fails the requested acceptance criteria and is discarded.
-Name the existing commit, PR, check or live behavior, or the experiment
+On native Work it also settles a reply whose direct answer you sent with
+`lcars work say`. Name the existing commit, PR, check or live behavior, or the experiment
 measurements, acceptance criteria and verified restoration of the original
-state. Do not create an empty commit or PR. An unfinished investigation,
-missing required verification or unresolved blocker still parks. For an issue
+state. Do not create an empty commit or PR. Unfinished work is not a
+no-op (agent-protocol.md §7). For an issue
 anchor, post one evidence comment with both the attempt claim (agent-protocol.md
 §5) and this exact result marker (Work anchors use the terminal artifact
 described above):
@@ -335,7 +314,11 @@ comment must say.
 When dispatched with `mode: implement` on a **pull request** anchor (including
 automatic review-comment or merge-conflict remediation):
 
-1. Fetch `origin/<base>` first. If the pull request has merge conflicts
+1. Record the PR head. Before the first edit and again before pushing, fetch the
+   branch and re-read its head, threads and checks. Drop what a newer commit
+   already fixed. If nothing is left, push nothing and finish as a NO-OP naming
+   that commit. Never force-push over it.
+   Then fetch `origin/<base>`. If the pull request has merge conflicts
    (`DIRTY` / `CONFLICTING`), merge or rebase onto `origin/<base>` and resolve
    all code, lockfile, and documentation conflicts yourself — never park on
    routine merge conflicts. If `origin/<base>` already contains the PR's
@@ -392,6 +375,8 @@ automatic review-comment or merge-conflict remediation):
    the bot-author deliverable check; always post ONE concise summary comment
    carrying `<!-- attempt-claim:$ATTEMPT_ID -->` after pushing and resolving
    threads.
+4. End the run there, after arming where §6 allows it. Do not wait for CI or
+   review.
 
 Reply dispatches recognize `@claude`, the generic `@agent` alias for Claude,
 `/codex`, `/opencode`, `/oc`, `/agy`, `/antigravity`, and `/pi` in an owner or
@@ -432,15 +417,11 @@ LCARS reviews each pushed head and recovers a review that failed or was
 missed. An authorized maintainer can still comment `/review` to ask again.
 Explicit human review requests and approvals reserved for a human still apply.
 
-**Requested draft handoff:** when the trusted native brief includes
-`draftHandoff.releasePrincipal`, the Work explicitly requests a draft and
-names its release owner. Publish and verify the exact attempt-marked draft,
-keep it unarmed, and end with its PR URL. Console records a typed hold and
-releases execution: no prose PARK is required, and a NO-OP cannot replace the
-draft. The owner releases it later through Work after normal protected
-publication. Skip the ready/arming steps below for this initial handoff.
-Released delivery corrections have no `draftHandoff` and follow the normal
-ready-PR path. Without this typed brief, keep the deliberate-park behavior.
+**Requested draft handoff:** when your dispatch prompt says this Work requests
+a draft pull request, publish and verify the exact attempt-marked draft, keep it
+unarmed, and end with `PR <url>`. Skip the ready/arming steps below. The prompt
+is the only signal: the brief has no field for it. The draft needs no PARK or
+NO-OP; its requester releases it later.
 
 Publish new PRs as drafts: this lets you check interpreted links before a
 ready-PR auto-merge backstop can arm them. Once the closing-reference check and any required local independent
@@ -539,8 +520,8 @@ not a substitute for this worker-owned handoff. If arming or the readback
 fails, apply the one-diagnosis-one-targeted-action rule (§7); if it still
 cannot be armed, park with the exact failure instead of requesting review or
 claiming the PR is ready. A deliberately parked draft stays draft and must not
-be armed until its blocker is cleared. When the task itself says to leave the
-PR a draft, end the final message with the `PARK <who releases it and when>`
+be armed until its blocker is cleared. When only the task text, not your
+dispatch prompt, says to leave the PR a draft, end the final message with the `PARK <who releases it and when>`
 line (§4); without that line LCARS records the draft as a failed delivery.
 
 **Refresh feedback before every ready or arm.** Immediately before marking a
@@ -605,7 +586,7 @@ The durable Task keeps delivery ownership while its own required CI is queued
 or running. Maintenance monitors that exact PR without a provider process; real
 required-check failures or review feedback request one freshly fenced correction
 on the same currently authorized provider. A correction that finds the PR
-already merged or already fixed ends as a NO-OP (§4); LCARS re-reads the PR
+already merged or already fixed ends as a NO-OP (§5); LCARS re-reads the PR
 before accepting it. Corrections retain existing claim,
 credential and physical-retirement admission barriers. A PR, auto-merge arm or
 executor exit never makes this handoff logically done.

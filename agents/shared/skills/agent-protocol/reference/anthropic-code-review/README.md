@@ -10,8 +10,10 @@ procedure receipt.
 
 ## LCARS adaptations
 
-These replace the corresponding upstream instructions. All other upstream
-review and comment-quality guidance applies.
+These replace the corresponding upstream instructions. Steps 3 and 4 here
+replace upstream steps 2-6, including its rules on input-dependent issues and
+on context outside the diff. All other upstream review and comment-quality
+guidance applies.
 
 1. **Eligibility, source, and execution tier.** LCARS has already selected this
    PR for review. Replace upstream step 1: fetch the live PR metadata, complete
@@ -97,9 +99,7 @@ review and comment-quality guidance applies.
    underlying issue is fixed or obsolete at `HEAD`, resolve it before submitting
    your review with `lcars work review resolve-threads <thread-id>...`. The
    Console resolves only the LCARS reviewer's own threads on this run's pull
-   request; on a runner without that command (an older image), use
-   `gh api graphql` with
-   `mutation($id:ID!){ resolveReviewThread(input:{threadId:$id}){ thread{ id isResolved } } }`.
+   request.
    Leave genuinely unfixed `agent-lcars-reviewer[bot]` blockers unresolved, and never
    resolve human-authored threads.
 
@@ -324,15 +324,17 @@ review and comment-quality guidance applies.
    Use tools available to this provider; upstream's
    `allowed-tools` frontmatter does not configure this dispatch. Preserve real
    tool, access, and verification failures. Follow shared protocol §4: missing
-   access or a required maintainer action can PARK: write a `Human ask: <exact
-decision, approval, or access needed>` header line followed by the blocker
-   and its resume trigger to a file and run
-   `lcars work review park --body-file <file>`,
-   which validates the `Human ask:` header and posts it with the structured park marker and attempt claim. Provider, setup, timeout, and
-   lookup failures remain execution failures; never manufacture a PARK or
-   approval for them. No source edits, commits, PR creation, or unrelated GitHub
-   writes (other than resolving fixed `agent-lcars-reviewer[bot]` review threads in step
-   1. are part of review.
+   access or a required maintainer action can PARK: write a file whose first
+   line is `Human ask: <exact decision, approval, or access needed>`, followed
+   by the blocker and its resume trigger, and run
+   `lcars work review park --body-file <file>`. The Console refuses a file
+   without that line and adds the park and claim markers; leave them out.
+   Provider, setup, timeout, and lookup failures remain execution failures;
+   never manufacture a PARK or approval for them. HTTP 403 "LCARS code reviews
+   are disabled" is a policy pause: end without a verdict, park or retry. No
+   source edits, commits, PR creation, or unrelated GitHub writes (other than
+   resolving fixed `agent-lcars-reviewer[bot]` review threads in step 1 above)
+   are part of review.
 
    **Independent acceptance verification.** On every verdict, derive the
    requested behaviors from the linked request, PR and owning spec. Check
@@ -379,9 +381,7 @@ decision, approval, or access needed>` header line followed by the blocker
    review run's own GitHub token is read-only: the Console publishes the
    review as the LCARS reviewer, refuses a commit other than the one the run
    was dispatched for, appends this attempt's claim marker, and withdraws an
-   approval if the head moves while it publishes. On a runner without that
-   command (an older image), submit through `gh api` with a JSON payload file
-   bound by `commit_id`, with a non-empty `body` and the exact claim marker. When the
+   approval if the head moves while it publishes. When the
    dispatch names the commit to review, that commit is checked out and is the
    reviewed SHA, even if the pull request has since moved on; the Console
    withdraws an approval that names any other commit.

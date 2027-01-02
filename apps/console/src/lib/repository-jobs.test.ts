@@ -2015,7 +2015,12 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     expect(runs[0]?.params?.['jobSecrets']).toBe('true');
   });
 
-  it('marks a workflow job so the runner waits for its background work', async () => {
+  it.each([
+    ['repository', undefined],
+    ['oncall-retro', 'true'],
+    ['other-report', undefined],
+  ])('marks a %s workflow job for the runner', async (profile, followUp) => {
+    const repository = 'jlapenna/agent-lcars';
     const allocation = { cpu: 2, memory: '6Gi', storage: '24Gi' };
     const store = new TestStore();
     const native = new MemoryStore();
@@ -2027,11 +2032,17 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
         orchestrator: new Orchestrator(native, { now: () => now }),
         drain: async () => undefined,
       },
-      profiles: () => [],
+      profiles: () =>
+        ['oncall-retro', 'other-report'].map((name) => ({
+          name,
+          allocation,
+          repositories: [repository],
+          principals: ['user:jlapenna'],
+          inputSets: [{}],
+        })),
       granted: () => true,
       now: () => new Date(now),
     });
-    const repository = 'jlapenna/agent-lcars';
     const id = jobKey(repository, 'fan-out');
     store.jobs.set(id, {
       id,
@@ -2049,7 +2060,7 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
           execution: {
             harness: 'claude',
             workflow: './workflow.js',
-            profile: 'repository',
+            profile,
             timeout: '30m',
             maxAttempts: 1,
             resources: {
@@ -2076,6 +2087,8 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
       pipeline: 'claude',
       params: { jobWorkflow: 'true', timeoutMinutes: '30' },
     });
+    // Only the documented oncall-retro contract files follow-up issues.
+    expect(run?.params?.['followUpIssues']).toBe(followUp);
   });
 });
 

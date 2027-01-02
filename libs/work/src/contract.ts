@@ -1664,6 +1664,9 @@ const runBriefSharedSchema = {
   /** True iff this repository job runs a Claude Code workflow; the runner then
    *  lets background work run until the run's own deadline. */
   jobWorkflow: z.literal(true).optional(),
+  /** True iff this report job's profile documents follow-up issues in its
+   *  target repository (docs/repository-jobs.md, `oncall-retro`). */
+  followUpIssues: z.literal(true).optional(),
 };
 
 /** Native Work preserves its existing top-level `id`/`spec` fields so an
