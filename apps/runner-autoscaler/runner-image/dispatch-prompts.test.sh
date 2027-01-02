@@ -147,16 +147,20 @@ scenario() (
     else
       require "$AGENT_PROMPT" 'completed bounded experiment'
     fi
-    if [[ $REPORT_DELIVERABLE != 1 ]]; then
-      require "$correction" "two lines to \$NATIVE_WORK_OUTCOME_FILE"
-      require "$correction" "<!-- agent-result:v1:park:$ATTEMPT_ID -->"
-      [[ $name == draft ]] || require "$correction" 'no-op for a NO-OP'
-    fi
+    require "$correction" "two lines to \$NATIVE_WORK_OUTCOME_FILE"
+    require "$correction" "<!-- agent-result:v1:park:$ATTEMPT_ID -->"
+    [[ $name == draft ]] || require "$correction" 'no-op for a NO-OP'
+    # Job prompts park on a failed scan.
+    require "$correction" 'lookup failure unless the task itself says to park on it.'
+    [[ $name == draft ]] || require "$AGENT_PROMPT" 'or where the task itself says to park.'
     for turn in "$AGENT_PROMPT" "$correction"; do
       if [[ $MODE == reply && $REPORT_DELIVERABLE != 1 ]]; then
         # shellcheck disable=SC2016 # Markdown code, not a command.
         require "$turn" 'send it once with `lcars work say`'
         require "$turn" 'end with NO-OP <answer>'
+        # Completion refuses a no-op while the Work's own PR needs something.
+        require "$turn" 'A NO-OP is refused while that PR is unmerged and is closed, a draft, unarmed, conflicted'
+        require "$turn" 'finish it and end with PR <url>, or PARK if it was closed'
       else
         exclude "$turn" 'lcars work say'
       fi
@@ -229,4 +233,6 @@ refusal work-no-record work '' "without a valid 'Human ask:' line"
 # shellcheck disable=SC2016 # The worker expands this name itself.
 refusal work-bad-record work '' '$NATIVE_WORK_OUTCOME_FILE is not exactly the two required marker lines' 'PARK blocked'
 # shellcheck disable=SC2016
-refusal report-bad-record work 1 '$NATIVE_WORK_OUTCOME_FILE holds no usable report' 'Findings without markers'
+refusal report-bad-record work 1 '$NATIVE_WORK_OUTCOME_FILE holds no accepted record. A report is' 'Findings without markers'
+refusal report-bad-park work 1 'A PARK or NO-OP is exactly its two marker lines and nothing else.' \
+  $'<!-- agent-result:v1:park:attempt-17 -->\n<!-- attempt-claim:attempt-17 -->\nPARK scan exit 2'

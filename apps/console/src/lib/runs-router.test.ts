@@ -40,6 +40,7 @@ import { drainOutbox } from './orchestrator-dispatch';
 import {
   readyDeliveryBinding,
   ReadyDeliveryRefusal,
+  unchangedDeliveryBinding,
   UnqualifiedDeliveryError,
 } from './ready-delivery';
 import { agentKey } from './repository-agent-definition';
@@ -9821,6 +9822,56 @@ describe('reply recovery preserves incomplete delivery output requirements', () 
       ).toEqual(f.originalBinding);
       expect((await f.store.readRun(f.originalId))!.result).toEqual(
         f.originalResult,
+      );
+    },
+  );
+  it.each([
+    { name: 'red', pr: { mergeable: false } },
+    { name: 'held', pr: { auto_merge: null } },
+    { name: 'closed unmerged', pr: { state: 'closed' } },
+  ])(
+    'refuses an answered reply no-op while its PR is $name, then accepts a park that keeps the binding',
+    async ({ pr }) => {
+      const f = await recovery();
+      const fetchImpl = vi.fn(async () =>
+        Response.json({
+          number: 12,
+          body: `<!-- attempt-claim:g1:${f.originalId} -->`,
+          state: 'open',
+          draft: false,
+          head: { sha: 'a'.repeat(40) },
+          base: { ref: 'main' },
+          user: { login: 'author' },
+          merged: false,
+          merge_commit_sha: null,
+          auto_merge: { merge_method: 'squash' },
+          ...pr,
+        }),
+      );
+      const observe = vi.fn<typeof unchangedDeliveryBinding>((_deps, input) =>
+        unchangedDeliveryBinding(
+          {
+            tokens: { tokenFor: async () => 'test-token' },
+            fetchImpl: fetchImpl as unknown as typeof fetch,
+          },
+          input,
+        ),
+      );
+      const ctx = { ...f.ctx, loadUnchangedDeliveryBinding: observe };
+      const complete = (outcome: string) =>
+        call(ctx, 'POST', runPath(f.runId, '/complete'), {
+          outcome,
+          message: 'Answered',
+        });
+      expect((await complete('no-op')).status).toBe(409);
+      await expect(observe.mock.results[0]!.value).resolves.toBeUndefined();
+      const live = (await f.store.readRun(f.runId))!;
+      expect(live.state).toBe('running');
+      expect((await complete('park')).status).toBe(200);
+      const task = (await f.store.readTask(live.task))!.task;
+      expect(task.delivery).toEqual(f.originalBinding);
+      expect(deriveItemState(task, await f.store.listRuns(live.task))).toBe(
+        'parked',
       );
     },
   );

@@ -152,7 +152,7 @@ completion_refusal() {
   local record="${NATIVE_WORK_OUTCOME_FILE:-}" reason=''
   if [ "$ANCHOR_TYPE" = work ] && [ "${REPORT_DELIVERABLE:-}" = 1 ]; then
     # shellcheck disable=SC2016 # The worker expands this name itself.
-    reason='$NATIVE_WORK_OUTCOME_FILE holds no usable report: it needs the two exact report marker lines, then a nonblank body of at most 4 MiB.'
+    reason='$NATIVE_WORK_OUTCOME_FILE holds no accepted record. A report is the two exact report marker lines, then a nonblank body of at most 4 MiB. A PARK or NO-OP is exactly its two marker lines and nothing else.'
   else
     reason="$(sed -n 's/^::error:://p' "$1" | tail -n 1)"
     if [ "$ANCHOR_TYPE" = work ] && [ -s "$record" ]; then
