@@ -1843,12 +1843,14 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
       'user:jlapenna',
       'workflow:member-automation',
     ]);
-    expect(verify?.inputSets).toEqual([
-      {
+    // A rotation admits the old and new revision until the manifest moves.
+    expect(verify?.inputSets).not.toHaveLength(0);
+    for (const inputSet of verify?.inputSets ?? []) {
+      expect(inputSet).toEqual({
         repository: 'supersprinklesracing/sprinkles',
         policyRevision: expect.stringMatching(/^[0-9a-f]{40}$/u),
-      },
-    ]);
+      });
+    }
     const sprinklesJobs = profiles.find((p) => p.name === 'sprinkles-jobs');
     expect(sprinklesJobs?.credentialSet).toBeUndefined();
     expect(sprinklesJobs?.providerAuth).toBeUndefined();
