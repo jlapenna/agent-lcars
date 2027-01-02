@@ -1,6 +1,10 @@
 import 'server-only';
 
-import { PASSAGE_KINDS, type PassageKind } from '@agent-lcars/telemetry';
+import {
+  PASSAGE_KINDS,
+  type PassageKind,
+  type SessionSource,
+} from '@agent-lcars/telemetry';
 import { z } from 'zod';
 
 import { runBigQuery } from './bigquery';
@@ -25,6 +29,8 @@ export interface TranscriptSearch {
   agent?: string;
   /** A host's name, or `runner`. */
   host?: string;
+  /** Sessions of hosts (`cli`) or of runners. */
+  source?: SessionSource;
   kind?: PassageKind;
   tool?: string;
 }
@@ -181,6 +187,7 @@ export async function searchTranscripts({
   days,
   agent,
   host,
+  source,
   kind,
   tool,
 }: TranscriptSearch): Promise<FoundSession[] | undefined> {
@@ -192,6 +199,9 @@ export async function searchTranscripts({
       kind ? 'kind = @kind' : "kind != 'injected'",
       ...(agent ? ['agent = @agent'] : []),
       ...(tool ? ['LOWER(tool) = LOWER(@tool)'] : []),
+      ...(source
+        ? [`STARTS_WITH(file, '${source === 'cli' ? 'hosts/' : 'runs/'}')`]
+        : []),
       ...(host === 'runner'
         ? ["STARTS_WITH(file, 'runs/')"]
         : host

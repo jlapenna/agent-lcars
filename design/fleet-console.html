@@ -1503,6 +1503,15 @@ function sessionsPanel() {
     <div class="archive-footer" data-od-id="sessions-show-all"><span>Showing ${shown} of ${sessionTotal} · cost unavailable for these records</span>
     <button class="btn btn-secondary" type="button" id="all-sessions" aria-expanded="${allSessions}" aria-controls="archive-rows">${allSessions ? 'Show fewer' : 'Show all '+sessionTotal+' sessions'}</button></div></div></section>`;
 }
+/* Find also searches what the sessions said and did (docs/transcript-search.md).
+   Drawn only while Find holds words; here at #sessions/find. */
+function transcriptMatchesPanel() {
+  const match = (title, where, said) => `<article style="padding:var(--space-3) 0;border-top:1px solid var(--lcars-hairline)"><a class="work-title" href="#sessions/run"><strong>${title}</strong></a><small class="dim" style="display:block">${where}</small>${said.map(([kind, text]) => `<div class="dim"><b>${kind}</b> ${text}</div>`).join('')}</article>`;
+  return `<section class="panel" data-od-id="panel-transcript-matches"><div>
+    <div class="panel-head"><h2>In transcripts</h2><span class="count">2</span></div>
+    ${match('Fix flaky login test', 'codex · pike · o/app · 2 hours ago', [['Error · Bash', 'login.spec.ts: expected 200, received 401'], ['Agent', 'The 401 comes from the expired fixture token.']])}
+    ${match('Rotate the fixture token', 'claude-code · runner · o/app · 3 days ago', [['You', 'why does the login test answer 401 on Mondays?']])}</div></section>`;
+}
 function agentStatePanel() {
   const rows = AGENTS.map((a) => `<tr data-od-id="agent-state-${a.name}"><td><strong>${a.name}</strong></td><td><span class="state ${a.tone}">${a.state}</span></td>
     <td>${a.now}</td><td class="dim">${a.provider}</td><td>${a.day}</td><td class="dim">${a.last}</td></tr>`).join('');
@@ -1864,7 +1873,7 @@ const VIEWS = {
   </div></section>` },
   issues: { folded: [], tools: ['<select class="field" aria-label="Tracker"><option>GitHub</option><option>Linear</option></select>', `<select class="field" aria-label="Repository"><option>All repositories</option>${REPOS.map((r) => `<option>${r}</option>`).join('')}</select>`], primary: '<button class="btn btn-secondary push" type="button" data-od-id="primary-action">Refresh issues</button>', body: () => issueSourcesPanel() },
   artifacts: { folded: ['<select class="field" aria-label="Feedback"><option>All feedback</option><option>New feedback</option></select>', '<select class="field" aria-label="Tool"><option>All tools</option><option>outline</option><option>garage</option><option>public</option></select>', '<select class="field" aria-label="Visibility"><option>All visibility</option><option>Public</option></select>'], tools: [], body: () => externalArtifactsPanel() },
-  sessions: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [more(SOURCE)], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], body: (sub) => sub ? sessionPage(sub) : sessionsPanel() + donePanel() },
+  sessions: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [more(SOURCE)], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('words, issue, PR, session id')], body: (sub) => sub === 'find' ? transcriptMatchesPanel() + sessionsPanel() + donePanel() : sub ? sessionPage(sub) : sessionsPanel() + donePanel() },
   costs: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [SOURCE], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">Export ledger</button>', body: () => `${ledgerPanels()}` },
 };
 
