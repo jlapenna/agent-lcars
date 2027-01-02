@@ -390,14 +390,17 @@ export async function sessionsView({
   );
 }
 
-export async function transcriptSearchView({
-  limit,
-  repo,
-  ...search
-}: TranscriptSearch & { limit: number; repo?: string }) {
+export async function transcriptSearchView(
+  {
+    limit,
+    repo,
+    ...search
+  }: TranscriptSearch & { limit: number; repo?: string },
+  find = searchTranscripts,
+) {
   let found: FoundSession[] | undefined;
   try {
-    found = await searchTranscripts(search);
+    found = await find(search);
   } catch (error) {
     if (!(error instanceof BigQueryError)) throw error;
     logger.warn(`Transcript search failed: ${error.reason}`);
@@ -410,11 +413,18 @@ export async function transcriptSearchView({
   }
   if (!found)
     throw new ConsoleViewError('BAD_REQUEST', 'Search for at least one word');
-  const entries = new Map(
-    (await readSessionDocs(found.map(({ sessionId }) => sessionId))).map(
-      (doc) => [doc.sessionId, doc],
-    ),
-  );
+  let docs: Awaited<ReturnType<typeof readSessionDocs>>;
+  try {
+    docs = await readSessionDocs(found.map(({ sessionId }) => sessionId));
+  } catch {
+    // Whether a match was deleted is not known, so none is shown.
+    logger.warn('Transcript search failed: session entries unreadable');
+    throw new ConsoleViewError(
+      'SERVICE_UNAVAILABLE',
+      'The session archive could not be read',
+    );
+  }
+  const entries = new Map(docs.map((doc) => [doc.sessionId, doc]));
   const now = new Date().toISOString();
   let unlisted = 0;
   const sessions = found.flatMap(({ sessionId, passages }) => {
@@ -437,13 +447,17 @@ export async function transcriptSearchView({
       passages,
     };
   });
-  return answer(
-    'transcript-search',
-    { sessions: sessions.slice(0, limit) },
-    unlisted > 0
-      ? [`${unlisted} matching session(s) have no entry and are left out`]
-      : [],
-  );
+  const data = { sessions: sessions.slice(0, limit) };
+  return {
+    ...answer(
+      'transcript-search',
+      data,
+      unlisted > 0
+        ? [`${unlisted} matching session(s) have no entry and are left out`]
+        : [],
+    ),
+    data,
+  };
 }
 
 export async function costsView(filters: ArchiveFilters) {
