@@ -52,6 +52,7 @@ describe('searchTerms', () => {
       ['no space left'],
     ],
     ['what is this', ['what', 'this', 'is'], []],
+    ['"接続失敗"', ['接続失敗'], ['接続失敗']],
     ['x|y) OR (.*', ['x', 'y', 'or'], []],
   ])('reads %s', (q, words, phrases) => {
     const terms = searchTerms(q);
@@ -82,6 +83,12 @@ describe('searchTranscripts', () => {
       tool: 'Bash',
     });
     expect(sql).not.toContain('1=1');
+  });
+
+  it('looks for words of any script', async () => {
+    await searchTranscripts({ q: '接続 timeout', days: 7 });
+    const [{ parameters }] = mocks.query.mock.lastCall ?? [];
+    expect(parameters.pattern).toBe('(?i)(timeout|接続)');
   });
 
   it('leaves out injected text unless asked, and knows the runners', async () => {

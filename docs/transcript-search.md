@@ -95,8 +95,9 @@ A search returns sessions, best first, each with its best passages.
    in one passage when there are several.
 2. Passages are scored with BM25. Your messages count 1.3, agent replies 1.2,
    errors 1 and other commands and output 0.5.
-3. The same text in several sessions counts less in each. Earlier runs of
-   `lcars session search`, with what they printed, are left out.
+3. The same text in several sessions counts less in each. Commands that search
+   or show sessions are left out with everything they printed, because that text
+   belongs to other sessions.
 4. A session scores on its three best passages, halving each time, and then by
    how many of the words it covers.
 

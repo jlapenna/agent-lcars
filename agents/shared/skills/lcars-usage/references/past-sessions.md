@@ -41,8 +41,6 @@ and prints the best sessions first, each with up to three matching passages.
 - **Some sessions are never there:** those excluded from the archive, and
   Antigravity conversations that were stored without a transcript.
 
-On the Console, Find on the Sessions page searches the same text.
-
 ## Read
 
 - `lcars session show <id>` prints one transcript, after asking its host for the

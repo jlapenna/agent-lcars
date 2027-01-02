@@ -42,7 +42,7 @@ export interface FoundSession {
 }
 
 const wordsIn = (text: string): string[] =>
-  text.toLowerCase().match(/[a-z0-9_]+/gu) ?? [];
+  text.toLowerCase().match(/[\p{L}\p{M}\p{N}_]+/gu) ?? [];
 
 function stem(word: string): string {
   const ending = ['ing', 'ed', 'es', 's'].find(
@@ -69,11 +69,25 @@ export function searchTerms(
   return words.length > 0 ? { words, phrases } : undefined;
 }
 
+/** The words hold only letters, marks, digits and underscores. RE2 finds word
+ * boundaries in ASCII alone, so words of other scripts match anywhere. */
+const pattern = (words: readonly string[]) =>
+  words.every((word) => /^\w+$/u.test(word))
+    ? `(?i)\\b(${words.join('|')})(?:e?s|e?d|ing|er|ion|ly)?\\b`
+    : `(?i)(${words.join('|')})`;
+
 const sql = (where: readonly string[]) => `
 WITH searches AS (
   SELECT DISTINCT file, call FROM passages
   WHERE time >= TIMESTAMP(@since) AND kind = 'call'
-    AND STRPOS(text, 'lcars session search') > 0
+    AND REGEXP_CONTAINS(text, r'lcars session (?:search|show)\\b')
+),
+saved_answers AS (
+  SELECT DISTINCT session,
+    REGEXP_EXTRACT(text, r'/tool-results/([^/\\s"]+\\.txt)') AS saved_as
+  FROM passages JOIN searches USING (file, call)
+  WHERE time >= TIMESTAMP(@since) AND kind IN ('output', 'error')
+    AND STRPOS(text, '/tool-results/') > 0
 ),
 current_files AS (
   SELECT file, MAX(revision) AS revision FROM passages GROUP BY file
@@ -91,6 +105,7 @@ looked AS (
 ),
 matches AS (
   SELECT * EXCEPT (text), FARM_FINGERPRINT(text) AS fingerprint,
+    REGEXP_EXTRACT(file, r'/tool-results/([^/]+)$') AS saved_as,
     SUBSTR(text, GREATEST(1, IF(
       ARRAY_LENGTH(@phrases) > 0,
       STRPOS(LOWER(text), @phrases[SAFE_OFFSET(0)]),
@@ -108,7 +123,10 @@ kept AS (
   JOIN current_files USING (file, revision)
   LEFT JOIN searches
     ON searches.file = matches.file AND searches.call = matches.call
-  WHERE searches.file IS NULL
+  LEFT JOIN saved_answers
+    ON saved_answers.session = matches.session
+    AND saved_answers.saved_as = matches.saved_as
+  WHERE searches.file IS NULL AND saved_answers.session IS NULL
   QUALIFY ROW_NUMBER() OVER (PARTITION BY file, position, part) = 1
 ),
 totals AS (SELECT COUNT(*) AS passages, AVG(size) AS size FROM looked),
@@ -182,8 +200,7 @@ export async function searchTranscripts({
     ]),
     parameters: {
       since: new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString(),
-      // The words hold only letters, digits and underscores.
-      pattern: `(?i)\\b(${terms.words.join('|')})(?:e?s|e?d|ing|er|ion|ly)?\\b`,
+      pattern: pattern(terms.words),
       phrases: terms.phrases,
       wanted: terms.words.length,
       ...(kind && { kind }),
