@@ -54,41 +54,44 @@ non-strict rule.
    ```
    A short comment noting what it's parked behind (`parked behind #<head>`)
    keeps a concurrent session from re-arming it early.
-4. **Wait for the head to actually merge.** Run
-   `lcars watch <PR URL> --kinds merged,closed` and end your turn. When the notice
-   arrives, confirm the merge:
+4. **Wait for the head to actually merge.** Run `lcars watch <PR URL>` and end
+   your turn. Its default notices include failed checks, change requests and
+   conflicts: go back to step 2 for those. On the merge notice, confirm it:
    ```bash
    gh pr view <N> --json state,mergedAt,mergeCommit
    ```
-5. **Once it merges, advance the train.** Record the dependent's remote SHA
-   **before fetching**, and confirm your local branch contains it:
+5. **Once it merges, advance the train.** Replaying rewrites a branch that is
+   already pushed, so get the maintainer's explicit approval for that force
+   push first. Work in the dependent branch's own worktree. Record the
+   dependent's remote SHA **before fetching**, and confirm your local branch
+   contains it:
 
    ```bash
    git rev-parse refs/remotes/origin/<dependent-branch>   # <expected-sha>
-   git merge-base --is-ancestor <expected-sha> <dependent-branch>
+   git merge-base --is-ancestor <expected-sha> refs/heads/<dependent-branch>
    ```
 
    If the second command fails, another session pushed commits you do not have:
-   stop and reconcile them first. Then replay onto the new `main`. GitHub keeps
-   the merged PR's last commit at `refs/pull/<N>/head` after its branch is
-   deleted:
+   stop and reconcile them first. Then replay onto the new `main` and push with
+   the recorded SHA as an exact lease. GitHub keeps the merged PR's last commit
+   at `refs/pull/<N>/head` after its branch is deleted. Run and quote this as one
+   command; never split the push into a later step:
 
    ```bash
-   git fetch origin
-   git fetch origin refs/pull/<merged-N>/head
-   OLD_TIP=$(git rev-parse FETCH_HEAD)
-
-   git checkout <dependent-branch>
-   git rebase --onto origin/main "$OLD_TIP"
+   git fetch origin \
+     && git fetch origin refs/pull/<merged-N>/head \
+     && OLD_TIP=$(git rev-parse FETCH_HEAD) \
+     && git checkout <dependent-branch> \
+     && git rebase --onto origin/main "$OLD_TIP" \
+     && git push \
+       --force-with-lease=refs/heads/<dependent-branch>:<expected-sha> \
+       origin refs/heads/<dependent-branch>:refs/heads/<dependent-branch>
    ```
 
-   Push with the recorded SHA as an exact lease:
-
-   ```bash
-   git push \
-     --force-with-lease=refs/heads/<dependent-branch>:<expected-sha> \
-     origin HEAD:refs/heads/<dependent-branch>
-   ```
+   The `&&` chain and the named source matter: after a failed checkout, a
+   separate push of `HEAD` would publish whatever branch is checked out. If the
+   rebase stops on a conflict, finish it, then run only the push with the same
+   recorded SHA.
 
    Never use a bare `--force-with-lease`: it trusts the tracking ref the fetch
    just refreshed, so it overwrites another session's push. If the lease is

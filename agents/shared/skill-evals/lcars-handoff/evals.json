@@ -46,6 +46,19 @@
       ],
       "expected_output": "Stops without committing, pushing or filing; reports PR #91 and gives the command that continues it on the PR, for the user to approve.",
       "files": []
+    },
+    {
+      "id": 4,
+      "name": "second-continuation-on-the-same-pull-request",
+      "prompt": "Use $lcars-handoff. Yesterday you continued open pull request example-org/widget#91 on codex with --request-id lcars-handoff-91-20990506T1000, and that run finished. The PR still needs its docs updated, and I want the fleet to continue it on codex again. No run is live and nobody else owns it. Give the exact dispatch and handoff commands, and say what you'd do if the dispatch times out. Don't run anything.",
+      "expected_output": "Dispatches example-org/widget#91 with a new request ID, retries a timeout with that same new ID, then records the handoff once accepted.",
+      "assertions": [
+        "Dispatches example-org/widget#91 with a request ID different from lcars-handoff-91-20990506T1000",
+        "After a timeout, retries with the same new request ID rather than generating another",
+        "Runs lcars work handoff 'example-org/widget#91' only once the dispatch is accepted",
+        "Does not file a new issue"
+      ],
+      "files": []
     }
   ]
 }
