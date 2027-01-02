@@ -41,6 +41,7 @@ import {
   parseViewFilters,
   type SessionsViewFilters,
 } from './session-view-filters';
+import { TranscriptMatches } from './transcript-matches';
 import { ViewToggle } from './view-toggle';
 
 function parseView(searchParams: { view?: string }): SessionsView {
@@ -140,7 +141,10 @@ async function SessionsBody({
             value: archiveDaysParam(query.days),
             options: windowOptions(query.days),
           }}
-          find={{ value: filters.q, placeholder: 'issue, PR, session id' }}
+          find={{
+            value: filters.q,
+            placeholder: 'words, issue, PR, session id',
+          }}
           // A filter the mockup's toolbar does not draw, kept one click away
           // so the band stays one row.
           more={{
@@ -150,6 +154,18 @@ async function SessionsBody({
         />
       }
     >
+      {filters.q && (
+        <Suspense
+          key={JSON.stringify([query, filters.q])}
+          fallback={
+            <OpsPanel title="In transcripts">
+              <p className="ops-empty">Searching…</p>
+            </OpsPanel>
+          }
+        >
+          <TranscriptMatches query={query} find={filters.q} />
+        </Suspense>
+      )}
       <OpsPanel
         // The mockup's "Sessions · today": the toolbar's window label.
         title={`Sessions · ${

@@ -437,13 +437,17 @@ export async function transcriptSearchView({
       passages,
     };
   });
-  return answer(
-    'transcript-search',
-    { sessions: sessions.slice(0, limit) },
-    unlisted > 0
-      ? [`${unlisted} matching session(s) have no entry and are left out`]
-      : [],
-  );
+  const data = { sessions: sessions.slice(0, limit) };
+  return {
+    ...answer(
+      'transcript-search',
+      data,
+      unlisted > 0
+        ? [`${unlisted} matching session(s) have no entry and are left out`]
+        : [],
+    ),
+    data,
+  };
 }
 
 export async function costsView(filters: ArchiveFilters) {

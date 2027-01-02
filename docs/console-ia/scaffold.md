@@ -395,7 +395,9 @@ Recorded deviations:
 
 What moving onto the one helper and toolbar changed on screen:
 
-- Sessions' find is labelled "Find", not "Search".
+- Sessions' find is labelled "Find", not "Search". It also searches what the
+  sessions said and did ([transcript search](../transcript-search.md)), in a
+  panel of its own above the archive.
 - Work's agent options read `x`, not `agent:x`; their values are unchanged.
 - Issue sources' repository list starts "All repositories (N)", Repository
   comes before Tracker, the phone Filters count includes the repository, and
