@@ -5341,10 +5341,6 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .transcript-match li {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   color: var(--lcars-ink-dim);
   font-size: var(--lcars-text-sm);
   overflow-wrap: anywhere;
@@ -5352,6 +5348,16 @@ a.lcars-readout .lcars-readout__detail {
 
 .transcript-match li + li {
   margin-top: var(--lcars-space-1);
+}
+
+/* A match can start 120 characters in. Two lines reach it only when wide. */
+@media (min-width: 64em) {
+  .transcript-match li {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
 }
 
 /* Operations columns (Bridge, Shuttlebay): a wide stack of panels beside a
