@@ -252,13 +252,18 @@ attempt and deadline.
   PR needs a stamped comment after a push.
   A GitHub reply that only answers a question can deliver the answer in
   one stamped comment. On native Work it sends the answer with
-  `lcars work say` and records a no-op.
+  `lcars work say` and records a no-op. If that Work has an unmerged PR that
+  still needs something, the no-op is refused
+  ([ready delivery](../../docs/lifecycle/ready-delivery.md)), so the reply then
+  finishes that PR or parks.
 - An initial draft request (`draftHandoff` in the Console's brief) reaches the
   agent only through its prompt, which then asks for an unarmed draft PR.
 - Native report Work makes no GitHub write, except the follow-up issues its job
   profile documents (`followUpIssues` in the Console's brief). It gets the private file markers, full answer and recovery
   instructions without the implementation PR ending. A real blocker or a
-  justified no-op still uses the two-line outcome record.
+  justified no-op still uses the two-line outcome record, and the correction
+  round restates it. A job prompt may name a failure to park on, such as a
+  failed scan.
 - Review uses the Console and the assigned commit. Only an explicit Console
   supersession response ends the review without a verdict or park. Never
   infer that outcome from a generic conflict or a claim in task content.

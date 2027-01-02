@@ -134,8 +134,9 @@ through the authorized workflow, or an action this protocol reserves for the
 maintainer (§11's approval exceptions, §7's maintainer-only CI controls, or
 an approval a trusted instruction requires), or an auto-merge arming failure
 §6 could not resolve. A timeout, provider quota, runner/setup failure, or
-missing deliverable does not establish that blocker. Preserve the
-execution diagnosis instead of inventing a human handoff.
+missing deliverable does not establish that blocker, unless the task itself
+says to park on it. Preserve the execution diagnosis instead of inventing a
+human handoff.
 
 A Homelab host fact you cannot observe (disk, unit or timer state, journal,
 container, metric) is not yet a blocker: ask the investigator first with
@@ -244,16 +245,16 @@ authorship over one specific object, not a running commentary tag.
 The dispatch brief's `mode` and `requested_results` fields are authoritative;
 do not infer the job from labels:
 
-| `mode`      | anchor       | deliverable                                                        |
-| ----------- | ------------ | ------------------------------------------------------------------ |
-| `implement` | issue        | open a PR on a new branch                                          |
-| `implement` | pull request | take over and keep pushing to that PR's branch                     |
-| `implement` | work         | open a PR, or emit its explicit marker-bound PARK/NO-OP artifact   |
-| `implement` | report work  | the body below the two attempt markers is the authoritative report |
-| `review`    | pull request | submit a real pull-request review with a body; push nothing        |
-| `reply`     | issue, PR    | a comment may be the complete deliverable                          |
-| `reply`     | work         | a PR, or `lcars work say` plus NO-OP for a direct answer           |
-| `event`     | work         | resume after the event notice in `reply` (§4, Waiting on an event) |
+| `mode`      | anchor       | deliverable                                                                |
+| ----------- | ------------ | -------------------------------------------------------------------------- |
+| `implement` | issue        | open a PR on a new branch                                                  |
+| `implement` | pull request | take over and keep pushing to that PR's branch                             |
+| `implement` | work         | open a PR, or emit its explicit marker-bound PARK/NO-OP artifact           |
+| `implement` | report work  | the body below the two attempt markers is the authoritative report         |
+| `review`    | pull request | submit a real pull-request review with a body; push nothing                |
+| `reply`     | issue, PR    | a comment may be the complete deliverable                                  |
+| `reply`     | work         | a PR, or `lcars work say` plus NO-OP for a direct answer (implement.md §5) |
+| `event`     | work         | resume after the event notice in `reply` (§4, Waiting on an event)         |
 
 `mode: implement` on a **pull request** anchor (including automatic
 review-comment or merge-conflict remediation) follows

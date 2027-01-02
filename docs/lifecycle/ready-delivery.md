@@ -61,6 +61,9 @@ later withdrawal cannot release workflow steps that wait for the merge.
 `claimRunId` keeps naming the run whose attempt marker the PR carries.
 If the PR still needs a correction, was closed without merging, or is a draft or
 not armed to land (its feedback is then unread), the `no-op` is refused.
+A reply to Work whose delivery is still waiting follows the same rule, even if
+it only answered a question: accepting its `no-op` could report the Work as
+done without a landed PR. It finishes the PR or parks, which keeps the binding.
 
 A merge into the repository's default branch needs no protection read: GitHub
 already applied whatever protection the branch has. An open PR whose target has
