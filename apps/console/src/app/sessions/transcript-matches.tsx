@@ -72,7 +72,11 @@ export async function TranscriptMatches({
   } catch (error) {
     if (!(error instanceof ConsoleViewError)) throw error;
     return (
-      <OpsPanel title={title} data-testid="transcript-matches">
+      <OpsPanel
+        title={title}
+        className="ops-panel--inset"
+        data-testid="transcript-matches"
+      >
         <p className="ops-empty">{error.message}.</p>
       </OpsPanel>
     );
@@ -83,6 +87,7 @@ export async function TranscriptMatches({
       title={title}
       count={sessions.length}
       meta={sessions.length === SHOWN ? `best ${SHOWN}` : undefined}
+      className="ops-panel--inset"
       data-testid="transcript-matches"
     >
       {sessions.length === 0 ? (
