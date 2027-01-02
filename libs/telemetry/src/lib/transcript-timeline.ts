@@ -437,6 +437,12 @@ function codexTextEvent(
   return value ? [{ kind: 'text', role, text: value, timestamp }] : [];
 }
 
+/** Codex has no error flag. It says so at the start of the output, or in the
+ * line of each command a script ran. Text that a command printed is escaped
+ * inside that line, so it cannot match. */
+const CODEX_FAILURE =
+  /^Script failed\b|(?:^|"value":)\{"chunk_id":"[^"]*","wall_time_seconds":[^,]*,"exit_code":-?[1-9]/mu;
+
 /** Converts a Codex rollout envelope into zero or more shared timeline events. */
 function eventsFromCodexLine(
   raw: Record<string, unknown>,
@@ -503,12 +509,15 @@ function eventsFromCodexLine(
     payloadType === 'function_call_output' ||
     payloadType === 'custom_tool_call_output'
   ) {
-    const output = contentToText(payload['output']);
+    const content =
+      contentToText(payload['output']) ??
+      JSON.stringify(payload['output'] ?? '');
     return [
       {
         kind: 'tool_result',
         callId: asString(payload['call_id']),
-        content: output ?? JSON.stringify(payload['output'] ?? ''),
+        content,
+        ...(CODEX_FAILURE.test(content) && { isError: true }),
         timestamp,
       },
     ];

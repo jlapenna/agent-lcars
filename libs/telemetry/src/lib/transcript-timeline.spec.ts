@@ -18,6 +18,9 @@ function readFixture(name: string): string {
   return fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 }
 
+const codexCommand = (exit: number, output: string) =>
+  `{"chunk_id":"a1","wall_time_seconds":0.1,"exit_code":${exit},"original_token_count":3,"output":${JSON.stringify(output)}}`;
+
 describe('parseTranscriptTimeline', () => {
   it('shows a message once when Claude also logs the request that repeats it', () => {
     const { events } = parseTranscriptTimeline(
@@ -925,6 +928,35 @@ describe('parseTranscriptTimelineChunk & mergeTranscriptTimelinePages', () => {
     );
     const merged = mergeTranscriptTimelinePages(page1.events, page2.events);
     expect(merged).toEqual(parseTranscriptTimeline(raw, 'codex').events);
+  });
+
+  it.each([
+    ['a failed script', 'Script failed\nWall time 0.1 seconds', true],
+    ['a failed command', `Script completed\n\n${codexCommand(1, '')}`, true],
+    [
+      'one failure among several commands',
+      `${codexCommand(0, 'ok')}\n${codexCommand(124, '')}`,
+      true,
+    ],
+    [
+      'a settled promise',
+      `{"i":0,"result":{"status":"fulfilled","value":${codexCommand(2, '')}}}`,
+      true,
+    ],
+    ['a command that succeeded', codexCommand(0, 'ok'), undefined],
+    [
+      'a command that printed a failure',
+      codexCommand(0, `Script failed\n${codexCommand(1, 'quoted')}`),
+      undefined,
+    ],
+  ])('marks %s from Codex', (_, output, isError) => {
+    const line = JSON.stringify({
+      type: 'response_item',
+      payload: { type: 'custom_tool_call_output', call_id: 'a', output },
+    });
+    const [event] = parseTranscriptTimeline(`${line}\n`, 'codex').events;
+    expect(event).toMatchObject({ kind: 'tool_result', content: output });
+    expect('isError' in event ? event.isError : undefined).toBe(isError);
   });
 
   it('keeps parallel Codex calls pending until every result arrives', () => {

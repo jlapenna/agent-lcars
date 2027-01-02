@@ -37,6 +37,9 @@ one command's output:
 - **`injected`** is what the harness adds as a user message, such as
   instructions, skills and summaries of earlier context. It is stored, and
   searched only when asked for, because it repeats in many sessions.
+- **`error`** is the output of a call that failed, including any command that
+  exited with a status other than 0. Codex records no flag, so its failures are
+  read from the output: `Script failed`, or a command's `exit_code`.
 - **Files read:** transcripts, subagents' transcripts, and the outputs Claude
   Code stores as text files under `tool-results/`. Databases, images and the
   `trace.jsonl` and `model-calls` logs are not.
