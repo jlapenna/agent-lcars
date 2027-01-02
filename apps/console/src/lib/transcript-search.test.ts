@@ -91,6 +91,37 @@ describe('searchTranscripts', () => {
     expect(parameters.pattern).toBe('(?i)(timeout|接続)');
   });
 
+  it('excludes saved search and show output by session and filename', async () => {
+    await searchTranscripts({ q: 'widget', days: 7, kind: 'output' });
+    const [{ sql, parameters }] = mocks.query.mock.lastCall ?? [];
+    expect(parameters.kind).toBe('output');
+
+    // The saved file has no call ID. Only the inline result links it to the call.
+    const query = sql.replace(/\s+/gu, ' ');
+    expect(query).toContain('FROM passages JOIN searches USING (file, call)');
+    // Exercise the query's raw patterns on a synthetic saved result.
+    const command = query.match(/REGEXP_CONTAINS\(text, r'([^']+)'\)/u);
+    const pointer = query.match(
+      /REGEXP_EXTRACT\(text, r'([^']+)'\) AS saved_as/u,
+    );
+    const file = query.match(/REGEXP_EXTRACT\(file, r'([^']+)'\) AS saved_as/u);
+    expect(command).toBeTruthy();
+    expect(pointer).toBeTruthy();
+    expect(file).toBeTruthy();
+    const invocation = new RegExp(command[1], 'u');
+    expect('lcars session search widget --json').toMatch(invocation);
+    expect('lcars session show s1').toMatch(invocation);
+    const saved = 'Saved to /tmp/tool-results/result.txt (large output)';
+    const archived = 'sessions/s1/tool-results/result.txt';
+    expect(saved.match(new RegExp(pointer[1], 'u'))?.[1]).toBe('result.txt');
+    expect(archived.match(new RegExp(file[1], 'u'))?.[1]).toBe('result.txt');
+    expect(query).toContain(
+      'LEFT JOIN saved_answers ON saved_answers.session = matches.session ' +
+        'AND saved_answers.saved_as = matches.saved_as ' +
+        'WHERE searches.file IS NULL AND saved_answers.session IS NULL',
+    );
+  });
+
   it('leaves out injected text unless asked, and knows the runners', async () => {
     await searchTranscripts({ q: 'timeout', days: 7, host: 'runner' });
     const [{ sql, parameters }] = mocks.query.mock.lastCall ?? [];
