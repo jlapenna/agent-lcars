@@ -743,6 +743,50 @@ _fixture_subprocess.run = _fixture_slow_run
     },
   );
 
+  it.each([
+    [
+      'a dropped connection',
+      'Get "https://api.github.com/repos/x/jobs": net/http: TLS handshake timeout',
+      true,
+    ],
+    ['an unreachable host', 'error connecting to api.github.com', true],
+    ['a refused request', 'gh: Not Found (HTTP 404)', false],
+  ])('after %s, retries a read only when unanswered', (_, stderr, retried) => {
+    const failing = (times: number) =>
+      sourceDecision(
+        NEW,
+        NEW,
+        'workflow_run',
+        false,
+        '',
+        [{ source: NEW }],
+        false,
+        undefined,
+        150,
+        undefined,
+        (program) =>
+          program.replace(
+            "python3 - <<'PY_SOURCE'\n",
+            (entry) => `${entry}import subprocess as _fixture_subprocess
+_fixture_run = _fixture_subprocess.run
+_fixture_failures = [None] * ${times}
+def _fixture_failing_run(args, **options):
+    if 'compare/' in args[2] and _fixture_failures:
+        _fixture_failures.pop()
+        return _fixture_subprocess.CompletedProcess(args, 1, '', ${JSON.stringify(stderr)})
+    return _fixture_run(args, **options)
+_fixture_subprocess.run = _fixture_failing_run
+`,
+          ),
+      );
+    if (retried) {
+      expect(failing(1)).toMatchObject({ status: 0, output: 'true' });
+    }
+    const refused = failing(retried ? 4 : 1);
+    expect(refused.status).not.toBe(0);
+    expect(refused.output).toBeUndefined();
+  });
+
   it('fails closed for a main API error and malformed automatic source', () => {
     expect(sourceDecision(NEW, NEW, 'workflow_run', true).status).not.toBe(0);
     expect(sourceDecision('bad-source', NEW).output).not.toBe('true');
