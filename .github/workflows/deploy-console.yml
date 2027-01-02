@@ -253,7 +253,9 @@ jobs:
 
           def get(route, *options):
               # An idempotent GET; GitHub answers some with a transient 5xx
-              # or not at all. Retry only those; any other failure stands.
+              # or not at all, and gh then reports the request (`Get "https://`)
+              # or host it could not reach. Retry only those; any other
+              # failure stands.
               for attempt in range(1, 5):
                   try:
                       answer = subprocess.run(['gh', 'api', f'repos/{repo}/{route}', *options], text=True, timeout=30, capture_output=True)
@@ -265,7 +267,7 @@ jobs:
                       if answer.returncode == 0:
                           return answer.stdout
                       sys.stderr.write(answer.stderr)
-                      if attempt == 4 or not re.search(r'HTTP 5\d\d', answer.stderr):
+                      if attempt == 4 or not re.search(r'HTTP 5\d\d|^Get "https://|^error connecting to ', answer.stderr, re.M):
                           raise subprocess.CalledProcessError(answer.returncode, answer.args, answer.stdout, answer.stderr)
                   time.sleep(attempt * 5)
 
