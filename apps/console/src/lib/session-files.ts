@@ -14,7 +14,6 @@ import {
   baseName,
   SessionFilesError,
 } from './archived-session-files';
-import { deleteSessionPassages } from './transcript-index';
 import { readSessionDoc } from './work-sessions';
 
 const sessionFolder = async (sessionId: string) =>
@@ -49,11 +48,9 @@ export async function deleteSessionFiles(
   sessionId: string,
 ): Promise<number | undefined> {
   const entry = await readSessionDoc(sessionId);
-  if (entry?.transcriptArchive?.status !== 'deleted') return undefined;
-  const files = await deleteArchivedSession(sessionId);
-  // Last, so a file still being indexed finds itself gone.
-  await deleteSessionPassages(sessionId);
-  return files;
+  return entry?.transcriptArchive?.status === 'deleted'
+    ? deleteArchivedSession(sessionId)
+    : undefined;
 }
 
 const refused = (status: number, error: string) =>

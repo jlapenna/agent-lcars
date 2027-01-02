@@ -36,14 +36,14 @@ run "indexed_text_is_private_and_expires" {
   }
 }
 
-run "only_new_archive_files_reach_the_console_signed" {
+run "archive_changes_reach_the_console_signed" {
   command = plan
   assert {
     condition = (
       google_storage_notification.session_archive_files.bucket == "agent-lcars-session-archive" &&
-      google_storage_notification.session_archive_files.event_types == toset(["OBJECT_FINALIZE"])
+      google_storage_notification.session_archive_files.event_types == toset(["OBJECT_FINALIZE", "OBJECT_DELETE"])
     )
-    error_message = "The index follows new files in the session archive."
+    error_message = "The index follows files stored in the archive and deleted from it."
   }
   assert {
     condition = (

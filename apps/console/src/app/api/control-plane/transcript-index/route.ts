@@ -22,6 +22,7 @@ const pushSchema = z.object({
       bucketId: z.string(),
       objectId: z.string().min(1),
       objectGeneration: z.string().min(1),
+      overwrittenByGeneration: z.string().optional(),
     }),
     data: z.string(),
   }),
@@ -40,7 +41,7 @@ const respond = (outcome: string, status: number) =>
 /** One file at a time in each instance: a transcript can be 128 MB. */
 let isBusy = false;
 
-/** Receives Cloud Storage's announcement of each archived file, through a
+/** Receives Cloud Storage's announcement of each file archived or deleted, through a
  * Pub/Sub push subscription (docs/transcript-search.md). Any answer but 2xx is
  * delivered again. */
 export async function POST(request: Request): Promise<Response> {
@@ -75,7 +76,9 @@ export async function POST(request: Request): Promise<Response> {
     return respond('invalid', 200);
   }
   if (
-    attributes.eventType !== 'OBJECT_FINALIZE' ||
+    !['OBJECT_FINALIZE', 'OBJECT_DELETE'].includes(attributes.eventType) ||
+    // The file that replaced it is announced as well.
+    attributes.overwrittenByGeneration !== undefined ||
     attributes.bucketId !== sessionArchiveBucketName(required('PROJECT_ID'))
   )
     return respond('ignored', 200);
@@ -92,7 +95,7 @@ export async function POST(request: Request): Promise<Response> {
     });
     if (result.outcome !== 'ignored')
       record('info', { ...result, durationMs: Date.now() - startedAt });
-    return respond(result.outcome, 200);
+    return respond(result.outcome, result.outcome === 'busy' ? 429 : 200);
   } catch (error) {
     record('error', {
       outcome: 'failed',

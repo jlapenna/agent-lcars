@@ -46,12 +46,13 @@ passages as private.
 
 ## Keeping up
 
-1. Cloud Storage announces each new file in the archive on the
-   `session-archive-files` Pub/Sub topic.
+1. Cloud Storage announces each file stored in the archive, and each deleted, on
+   the `session-archive-files` Pub/Sub topic.
 2. A push subscription delivers it to
    `POST /api/control-plane/transcript-index`, signed by the
    `transcript-index-push` service account. Any other caller gets 401.
-3. The Console reads the file and appends its new passages.
+3. The Console reads the file and appends its new passages, or deletes the
+   passages of a file that is gone.
 
 A busy session is uploaded again many times, each time whole. For each file the
 Console remembers how many passages it stored and a digest of them
@@ -60,10 +61,15 @@ still begins with the same passages, only the later ones are appended. When it
 does not, for example because a newly known secret was removed, the whole file is
 stored as a new revision and the old revision is deleted.
 
-Before writing, the Console marks the file as unsettled, and clears the mark when
-every row is in place. A delivery that finds the mark stores the file again and
-deletes everything the unfinished attempt may have left. A delivery for a file
-that is gone deletes its passages.
+Before writing, the Console records the IDs of the BigQuery jobs it is about to
+run, and clears them when every row is in place. A delivery that finds them stops
+and erases those jobs, stores the file again and deletes everything the
+unfinished attempt left. An attempt has 15 minutes, and may not start a write in
+the last five. Until it ends or that time is over, other deliveries for the file
+get 429.
+
+BigQuery would keep the text of each insert in its job history for 180 days, so
+the Console erases every such job as soon as it ends.
 
 One instance reads one file at a time and answers 429 to the rest, which Pub/Sub
 delivers again with backoff for up to seven days. A delivery for a file that has
@@ -76,7 +82,8 @@ a passage twice: search keeps one row for each `file`, `revision`, `position` an
 - A passage expires 90 days after it was written. The transcript is kept until
   90 days after the session's last activity, so a passage never outlives it. In
   a session active for longer than that, the oldest passages leave search first.
-- `lcars session delete` also deletes the session's passages. Search leaves out
+- When a file is deleted, by `lcars session delete` or otherwise, its passages
+  are deleted too. Search leaves out
   a session from the moment its entry is marked as deleted.
 
 ## Ranking

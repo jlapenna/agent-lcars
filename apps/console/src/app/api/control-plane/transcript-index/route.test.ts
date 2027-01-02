@@ -66,6 +66,13 @@ describe('POST /api/control-plane/transcript-index', () => {
     });
   });
 
+  it('passes on a deletion, and asks again while the file is busy', async () => {
+    mocks.index.mockResolvedValueOnce({ outcome: 'busy' });
+    expect((await deliver({ eventType: 'OBJECT_DELETE' })).status).toBe(429);
+    expect((await deliver({ eventType: 'OBJECT_DELETE' })).status).toBe(200);
+    expect(mocks.index).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses any other caller', async () => {
     expect((await deliver({}, {})).status).toBe(401);
     mocks.verify.mockResolvedValueOnce({
@@ -80,7 +87,17 @@ describe('POST /api/control-plane/transcript-index', () => {
 
   it('acknowledges what it will never index', async () => {
     expect((await deliver({ bucketId: 'another' })).status).toBe(200);
-    expect((await deliver({ eventType: 'OBJECT_DELETE' })).status).toBe(200);
+    expect(
+      (await deliver({ eventType: 'OBJECT_METADATA_UPDATE' })).status,
+    ).toBe(200);
+    expect(
+      (
+        await deliver({
+          eventType: 'OBJECT_DELETE',
+          overwrittenByGeneration: '8',
+        })
+      ).status,
+    ).toBe(200);
     expect((await deliver({}, undefined, 'bm90IGpzb24=')).status).toBe(200);
     expect(mocks.index).not.toHaveBeenCalled();
   });

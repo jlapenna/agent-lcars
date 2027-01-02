@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -22,7 +22,7 @@ import { required } from '@agent-lcars/util-server';
 import { Firestore } from '@google-cloud/firestore';
 import { z } from 'zod';
 
-import { runBigQuery } from './bigquery';
+import { eraseBigQueryJob, runBigQuery, runBigQueryJob } from './bigquery';
 
 /** Keeps the search index in step with the session archive
  * (docs/transcript-search.md). */
@@ -33,18 +33,29 @@ const INSERT_BYTES = 3 * 1024 * 1024;
 const STATEMENT_TIMEOUT_MS = 120_000;
 /** A statement that changes rows reads whole partitions in the worst case. */
 const CHANGE_MAX_BYTES = 100e9;
+/** How long an attempt may start writes, and then how long the last may take. */
+const WRITE_MS = 10 * 60 * 1000;
+const LAST_WRITE_MS = 5 * 60 * 1000;
+/** When the archive deletes a file, and the table its passages. */
+const EXPIRY_MS = 90 * 24 * 60 * 60 * 1000;
 const STATE_KEEP_MS = 120 * 24 * 60 * 60 * 1000;
 
 const STATES = 'transcriptIndexFiles';
 const stateSchema = z.object({
-  session: z.string(),
   generation: z.string(),
   revision: z.number().int(),
   rows: z.number().int(),
   digest: z.string(),
-  /** Set before rows are written and cleared once they are all in place. Found
-   * set, an attempt stopped part way: what it wrote is not known. */
-  isUnsettled: z.boolean(),
+  /** Saved before rows are written and removed once all are in place. Found
+   * here, an attempt stopped part way: what it wrote is not known. */
+  attempt: z
+    .object({
+      id: z.string(),
+      jobs: z.number().int(),
+      /** Until then the file belongs to this attempt alone. */
+      until: z.number(),
+    })
+    .optional(),
 });
 type FileState = z.infer<typeof stateSchema>;
 
@@ -66,7 +77,8 @@ export interface ArchivedObject {
 }
 
 export interface IndexResult {
-  outcome: 'indexed' | 'ignored' | 'superseded' | 'current' | 'deleted';
+  outcome:
+    'indexed' | 'ignored' | 'superseded' | 'current' | 'deleted' | 'busy';
   passages?: number;
   revision?: number;
   skippedLines?: number;
@@ -164,27 +176,24 @@ SELECT @session, @file, @revision,
   STRING(r.text)
 FROM UNNEST(JSON_QUERY_ARRAY(PARSE_JSON(@rows))) r`;
 
-const change = (sql: string, parameters: Record<string, string | number>) =>
-  runBigQuery({
-    sql,
-    parameters,
-    maximumBytesBilled: CHANGE_MAX_BYTES,
-    timeoutMs: STATEMENT_TIMEOUT_MS,
-  });
+const limits = {
+  maximumBytesBilled: CHANGE_MAX_BYTES,
+  timeoutMs: STATEMENT_TIMEOUT_MS,
+};
 
-const deleteThrough = (file: FileRef, revision: number) =>
-  change(
-    'DELETE FROM passages WHERE session = @session AND file = @file AND revision <= @revision',
-    { ...file, revision },
-  );
+type Attempt = NonNullable<FileState['attempt']>;
+const jobsOf = ({ id, jobs }: Pick<Attempt, 'id' | 'jobs'>) =>
+  Array.from({ length: jobs }, (_, index) => `transcript-${id}-${index}`);
+
+/** After this, nothing an unfinished attempt started can still write. */
+async function endAttempt(state: FileState): Promise<void> {
+  if (!state.attempt) return;
+  for (const job of jobsOf(state.attempt)) await eraseBigQueryJob(job);
+}
 
 interface FileRef {
   session: string;
   file: string;
-}
-
-class ConflictError extends Error {
-  override name = 'TranscriptIndexConflict';
 }
 
 /** Writes the state unless another delivery changed it since it was read. */
@@ -197,7 +206,7 @@ async function saveState(
   await ref.firestore.runTransaction(async (transaction) => {
     const now = (await transaction.get(ref)).data();
     if (!isDeepStrictEqual(now && stateSchema.parse(now), before))
-      throw new ConflictError('Another delivery changed this file');
+      throw new Error('Another delivery changed this file');
     transaction.set(ref, {
       ...after,
       expiresAt: new Date(object.time.getTime() + STATE_KEEP_MS),
@@ -205,100 +214,111 @@ async function saveState(
   });
 }
 
-/** Removes all trace of a file that is no longer archived. */
-async function forget(file: FileRef, state: FileState): Promise<IndexResult> {
-  await deleteThrough(file, state.revision);
-  await stateOf(file.file).delete();
+/** Removes all trace of a file that is no longer archived. Done whether or not
+ * its state is known, so that a clean-up that failed is repeated. */
+async function forget(ref: FileRef): Promise<IndexResult> {
+  await runBigQuery({
+    ...limits,
+    sql: 'DELETE FROM passages WHERE session = @session AND file = @file',
+    parameters: { ...ref },
+  });
+  await stateOf(ref.file).delete();
   return { outcome: 'deleted' };
 }
 
-/** Adds what is new in one archived file. Safe to repeat, and a repeat after a
- * failure also removes what the failed attempt left. */
+/** Brings the index in step with one archived file that was stored or deleted.
+ * Safe to repeat, and a repeat after a failure also removes what the failed
+ * attempt left. */
 export async function indexArchivedObject(
   object: ArchivedObject,
 ): Promise<IndexResult> {
   const file = indexedFile(object.name);
-  if (!file) return { outcome: 'ignored' };
+  if (!file || Date.now() - object.time.getTime() > EXPIRY_MS)
+    return { outcome: 'ignored' };
   const ref = { session: file.session, file: object.name };
   const storedVersion = async () =>
     (await openTranscriptFile(object.uri))?.version;
 
   const stored = (await stateOf(object.name).get()).data();
   const before = stored && stateSchema.parse(stored);
-  let version = await storedVersion();
-  if (version === undefined && before) return forget(ref, before);
+  if (before?.attempt && before.attempt.until > Date.now())
+    return { outcome: 'busy' };
+  const version = await storedVersion();
   // A newer file has its own announcement.
-  if (version !== object.generation) return { outcome: 'superseded' };
-  if (before?.generation === version && !before.isUnsettled)
+  if (version !== undefined && version !== object.generation)
+    return { outcome: 'superseded' };
+  if (before) await endAttempt(before);
+  if (version === undefined) return forget(ref);
+  if (before?.generation === version && !before.attempt)
     return { outcome: 'current' };
 
   const { passages, skippedLines } = await readPassages(object.uri, file);
-  version = await storedVersion();
-  if (version === undefined && before) return forget(ref, before);
-  if (version !== object.generation) return { outcome: 'superseded' };
+  // Replaced or deleted while it was read, which is announced too.
+  if ((await storedVersion()) !== version) return { outcome: 'superseded' };
 
   // After an unfinished attempt, or when the start of the file changed, the
   // whole file is stored again and everything earlier deleted.
   const kept =
     before &&
-    !before.isUnsettled &&
+    !before.attempt &&
     before.rows <= passages.length &&
     digestOf(passages, before.rows) === before.digest
       ? before
       : undefined;
   const revision = kept?.revision ?? (before?.revision ?? 0) + 1;
-  const writing: FileState = {
-    session: file.session,
-    generation: before?.generation ?? '',
-    revision,
-    rows: kept?.rows ?? 0,
-    digest: kept?.digest ?? '',
-    isUnsettled: true,
-  };
-  await saveState(object, before, writing);
-
-  const added = passages.slice(writing.rows);
-  for (const rows of batches(added, object.time))
-    await change(INSERT, {
-      ...ref,
-      revision,
-      agent: file.agent,
-      place: file.place,
-      rows,
-    });
-  if (before && !kept) await deleteThrough(ref, revision - 1);
   const settled: FileState = {
-    ...writing,
     generation: object.generation,
+    revision,
     rows: passages.length,
     digest: digestOf(passages, passages.length),
-    isUnsettled: false,
   };
+  const added = passages.slice(kept?.rows ?? 0);
+  const inserts = [...batches(added, object.time)];
+  const lastStart = Date.now() + WRITE_MS;
+  const attempt: Attempt = {
+    id: randomUUID(),
+    jobs: inserts.length,
+    until: lastStart + LAST_WRITE_MS,
+  };
+  const writing: FileState = { ...settled, attempt };
+  await saveState(object, before, writing);
   try {
-    await saveState(object, writing, settled);
+    for (const [index, job] of jobsOf(attempt).entries())
+      try {
+        if (Date.now() > lastStart) throw new Error('Out of time');
+        await runBigQueryJob(job, {
+          ...limits,
+          sql: INSERT,
+          parameters: {
+            ...ref,
+            revision,
+            agent: file.agent,
+            place: file.place,
+            rows: inserts[index] ?? '[]',
+          },
+        });
+      } finally {
+        await eraseBigQueryJob(job);
+      }
+    if (before && !kept)
+      await runBigQuery({
+        ...limits,
+        sql: 'DELETE FROM passages WHERE session = @session AND file = @file AND revision < @revision',
+        parameters: { ...ref, revision },
+      });
   } catch (error) {
-    // The session was deleted, or another delivery took over with a later
-    // revision. Neither wants these rows.
-    if (error instanceof ConflictError) await deleteThrough(ref, revision);
+    // Lets the next delivery clean up at once. Without it, that waits.
+    await saveState(object, writing, {
+      ...writing,
+      attempt: { ...attempt, until: 0 },
+    }).catch(() => undefined);
     throw error;
   }
-  if ((await storedVersion()) === undefined) return forget(ref, settled);
+  await saveState(object, writing, settled);
   return {
     outcome: 'indexed',
     passages: added.length,
     revision,
     skippedLines,
   };
-}
-
-/** Deletes the passages of a session, or of one subagent. */
-export async function deleteSessionPassages(sessionId: string): Promise<void> {
-  const [session = sessionId, child] = sessionId.split('--subagent--');
-  await change(
-    `DELETE FROM passages WHERE session = @session${child ? ' AND STRPOS(file, @child) > 0' : ''}`,
-    { session, ...(child && { child }) },
-  );
-  if (child) return;
-  const { docs } = await states().where('session', '==', session).get();
-  await Promise.all(docs.map((doc) => doc.ref.delete()));
 }

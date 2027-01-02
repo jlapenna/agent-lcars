@@ -5,8 +5,13 @@ const mocks = vi.hoisted(() => ({
   docs: new Map<string, Record<string, unknown>>(),
   files: new Map<string, { version: string; text: string }>(),
   query: vi.fn(),
+  erase: vi.fn(),
 }));
-vi.mock('./bigquery', () => ({ runBigQuery: mocks.query }));
+vi.mock('./bigquery', () => ({
+  runBigQuery: mocks.query,
+  runBigQueryJob: (_job: string, query: unknown) => mocks.query(query),
+  eraseBigQueryJob: mocks.erase,
+}));
 vi.mock('@google-cloud/firestore', () => ({
   Firestore: class {
     collection() {
@@ -18,13 +23,6 @@ vi.mock('@google-cloud/firestore', () => ({
       });
       return {
         doc: ref,
-        where: (field: string, _op: string, value: unknown) => ({
-          get: async () => ({
-            docs: [...mocks.docs]
-              .filter(([, doc]) => doc[field] === value)
-              .map(([id]) => ({ ref: ref(id) })),
-          }),
-        }),
       };
     }
     async runTransaction(run: (tx: unknown) => Promise<void>) {
@@ -49,7 +47,7 @@ vi.mock('@agent-lcars/telemetry/server', () => ({
   }),
 }));
 
-import { deleteSessionPassages, indexArchivedObject } from './transcript-index';
+import { indexArchivedObject } from './transcript-index';
 
 const session = '3a3a2074-bcd9-44a9-a692-292f19b60d7e';
 const name = `hosts/pike/claude-code/${session}/${session}.jsonl`;
@@ -82,6 +80,7 @@ beforeEach(() => {
   mocks.docs.clear();
   mocks.files.clear();
   mocks.query.mockReset().mockResolvedValue([]);
+  mocks.erase.mockReset().mockResolvedValue(undefined);
   vi.stubEnv('PROJECT_ID', 'agent-lcars');
   vi.stubEnv('DISPATCH_FIRESTORE_DATABASE_ID', 'dispatch-controller');
 });
@@ -108,7 +107,7 @@ describe('indexArchivedObject', () => {
       [2, 'two'],
     ]);
     expect(statements('DELETE')).toMatchObject([
-      { parameters: { session, file: name, revision: 1 } },
+      { parameters: { session, file: name, revision: 2 } },
     ]);
   });
 
@@ -126,7 +125,7 @@ describe('indexArchivedObject', () => {
       revision: 3,
     });
     expect(statements('DELETE')).toMatchObject([
-      { parameters: { session, file: name, revision: 2 } },
+      { parameters: { session, file: name, revision: 3 } },
     ]);
     expect(await indexArchivedObject(replaced)).toEqual({ outcome: 'current' });
   });
@@ -135,10 +134,14 @@ describe('indexArchivedObject', () => {
     // The rows may be in place although the answer was lost.
     mocks.query.mockRejectedValueOnce(new Error('timeout'));
     await expect(indexArchivedObject(upload('1', 'key abc'))).rejects.toThrow();
+    const [[job]] = mocks.erase.mock.calls;
+    mocks.erase.mockClear();
     await indexArchivedObject(upload('2', 'key [removed]'));
+    // It is stopped and erased before its rows are deleted.
+    expect(mocks.erase.mock.calls[0]).toEqual([job]);
     expect(inserted().at(-1)).toEqual([2, 'key [removed]']);
     expect(statements('DELETE')).toMatchObject([
-      { parameters: { session, file: name, revision: 1 } },
+      { parameters: { session, file: name, revision: 2 } },
     ]);
   });
 
@@ -157,43 +160,62 @@ describe('indexArchivedObject', () => {
     expect(inserted()).toHaveLength(1);
   });
 
-  it('takes passages out again when the session is deleted meanwhile', async () => {
+  it('deletes the passages of a deleted file, until that succeeds', async () => {
     const first = upload('1', 'one');
-    mocks.query.mockImplementationOnce(async () => {
-      mocks.files.clear();
-      return [];
-    });
-    expect(await indexArchivedObject(first)).toEqual({ outcome: 'deleted' });
-    expect(statements('DELETE')).toMatchObject([
-      { parameters: { session, file: name, revision: 1 } },
-    ]);
-    expect(mocks.docs.size).toBe(0);
-  });
-
-  it('takes them out when the deletion also cleared what it remembered', async () => {
-    const first = upload('1', 'one');
-    mocks.query.mockImplementationOnce(async () => {
-      mocks.files.clear();
-      mocks.docs.clear();
-      return [];
-    });
-    await expect(indexArchivedObject(first)).rejects.toThrow('Another');
-    expect(statements('DELETE')).toHaveLength(1);
-    expect(await indexArchivedObject(first)).toEqual({ outcome: 'superseded' });
-  });
-
-  it('repeats a clean-up that failed', async () => {
-    const first = upload('1', 'one');
-    mocks.query.mockImplementation(async ({ sql }) => {
-      mocks.files.clear();
-      if (sql.startsWith('DELETE')) throw new Error('unavailable');
-      return [];
-    });
+    await indexArchivedObject(first);
+    mocks.files.clear();
+    mocks.query.mockRejectedValueOnce(new Error('unavailable'));
     await expect(indexArchivedObject(first)).rejects.toThrow();
-    mocks.query.mockReset().mockResolvedValue([]);
     expect(await indexArchivedObject(first)).toEqual({ outcome: 'deleted' });
-    expect(statements('DELETE')).toHaveLength(1);
+    expect(statements('DELETE').at(-1)).toMatchObject({
+      parameters: { session, file: name },
+    });
     expect(mocks.docs.size).toBe(0);
+    // Nothing is remembered of it, and it may still have left something.
+    await indexArchivedObject(first);
+    expect(statements('DELETE')).toHaveLength(3);
+  });
+
+  it('leaves a file to the attempt that is writing it', async () => {
+    const first = upload('1', 'one');
+    mocks.query.mockImplementationOnce(async () => {
+      mocks.files.clear();
+      expect(await indexArchivedObject(first)).toEqual({ outcome: 'busy' });
+      return [];
+    });
+    await indexArchivedObject(first);
+    expect(await indexArchivedObject(first)).toEqual({ outcome: 'deleted' });
+  });
+
+  it('starts no write once another delivery may take over', async () => {
+    vi.useFakeTimers({ now: new Date('2027-01-01T21:00:00Z') });
+    try {
+      const first = upload('1', 'some words '.repeat(500_000));
+      mocks.query.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(11 * 60 * 1000);
+        return [];
+      });
+      await expect(indexArchivedObject(first)).rejects.toThrow('Out of time');
+      expect(statements('INSERT')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a file as old as the table keeps', async () => {
+    const old = { ...upload('1', 'one'), time: new Date('2026-01-01') };
+    expect(await indexArchivedObject(old)).toEqual({ outcome: 'ignored' });
+  });
+
+  it('erases each write from the job history, also when it fails', async () => {
+    await indexArchivedObject(upload('1', 'one'));
+    expect(mocks.erase).toHaveBeenCalledOnce();
+    mocks.erase.mockRejectedValueOnce(new Error('unavailable'));
+    const second = upload('2', 'one', 'two');
+    await expect(indexArchivedObject(second)).rejects.toThrow();
+    const job = mocks.erase.mock.calls[1];
+    await indexArchivedObject(second);
+    expect(mocks.erase.mock.calls[2]).toEqual(job);
   });
 
   it('never dates a passage after the file', async () => {
@@ -206,24 +228,5 @@ describe('indexArchivedObject', () => {
     expect(JSON.parse(statements('INSERT')[0].parameters.rows)[0].at).toBe(
       '2027-01-01T20:00:00.000Z',
     );
-  });
-});
-
-describe('deleteSessionPassages', () => {
-  it('deletes a session and what is remembered of its files', async () => {
-    await indexArchivedObject(upload('1', 'one'));
-    await deleteSessionPassages(session);
-    expect(statements('DELETE')[0].parameters).toEqual({ session });
-    expect(mocks.docs.size).toBe(0);
-  });
-
-  it('deletes one subagent and keeps its parent', async () => {
-    await indexArchivedObject(upload('1', 'one'));
-    await deleteSessionPassages(`${session}--subagent--a1`);
-    expect(statements('DELETE')[0].parameters).toEqual({
-      session,
-      child: 'a1',
-    });
-    expect(mocks.docs.size).toBe(1);
   });
 });

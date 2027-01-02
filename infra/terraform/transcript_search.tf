@@ -1,7 +1,8 @@
 # Search across archived transcripts (docs/transcript-search.md).
 #
-# Cloud Storage announces each new file in the session archive; Pub/Sub pushes
-# the announcement to the Console, which adds the file's text to BigQuery.
+# Cloud Storage announces each file stored in the session archive or deleted from
+# it; Pub/Sub pushes the announcement to the Console, which brings BigQuery in
+# step.
 
 data "google_storage_project_service_account" "this" {
   project    = var.project_id
@@ -24,7 +25,7 @@ resource "google_storage_notification" "session_archive_files" {
   bucket         = google_storage_bucket.session_archive.name
   topic          = google_pubsub_topic.session_archive_files.id
   payload_format = "JSON_API_V1"
-  event_types    = ["OBJECT_FINALIZE"]
+  event_types    = ["OBJECT_FINALIZE", "OBJECT_DELETE"]
   depends_on     = [google_pubsub_topic_iam_member.storage_announces_archive_files]
 }
 
@@ -111,6 +112,22 @@ resource "google_bigquery_table" "passages" {
 resource "google_project_iam_member" "console_runs_bigquery_jobs" {
   project    = var.project_id
   role       = "roles/bigquery.jobUser"
+  member     = "serviceAccount:firebase-app-hosting-compute@${var.project_id}.iam.gserviceaccount.com"
+  depends_on = [google_firebase_project.this]
+}
+
+# BigQuery keeps the text of an insert in its job history for 180 days. The
+# Console erases each such job once it is done.
+resource "google_project_iam_custom_role" "bigquery_job_erasure" {
+  role_id     = "bigqueryJobErasure"
+  title       = "BigQuery job erasure"
+  description = "Delete the record of a finished BigQuery job."
+  permissions = ["bigquery.jobs.delete"]
+}
+
+resource "google_project_iam_member" "console_erases_bigquery_jobs" {
+  project    = var.project_id
+  role       = google_project_iam_custom_role.bigquery_job_erasure.name
   member     = "serviceAccount:firebase-app-hosting-compute@${var.project_id}.iam.gserviceaccount.com"
   depends_on = [google_firebase_project.this]
 }
