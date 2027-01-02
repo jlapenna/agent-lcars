@@ -4,7 +4,7 @@
 # build the image, so without this a Renovate release the patch no longer fits
 # would pass review and first fail in the image build after merge, stalling
 # runner-image publication. Fetch exactly the locked tarball, verify it against
-# the lockfile's integrity, and check the patch applies to its deepen.js.
+# the lockfile's integrity, and check the patch applies.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,12 +30,16 @@ actual="sha512-$(openssl dgst -sha512 -binary "$tmp/package.tgz" | base64 -w0)"
   fail_test "downloaded $resolved does not match the lockfile integrity"
 
 tar -xzf "$tmp/package.tgz" -C "$tmp"
-[[ -f "$tmp/package/dist/deepen.js" ]] || fail_test "locked package has no dist/deepen.js"
+for file in deepen.js mcp-server.js; do
+  [[ -f "$tmp/package/dist/$file" ]] || fail_test "locked package has no dist/$file"
+done
 
 git -C "$tmp/package/dist" apply --check "$here/hindsight-deepen.patch" ||
   fail_test "hindsight-deepen.patch does not apply to the locked $name; regenerate it against this release"
 git -C "$tmp/package/dist" apply "$here/hindsight-deepen.patch"
-node --check "$tmp/package/dist/deepen.js" ||
-  fail_test "patched deepen.js does not parse"
+for file in deepen.js mcp-server.js; do
+  node --check "$tmp/package/dist/$file" ||
+    fail_test "patched $file does not parse"
+done
 
 echo "hindsight-deepen-patch.test.sh: patch applies to the locked $(jq -r --arg n "node_modules/$name" '.packages[$n].version' "$lock")"

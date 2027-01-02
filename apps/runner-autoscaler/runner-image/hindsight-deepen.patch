@@ -29,3 +29,19 @@
      if (client.pagesSupported === false) {
        diag(harness.name, "pages_unavailable", {
          bank: FINAL_BANK,
+diff --git a/mcp-server.js b/mcp-server.js
+index 43ac421..32a32ae 100755
+--- a/mcp-server.js
++++ b/mcp-server.js
+@@ -35791,7 +35791,10 @@ function buildPageTools(client, bankId, opts = {}) {
+       description: "List this project's Hindsight pages \u2014 curated, continuously-updated summaries of the project's durable knowledge (architecture, components, conventions, key decisions, and in-flight initiatives). Returns each page's id, title, and a one-line description of what it covers. Call this at the start of any non-trivial task, and again periodically in long sessions, to see what the project already knows before you read code or ask the user. The list changes as work is captured, so re-check it occasionally.",
+       inputSchema: {},
+       annotations: READ_ONLY_ANNOTATIONS,
+-      handler: guarded(async () => client.listPages())
++      // The shape hindsight_search_pages returns.
++      handler: guarded(async () => ({
++        pages: (await client.listPages()).items.map(({ id, name, ...rest }) => ({ page: name, page_id: id, ...rest }))
++      }))
+     },
+     {
+       name: "hindsight_read_page",
