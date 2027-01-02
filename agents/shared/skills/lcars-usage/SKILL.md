@@ -1,6 +1,6 @@
 ---
 name: lcars-usage
-description: Operate Agent LCARS with the `lcars` CLI and its Work API. Use before implementing a GitHub issue or pull request in an LCARS-enrolled repository, to check who owns it; to create, schedule for a set time, answer, redispatch, cancel, hand off or take over LCARS Work; to follow up at a later date, such as "check back in a week" or a re-measure after a change; to find out why an approved pull request is not merging; to wait for a review, checks, a merge, an Actions run, another agent session or LCARS Work instead of polling or looping on sleep; to read what a Console page shows (Inbox, Bridge, Agents, Sessions, Shuttlebay, Costs, Performance, Settings, a task) or handle Inbox items; and to tell whether a task is an explicit LCARS dispatch. Developing LCARS itself, including its control-plane internals, belongs to agent-lcars-dev in its own repository.
+description: Operate Agent LCARS with the `lcars` CLI and its Work API. Use before implementing a GitHub issue or pull request in an LCARS-enrolled repository, to check who owns it; to create, schedule for a set time, answer, redispatch, cancel, hand off or take over LCARS Work; to follow up at a later date, such as "check back in a week" or a re-measure after a change; to find out why an approved pull request is not merging; to wait for a review, checks, a merge, an Actions run, another agent session or LCARS Work instead of polling or looping on sleep; to read what a Console page shows (Inbox, Bridge, Agents, Sessions, Shuttlebay, Costs, Performance, Settings, a task) or handle Inbox items; to search what past agent sessions said, ran or hit, such as "where did we decide this?" or "has this error happened before?"; and to tell whether a task is an explicit LCARS dispatch. Developing LCARS itself, including its control-plane internals, belongs to agent-lcars-dev in its own repository.
 ---
 
 # Using Agent LCARS
@@ -20,6 +20,7 @@ Each file is complete for its situation. Read only the one you need.
 | An approved or green pull request is not merging, or progress is blocked                           | [references/pull-request-stuck.md](references/pull-request-stuck.md) |
 | A watch needs narrowing, wakes you too often, or was refused                                       | [references/waiting.md](references/waiting.md)                       |
 | Read a Console page's data, or answer, snooze or resolve Inbox items                               | [references/console.md](references/console.md)                       |
+| Search or read past agent sessions: a decision, an error, an earlier fix, or who did something     | [references/past-sessions.md](references/past-sessions.md)           |
 
 ## Know which kind of session you are
 
