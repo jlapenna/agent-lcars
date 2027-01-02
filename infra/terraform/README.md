@@ -17,6 +17,9 @@ Terraform owns, by file:
   (`homelab`, `laforge`, `laptop`, `pike`, `worf`).
 - `github_actions_events.tf`: the GitHub Actions events topic, subscription
   and exporter service account.
+- `transcript_search.tf`: the archive's file announcements, the push
+  subscription that delivers them to the Console, and the `transcripts` BigQuery
+  dataset ([`docs/transcript-search.md`](../../docs/transcript-search.md)).
 - `hook_events.tf` and `outline_events.tf`: TTL fields that expire hook
   delivery records and Outline notices and receipts.
 - `monitoring.tf`: alert policies and the notification channel.

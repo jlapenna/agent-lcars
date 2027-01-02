@@ -41,6 +41,7 @@ export const publicRoutes = [
   '/api/control-plane/linear/webhook',
   '/api/control-plane/outline/webhook',
   '/api/control-plane/linear/process',
+  '/api/control-plane/transcript-index',
   '/api/control-plane/webhook/process',
   '/api/control-plane/webhook/events',
 ];

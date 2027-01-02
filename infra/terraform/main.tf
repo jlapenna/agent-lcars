@@ -1,6 +1,7 @@
 locals {
   services = toset([
     "firebaseapphosting.googleapis.com", "artifactregistry.googleapis.com",
+    "bigquery.googleapis.com",
     "billingbudgets.googleapis.com", "cloudbuild.googleapis.com",
     "cloudbilling.googleapis.com",
     "cloudtasks.googleapis.com",
