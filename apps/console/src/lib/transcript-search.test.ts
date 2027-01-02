@@ -122,6 +122,13 @@ describe('searchTranscripts', () => {
     );
   });
 
+  it('ranks only the sessions of the chosen source', async () => {
+    await searchTranscripts({ q: 'timeout', days: 7, source: 'cli' });
+    expect(mocks.query.mock.lastCall?.[0].sql).toContain(
+      "STARTS_WITH(file, 'hosts/')",
+    );
+  });
+
   it('leaves out injected text unless asked, and knows the runners', async () => {
     await searchTranscripts({ q: 'timeout', days: 7, host: 'runner' });
     const [{ sql, parameters }] = mocks.query.mock.lastCall ?? [];
@@ -178,6 +185,11 @@ describe('transcriptSearchView', () => {
     );
     await expect(transcriptSearchView(search)).rejects.toMatchObject({
       code: 'BAD_REQUEST',
+    });
+    mocks.query.mockResolvedValueOnce([['s1', JSON.stringify([passage])]]);
+    mocks.docs.mockRejectedValueOnce(new Error('deadline exceeded'));
+    await expect(transcriptSearchView(search)).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
     });
     await expect(
       transcriptSearchView({ ...search, q: '???' }),
