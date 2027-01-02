@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -31,6 +33,7 @@ vi.mock('@google-cloud/firestore', () => ({
         get: (ref: { get: () => unknown }) => ref.get(),
         set: (ref: { id: string }, data: Record<string, unknown>) =>
           mocks.docs.set(ref.id, data),
+        delete: (ref: { id: string }) => mocks.docs.delete(ref.id),
       });
     }
   },
@@ -54,6 +57,7 @@ import { indexArchivedObject } from './transcript-index';
 const session = '3a3a2074-bcd9-44a9-a692-292f19b60d7e';
 const name = `hosts/pike/claude-code/${session}/${session}.jsonl`;
 const uri = `gs://archive/${name}`;
+const fileKey = createHash('sha256').update(name).digest('hex');
 const line = (text: string) =>
   `${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`;
 
@@ -215,9 +219,39 @@ describe('indexArchivedObject', () => {
     }
   });
 
-  it('ignores a file as old as the table keeps', async () => {
-    const old = { ...upload('1', 'one'), time: new Date('2026-01-01') };
+  it('ignores a file as old as the table keeps, but ends its attempt', async () => {
+    const first = upload('1', 'one');
+    expect(
+      await indexArchivedObject({ ...first, time: new Date('2026-01-01') }),
+    ).toEqual({ outcome: 'ignored' });
+    mocks.query.mockRejectedValueOnce(new Error('unavailable'));
+    await expect(indexArchivedObject(first)).rejects.toThrow();
+    const [job] = mocks.erase.mock.calls;
+    mocks.erase.mockClear();
+    const old = { ...first, time: new Date('2026-01-01') };
+    expect(await indexArchivedObject(old)).toEqual({ outcome: 'deleted' });
+    expect(mocks.erase.mock.calls).toEqual([job]);
     expect(await indexArchivedObject(old)).toEqual({ outcome: 'ignored' });
+  });
+
+  it('does not clean up under an attempt that began since it looked', async () => {
+    const first = upload('1', 'one');
+    mocks.files.clear();
+    const live = {
+      generation: '1',
+      revision: 1,
+      rows: 1,
+      digest: '',
+      attempt: { id: 'a', jobs: 1, until: Date.now() + 60_000 },
+    };
+    const open = vi.spyOn(mocks.files, 'get').mockImplementationOnce(() => {
+      mocks.docs.set(fileKey, live);
+      return undefined;
+    });
+    await expect(indexArchivedObject(first)).rejects.toThrow('Another');
+    open.mockRestore();
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(mocks.docs.get(fileKey)).toEqual(live);
   });
 
   it('erases each write from the job history, also when it fails', async () => {

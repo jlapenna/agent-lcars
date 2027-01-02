@@ -196,33 +196,79 @@ interface FileRef {
   file: string;
 }
 
-/** Writes the state unless another delivery changed it since it was read. */
+/** Writes or removes the state unless another delivery changed it since it was
+ * read. */
 async function saveState(
   object: ArchivedObject,
   before: FileState | undefined,
-  after: FileState,
+  after: FileState | undefined,
 ): Promise<void> {
   const ref = stateOf(object.name);
   await ref.firestore.runTransaction(async (transaction) => {
     const now = (await transaction.get(ref)).data();
     if (!isDeepStrictEqual(now && stateSchema.parse(now), before))
       throw new Error('Another delivery changed this file');
-    transaction.set(ref, {
-      ...after,
-      expiresAt: new Date(object.time.getTime() + STATE_KEEP_MS),
-    });
+    if (after)
+      transaction.set(ref, {
+        ...after,
+        expiresAt: new Date(object.time.getTime() + STATE_KEEP_MS),
+      });
+    else transaction.delete(ref);
   });
+}
+
+/** Changes a file's rows while no other delivery may: claims the file, does the
+ * work, and then records `after`. */
+async function whileClaimed(
+  object: ArchivedObject,
+  before: FileState | undefined,
+  claim: { state: FileState; jobs: number },
+  after: FileState | undefined,
+  work: (jobs: readonly string[], lastStart: number) => Promise<void>,
+): Promise<void> {
+  if (before) await endAttempt(before);
+  const lastStart = Date.now() + WRITE_MS;
+  const attempt: Attempt = {
+    id: randomUUID(),
+    jobs: claim.jobs,
+    until: lastStart + LAST_WRITE_MS,
+  };
+  const claimed: FileState = { ...claim.state, attempt };
+  await saveState(object, before, claimed);
+  try {
+    await work(jobsOf(attempt), lastStart);
+  } catch (error) {
+    // Lets the next delivery clean up at once. Without it, that waits.
+    await saveState(object, claimed, {
+      ...claimed,
+      attempt: { ...attempt, until: 0 },
+    }).catch(() => undefined);
+    throw error;
+  }
+  await saveState(object, claimed, after);
 }
 
 /** Removes all trace of a file that is no longer archived. Done whether or not
  * its state is known, so that a clean-up that failed is repeated. */
-async function forget(ref: FileRef): Promise<IndexResult> {
-  await runBigQuery({
-    ...limits,
-    sql: 'DELETE FROM passages WHERE session = @session AND file = @file',
-    parameters: { ...ref },
-  });
-  await stateOf(ref.file).delete();
+async function forget(
+  object: ArchivedObject,
+  ref: FileRef,
+  before: FileState | undefined,
+): Promise<IndexResult> {
+  const state = before ?? { generation: '', revision: 0, rows: 0, digest: '' };
+  await whileClaimed(
+    object,
+    before,
+    { state, jobs: 0 },
+    undefined,
+    async () => {
+      await runBigQuery({
+        ...limits,
+        sql: 'DELETE FROM passages WHERE session = @session AND file = @file',
+        parameters: { ...ref },
+      });
+    },
+  );
   return { outcome: 'deleted' };
 }
 
@@ -233,8 +279,7 @@ export async function indexArchivedObject(
   object: ArchivedObject,
 ): Promise<IndexResult> {
   const file = indexedFile(object.name);
-  if (!file || Date.now() - object.time.getTime() > EXPIRY_MS)
-    return { outcome: 'ignored' };
+  if (!file) return { outcome: 'ignored' };
   const ref = { session: file.session, file: object.name };
   const storedVersion = async () =>
     (await openTranscriptFile(object.uri))?.version;
@@ -243,12 +288,14 @@ export async function indexArchivedObject(
   const before = stored && stateSchema.parse(stored);
   if (before?.attempt && before.attempt.until > Date.now())
     return { outcome: 'busy' };
+  // The table has dropped its passages. An unfinished attempt is still ended.
+  const isExpired = Date.now() - object.time.getTime() > EXPIRY_MS;
+  if (isExpired && !before?.attempt) return { outcome: 'ignored' };
   const version = await storedVersion();
   // A newer file has its own announcement.
   if (version !== undefined && version !== object.generation)
     return { outcome: 'superseded' };
-  if (before) await endAttempt(before);
-  if (version === undefined) return forget(ref);
+  if (version === undefined || isExpired) return forget(object, ref, before);
   if (before?.generation === version && !before.attempt)
     return { outcome: 'current' };
 
@@ -272,51 +319,41 @@ export async function indexArchivedObject(
   };
   const added = passages.slice(kept?.rows ?? 0);
   const inserts = [...batches(added, object.time)];
-  const lastStart = Date.now() + WRITE_MS;
-  const attempt: Attempt = {
-    id: randomUUID(),
-    jobs: inserts.length,
-    until: lastStart + LAST_WRITE_MS,
-  };
-  const writing: FileState = { ...settled, attempt };
-  await saveState(object, before, writing);
-  try {
-    // From here on, a delivery about a replacement or a deletion waits for this
-    // attempt. One that came before is only noticed here.
-    if ((await storedVersion()) !== version)
-      throw new Error('The file changed while it was read');
-    for (const [index, job] of jobsOf(attempt).entries())
-      try {
-        if (Date.now() > lastStart) throw new Error('Out of time');
-        await runBigQueryJob(job, {
+  await whileClaimed(
+    object,
+    before,
+    { state: settled, jobs: inserts.length },
+    settled,
+    async (jobs, lastStart) => {
+      // From here on, a delivery about a replacement or a deletion waits for
+      // this attempt. One that came before is only noticed here.
+      if ((await storedVersion()) !== version)
+        throw new Error('The file changed while it was read');
+      for (const [index, job] of jobs.entries())
+        try {
+          if (Date.now() > lastStart) throw new Error('Out of time');
+          await runBigQueryJob(job, {
+            ...limits,
+            sql: INSERT,
+            parameters: {
+              ...ref,
+              revision,
+              agent: file.agent,
+              place: file.place,
+              rows: inserts[index] ?? '[]',
+            },
+          });
+        } finally {
+          await eraseBigQueryJob(job);
+        }
+      if (before && !kept)
+        await runBigQuery({
           ...limits,
-          sql: INSERT,
-          parameters: {
-            ...ref,
-            revision,
-            agent: file.agent,
-            place: file.place,
-            rows: inserts[index] ?? '[]',
-          },
+          sql: 'DELETE FROM passages WHERE session = @session AND file = @file AND revision < @revision',
+          parameters: { ...ref, revision },
         });
-      } finally {
-        await eraseBigQueryJob(job);
-      }
-    if (before && !kept)
-      await runBigQuery({
-        ...limits,
-        sql: 'DELETE FROM passages WHERE session = @session AND file = @file AND revision < @revision',
-        parameters: { ...ref, revision },
-      });
-  } catch (error) {
-    // Lets the next delivery clean up at once. Without it, that waits.
-    await saveState(object, writing, {
-      ...writing,
-      attempt: { ...attempt, until: 0 },
-    }).catch(() => undefined);
-    throw error;
-  }
-  await saveState(object, writing, settled);
+    },
+  );
   return {
     outcome: 'indexed',
     passages: added.length,

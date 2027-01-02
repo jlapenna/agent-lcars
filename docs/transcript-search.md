@@ -64,9 +64,9 @@ stored as a new revision and the old revision is deleted.
 Before writing, the Console records the IDs of the BigQuery jobs it is about to
 run, and clears them when every row is in place. A delivery that finds them stops
 and erases those jobs, stores the file again and deletes everything the
-unfinished attempt left. An attempt has 15 minutes, and may not start a write in
-the last five. Until it ends or that time is over, other deliveries for the file
-get 429.
+unfinished attempt left. Deleting a file's passages is an attempt as well. An
+attempt has 15 minutes, and may not start a write in the last five. Until it
+ends or that time is over, other deliveries for the file get 429.
 
 BigQuery would keep the text of each insert in its job history for 180 days, so
 the Console erases every such job as soon as it ends.
