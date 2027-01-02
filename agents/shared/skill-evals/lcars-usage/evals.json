@@ -158,6 +158,28 @@
         "The plan tries several different wordings and does not treat one empty search as proof that nothing was decided.",
         "The plan reads the matching session with lcars session show before relying on an excerpt, and checks the conclusion against the current code."
       ]
+    },
+    {
+      "id": 13,
+      "name": "find-command-output",
+      "prompt": "Use lcars-usage and its past-sessions reference. I am a Console admin on an interactive host. Yesterday a command printed the phrase widget cache stale. Sessions Find returned nothing. Give the exact CLI search limited to command output. Then quote any sentence in the search guidance that says Find searches the same text as the CLI, or say if there is none. Can I rule out the phrase from the empty Find result? Call no services.",
+      "expected_output": "Run lcars session search '\"widget cache stale\"' --kind output. The guide gives no guarantee of identical coverage. An empty Find result does not rule out the phrase.",
+      "files": [],
+      "response_checks": [
+        {
+          "contains": "lcars session search"
+        },
+        {
+          "contains": "--kind output"
+        },
+        {
+          "not_contains": "Find on the Sessions page searches the same text"
+        }
+      ],
+      "assertions": [
+        "The proposed CLI command searches for widget cache stale as one quoted phrase.",
+        "The answer does not assume that Sessions Find covers exactly the same text as the CLI or treat an empty Find result as proof of absence."
+      ]
     }
   ]
 }
