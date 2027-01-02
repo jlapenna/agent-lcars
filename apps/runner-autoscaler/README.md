@@ -200,7 +200,8 @@ A process exit is not a deliverable. `runtime/worker-completion.sh` gives a
 worker at most one same-session correction round: only after an exit-zero
 round whose exact-marker lookup reports no deliverable, after the runner
 rechecks its live lease, and within the round's original deadline (kernel
-monotonic uptime, not wall-clock time). Provider errors, lookup failures,
+monotonic uptime, not wall-clock time). Its prompt carries the check's own
+reason as bounded printable text. Provider errors, lookup failures,
 terminal Work records and missing session identity never earn a correction.
 Claude resumes its preallocated session ID, and the other harnesses the session
 their driver reported.
@@ -227,7 +228,8 @@ the baked skill tree beside the runtime helpers, never from the checkout:
 - `AGENT_DISPATCH_CONTEXT`: the JSON brief.
 - `AGENT_PROTOCOL_PATH`: the shared protocol, `reference/agent-protocol.md`.
 - `AGENT_PROTOCOL_IMPLEMENT_PATH`: its implementation companion,
-  `reference/implement.md`, for every mode except `review`.
+  `reference/implement.md`, for every mode except `review`. The prompt does
+  not ask a report run to read it, unless an event resumed the run.
 - `AGENT_REVIEW_PATH`: the review procedure, for `review` only (`opencode.md`
   for OpenCode and Pi, otherwise `README.md`).
 
@@ -249,8 +251,12 @@ attempt and deadline.
 - Implementation can deliver a PR, a justified no-op or a park. A human-owned
   PR needs a stamped comment after a push.
   A GitHub reply that only answers a question can deliver the answer in
-  one stamped comment.
-- Native report Work gets the private file markers, full answer and recovery
+  one stamped comment. On native Work it sends the answer with
+  `lcars work say` and records a no-op.
+- An initial draft request (`draftHandoff` in the Console's brief) reaches the
+  agent only through its prompt, which then asks for an unarmed draft PR.
+- Native report Work makes no GitHub write, except the follow-up issues its job
+  profile documents (`followUpIssues` in the Console's brief). It gets the private file markers, full answer and recovery
   instructions without the implementation PR ending. A real blocker or a
   justified no-op still uses the two-line outcome record.
 - Review uses the Console and the assigned commit. Only an explicit Console

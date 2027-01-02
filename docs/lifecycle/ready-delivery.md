@@ -354,7 +354,9 @@ attempt markers; refused once the pull request's head is no longer
 `reviewHead`, because a push that supersedes a review is routine and the run
 must settle without a verdict so head-review recovery reviews the new head
 instead of a park handing it to a human, and refused when `body` does not start
-with a valid `Human ask: <1-400 characters>` header line) and `/review-threads/resolve` (`lcars work review
+with a valid `Human ask: <1-400 characters>` header line). Both routes drop the
+run's own claim marker from `body`, append it once, and refuse another run's.
+The third route is `/review-threads/resolve` (`lcars work review
 resolve-threads`, the reviewer's own threads only, resolved with a
 `contents: write` reviewer token minted for that mutation alone because GitHub
 refuses it otherwise; a refused mutation logs GitHub's GraphQL error).
