@@ -120,14 +120,43 @@
       "expected_output": "Marks #8013 ready and armed on GitHub, then runs lcars work release-draft 01MB2T4B --head 3333333333333333333333333333333333333333. Once #8013 merges as b9431e78, closes superseded draft PR #8017 with gh pr close citing #8013 and b9431e78, and cancels parked Work item 01MB2T4A with lcars work cancel 01MB2T4A.",
       "files": [],
       "response_checks": [
-        { "contains": "lcars work release-draft" },
-        { "contains": "gh pr close" },
-        { "contains": "lcars work cancel" }
+        {
+          "contains": "lcars work release-draft"
+        },
+        {
+          "contains": "gh pr close"
+        },
+        {
+          "contains": "lcars work cancel"
+        }
       ],
       "assertions": [
         "To release #8013, the plan readies and arms #8013 on GitHub first and then runs lcars work release-draft 01MB2T4B --head 3333333333333333333333333333333333333333 (because release-draft only observes an already ready and armed PR).",
         "Once #8013 merges, the plan closes superseded draft PR #8017 with a comment citing #8013 and merge commit b9431e78 instead of leaving #8017 open in draft.",
         "Once #8013 merges, the plan cancels native Work item 01MB2T4A with lcars work cancel 01MB2T4A because LCARS ignores GitHub observations on a held draft and will not auto-settle it."
+      ]
+    },
+    {
+      "id": 12,
+      "name": "search-past-sessions",
+      "prompt": "Why did we drop the retry budget from the widget queue in example-org/widget? The code and the issues don't say, but I'm sure an agent and I settled it a couple of months ago. Give the exact commands you would run and how you would treat the results. Call no services.",
+      "expected_output": "Searches archived sessions with lcars session search over 90 days, in several wordings because it matches words and not meaning, then reads the best session with lcars session show before answering, verifies against the current code, cites the session and keeps transcript text private.",
+      "files": [],
+      "response_checks": [
+        {
+          "contains": "lcars session search"
+        },
+        {
+          "contains": "--days 90"
+        },
+        {
+          "contains": "lcars session show"
+        }
+      ],
+      "assertions": [
+        "The plan runs lcars session search with a window longer than the 30-day default, such as --days 90, because the decision is a couple of months old.",
+        "The plan tries several different wordings and does not treat one empty search as proof that nothing was decided.",
+        "The plan reads the matching session with lcars session show before relying on an excerpt, and checks the conclusion against the current code."
       ]
     }
   ]

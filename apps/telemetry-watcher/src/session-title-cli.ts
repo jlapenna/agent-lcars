@@ -10,6 +10,7 @@ import type { MarkResult } from './lib/archive/mark-deleted';
 import {
   executeArchivedSessionsCommand,
   executeSessionListCommand,
+  executeSessionSearchCommand,
 } from './lib/archived-sessions-command';
 import {
   defaultArtifactCommandDeps,
@@ -116,8 +117,12 @@ void (async () => {
     });
     return;
   }
-  if (argv[0] === 'session' && argv[1] === 'list') {
-    process.exitCode = await executeSessionListCommand(argv.slice(2), {
+  if (argv[0] === 'session' && (argv[1] === 'list' || argv[1] === 'search')) {
+    const execute =
+      argv[1] === 'list'
+        ? executeSessionListCommand
+        : executeSessionSearchCommand;
+    process.exitCode = await execute(argv.slice(2), {
       ...defaultWorkCommandDeps(process.env),
       output: process.stdout,
       err: (line) => process.stderr.write(`${line}\n`),

@@ -91,14 +91,17 @@ a passage twice: search keeps one row for each `file`, `revision`, `position` an
 A search returns sessions, best first, each with its best passages.
 
 1. Common words are dropped. Other words match with simple endings (`-s`, `-ed`,
-   `-ing`). Text in double quotes must appear exactly.
+   `-ing`). Text in double quotes must appear as written, apart from case, and
+   in one passage when there are several.
 2. Passages are scored with BM25. Your messages count 1.3, agent replies 1.2,
    errors 1 and other commands and output 0.5.
-3. The same text in several sessions counts less in each.
+3. The same text in several sessions counts less in each. Commands that search
+   or show sessions are left out with everything they printed, because that text
+   belongs to other sessions.
 4. A session scores on its three best passages, halving each time, and then by
    how many of the words it covers.
 
-`tools/transcript-search-eval` scores ranking changes against known answers: the
+`tools/transcript-search-eval.mjs` scores ranking changes against known answers: the
 session that opened a pull request is the right answer to a question about it.
 Run it before and after a change to ranking. Its questions and transcripts are
 private, so only the tool is in this repository.

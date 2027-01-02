@@ -26,7 +26,7 @@ export interface SessionTitleAnnotationCommandResult {
 }
 
 export const SESSION_TITLE_CLI_USAGE =
-  'usage: session title "<text>" | session title --clear | session status "<text>" | session status --clear | watch|watches|unwatch --help | session archive --help | session share on|off|status | session messages on|off|status | session openclaw --help | session list | session show|delete <id> | session exclude|include|coverage | comment --help | artifact --help | work … | investigate --help';
+  'usage: session title "<text>" | session title --clear | session status "<text>" | session status --clear | watch|watches|unwatch --help | session archive --help | session share on|off|status | session messages on|off|status | session openclaw --help | session list | session search <words> | session show|delete <id> | session exclude|include|coverage | comment --help | artifact --help | work … | investigate --help';
 
 function invalidCommand(): SessionTitleAnnotationCommandResult {
   return {

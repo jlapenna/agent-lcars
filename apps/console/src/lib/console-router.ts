@@ -32,6 +32,7 @@ import {
   settingsView,
   shuttlebayView,
   taskView,
+  transcriptSearchView,
 } from './console-views';
 import { oldestFetchedAt } from './dashboard-data';
 import type { DecisionSnoozes } from './decision-snooze-contract';
@@ -373,6 +374,9 @@ const views = {
   agents: admin.views.agents.handler(({ input }) => served(agentsView(input))),
   sessions: admin.views.sessions.handler(({ input }) =>
     served(sessionsView(input)),
+  ),
+  transcriptSearch: admin.views.transcriptSearch.handler(({ input }) =>
+    served(transcriptSearchView(input)),
   ),
   session: admin.views.session.handler(({ input }) =>
     served(sessionView(input.id)),

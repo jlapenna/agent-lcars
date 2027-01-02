@@ -138,6 +138,17 @@ context settings by the acceptance guidance in
 [docs/opencode-context-limit.md](../../../docs/opencode-context-limit.md);
 a compaction count alone does not show whether the run delivered useful work.
 
+Before you call a failure new, an authorized operator searches earlier sessions
+for its exact text. Runs that hit it and recovered count as much as those that
+failed:
+
+```bash
+lcars session search '"<exact error text>"' --host runner --days 90
+```
+
+[Past sessions](../lcars-usage/references/past-sessions.md) covers the filters
+and how far to trust a match.
+
 ## 5. Order of operations
 
 1. Establish the evidence context: workers consume retained operator receipts or request the [bounded handoff](references/evidence-handoff.md); authorized operators use `run-evidence.sh` for exact run and backend state. Inspect worktrees only with the appropriate operator access.
@@ -145,7 +156,8 @@ a compaction count alone does not show whether the run delivered useful work.
    is stuck.
 3. If `dirty>0`: work exists and is at risk. That is the urgent case.
 4. If an OpenCode or Pi rate is near zero: check LiteLLM for capacity errors.
-5. After the run ends, read its transcript (§4).
+5. After the run ends, read its transcript, and search earlier sessions for the
+   same error (§4).
 
 ## Related
 

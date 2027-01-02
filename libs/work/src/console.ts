@@ -390,6 +390,28 @@ export const consoleContract = {
         }),
       )
       .output(viewSchema),
+    transcriptSearch: view(
+      'TranscriptSearch',
+      '/views/transcript-search',
+      'Search the text of archived sessions',
+    )
+      .input(
+        z.strictObject({
+          /** Words, and exact phrases in double quotes. */
+          q: z.string().trim().min(1).max(500),
+          days: z.coerce.number().int().min(1).max(90).default(30),
+          repo: repositorySchema.optional(),
+          agent: archiveFilters.agent,
+          /** A host's name, or `runner`. */
+          host: z.string().min(1).max(253).optional(),
+          kind: z
+            .enum(['user', 'assistant', 'call', 'output', 'error', 'injected'])
+            .optional(),
+          tool: z.string().min(1).max(200).optional(),
+          limit: z.coerce.number().int().min(1).max(50).default(10),
+        }),
+      )
+      .output(viewSchema),
     session: view(
       'Session',
       '/views/sessions/{id}',

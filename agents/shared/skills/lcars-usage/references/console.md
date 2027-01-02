@@ -41,11 +41,4 @@ If the task needs a signed-in browser, use the
 [saved-session workflow](https://github.com/jlapenna/agent-lcars/blob/main/.agents/skills/verifying-console-session/SKILL.md)
 and keep the session state private.
 
-## Session transcripts
-
-- `lcars session list` finds sessions by host, agent, repository or age, and says
-  whether each transcript is available, expired or deleted.
-- `lcars session show <id>` prints an archived transcript. `--output <directory>`
-  saves all of the session's files. Treat them as private.
-- `lcars session delete <id>` deletes them for good. Run it only when the user
-  asks for that session's deletion.
+To search or read session transcripts, see [past sessions](past-sessions.md).
