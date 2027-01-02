@@ -57,64 +57,44 @@ These override any default behavior:
   [agent-protocol §9](../../../agents/shared/skills/agent-protocol/reference/agent-protocol.md#9-headless-synchronous-rule)
   describes.
 
-  After merging and safely removing the feature worktree, sync the primary
-  checkout to the latest remote base with `repo-sync-primary <primary>`, as
-  the shared
+  After merging, clean up and then sync the primary checkout with
+  `repo-sync-primary <primary>`, as the shared
   [worktree-hygiene sync procedure](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md#syncing-the-primary-checkout-after-a-merge)
-  describes. Always fast-forward it. The primary is never an editing surface,
-  so neither other sessions using it as their cwd nor uncommitted edits found
-  there block the sync. That procedure owns the rest: the release check
-  before syncing, what the command's `kept`, `saved` and `moved` lines mean
-  and that each is reported, and what to do when the command is missing or
-  reports `SKIPPED`. Do not do its work by hand with `git stash`,
-  `git reset` or `git pull`. The files in a primary are not proof of what
-  `main` holds; for source you will rely on, read the commit
+  describes; that procedure owns the release check and what each output line
+  means. Other sessions and uncommitted edits there do not block the sync.
+  Never do its work by hand with `git stash`, `git reset` or `git pull`. The
+  files in a primary are not proof of what `main` holds; read the commit
   (`git show origin/main:<path>`) or work in a fresh worktree.
 
   **Clean up your own task checkout before reporting completion**, including
-  when the task ends unmerged. Record its absolute path, owning primary and
-  branch; stop your own watchers and servers; then follow the shared
-  [worktree-hygiene workflow](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md)
-  through the [PR cleanup procedure](references/pr.md). Set an outside working
-  directory on every cleanup exec call: an earlier shell's `cd` does not persist.
-  Your own cwd is a condition to fix, not a reason to retain a completed
-  checkout. Verify both its directory and Git registration are gone. Preserve
-  foreign owners and every real refusal; use the shared authorized recovery
-  procedure for unmerged work rather than calling it landed or discarding it.
+  when the task ends unmerged, through the
+  [PR cleanup procedure](references/pr.md#clean-up-the-checkout). Your own cwd
+  is a condition to fix, not a reason to keep the checkout. Preserve foreign
+  owners and every real refusal.
 
 - **Push early — the heavy gate runs on CI, not your workstation.** The
   pre-push hook runs the fast layer (`format:check`, affected
-  `lint`/`typecheck`) locally; it deliberately does **not** run the
-  whole-tree `test` or `build` targets — those are the expensive,
-  whole-tree-scanning steps, and `.github/workflows/ci.yml`'s `Verify` job
-  (a required check gating every merge) already re-runs the full
-  `test typecheck build test-race --all` gate on the configured CI runner
-  fleet (GitHub-hosted for fork PRs). Running that same gate again locally
-  first just serializes your own workstation in front of a check that's
-  going to happen anyway — push once the fast layer passes and let CI do
-  the rest. **No push builds locally**, including an `apps/console` one: CI's
-  Console job builds the production `@agent-lcars/console:bundle` and runs
-  `tools/console-standalone-smoke.sh` on it (isolated boot, traced-externals
-  load, webhook HTTP 401 probe). Run those two commands yourself only to
-  reproduce a failure or to check a risky server/client boundary change
-  early. See [references/verify.md](references/verify.md#ci-delegation) for
-  the full reasoning. **Local E2E is optional, never a delivery prerequisite.** CI's
-  required E2E check selects affected console and harness changes. Run the
-  slow local suite
-  (`tools/e2e-local.sh`'s hermetic build + Firebase emulator startup) only
-  when it helps reproduce or debug a specific failure; it is supplemental
-  evidence, not a reason to delay a ready push.
+  `lint`/`typecheck`). Push once it passes; CI's required `Verify` job runs the
+  full test, typecheck and build gate. **No push builds locally**, including an
+  `apps/console` one: CI's Console job builds `@agent-lcars/console:bundle` and
+  runs `tools/console-standalone-smoke.sh` on it. **Local E2E
+  (`tools/e2e-local.sh`) is optional**; CI runs the required E2E check. Run any
+  of these yourself only to reproduce a failure or check a risky server/client
+  boundary change. See
+  [references/verify.md](references/verify.md#ci-delegation).
 
-- **New features go into the spec first.** A feature addition or contract
-  change updates its owning canonical spec (indexed in
-  [`docs/README.md`](../../../docs/README.md); for the Console,
+- **New features go into the spec first.** Before implementing a feature or
+  contract change, update its owning canonical document, in an earlier commit of
+  the same PR or an earlier PR. Find the owner in
+  [`docs/README.md`](../../../docs/README.md); for the Console it is
   [`docs/console-information-architecture.md`](../../../docs/console-information-architecture.md)
-  and the [design prototype](../../../design/README.md)) before any
-  implementation, in an earlier commit of the same PR or an earlier PR, and
-  the spec matches the final code. A pull request that adds a feature or
-  changes a contract without its spec is incomplete: a reviewer blocks it.
-  Pure bug fixes, refactors and dependency updates that change no documented
-  contract are exempt. The workflow is under "Workflows" below.
+  and the [design prototype](../../../design/README.md), and for ownership or
+  boundary changes the component `README.md` or
+  [`ARCHITECTURE.md`](../../../ARCHITECTURE.md). Add and index a new document
+  only for a new domain. State the contract (routes, schemas, flags, metrics,
+  credentials or invariants) and make the spec match the final code: a reviewer
+  blocks a PR without it. Pure bug fixes, refactors and dependency updates that
+  change no documented contract are exempt.
 
 - **Never commit credentials.** Runtime secrets belong in GCP Secret
   Manager and the host writer credential belongs in the encrypted homelab
@@ -148,43 +128,16 @@ These override any default behavior:
   interactive handoff and explicit-dispatch boundary; the canonical worker
   protocol owns dispatched claims and cadence. A stale assignee or comment is
   not evidence of a live owner or a free issue.
-  - **Filing an issue yourself** requires session attribution. An
-    interactive session runs `gh` under the maintainer's login, so an issue
-    it invents is authored by `jlapenna` with no label, no marker, and no
-    comment distinguishing it from one he wrote by hand -- unlike a headless
-    run (authored by `agent-lcars[bot]`) or a Quick Task's tracking issue
-    (a `Tracks Agent LCARS work item [work:<id>]` footer; see
-    [docs/quick-task-identity.md](../../../docs/quick-task-identity.md)).
-    Name the session and its resume command in the body when the CLI supports
-    one. Skipping it is how a maintainer finds work
-    he never asked for under his own name: reconstructing who filed
-    `supersprinklesracing/sprinkles#5267` took `/proc` ancestry, two agent
-    rollout transcripts, and the timeline API to recover one line the body
-    should have carried.
+  - **Filing an issue yourself** requires session attribution, because `gh`
+    files it under the maintainer's login. Name the session and its resume
+    command, when the CLI supports one, in the body.
   - **Re-check a claimed issue before you finish, not only before you start.**
-    A claim records your intent; it does not stop anyone else. #1686 lost a
-    seven-task implementation that way: the issue was closed by someone else's
-    PR hours before, and the collision only surfaced when a rebase hit a
-    content conflict at the very end. The dispatched guardrail hook flags routing an
-    already-closed issue, but it only sees `gh` commands -- a long
-    implementation that does not touch `gh` for hours is invisible to it. So
-    on any run of that length, re-read the issue before opening the PR:
-    `gh issue view <N> --json state,stateReason` plus
+    A claim does not stop anyone else. Before opening the PR, run
+    `gh issue view <N> --json state,stateReason` and
     `gh pr list --state all --search "<N>"`. If it closed under you, do not
-    rebase through the conflict -- diff against whatever merged and ship only
+    rebase through the conflict: diff against whatever merged and ship only
     what survives.
   - Agents only ever **add** assignees; removing one is a human act.
-
-- **Interactive session tmux title**: on a workstation, the moment a
-  session's first action identifies which issue it's working (e.g.
-  running `gh issue view`, or resuming one), pin the tmux window title so
-  concurrently-running sessions are distinguishable at a glance:
-  `tmux set-window-option -t "$TMUX_PANE" @user_title "<title>"`. Format:
-  `1234 Description` — always show the root issue number, bare, no `#`.
-  Update again if the active issue changes mid-session. Not applicable to
-  CI-dispatched runs (no tmux pane). This is non-blocking observability
-  guidance, not an authorization boundary: the issue-workflow hook must never
-  halt work because a title is missing, stale, mismatched, or unreadable.
 
 - **LCARS console visibility**: when the user asks for console session title
   or status updates, use
@@ -193,19 +146,6 @@ These override any default behavior:
   the dispatch protocol.
 
 ## Workflows
-
-**Update the owning canonical spec first on every feature addition.** Before
-writing implementation code for a new feature or contract change, find the
-owning canonical document in [`docs/README.md`](../../../docs/README.md) (or
-the component `README.md` / [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) when
-system boundaries or ownership change) and update it first — or add and index a
-new canonical document when introducing a new domain. Specify the contract
-(routes, schemas, flags, metrics, credentials, or invariants) up front, implement
-against it, and re-verify before pushing so the spec and code stay reconciled in
-the same PR (or land a dedicated spec PR first for large cross-cutting changes).
-Pure bug fixes, refactors, and dependency updates that do not change documented
-contracts skip unnecessary prose edits, though any drift spotted along the way
-should be fixed in the owning doc.
 
 **Prove functionality with useful work.** During development, prefer real
 issues or work items over fabricated work units for end-to-end proof. Follow
@@ -220,6 +160,7 @@ Read the reference before starting the corresponding task:
 | [pr.md](references/pr.md)                                           | Creating or updating a Pull Request.                                                                 |
 | [verify.md](references/verify.md)                                   | Definition of Done — run before declaring any change complete.                                       |
 | [stacked-prs.md](references/stacked-prs.md)                         | Multiple auto-merge-armed PRs racing a moving `main`, or a reviewed stacked chain ready to collapse. |
+| [frozen-console-tests.md](references/frozen-console-tests.md)       | Re-running Console tests as evidence at an exact reviewed commit.                                    |
 | [control-plane.md](references/control-plane.md)                     | Changing or explaining dispatch, reconciliation, telemetry or auto-merge: the summary.               |
 | [control-plane-reference.md](references/control-plane-reference.md) | The same machinery in detail: webhooks, modes, leases, outbox, telemetry, session resume.            |
 

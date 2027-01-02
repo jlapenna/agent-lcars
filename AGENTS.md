@@ -7,8 +7,10 @@ skill that owns the workflow; do not turn this file into a parallel manual.
 ## Start every task here
 
 1. Read [`agent-lcars-dev`](.agents/skills/agent-lcars-dev/SKILL.md)
-   completely. It owns mandatory worktree, git, verification, pull-request,
-   deployment, infrastructure, and production-data guardrails.
+   completely, unless it is already in your context: `CLAUDE.md` imports it, so
+   Claude Code sessions start with it. It owns mandatory worktree, git,
+   verification, pull-request, deployment, infrastructure, and production-data
+   guardrails.
 2. Confirm the primary checkout is current using that skill's freshness and
    worktree procedure before diagnosing source.
 3. Determine execution mode. Interactive maintainer work follows the direct
@@ -19,11 +21,7 @@ skill that owns the workflow; do not turn this file into a parallel manual.
 5. Inspect the owning code, configuration, tests, and neighboring precedent
    before adding another representation.
 6. **For any feature addition or contract change, update the owning canonical
-   spec first** (indexed in [`docs/README.md`](docs/README.md), or the component
-   `README.md` / [`ARCHITECTURE.md`](ARCHITECTURE.md) when ownership or
-   boundaries change) before writing implementation code. Keep the spec and
-   implementation reconciled in the same pull request (or land the spec PR first
-   for larger cross-cutting designs).
+   spec first**, as `agent-lcars-dev`'s spec-first guardrail describes.
 7. Verify at the boundary the request cares about. Internal consistency, a
    browser journey, a published action, a runner image, and a live deployment
    require different evidence.
@@ -127,9 +125,6 @@ policy; reconcile them against live code and canonical contracts.
 
 - Put invariants in the earliest owner that can enforce them: type/API/state
   machine, then executable test/lint/policy, then concise context or runbook.
-- Update the owning canonical spec before implementing a new feature or
-  contract change so behavioral expectations are agreed up front and never trail
-  shipped code.
 - Keep current contracts separate from chronology. Issues, PRs, and dated
   evidence preserve the event; canonical docs and executable owners preserve
   the lesson.

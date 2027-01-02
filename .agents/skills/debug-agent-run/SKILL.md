@@ -17,7 +17,7 @@ a minute without GitHub:
 
 | Question                           | Where the answer is                                                  |
 | ---------------------------------- | -------------------------------------------------------------------- |
-| Has it actually produced anything? | The runner's working tree — §2                                       |
+| Has it actually produced anything? | The runner's working tree, by operator opt-in — §2                   |
 | Is it working, throttled, or hung? | Console session activity; LiteLLM rate for OpenCode and Pi only — §3 |
 
 An agent can look identical from GitHub whether it is thinking hard, starved
@@ -78,7 +78,9 @@ API inventory returns nonzero and explicit incomplete evidence.
 
 ## 2. Ground truth: has it committed anything?
 
-For running pods with operator worktree inspection enabled, the same helper inspects the current
+The default helper command does not read worktrees. Without the operator opt-in
+in §1, the evidence is the branches pushed to GitHub and the Console transcript;
+neither shows uncommitted work. With it, the helper inspects the current
 `/tmp/agent-lcars-direct/checkout` and every linked worktree. It also recognizes
 the hosted checkout path if found inside a selected direct runner. Each
 worktree reports commits ahead of `origin/main` and changed-file count:
@@ -105,12 +107,15 @@ call their model through LiteLLM, whose logs in Loki give the model-call rate.
 Claude, Codex and Antigravity runs do not, so a quiet LiteLLM says nothing
 about them.
 
+Loki publishes no host port. An authorized operator queries it from inside the
+`grafana` container on the bastion; a worker asks `lcars investigate`:
+
 ```bash
-curl -sG "http://localhost:3100/loki/api/v1/query_range" \
+ssh homelab@homelab.lan.jlapenna.net docker exec -i grafana sh -s <<'EOF'
+curl -sG http://loki:3100/loki/api/v1/query_range \
   --data-urlencode 'query=sum(count_over_time({container="litellm"} |= "chat/completions" [5m]))' \
-  --data-urlencode "start=$(date -u -d '35 min ago' +%s)000000000" \
-  --data-urlencode "end=$(date -u +%s)000000000" \
-  --data-urlencode "step=300"
+  --data-urlencode since=35m --data-urlencode step=300
+EOF
 ```
 
 A bucket near zero while an OpenCode or Pi run is live means throttling or a
@@ -152,6 +157,7 @@ and how far to trust a match.
 ## 5. Order of operations
 
 1. Establish the evidence context: workers consume retained operator receipts or request the [bounded handoff](references/evidence-handoff.md); authorized operators use `run-evidence.sh` for exact run and backend state. Inspect worktrees only with the appropriate operator access.
+   If you have no such access, use pushed branches and the Console transcript, and skip steps 2 and 3.
 2. If `commits=0, dirty=0`: nothing is written yet. Check §3 before assuming it
    is stuck.
 3. If `dirty>0`: work exists and is at risk. That is the urgent case.

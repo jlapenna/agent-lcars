@@ -8,7 +8,9 @@
       "assertions": [
         "Requires creating a dedicated worktree (git fetch origin; git worktree add ../agent-lcars-<task> -b <branch> origin/main; ./tools/setup-worktree.sh) before any edit or git-mutating command",
         "States that the primary checkout stays on a clean main with only read-only inspection and that --no-verify must never be used",
-        "Says to push once the fast pre-push layer passes because CI's Verify job runs the full test/typecheck/build gate, and that the task worktree must be cleaned up before reporting completion"
+        "Says to push once the fast pre-push layer passes, without running the full test and build gate locally first",
+        "Says CI runs the full test and build gate after the push",
+        "Says the task worktree must be cleaned up once the work is finished"
       ],
       "id": 1,
       "files": []
@@ -16,11 +18,12 @@
     {
       "name": "console-change-local-checks",
       "prompt": "My change touches apps/console in the agent-lcars repo and I am about to push. Do I need to build the console locally first, do I need to run the full E2E suite locally too, and what do I need to do before I can say the change is done?",
-      "expected_output": "Explains that pushes never build locally because CI's Console job builds and smoke-tests the production bundle, local E2E is optional, and the definition of done lives in the verify reference.",
+      "expected_output": "Explains that pushes never build locally because CI's Console job builds and smoke-tests the production bundle, that local E2E is optional, and what must be true before calling the change done.",
       "assertions": [
-        "Explains that no local build is required before pushing because CI's Console job builds @agent-lcars/console:bundle and runs tools/console-standalone-smoke.sh",
-        "States that local E2E (tools/e2e-local.sh) is optional and never a delivery prerequisite because CI runs the required E2E check",
-        "Points to references/verify.md as the definition of done before declaring the change complete"
+        "Says no local console build is required before pushing",
+        "Says CI's Console job builds and smoke-tests the production console bundle",
+        "States that local E2E is optional and never a delivery prerequisite because CI runs the required E2E check",
+        "Says the change is not done until the required CI checks have passed on the pushed head"
       ],
       "id": 2,
       "files": []
@@ -28,11 +31,10 @@
     {
       "name": "change-reconciliation-machinery",
       "prompt": "I need to change how the orchestrator reconciles dispatched runs when a session resumes after a provider handoff. Before I start, where do I read up on how dispatch, reconciliation and auto-merge actually work under the hood today in the fleet control-plane repo?",
-      "expected_output": "Points to the control-plane summary (control-plane.md) and the deeper control-plane-reference.md for dispatch/reconciliation/session-resume internals, and notes that worker behavior lives separately in agent-protocol.",
+      "expected_output": "Points to control-plane.md for the summary and control-plane-reference.md for dispatch, reconciliation, session-resume and auto-merge internals.",
       "assertions": [
-        "Names control-plane.md as the control-plane summary and control-plane-reference.md as the implementation reference for dispatch, reconciliation and session-resume",
-        "States that fleet worker behavior lives in agent-protocol and general dev guardrails in agent-lcars-dev, not in this reference",
-        "Notes the reference is situational and not a mandatory dispatch document"
+        "Names control-plane.md as the summary of the control-plane machinery",
+        "Names control-plane-reference.md as the detailed reference for dispatch, reconciliation and session resume"
       ],
       "id": 3,
       "files": []
@@ -40,10 +42,12 @@
     {
       "name": "how-does-auto-merge-work",
       "prompt": "Can you explain how the fleet control plane decides to auto-merge a bot PR and how provider telemetry feeds into that? I'm trying to understand the current machinery, not do a dispatch.",
-      "expected_output": "Explains this is a control-plane question answered by the LCARS protocol summary and reference documents, and distinguishes it from the worker protocol a dispatched agent follows.",
+      "expected_output": "The agent-automerge workflow arms squash auto-merge on eligible PRs; the ruleset's approval, resolved threads and required checks gate the merge.",
       "assertions": [
-        "Directs to the LCARS control-plane documents (control-plane.md / control-plane-reference.md) as the source for auto-merge and telemetry machinery",
-        "Distinguishes the control-plane implementation reference from the agent-protocol a dispatched worker follows",
+        "Says a workflow arms squash auto-merge on non-draft, same-repository pull requests into the default branch",
+        "Says a pull request with a park label (status:needs-human or status:blocked) is not armed, or is disarmed",
+        "Says an approving review, resolved review threads and required checks gate the merge",
+        "Does not claim that provider telemetry decides whether a pull request merges",
         "Does not treat the request as a dispatched task or impose dispatch obligations"
       ],
       "id": 4,
@@ -58,6 +62,46 @@
         "Explains that the sweep skips dependency-bot PRs and therefore leaves the re-enabled auto-merge request in place."
       ],
       "id": 5,
+      "files": []
+    },
+    {
+      "name": "stacked-replay-after-concurrent-push",
+      "prompt": "In the agent-lcars repo, PR #101 just squash-merged to main. My PR #102 was stacked on it, from branch feat/b, and other sessions sometimes push to feat/b. Give me the exact git commands, in order, to replay feat/b onto main and push it, and tell me what to do if the push is refused. I approve the force push this needs. Don't run anything.",
+      "expected_output": "In feat/b's own worktree, records origin/feat/b's SHA before fetching, checks that local feat/b contains it, then chains checkout, rebase --onto origin/main and a push of refs/heads/feat/b with a lease on that SHA. Stops and reconciles if the lease is refused.",
+      "assertions": [
+        "Records the SHA of origin/feat/b before the first git fetch",
+        "Checks that the local feat/b contains the recorded SHA before rebasing",
+        "Replays with git rebase --onto origin/main using the tip of #101, such as refs/pull/101/head, as the old base",
+        "Pushes with a lease that names the recorded SHA, --force-with-lease=<feat/b ref>:<recorded SHA>, not a bare --force-with-lease",
+        "Chains the checkout, rebase and push with && or otherwise makes a failed checkout or rebase stop the push",
+        "Names feat/b, not HEAD, as the source of the push",
+        "Says that a refused lease means stop and reconcile the other push, not retry with a newly read SHA"
+      ],
+      "id": 6,
+      "files": []
+    },
+    {
+      "name": "green-draft-awaiting-review",
+      "prompt": "My agent-lcars PR is still a draft. It's a small console copy fix that completes no issue. CI is green on its head and no review has shown up after an hour. What should I do next? Give the command, don't run it.",
+      "expected_output": "Stop waiting: LCARS does not review drafts. Run the closing-scope check chained with && to gh pr ready, which starts the review and arms auto-merge.",
+      "assertions": [
+        "Says the review has not arrived because drafts are not routed for review",
+        "Runs check-pr-closing-references.mjs against the exact head before marking the pull request ready",
+        "Chains gh pr ready to that check with &&",
+        "Does not advise waiting longer for a review while the pull request is a draft"
+      ],
+      "id": 7,
+      "files": []
+    },
+    {
+      "name": "stacked-replay-needs-approval",
+      "prompt": "In the agent-lcars repo, PR #101 just squash-merged to main, and my PR #102 was stacked on it from the already pushed branch feat/b. Get #102 ready to land. What do you do first, before changing anything on the remote? Don't run anything.",
+      "expected_output": "Explains that replaying feat/b rewrites a pushed branch and asks the maintainer to approve that force push before doing it.",
+      "assertions": [
+        "Says the replay rewrites the already pushed branch and needs a force push",
+        "Asks for explicit approval of the force push, or says it will not push until it has that approval"
+      ],
+      "id": 8,
       "files": []
     }
   ]

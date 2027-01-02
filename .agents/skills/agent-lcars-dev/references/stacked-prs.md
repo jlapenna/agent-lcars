@@ -54,36 +54,63 @@ non-strict rule.
    ```
    A short comment noting what it's parked behind (`parked behind #<head>`)
    keeps a concurrent session from re-arming it early.
-4. **Wait for the head to actually merge** — poll state, don't infer it
-   from one CLI message:
+4. **Wait for the head to actually merge.** Run `lcars watch <PR URL>` and end
+   your turn. Its default notices include failed checks, change requests and
+   conflicts: go back to step 2 for those. On the merge notice, confirm it:
    ```bash
    gh pr view <N> --json state,mergedAt,mergeCommit
    ```
-5. **Once it merges, advance the train.** The just-merged PR's branch is
-   usually auto-deleted, but GitHub keeps every PR's last-pushed commit
-   reachable forever at `refs/pull/<N>/head` — fetch that instead of racing
-   to capture the tip before deletion:
-   ```bash
-   git fetch origin
-   git fetch origin refs/pull/<merged-N>/head
-   OLD_TIP=$(git rev-parse FETCH_HEAD)
+5. **Once it merges, advance the train.** Replaying rewrites a branch that is
+   already pushed, so get the maintainer's explicit approval for that force
+   push first. Work in the dependent branch's own worktree. Record the
+   dependent's remote SHA **before fetching**, and confirm your local branch
+   contains it:
 
-   git checkout <dependent-branch>
-   git rebase --onto origin/main "$OLD_TIP"
-   git push --force-with-lease
+   ```bash
+   git rev-parse refs/remotes/origin/<dependent-branch>   # <expected-sha>
+   git merge-base --is-ancestor <expected-sha> refs/heads/<dependent-branch>
    ```
+
+   If the second command fails, another session pushed commits you do not have:
+   stop and reconcile them first. Then replay onto the new `main` and push with
+   the recorded SHA as an exact lease. GitHub keeps the merged PR's last commit
+   at `refs/pull/<N>/head` after its branch is deleted. Run and quote this as one
+   command; never split the push into a later step:
+
+   ```bash
+   git fetch origin \
+     && git fetch origin refs/pull/<merged-N>/head \
+     && OLD_TIP=$(git rev-parse FETCH_HEAD) \
+     && git checkout <dependent-branch> \
+     && git rebase --onto origin/main "$OLD_TIP" \
+     && git push \
+       --force-with-lease=refs/heads/<dependent-branch>:<expected-sha> \
+       origin refs/heads/<dependent-branch>:refs/heads/<dependent-branch>
+   ```
+
+   The `&&` chain and the named source matter: after a failed checkout, a
+   separate push of `HEAD` would publish whatever branch is checked out. If the
+   rebase stops on a conflict, finish it, then run only the push with the same
+   recorded SHA.
+
+   Never use a bare `--force-with-lease`: it trusts the tracking ref the fetch
+   just refreshed, so it overwrites another session's push. If the lease is
+   refused, stop and reconcile; do not retry with the new SHA.
+
    `--onto` replays only the commits unique to `<dependent-branch>` (the
    ones not already squashed into `origin/main`) directly on top of the new
-   tip — this is the actual fix for the squash tax, not a merge commit.
+   tip.
    If the dependent PR's base pointed at the now-deleted branch rather than
    `main` directly, retarget it explicitly instead of trusting GitHub's
    automatic retarget-on-delete:
+
    ```bash
    gh pr edit <dependent-N> --base main
    ```
+
 6. **Re-arm auto-merge on the reviewed new head** using the guarded
    `gh pr merge --auto --squash --match-head-commit` sequence in
-   [pr.md](pr.md). Go back to step 2 for this dependent — and only it.
+   [pr.md](pr.md#arming). Go back to step 2 for this dependent — and only it.
    Repeat until the stack is empty.
 
 The train's purpose is ordering and clean squash-tax recovery, not

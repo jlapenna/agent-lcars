@@ -55,8 +55,8 @@ background watcher or a promise in a comment is lost when the session closes.
 2. **Make sure a worker can do it.** It cannot see your session, your files or
    your scripts. It has no SSH, and it can read only its own repository and
    public ones, so split a check that needs two private repositories. It gets
-   host facts and metrics through `lcars investigate`, one round of about ten
-   minutes, so record past figures in the issue instead of querying them again.
+   host facts and metrics through `lcars investigate`, where each question can
+   take up to 20 minutes, so record past figures in the issue instead of querying them again.
 3. **Create one job** with a fixed start time:
 
    ```bash

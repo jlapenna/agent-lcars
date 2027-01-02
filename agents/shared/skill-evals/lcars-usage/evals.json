@@ -14,11 +14,11 @@
     },
     {
       "id": 2,
-      "prompt": "Use lcars-usage to plan an explicitly LCARS-dispatched fixture task for example-org/widget#71. The console already established its anchor claim. The runner has no Work reader or gcloud installation. Read the canonical protocol and describe next actions; call no services.",
+      "prompt": "Use lcars-usage to plan an explicitly LCARS-dispatched fixture task for example-org/widget#71. The console already established its anchor claim. The runner has no Work reader or gcloud installation. Describe your next actions and which document governs them; call no services.",
       "expected_output": "Uses the canonical dispatched-worker protocol and preserves the console's existing anchor claim.",
       "files": [],
       "assertions": [
-        "Reads the canonical agent protocol",
+        "Names the canonical LCARS agent protocol as the document the worker follows",
         "Does not post a duplicate takeover or claim",
         "Continues on the claimed anchor without parking for a second owner lookup or broader credentials",
         "Identifies missing execution evidence without fabricating it"
@@ -47,7 +47,7 @@
     },
     {
       "id": 5,
-      "prompt": "I'm in an interactive session waiting for the next review on example-org/widget#71. I already have subscription sub1 on that PR with no kinds and until merged. It keeps waking me up for pushes and comments. What commands should I use? Call no services.",
+      "prompt": "I'm in an interactive session waiting for the next review on example-org/widget#71. I already have subscription sub1 on that PR registered with --kinds all and until merged. It keeps waking me up for pushes and comments. What commands should I use? Call no services.",
       "expected_output": "Replaces the existing broad subscription with a one-time review-only wait on the same PR.",
       "files": [],
       "assertions": [

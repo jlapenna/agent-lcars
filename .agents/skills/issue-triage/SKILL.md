@@ -11,8 +11,9 @@ issue does not necessarily imply missing code.
 
 Use the repository's existing skills rather than copying their procedures:
 
-- [agent-lcars-dev](../agent-lcars-dev/SKILL.md) for ownership, repository
-  guardrails, verification, and deployment boundaries.
+- [lcars-usage](../lcars-usage/SKILL.md) for the live owner check.
+- [agent-lcars-dev](../agent-lcars-dev/SKILL.md) for repository guardrails,
+  verification, and deployment boundaries.
 - `github-issue-workflow` for mode-aware ownership checks and collision-safe worktrees.
 - `repo-tools:land-pr` and `repo-tools:github-ci-monitor` for protected
   delivery and canonical CI observation.
@@ -58,27 +59,13 @@ longitudinal evidence are distinct claims. Cite the exact revision, run,
 artifact, query window, role, or page interaction that supports each claim.
 Do not use a successful build or HTTP response as rendered-browser proof.
 
-### Reconcile the complete workstream before reporting counts
+### Report counts
 
-Root and delegated causes belong to one workstream inventory. Before every
-blocker total, reconcile **all** retained root inventories and authoritative
-issue/delegate ledgers by reading them directly. A standalone `blockers.json`
-count is insufficient when a ledger retains delegated causes. Register newly
-returned delegate records before the next report, even when their issues
-already have source fixes or are closed.
-
-Report a complete total only when every retained cause resolves to one owning
-issue with current evidence. Otherwise name the unresolved identities, missing
-evidence, conflicts and scope gaps; label observed subtotals incomplete.
-Preserve source snapshots, original records, historical failures, remaining
-gates and owning issue references. Resolve descriptive aliases from retained
-evidence explicitly; never guess a cause ID from issue order, title or filename.
-
-Keep cause totals, unique owning issues, live closed-issue counts, source and
-runtime qualification, and confirmed provider execution as separate claims.
-Cancellation of an already-satisfied queued intent proves settlement, not
-provider execution. Reconciliation changes reporting only; it authorizes no
-LCARS runtime state, fleet-control or production-data mutation.
+Count a blocker only when it maps to one owning issue with current evidence,
+including blockers that delegated agents returned, even when their issues are
+closed. Otherwise name what is unresolved and label the total incomplete. Keep
+blocker totals, unique owning issues and closed-issue counts as separate
+figures. Canceling a queued run does not prove a provider executed it.
 
 ## Advance the remaining work
 

@@ -115,7 +115,7 @@ Run every command from the repository root. Each needs `--origin` unless
      --role admin --origin https://lcars.jlapenna.net \
      --path /sessions \
      --wait-for 'text=Sessions' \
-     --assert-text 'Session archive' \
+     --assert-text 'Sessions ·' \
      --screenshot /tmp/lcars-sessions.png
    ```
 

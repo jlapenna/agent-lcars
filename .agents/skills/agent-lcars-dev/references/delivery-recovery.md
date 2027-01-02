@@ -65,9 +65,10 @@ delivery tools remain owned by `@jlapenna/repo-tools`; do not copy them here.
 4. Before an eligible retry, confirm exclusive worktree ownership and unchanged
    reviewed HEAD. Repeat the same normal push once with ordinary hooks. Do
    not introduce force pushing, bypass hooks or change global Git/network
-   configuration. An already-authorized stacked replay retains its captured
-   exact remote lease from [stacked-prs.md](stacked-prs.md); never replace it
-   with a fresh lease that could overwrite another writer. Read back the
+   configuration. An already-authorized stacked replay repeats the
+   exact-SHA lease it captured before fetching in
+   [stacked-prs.md](stacked-prs.md#priority-merge-train); never recapture it or
+   use a bare lease, which could overwrite another writer. Read back the
    branch/PR afterward. A second failure returns to recorded diagnosis, not
    a retry loop.
 
@@ -86,26 +87,29 @@ was lost. A changed head, draft, closed PR, unaddressed finding or known failed
 check needs its owning correction. Pending checks remain pending; arming
 does not bypass them.
 
-Separate a deterministic state refusal from transport and quota failure before
-any retry. A request that got a complete response and refuses with the same
-message on every re-read is validation, not a lost packet: `UNPROCESSABLE` with
-`Pull request ... is in clean status` is that case. It is not eligible for the
-one queue-only recovery below, and the rate-limit/head-mismatch categories in
-its receipt do not describe it; record it as a state refusal. On PR #2551's
-reviewed head, the queue-only arming that had previously succeeded refused that
-way after the operator withdrew the armed request to diagnose an
-infrastructure-only failed check, while the PR readback stayed OPEN/ready with
-`autoMergeRequest` null and every required current-head check green
-([#2558](https://github.com/jlapenna/agent-lcars/issues/2558)). Keep the causes
-distinct — the runner preemption, and the withdrawn-queue/clean-status refusal
-that followed the disarm, are two failures, and neither is quota or transport.
-Preserving the existing exact-head queue avoids the second one entirely.
+### Keep the queue when only infrastructure failed
 
-For that unchanged-head case, reconcile actual head, queue state, review state,
-closing scope and current checks, then use the guarded CLI sequence in
-[pr.md](pr.md). `gh pr merge --auto` can merge an already-eligible head normally;
-it does not imply `--admin`. Do not manufacture a new revision just to satisfy
-the queue-only API. Repeating the same refused mutation is not recovery.
+When an armed PR fails only because the runner behind a required check was
+preempted, canceled or never evaluated, and its source, closing scope, review
+state and intended delivery are unchanged, leave its `autoMergeRequest` in
+place and retry that check at the same revision. GitHub merges the queued
+squash when the head goes green. Withdrawing the queue strands a green PR: GitHub
+refuses to queue it again. Disarm only when one of those four things changes.
+
+### Separate a state refusal from a lost request
+
+A complete response that refuses with the same message on every re-read is
+validation, not transport or quota: `UNPROCESSABLE` with `Pull request ... is in
+clean status` means the PR could merge now, so GitHub will not queue it
+([#2558](https://github.com/jlapenna/agent-lcars/issues/2558)). Repeating the
+mutation is not recovery, and the one retry below does not apply. Record it as a
+state refusal. Re-read the head, closing scope, reviews and the contexts the
+ruleset requires. Only when every required context is successful on that head
+(`UNSTABLE` or a green `gh pr checks` does not show that), use the guarded CLI
+sequence in [pr.md](pr.md#arming), which merges an eligible head normally. Do not
+make a new revision just to satisfy the queue-only API.
+
+### Check quota, then retry once
 
 Query the same login's visible quota independently:
 
@@ -181,7 +185,7 @@ retained raw diagnostic file.
 After success or failure, re-read the exact PR/head and auto-merge state.
 Require the same ready head and non-null SQUASH request; otherwise retain the
 blocker without blind retries. If it merged during recovery, audit the exact
-merge/rules suite as [pr.md](pr.md) requires. Direct/admin merge, policy edits,
+merge/rules suite as [pr.md](pr.md#after-the-merge) requires. Direct/admin merge, policy edits,
 deployment and CI reruns are not fallbacks for transport errors, and a
 deterministic state refusal grants no more authority than a timeout does.
 

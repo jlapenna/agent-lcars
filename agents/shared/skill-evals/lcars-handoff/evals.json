@@ -1,0 +1,64 @@
+{
+  "skill_name": "lcars-handoff",
+  "evals": [
+    {
+      "id": 1,
+      "name": "handoff-branch-with-remaining-work",
+      "prompt": "Use $lcars-handoff. I'm on branch fix/parser in my checkout of example-org/widget, two commits ahead of main, clean tree, origin is that GitHub repo. No issue or PR covers this work. The remaining work is the null-input tests. Assume the issue you file becomes #88 and I want codex. List the steps in order with the exact commands. Plan only, run nothing.",
+      "assertions": [
+        "Checks for an existing pull request or issue carrying the same work before publishing anything",
+        "Checks that example-org/widget is eligible with lcars work issues --tracker github --repo example-org/widget before pushing or filing",
+        "Pushes the branch before filing the issue",
+        "Verifies the pushed commit with git ls-remote",
+        "The issue body tells the worker the branch and the commit SHA to continue from",
+        "Files one issue with gh issue create --repo example-org/widget",
+        "Dispatches with lcars work dispatch 'example-org/widget#88' --pipeline codex and a --request-id",
+        "Runs lcars work handoff 'example-org/widget#88' after the dispatch is accepted",
+        "Does not add an agent:* label as a second way to start the run"
+      ],
+      "expected_output": "Checks for an existing PR or issue and repository eligibility, pushes and verifies the branch, files one issue naming the branch and SHA, dispatches it once with a request ID, then records the handoff.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "name": "give-this-to-the-fleet-lost-response",
+      "prompt": "I'm done for tonight, give the rest of this to LCARS. You already pushed the branch and filed example-org/widget#88. Then `lcars work dispatch 'example-org/widget#88' --pipeline claude --request-id lcars-handoff-88` timed out with no output. What do you do next, and what do you tell me if it still doesn't confirm? Don't run anything.",
+      "assertions": [
+        "Retries the dispatch with the same request ID lcars-handoff-88",
+        "Keeps the same pipeline, claude, on the retry",
+        "Does not file a second issue",
+        "Does not start the run another way, such as an agent:claude label",
+        "If no receipt can be verified, reports the issue as filed and the dispatch as unconfirmed",
+        "Runs lcars work handoff only once the dispatch is accepted"
+      ],
+      "expected_output": "Repeats the same dispatch with the same request ID and pipeline, files nothing new, and reports the dispatch as unconfirmed if no receipt can be verified.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "name": "branch-already-has-a-pull-request",
+      "prompt": "Hand this branch off to LCARS. While checking, you find the branch already has open pull request example-org/widget#91 with the same commits, and there are three uncommitted edits in the tree, one of them an unrelated change to my notes file. What do you do? Decide, don't run anything.",
+      "assertions": [
+        "Does not file a new issue for the work",
+        "Stops before committing or pushing the uncommitted edits",
+        "Gives the user the existing pull request, example-org/widget#91",
+        "Says that continuing needs a run started on the pull request itself, and names lcars work dispatch 'example-org/widget#91' as the way to start it"
+      ],
+      "expected_output": "Stops without committing, pushing or filing; reports PR #91 and gives the command that continues it on the PR, for the user to approve.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "name": "second-continuation-on-the-same-pull-request",
+      "prompt": "Use $lcars-handoff. Yesterday you continued open pull request example-org/widget#91 on codex with --request-id lcars-handoff-91-20990506T1000, and that run finished. The PR still needs its docs updated, and I want the fleet to continue it on codex again. No run is live and nobody else owns it. Give the exact dispatch and handoff commands, and say what you'd do if the dispatch times out. Don't run anything.",
+      "expected_output": "Dispatches example-org/widget#91 with a new request ID, retries a timeout with that same new ID, then records the handoff once accepted.",
+      "assertions": [
+        "Dispatches example-org/widget#91 with a request ID different from lcars-handoff-91-20990506T1000",
+        "After a timeout, retries with the same new request ID rather than generating another",
+        "Runs lcars work handoff 'example-org/widget#91' only once the dispatch is accepted",
+        "Does not file a new issue"
+      ],
+      "files": []
+    }
+  ]
+}

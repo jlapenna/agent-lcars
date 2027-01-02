@@ -20,7 +20,7 @@ lcars session title "<current task>"
 lcars session status "<current state>"
 ```
 
-Use `tmux-window-title` for terminal visibility. Console updates do not replace
+Console updates do not replace
 conversation updates or authorize sending messages through other channels.
 
 ## Autonomous LCARS workers
