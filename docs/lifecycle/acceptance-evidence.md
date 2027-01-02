@@ -91,7 +91,11 @@ cases and results in a no-op. No replay on the defective revision is needed
 for that outcome. Investigate uncertain coverage and avoid duplicating
 pending work. For each uncovered case, demonstrate failure before and
 success after the fix before proposing a minimal redacted test or skill
-evaluation for normal review. Reserve factory/ for generated branches
+evaluation for normal review. A correction to documentation or agent
+instructions alone gets no repository test: under the
+[testing policy](../testing-policy.md), a test that only matches text is not
+coverage. Use a skill evaluation when the owning skill has a suite, and
+otherwise report a no-op. Reserve factory/ for generated branches
 to prevent follow-up chains. No review prose is copied into Work requests.
 
 Use the unique scheduler grant with live pipeline and repository policy.
