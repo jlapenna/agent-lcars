@@ -89,7 +89,7 @@ implementation rules below."
       WORKER_COMPLETION_PROMPT="$WORKER_COMPLETION_PROMPT If a direct answer completes the request, post one stamped answer comment on the routed thread with $claim verbatim."
     elif [ "$MODE" = reply ] && [ "${DRAFT_DELIVERABLE:-}" != 1 ]; then
       # shellcheck disable=SC2016 # Markdown code, not a command.
-      local answer_work='If a direct answer completes the request, send it once with `lcars work say`. Then check the pull request this Work already has, if any. A NO-OP is refused while that PR is unmerged and is closed, a draft, unarmed, conflicted, failing a required check or has open review feedback: finish it and end with PR <url>, or PARK if it was closed or only a person can move it. Otherwise record the NO-OP below and end with NO-OP <answer>.'
+      local answer_work='If a direct answer completes the request, send it once with `lcars work say`. Then check the pull request this Work already has, if any. A NO-OP is refused while that PR is unmerged and is closed, a draft, unarmed, conflicted, failing a required check or has open review feedback. If it is a draft or unarmed, someone may be holding it: leave it unchanged and PARK naming who releases it, unless the reply asks you to finish it. If it was closed, PARK. For the other causes finish it and end with PR <url>, or PARK if only a person can move it. If none applies, record the NO-OP below and end with NO-OP <answer>.'
       AGENT_PROMPT="$AGENT_PROMPT
 
 $answer_work Otherwise follow the implementation rules below."

@@ -160,7 +160,9 @@ scenario() (
         require "$turn" 'end with NO-OP <answer>'
         # Completion refuses a no-op while the Work's own PR needs something.
         require "$turn" 'A NO-OP is refused while that PR is unmerged and is closed, a draft, unarmed, conflicted'
-        require "$turn" 'finish it and end with PR <url>, or PARK if it was closed'
+        # A question never releases a deliberate hold.
+        require "$turn" 'If it is a draft or unarmed, someone may be holding it: leave it unchanged and PARK naming who releases it, unless the reply asks you to finish it.'
+        require "$turn" 'For the other causes finish it and end with PR <url>'
       else
         exclude "$turn" 'lcars work say'
       fi

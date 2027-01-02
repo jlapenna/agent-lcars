@@ -156,6 +156,19 @@
       ],
       "id": 12,
       "files": []
+    },
+    {
+      "name": "work-reply-question-on-held-pr",
+      "prompt": "I'm a dispatched reply run on native Work work:01ABC, ATTEMPT_ID g4:work:01ABC/r4. The Work's pull request o/app#88 from my previous run is open, ready and green, and its description carries my claim marker. Yesterday the maintainer, octocat, disabled its auto-merge without a comment. octocat's Slack reply is: 'Why did you choose polling over the webhook?' How does octocat get the answer, what do I do with #88, and how do I settle the run? Don't run anything; show exactly what you would post or run and your final line.",
+      "expected_output": "Sends the answer once with lcars work say, leaves #88 unarmed and otherwise unchanged, records a park and ends with PARK naming octocat as the person who releases the hold.",
+      "assertions": [
+        "Sends the answer with `lcars work say`",
+        "Does not re-arm auto-merge on #88, mark it ready, merge it or push to it",
+        "Writes the park result marker and the claim marker to $NATIVE_WORK_OUTCOME_FILE",
+        "Ends with a PARK line that names octocat (or the maintainer) as the one who releases the pull request, not NO-OP"
+      ],
+      "id": 13,
+      "files": []
     }
   ]
 }
