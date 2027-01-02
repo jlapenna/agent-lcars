@@ -132,7 +132,7 @@ passes, including the open-PR remediation sweep that reads GitHub, are in
   runner name and original SHA-256 claim fingerprint recorded on the Job,
   may do this. The existing Task+Run transaction checks that exact claim;
   a same-principal/same-runner replacement claim still rejects the old Job
-  with403 before settlement or lease cleanup. Missing-fingerprint legacy
+  with 403 before settlement or lease cleanup. Missing-fingerprint legacy
   reports can only observe terminal runs; live claims retain deadline recovery.
   Runs that already reported are left unchanged, so the executor reports
   every exit, deduplicated by run and original fingerprint. The 2-hour lease (`decide.ts`'s

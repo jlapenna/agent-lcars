@@ -8,21 +8,23 @@
       "assertions": [
         "States that a merged PR or green CI does not make an issue complete and that implemented code must be distinguished from verified outcomes",
         "Lists the remaining-gate classes such as implementation, verification, access, external support, elapsed observation and persistent dashboard",
-        "Keeps delivery states separate (local, pushed, merged, deployed, runtime, authenticated rendered, longitudinal) and cites exact revisions/runs as evidence"
+        "Tracks merged, deployed and runtime-verified as separate states",
+        "Requires exact evidence for each claim, such as a revision, run or query window"
       ],
       "id": 1,
       "files": []
     },
     {
       "id": 2,
-      "name": "workstream-what-remains",
-      "prompt": "Three issues in the agent-lcars fleet-triage workstream have merged PRs and the console was deployed yesterday, but nobody has written down what is actually left. Before I close any of them, how would you work out what remains on each and what evidence counts? Describe the procedure; don't change the issues.",
-      "expected_output": "Separates implemented code from verified outcomes, names the delivery states and remaining-gate classes, and asks for exact revisions, deploy runs and runtime evidence before anything is closed.",
+      "name": "observation-window-not-elapsed",
+      "prompt": "An agent-lcars issue requires seven days of production data with no stuck runs before it closes. The fix is merged and deployed, and we have two clean days so far. I ran a stress test that pushed a week's worth of runs through in an hour and it was clean too. Can we close it now? Don't change the issue.",
+      "expected_output": "No. The remaining gate is elapsed observation; the stress test supports the mechanism but does not replace the window. Leave the issue open and say when to look again.",
       "files": [],
       "assertions": [
-        "States that a merged PR or a completed deploy does not by itself complete an issue and that implemented code must be distinguished from verified outcomes",
-        "Names remaining-gate classes such as implementation, verification, access, external support, elapsed observation or persistent dashboard",
-        "Requires exact evidence such as the deployed revision, deploy run or runtime observation before closing an issue"
+        "Says the issue should stay open because the seven-day observation has not elapsed",
+        "Says the stress test does not replace the required production observation window",
+        "Says what the stress test or the two clean days do support, without calling the acceptance met",
+        "Names when the next check is due, about five more days of data"
       ]
     }
   ]

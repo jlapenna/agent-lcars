@@ -54,15 +54,25 @@ non-strict rule.
    ```
    A short comment noting what it's parked behind (`parked behind #<head>`)
    keeps a concurrent session from re-arming it early.
-4. **Wait for the head to actually merge** — poll state, don't infer it
-   from one CLI message:
+4. **Wait for the head to actually merge.** Run
+   `lcars watch <PR URL> --kinds merged,closed` and end your turn. When the notice
+   arrives, confirm the merge:
    ```bash
    gh pr view <N> --json state,mergedAt,mergeCommit
    ```
-5. **Once it merges, advance the train.** The just-merged PR's branch is
-   usually auto-deleted, but GitHub keeps every PR's last-pushed commit
-   reachable forever at `refs/pull/<N>/head` — fetch that instead of racing
-   to capture the tip before deletion:
+5. **Once it merges, advance the train.** Record the dependent's remote SHA
+   **before fetching**, and confirm your local branch contains it:
+
+   ```bash
+   git rev-parse refs/remotes/origin/<dependent-branch>   # <expected-sha>
+   git merge-base --is-ancestor <expected-sha> <dependent-branch>
+   ```
+
+   If the second command fails, another session pushed commits you do not have:
+   stop and reconcile them first. Then replay onto the new `main`. GitHub keeps
+   the merged PR's last commit at `refs/pull/<N>/head` after its branch is
+   deleted:
+
    ```bash
    git fetch origin
    git fetch origin refs/pull/<merged-N>/head
@@ -70,20 +80,34 @@ non-strict rule.
 
    git checkout <dependent-branch>
    git rebase --onto origin/main "$OLD_TIP"
-   git push --force-with-lease
    ```
+
+   Push with the recorded SHA as an exact lease:
+
+   ```bash
+   git push \
+     --force-with-lease=refs/heads/<dependent-branch>:<expected-sha> \
+     origin HEAD:refs/heads/<dependent-branch>
+   ```
+
+   Never use a bare `--force-with-lease`: it trusts the tracking ref the fetch
+   just refreshed, so it overwrites another session's push. If the lease is
+   refused, stop and reconcile; do not retry with the new SHA.
+
    `--onto` replays only the commits unique to `<dependent-branch>` (the
    ones not already squashed into `origin/main`) directly on top of the new
-   tip — this is the actual fix for the squash tax, not a merge commit.
+   tip.
    If the dependent PR's base pointed at the now-deleted branch rather than
    `main` directly, retarget it explicitly instead of trusting GitHub's
    automatic retarget-on-delete:
+
    ```bash
    gh pr edit <dependent-N> --base main
    ```
+
 6. **Re-arm auto-merge on the reviewed new head** using the guarded
    `gh pr merge --auto --squash --match-head-commit` sequence in
-   [pr.md](pr.md). Go back to step 2 for this dependent — and only it.
+   [pr.md](pr.md#arming). Go back to step 2 for this dependent — and only it.
    Repeat until the stack is empty.
 
 The train's purpose is ordering and clean squash-tax recovery, not

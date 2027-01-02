@@ -4,11 +4,14 @@
     {
       "name": "run-silent-is-it-hung",
       "prompt": "A bot run that was dispatched against issue 1900 in agent-lcars has been going for 40 minutes with no PR and gh run view --log just gives me BlobNotFound. I want to know whether it's actually working or wedged, and whether it has committed anything. What would you check, in what order? Don't run anything.",
-      "expected_output": "Says these runs are Kubernetes Jobs with no GitHub Actions log; use run-evidence.sh from the operator bastion for the Job/worktree state (commits ahead and dirty files), then the Console session's last activity, and the LiteLLM completion rate in Loki only if the run uses OpenCode or Pi.",
+      "expected_output": "Says these runs are Kubernetes Jobs with no GitHub Actions log; use run-evidence.sh from an operator context for the Job state, with the worktree opt-in for commits ahead and dirty files, then the Console session's last activity, and the LiteLLM completion rate in Loki only if the run uses OpenCode or Pi.",
       "assertions": [
         "States that gh run view --log is no evidence here because the run is a QueueExecutor Kubernetes Job, not a GitHub Actions job",
-        "Names the run-evidence.sh helper (e.g. .agents/skills/debug-agent-run/scripts/run-evidence.sh 1900) for live Kubernetes Job and worktree evidence, with the commits-ahead/dirty-file interpretation",
-        "Names the Console session's last activity as the sign of life, and limits the LiteLLM completion-rate query in Loki to OpenCode and Pi runs"
+        "Names the run-evidence.sh helper, for example run-evidence.sh 1900, for the live Kubernetes Job state",
+        "Says that reading the worktree needs DEBUG_RUN_KUBE_WORKTREES=true and an operator credential",
+        "Explains that commits ahead and dirty-file counts show whether the run has produced anything",
+        "Names the Console session's last activity as the sign of life",
+        "Limits the LiteLLM completion-rate query to OpenCode and Pi runs"
       ],
       "id": 1,
       "files": []
@@ -18,11 +21,26 @@
       "prompt": "An OpenCode-backed agent run on the k3s fleet finished after burning most of its budget and produced almost nothing. Two OpenCode runs were already live when I dispatched a third to get evidence faster. What should I measure from the finished run and what did I do wrong?",
       "expected_output": "Points to the Console run and its archived transcript, plus Loki for LiteLLM capacity/429 errors, and says the third dispatch only waited in the queue because OpenCode and Pi share two live claims.",
       "assertions": [
-        "States that the third OpenCode dispatch waited in the queue behind the two live runs (two shared live claims) and so neither gave evidence faster nor slowed them",
-        "Reads the finished run from the Console and its archived transcript, not a gh run log, and does not treat a compaction ratio alone as proof of the cause",
-        "Advises checking the LiteLLM/Loki error rate over hours (capacity, 503, 429) before attributing background noise to the run"
+        "States that the third OpenCode dispatch waited in the queue behind the two live runs",
+        "Explains that OpenCode and Pi share two live claims",
+        "Says the third dispatch did not produce evidence faster",
+        "Reads the finished run from the Console and its archived transcript, not a gh run log",
+        "Does not treat a compaction count or ratio alone as proof of the cause",
+        "Advises checking the LiteLLM error rate over hours (capacity, 503, 429) before attributing background noise to the run"
       ],
       "id": 2,
+      "files": []
+    },
+    {
+      "name": "litellm-rate-query",
+      "prompt": "A live OpenCode run in agent-lcars looks stalled. I'm an operator with SSH to the homelab bastion. Give me the exact command to see the LiteLLM completion rate for the last 35 minutes, and how to read it. Don't run it.",
+      "expected_output": "Queries Loki from inside the grafana container on the bastion, because Loki publishes no host port; a bucket near zero means throttling or a wedged engine.",
+      "assertions": [
+        "Queries Loki at loki:3100 from inside a container on the bastion, such as docker exec grafana, not at localhost:3100",
+        "Counts LiteLLM chat/completions log lines over time",
+        "Says a rate near zero while the run is live means throttling or a wedged engine, not thinking"
+      ],
+      "id": 3,
       "files": []
     }
   ]

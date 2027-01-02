@@ -114,21 +114,8 @@ merge, controller adoption, runtime events and worker exit are separate facts.
 
 ## Real receipts for comparison
 
-- [#2209 runtime receipt](https://github.com/jlapenna/agent-lcars/issues/2209#issuecomment-6110541042)
-  supplies the formerly missing natural status-conflict observation: original
-  #2399/r1 Job UID `912ff9f2-8c51-4eae-bd03-be32f7f9e8b0`, original immutable
-  credential ownership, observed controller revision
-  `af5c461fac9e1582380a32c2be348c4e4f1aca37`, timestamped Update attempts 1 and 2
-  on newer resourceVersions, and 271 ms recovery. It separately records useful
-  #2317/r1 delivery and later claims. The
-  [follow-up](https://github.com/jlapenna/agent-lcars/issues/2209#issuecomment-6110571843)
-  distinguishes retained identities from absent historical Jobs. Read these
-  receipts and current anchor state before reusing the earlier SSH-failure PARK;
-  their historical qualification is not a current fleet-health observation.
-- [#2431 remote-source receipt](https://github.com/jlapenna/agent-lcars/pull/2431#issuecomment-6102376088)
-  supplied the exact Homelab commit/path/blob from an already authorized reader
-  after a worker's repository-scoped 404. It supports static contract review
-  without widening the worker token and proves no natural runtime race.
+Examples: a [runtime receipt](https://github.com/jlapenna/agent-lcars/issues/2209#issuecomment-6110542042)
+and a [remote-source receipt](https://github.com/jlapenna/agent-lcars/pull/2431#issuecomment-6102376088).
 
 These existing receipts demonstrate evidence return and consumption; they do
 not prove a newly revised handoff was read by a deployed worker. After source
